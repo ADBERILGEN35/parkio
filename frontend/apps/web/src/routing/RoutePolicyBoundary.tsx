@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from '@/auth/store';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
+import { SessionRestorePendingPage } from '@/pages/SessionRestorePendingPage';
 import {
   AUTH_LIFECYCLE_DESTINATIONS,
   ROUTE_IDS,
@@ -82,13 +83,15 @@ export function RoutePolicyBoundary() {
   const matches = useMatches();
   const location = useLocation();
   const bootstrapPending = useAuthStore((state) => state.bootstrapPending);
+  const restorePending = useAuthStore((state) => state.restorePending);
   const lifecycle = useAuthStore((state) => state.lifecycle);
   const restriction = useAuthStore((state) => state.restriction);
   const roles = useAuthStore((state) => state.roles);
   const routePolicy = matchedRoutePolicy(matches);
 
   if (bootstrapPending || lifecycle === 'bootstrapping') {
-    return <RouteFallback />;
+    // A transient restore failure waits for the session, never sends it to sign-in (#720).
+    return restorePending ? <SessionRestorePendingPage /> : <RouteFallback />;
   }
 
   if (lifecycle === 'account-restricted') {

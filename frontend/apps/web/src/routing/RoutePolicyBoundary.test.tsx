@@ -1,5 +1,6 @@
-import type { User } from '@parkio/types';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import type { AuthResponse, User } from '@parkio/types';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import {
@@ -16,6 +17,7 @@ import {
 } from '@/app/runtime';
 import i18n from '@/i18n';
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
+import { apiErrorBody, server } from '@/test/server';
 import { createMemoryAppRouter } from './create-app-router';
 import {
   AUTH_LIFECYCLE_DESTINATIONS,
@@ -324,6 +326,81 @@ describe('RoutePolicyBoundary lifecycle policy', () => {
     );
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
     expect(runtime.router.state.historyAction).toBe('REPLACE');
+  });
+});
+
+/**
+ * #720: a transient failure of the cold-start restore (offline, timeout, 5xx, 429) leaves the
+ * refresh cookie valid, so a protected route waits for the session with a retry instead of
+ * sending the visitor to sign-in. Only a definite 401 does that.
+ */
+describe('RoutePolicyBoundary cold-start restore', () => {
+  const REFRESH_URL = 'http://api.test/api/v1/auth/refresh-token';
+  const WAITING = { name: 'Your session is waiting to open' };
+
+  function refreshAnswers(status: number) {
+    server.use(
+      http.post(REFRESH_URL, () =>
+        HttpResponse.json(apiErrorBody('REFRESH_FAILED', 'refresh failed'), { status }),
+      ),
+    );
+  }
+
+  async function restoreAtProfile() {
+    const runtime = createPolicyRuntime(getRoutePath(ROUTE_IDS.PROFILE));
+    renderRuntimeRouter(runtime);
+    await act(() => runtime.authSession.bootstrap('protected'));
+    return runtime;
+  }
+
+  it.each([503, 429])('waits with a retry instead of sign-in when the restore gets a %s', async (status) => {
+    refreshAnswers(status);
+
+    const runtime = await restoreAtProfile();
+
+    expect(screen.getByRole('heading', WAITING)).toBeInTheDocument();
+    expect(screen.queryByText('Login route')).not.toBeInTheDocument();
+    expect(runtime.router.state.location.pathname).toBe(getRoutePath(ROUTE_IDS.PROFILE));
+  });
+
+  it('opens the requested route once a retry restores the session', async () => {
+    refreshAnswers(503);
+    await restoreAtProfile();
+    const restored: AuthResponse = {
+      accessToken: 'restored-token',
+      tokenType: 'Bearer',
+      accessTokenExpiresAt: '2026-11-30T12:00:00Z',
+      refreshTokenExpiresAt: '2026-12-30T12:00:00Z',
+      user: userWithRoles(['USER']),
+    };
+    server.use(http.post(REFRESH_URL, () => HttpResponse.json(restored)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Profile route')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
+  });
+
+  it('sends the visitor to sign-in after a definite 401', async () => {
+    refreshAnswers(401);
+
+    await restoreAtProfile();
+
+    expect(await screen.findByText('Login route')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
+  });
+
+  it('lets the visitor sign out while the session waits', async () => {
+    refreshAnswers(503);
+    server.use(
+      http.post('http://api.test/api/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
+    );
+    const runtime = await restoreAtProfile();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByText('Login route')).toBeInTheDocument();
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
   });
 });
 
