@@ -260,6 +260,7 @@ export function createAuthStore(): AuthStore {
 
     clearSession() {
       let cleared = false;
+      let sessionEnded = false;
       set((state) => {
         const alreadyAnonymous =
           state.lifecycle === 'anonymous' &&
@@ -272,6 +273,7 @@ export function createAuthStore(): AuthStore {
         }
 
         cleared = true;
+        sessionEnded = Boolean(state.accessToken || state.user);
         return withSessionGeneration(
           state,
           {
@@ -298,7 +300,12 @@ export function createAuthStore(): AuthStore {
           localStorage.removeItem('parkio.accessToken');
           localStorage.removeItem('parkio.refreshToken');
         }
-        clearPendingProfile();
+        // The pending registration profile is shared by this browser's tabs. Only an ending
+        // session takes it along; an anonymous tab whose bootstrap found no session leaves it
+        // for the account that registered it (#688).
+        if (sessionEnded) {
+          clearPendingProfile();
+        }
       }
       return cleared;
     },

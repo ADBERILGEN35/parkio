@@ -524,4 +524,153 @@ describe('UploadPage', () => {
     await router.navigate('/map');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
+
+  describe('one idempotency key per draft (#676 SHARE-02)', () => {
+    /**
+     * A fake create endpoint that replays by Idempotency-Key, like parking-service. The first
+     * create commits but its response is lost, so the browser sees a network error.
+     */
+    function lostFirstResponse() {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          const spot: Spot = { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}${committed.size + 1}` };
+          committed.set(key, spot);
+          return keys.length === 1 ? HttpResponse.error() : HttpResponse.json(spot, { status: 201 });
+        }),
+      );
+      return { committed, keys };
+    }
+
+    beforeEach(() => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
+        mediaId: createdSpot.mediaId,
+        status: 'READY',
+        contentType: 'image/jpeg',
+        fileSize: 1024,
+      });
+    });
+
+    it('a retry after a lost response reuses the key, so no duplicate spot is created', async () => {
+      const { committed, keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
+    it('reverting an edit after a lost response reuses the first key, so no second spot is created', async () => {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, async ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          const body = (await request.json()) as { description?: string };
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          if (keys.length === 1) {
+            // The first create commits, but its response is lost.
+            committed.set(key, createdSpot);
+            return HttpResponse.error();
+          }
+          if (body.description) {
+            // The edited create fails before it commits.
+            return HttpResponse.json(
+              { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 't', timestamp: '2026-11-30T09:00:00Z' },
+              { status: 503 },
+            );
+          }
+          committed.set(key, { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}9` });
+          return HttpResponse.json(committed.get(key), { status: 201 });
+        }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findAllByText(/Your photo was uploaded successfully/);
+      await clickBack(user);
+      await user.clear(screen.getByLabelText('Description (optional)'));
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(3);
+      expect(keys[1]).not.toBe(keys[0]);
+      expect(keys[2]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
+    it('an edit after a failed create starts a new key', async () => {
+      const { keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+  });
+
+  it('shows the create-spot validation messages in Turkish (#676 SHARE-14)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('Enlem gerekli')).toBeInTheDocument();
+    expect(screen.getByText('Boylam gerekli')).toBeInTheDocument();
+
+    // The field's error renders inside its label, so match the label by its start.
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText(/^Enlem/), '91');
+    await user.type(screen.getByLabelText(/^Boylam/), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(await screen.findByText('Enlem -90 ile 90 arasında olmalı')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Enlem/));
+    await user.type(screen.getByLabelText(/^Enlem/), '41.01');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('En az bir araç türü seçin')).toBeInTheDocument();
+    expect(screen.getByText('Park bağlamını seçin')).toBeInTheDocument();
+    expect(screen.getByText('Yasal durumu seçin')).toBeInTheDocument();
+    expect(screen.queryByText(/is required|Select at least/)).not.toBeInTheDocument();
+  });
 });

@@ -3,6 +3,7 @@ import {
   AccountNotVerifiedError,
   ForbiddenError,
   refreshSession,
+  UnauthorizedError,
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthLifecycle, AuthStore } from './auth-store';
@@ -10,7 +11,7 @@ import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
 } from './crossTabSync';
-import { getPendingProfileFor } from './pendingProfile';
+import { getPendingProfileFor, prunePendingProfile } from './pendingProfile';
 
 export interface LogoutResult {
   readonly backendSucceeded: boolean;
@@ -26,6 +27,34 @@ export interface AuthSession {
   destroyLocalSession(): boolean;
   logout(): Promise<LogoutResult>;
   dispose(): void;
+}
+
+/**
+ * Set from the moment the user signs out until the server confirms it (#672). The refresh cookie
+ * is HttpOnly, so only the server can revoke it: until it has, this browser never restores the
+ * session on its own, on this visit or a later one, and retries the revoke instead. A new
+ * sign-in ends it.
+ */
+const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
+
+function isSignOutPending(): boolean {
+  try {
+    return window.localStorage.getItem(SIGN_OUT_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSignOutPending(pending: boolean): void {
+  try {
+    if (pending) {
+      window.localStorage.setItem(SIGN_OUT_PENDING_KEY, '1');
+    } else {
+      window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+    }
+  } catch {
+    // Storage unavailable (private mode, blocked): the sign-out still applies to this page.
+  }
 }
 
 interface AuthSessionOptions {
@@ -45,6 +74,7 @@ export function createAuthSession({
 }: AuthSessionOptions): AuthSession {
   let bootstrapPromise: Promise<AuthLifecycle> | null = null;
   let logoutPromise: Promise<LogoutResult> | null = null;
+  let pendingRevoke: Promise<void> | null = null;
   let preservedRefreshEpoch: number | null = null;
   let lastBroadcastEpoch: number | null = null;
 
@@ -67,12 +97,40 @@ export function createAuthSession({
     teardown(false);
   });
 
+  // While a sign-out is pending nothing restores a session, so a session that appears is a new
+  // sign-in: it ends the pending sign-out.
+  const unsubscribeSignIn = authStore.subscribe((state, previous) => {
+    if (state.accessToken && !previous.accessToken) {
+      setSignOutPending(false);
+    }
+  });
+
+  const retryPendingRevoke = (): Promise<void> => {
+    pendingRevoke ??= authApi
+      .logout()
+      .then(
+        () => setSignOutPending(false),
+        (error: unknown) => {
+          if (error instanceof UnauthorizedError) {
+            // The cookie no longer holds a session: nothing is left to revoke.
+            setSignOutPending(false);
+          }
+        },
+      )
+      .finally(() => {
+        pendingRevoke = null;
+      });
+    return pendingRevoke;
+  };
+
   const session: AuthSession = {
     bootstrap(entry) {
       const state = authStore.getState();
       if (!state.bootstrapPending && state.lifecycle !== 'bootstrapping') {
         return Promise.resolve(state.lifecycle);
       }
+      // Once per page load, signed in or not: an expired pending registration profile goes (#688).
+      prunePendingProfile();
 
       if (entry === 'public') {
         authStore.getState().endBootstrap();
@@ -95,10 +153,27 @@ export function createAuthSession({
       const epochAtStart = authStore.getState().sessionEpoch;
       preservedRefreshEpoch = null;
 
+      if (isSignOutPending()) {
+        // The user signed out and the server has not confirmed it: revoke, never restore.
+        await retryPendingRevoke();
+        return null;
+      }
+
       try {
         const result = await authApi.refresh();
         if (!result.accessToken) {
           throw new Error('Refresh response did not include an access token.');
+        }
+        if (isSignOutPending()) {
+          if (authStore.getState().sessionEpoch !== epochAtStart) {
+            // This tab signed out meanwhile, and its own logout is revoking the cookie.
+            preserveCurrentSessionFromSdkTeardown();
+            return null;
+          }
+          // Another tab signed out while this refresh was in flight: revoke the cookie it just
+          // rotated instead of restoring the session.
+          await retryPendingRevoke();
+          return null;
         }
 
         const restored = authStore
@@ -132,6 +207,12 @@ export function createAuthSession({
           // Authorization failure does not invalidate an otherwise valid session.
           preserveCurrentSessionFromSdkTeardown();
           return null;
+        }
+        if (!(error instanceof UnauthorizedError)) {
+          // Offline, timeout, 5xx, 429: the refresh cookie may still be valid. Keep this
+          // session and the other tabs' (#672). The SDK fails the call that needed the refresh
+          // with this error, and the next call refreshes again.
+          throw error;
         }
 
         teardown(true);
@@ -169,6 +250,8 @@ export function createAuthSession({
       }
 
       logoutPromise ??= (async () => {
+        // Before the request: a tab closed while it is in flight must not restore the session.
+        setSignOutPending(true);
         let backendLogout: Promise<void>;
         try {
           backendLogout = authApi.logout();
@@ -181,8 +264,15 @@ export function createAuthSession({
         teardown(true);
         try {
           await backendLogout;
+          setSignOutPending(false);
           return Object.freeze({ backendSucceeded: true });
-        } catch {
+        } catch (error) {
+          if (error instanceof UnauthorizedError) {
+            // No refresh cookie, or one the server no longer accepts (e.g. after a refused
+            // login): there is no session to revoke, so the sign-out is complete.
+            setSignOutPending(false);
+            return Object.freeze({ backendSucceeded: true });
+          }
           return Object.freeze({ backendSucceeded: false });
         }
       })().finally(() => {
@@ -193,6 +283,7 @@ export function createAuthSession({
 
     dispose() {
       unsubscribeRemoteSessionDestruction();
+      unsubscribeSignIn();
       crossTabSync.dispose();
     },
   };

@@ -769,12 +769,11 @@ export default function MapScreen() {
         submitting={
           smartReturnMutations.leftByCar.isPending || smartReturnMutations.notByCar.isPending
         }
-        onYes={(hours, minutes) => {
-          smartReturnMutations.leftByCar.mutate(todayAt(hours, minutes), {
-            onSettled: dismissPrompt,
-          });
-        }}
-        onNo={() => smartReturnMutations.notByCar.mutate(undefined, { onSettled: dismissPrompt })}
+        // Marked as shown only once the answer is saved; the modal shows a failure (#682).
+        onYes={(hours, minutes) =>
+          smartReturnMutations.leftByCar.mutateAsync(todayAt(hours, minutes)).then(dismissPrompt)
+        }
+        onNo={() => smartReturnMutations.notByCar.mutateAsync().then(dismissPrompt)}
         onDismiss={dismissPrompt}
       />
     </View>

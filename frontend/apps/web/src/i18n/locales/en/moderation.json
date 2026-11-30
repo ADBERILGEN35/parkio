@@ -54,13 +54,15 @@
     "resolveSuccess": "Appeal resolved.",
     "resolveError": "Could not resolve appeal.",
     "resolved": "Resolved",
-    "resolvedAt": "Resolved {{when}}"
+    "resolvedAt": "Resolved {{when}}",
+    "adminOnly": "Only an admin can resolve an appeal."
   },
   "errors": {
     "forbidden": "Moderator or admin role required.",
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
-    "caseAlreadyClosed": "This case is already resolved or dismissed."
+    "caseAlreadyClosed": "This case is already resolved or dismissed.",
+    "adminRequired": "This action needs the admin role."
   },
   "status": {
     "OPEN": "Open",

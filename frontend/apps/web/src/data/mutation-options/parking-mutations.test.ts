@@ -100,9 +100,10 @@ describe('parking mutation options', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const options = createCreateSpotMutationOptions(sdk, client);
     const body = { mediaId: publicSpot.mediaId } as CreateSpotRequest;
-    await options.mutationFn(body);
+    await options.mutationFn({ body, idempotencyKey: 'draft-key-1' });
     await options.onSuccess();
     expect(sdk.parkingApi.createParkingSpot).toHaveBeenCalledOnce();
+    expect(sdk.parkingApi.createParkingSpot).toHaveBeenCalledWith(body, 'draft-key-1');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.mySpots() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
   });

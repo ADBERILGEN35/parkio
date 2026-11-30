@@ -54,13 +54,15 @@
     "resolveSuccess": "İtiraz çözüldü.",
     "resolveError": "İtiraz çözülemedi.",
     "resolved": "Çözüldü",
-    "resolvedAt": "Çözüldü {{when}}"
+    "resolvedAt": "Çözüldü {{when}}",
+    "adminOnly": "İtirazı yalnızca bir yönetici çözebilir."
   },
   "errors": {
     "forbidden": "Moderatör veya yönetici rolü gerekir.",
     "notFound": "Bulunamadı — kaldırılmış olabilir.",
     "appealAlreadyResolved": "Bu itiraz zaten çözüldü.",
-    "caseAlreadyClosed": "Bu vaka zaten çözüldü veya reddedildi."
+    "caseAlreadyClosed": "Bu vaka zaten çözüldü veya reddedildi.",
+    "adminRequired": "Bu işlem için yönetici rolü gerekir."
   },
   "status": {
     "OPEN": "Açık",
