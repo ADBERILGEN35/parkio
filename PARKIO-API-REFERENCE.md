@@ -88,11 +88,11 @@ Every gateway/domain error returns:
   "fieldErrors": [ { "field": "email", "message": "..." } ] }
 ```
 
-`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), plus 429 rate-limit responses.
+`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself, such as a downstream it cannot reach), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), plus 429 rate-limit responses.
 
 Headers:
 
-- `x-correlation-id` — echoed on every response; clients may send their own for tracing; **always show/log it on errors** (the UI surfaces it as "trace id").
+- `x-correlation-id` — echoed on every response; clients may send their own for tracing (1–64 characters of `A-Z a-z 0-9 . _ : -`, such as a UUID; the gateway replaces anything else with a generated id); **always show/log it on errors** (the UI surfaces it as "trace id"). Every error body the gateway writes, its own 400/404/405/5xx included, carries it as `traceId`.
 - `Idempotency-Key` — required convention on high-risk writes (spot create, verify, claim, media upload): send a UUID per logical attempt; retries reuse the same key so the server deduplicates.
 
 ## 6. Endpoint catalog

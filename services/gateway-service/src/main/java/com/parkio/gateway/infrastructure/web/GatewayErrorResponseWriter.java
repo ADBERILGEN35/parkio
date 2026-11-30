@@ -6,10 +6,11 @@ import com.parkio.gateway.shared.ApiError;
 import com.parkio.gateway.shared.GatewayHeaders;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,9 @@ import reactor.core.publisher.Mono;
 /**
  * Writes a consistent JSON {@link ApiError} directly to the response when the edge
  * rejects a request (e.g. missing/invalid token), without proxying downstream. The
- * resolved correlation id is echoed as {@code traceId} (ai-context/04).
+ * resolved correlation id is echoed as {@code traceId} (ai-context/04). An error written
+ * before {@link CorrelationIdWebFilter} assigned the request an id gets one here, echoed
+ * like any other, so every error the gateway writes carries a {@code traceId} (#722).
  */
 @Component
 public class GatewayErrorResponseWriter {
@@ -34,12 +37,17 @@ public class GatewayErrorResponseWriter {
         this.clock = clock;
     }
 
-    public Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String message) {
+    public Mono<Void> write(ServerWebExchange exchange, HttpStatusCode status, String code, String message) {
         ServerHttpResponse response = exchange.getResponse();
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
         String correlationId = (String) exchange.getAttributes().get(GatewayHeaders.CORRELATION_ID_ATTRIBUTE);
+        if (correlationId == null) {
+            correlationId = UUID.randomUUID().toString();
+            exchange.getAttributes().put(GatewayHeaders.CORRELATION_ID_ATTRIBUTE, correlationId);
+            response.getHeaders().set(GatewayHeaders.CORRELATION_ID, correlationId);
+        }
         ApiError body = new ApiError(code, message, correlationId, clock.instant());
 
         byte[] bytes;
