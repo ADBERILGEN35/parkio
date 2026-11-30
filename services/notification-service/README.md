@@ -158,6 +158,13 @@ one off event for each user who had already turned the switch off (erased users 
 So their pushes stop from the first deploy, as soon as this service consumes the topic
 (`auto.offset.reset=earliest`; the topic keeps 7 days).
 
+**Re-queue.** This copy can lag the switch: after a restore of either database, after an
+event left in the dead-letter topic, after a rollback of user-service alone, or when more than
+7 days pass between the two deploys. `scripts/notifications-switch-resync.sh` then queues the
+current switch again through user-service's outbox, for every user or one user (#721;
+`docs/operations/disaster-recovery-runbook.md`). Each re-queued event carries the time it was
+queued, so it is the latest change and is applied.
+
 **Legacy rows.** A `push_enabled = false` written earlier through this preference API (no
 client ever sent it) stays until the user's next switch change, which overwrites it.
 

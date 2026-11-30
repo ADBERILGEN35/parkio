@@ -239,6 +239,34 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
   This is the only supported way. It is a precondition, not a consistency guarantee, and no
   procedure exists to reconcile or reset user-service's projection versions.
 
+**Notifications switch (#721): re-queue it when notification-service's copy lags.**
+- **What lags.** notification-service gates every push on its own copy of each user's
+  notifications switch, built from the `NotificationsSwitchChanged` events user-service queues in
+  its outbox (#666); the change with the latest `occurredAt` wins. The copy can lag the switch
+  after a restore of either database, after an event left in the dead-letter topic, after a
+  rollback of user-service alone, or when more than 7 days pass between the two deploys (the topic
+  keeps 7 days).
+- **Re-queue.** `scripts/notifications-switch-resync.sh` queues one event with the current switch,
+  for every user or for one user (`--auth-user-id <uuid>`), in user-service's own outbox, with one
+  `outbox_recovery_audit` row (`SWITCH_RESYNC`) each. It reads and writes only user-service's
+  database. The relay publishes the events as usual; each carries the time it was queued, so
+  notification-service applies it as the latest change, and its inbox drops duplicates. Erased
+  users are left out. `preview` runs the same statement and rolls it back:
+
+  ```bash
+  PARKIO_ENV_FILE=docker/.env scripts/notifications-switch-resync.sh preview --all-users
+  PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
+    --all-users --reason "<incident or ticket>" --yes
+  ```
+
+- **What it sets.** notification-service ends up with user-service's switch as it is when the
+  command runs, also where user-service is the older side, after a restore or a rollback of
+  user-service alone. On production, pass `--target production`; the command refuses it without
+  `PARKIO_CONFIRM_PRODUCTION=I_UNDERSTAND`.
+- **Changes while it runs.** The command takes the event time first, waits 5s for switch changes
+  already in flight to commit, and only then reads the switch. A change timestamped before the
+  event time is part of the value it queues; a later change has its own, newer event.
+
 ### Full stack restore (same or new VPS) — BLOCKED for data
 
 Only the stamp preflight runs:
