@@ -103,18 +103,31 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
   useAuthStore.getState().setSession(response.user);
 }
 
+export interface SignOutResult {
+  /**
+   * `allDevices` only: whether the server revoked every session of the user. When it did not,
+   * this device is signed out all the same, and the caller tells the user that the other
+   * devices may still be signed in.
+   */
+  readonly allDevicesRevoked: boolean;
+}
+
 /**
  * Terminal local logout wins over in-flight refresh/save.
  *
  * Order:
+ * 0. `allDevices` only: server revoke of every session (logout-all), while the session is live
  * 1. invalidate persistence generation + clear in-memory tokens
  * 2. cancel + remove SESSION_PRIVATE queries
  * 3. clear AuthGate intents + UI session (anonymous)
- * 4. best-effort server revoke
+ * 4. best-effort server revoke of this device's refresh token (unless step 0 revoked it)
  * 5. await durable SecureStore clear
  */
-export async function signOut(options?: { allDevices?: boolean }): Promise<void> {
-  const refreshToken = tokenStorage.getRefreshToken();
+export async function signOut(options?: { allDevices?: boolean }): Promise<SignOutResult> {
+  // Logout-all is authorized by the access token, not the refresh token, so it must run before
+  // the local clear: the api-client refreshes an expired access token once and retries.
+  const allDevicesRevoked = options?.allDevices ? await revokeAllSessions() : false;
+  const refreshToken = allDevicesRevoked ? null : tokenStorage.getRefreshToken();
 
   const durable = tokenStorage.clearDurable();
   await runRegisteredSessionQueryCleanup();
@@ -122,21 +135,33 @@ export async function signOut(options?: { allDevices?: boolean }): Promise<void>
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 
-  try {
-    if (options?.allDevices) {
-      await authApi.logoutAll();
-    } else if (refreshToken) {
+  if (refreshToken) {
+    try {
       await authApi.logout(refreshToken);
+    } catch (error) {
+      console.warn(
+        '[auth] server-side logout failed (local sign-out already applied)',
+        error instanceof Error ? error.name : 'error',
+      );
     }
-  } catch (error) {
-    console.warn(
-      '[auth] server-side logout failed (local sign-out already applied)',
-      error instanceof Error ? error.name : 'error',
-    );
   }
 
   const result = await durable;
   if (!result.ok) {
     console.warn('[auth] durable clear reported', result.error.code);
+  }
+  return { allDevicesRevoked };
+}
+
+async function revokeAllSessions(): Promise<boolean> {
+  try {
+    await authApi.logoutAll();
+    return true;
+  } catch (error) {
+    console.warn(
+      '[auth] logout-all failed (signing out this device only)',
+      error instanceof Error ? error.name : 'error',
+    );
+    return false;
   }
 }
