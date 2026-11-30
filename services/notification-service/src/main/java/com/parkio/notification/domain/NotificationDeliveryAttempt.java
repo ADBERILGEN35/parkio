@@ -83,6 +83,18 @@ public final class NotificationDeliveryAttempt {
     }
 
     /**
+     * Ends a queued attempt without a send (terminal {@link DeliveryStatus#SKIPPED}), e.g. when the
+     * user turned the notifications switch off after it was queued. {@code reason} is a sanitised code.
+     */
+    public void markSkipped(String reason, Instant now) {
+        this.status = DeliveryStatus.SKIPPED;
+        this.failureReason = reason;
+        this.attemptedAt = now;
+        this.nextAttemptAt = null;
+        this.updatedAt = now;
+    }
+
+    /**
      * Records a failed send. Stays {@link DeliveryStatus#PENDING} with
      * {@code nextAttemptAt = now + baseBackoff * 2^(attemptCount-1)} until
      * {@code maxAttempts} is reached, then becomes terminal {@link DeliveryStatus#FAILED}.

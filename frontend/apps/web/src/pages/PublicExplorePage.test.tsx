@@ -110,12 +110,22 @@ const farFacility = {
 };
 
 function discoveryResponse(overrides: Record<string, unknown> = {}) {
-  return {
+  const response = {
     facilities: [facility],
     municipalTotalInScope: 1,
     municipalHiddenCount: 0,
     communitySpotCountInScope: null,
     ...overrides,
+  };
+  // Each reading is served 30 s old, as the server publishes it: the page ages cached
+  // occupancy against the clock (#669), so the fixed fixture time would read as minutes old.
+  const observedAt = new Date(Date.now() - 30_000).toISOString();
+  return {
+    ...response,
+    facilities: (response.facilities as Record<string, unknown>[]).map((item) => ({
+      ...item,
+      dataUpdatedAt: observedAt,
+    })),
   };
 }
 

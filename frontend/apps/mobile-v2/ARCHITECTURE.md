@@ -61,6 +61,11 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   `GET /notifications/me` returns; a server-side unread count would lift that cap.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
   (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
+- **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
+  tells loading, offline, error and data apart for the query behind a screen. A query
+  that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
+  its empty state only for loaded data; offline and error show `QueryFailureState`
+  with a retry, and a paused query also reloads by itself when the connection returns.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.

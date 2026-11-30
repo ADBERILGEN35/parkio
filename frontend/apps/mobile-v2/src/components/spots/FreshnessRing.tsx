@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { freshnessColor } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -76,7 +76,14 @@ export function useNowTick(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
+    // A backgrounded app runs no timers: re-read the clock when it is active again (#669).
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(Date.now());
+    });
+    return () => {
+      clearInterval(id);
+      subscription.remove();
+    };
   }, [intervalMs]);
   return now;
 }

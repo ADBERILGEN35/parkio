@@ -23,6 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Behaviour (documented for ai-context/02 tunable semantics):
  * <ul>
+ *   <li>The PUSH preference follows the user's notifications switch, which user-service publishes
+ *       ({@code NotificationsSwitchChanged}, #666), so it is read from this service's own table and
+ *       delivery never waits on user-service. Switch off → no attempt is created for any type.</li>
  *   <li>Explicit PUSH preference disabled → no attempt is created.</li>
  *   <li>PUSH allowed + active device tokens → one {@code PENDING} attempt per token.</li>
  *   <li>Explicit PUSH preference enabled + no active token → a single {@code SKIPPED}
