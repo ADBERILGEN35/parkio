@@ -3,7 +3,6 @@ package com.parkio.user.presentation;
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
-import com.parkio.user.presentation.dto.NotificationSettingsResponse;
 import com.parkio.user.presentation.dto.PreferredLocaleResponse;
 import com.parkio.user.presentation.dto.SmartReturnCheckCandidateResponse;
 import com.parkio.user.presentation.dto.SmartReturnPromptCandidateResponse;
@@ -63,22 +62,6 @@ public class InternalUserController {
         } catch (UserException ex) {
             if (ex.errorCode() == UserErrorCode.PROFILE_NOT_FOUND) {
                 return PreferredLocaleResponse.defaultLocale();
-            }
-            throw ex;
-        }
-    }
-
-    /**
-     * The notifications switch, which notification-service reads before every push (#666).
-     * A missing profile reports the default (on), as a new profile gets.
-     */
-    @GetMapping("/{authUserId}/notification-settings")
-    public NotificationSettingsResponse getNotificationSettings(@PathVariable("authUserId") UUID authUserId) {
-        try {
-            return NotificationSettingsResponse.from(userService.getMyPreferences(authUserId));
-        } catch (UserException ex) {
-            if (ex.errorCode() == UserErrorCode.PROFILE_NOT_FOUND) {
-                return NotificationSettingsResponse.defaults();
             }
             throw ex;
         }

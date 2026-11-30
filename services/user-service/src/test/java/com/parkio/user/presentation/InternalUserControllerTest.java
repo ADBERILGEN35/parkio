@@ -88,30 +88,6 @@ class InternalUserControllerTest {
                 .andExpect(jsonPath("$.preferredLocale").value("en"));
     }
 
-    /** #666: notification-service reads the notifications switch here before every push. */
-    @Test
-    void returnsTheNotificationsSwitch() throws Exception {
-        UUID authUserId = UUID.randomUUID();
-        UserPreference preference = mock(UserPreference.class);
-        when(preference.notificationsEnabled()).thenReturn(false);
-        when(userService.getMyPreferences(authUserId)).thenReturn(preference);
-
-        mvc.perform(get("/internal/users/{id}/notification-settings", authUserId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.notificationsEnabled").value(false))
-                .andExpect(jsonPath("$.preferredRadiusMeters").doesNotExist());
-    }
-
-    @Test
-    void missingProfileReportsTheSwitchOnAsANewProfileHasIt() throws Exception {
-        when(userService.getMyPreferences(any()))
-                .thenThrow(new UserException(UserErrorCode.PROFILE_NOT_FOUND));
-
-        mvc.perform(get("/internal/users/{id}/notification-settings", UUID.randomUUID()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.notificationsEnabled").value(true));
-    }
-
     @Test
     void missingProfilePreferredLocaleDefaultsToTr() throws Exception {
         when(userService.getMyPreferences(any()))

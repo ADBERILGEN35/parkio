@@ -3,7 +3,6 @@ package com.parkio.notification.application;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
-import com.parkio.notification.application.port.NotificationSwitchPort;
 import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationChannel;
@@ -24,9 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Behaviour (documented for ai-context/02 tunable semantics):
  * <ul>
- *   <li>The user's notifications switch (user-service {@code notificationsEnabled}, read
- *       through {@link NotificationSwitchPort}) is off → no attempt is created (#666). It is
- *       the one on/off source for push and is asked only when a push would be enqueued.</li>
+ *   <li>The PUSH preference follows the user's notifications switch, which user-service publishes
+ *       ({@code NotificationsSwitchChanged}, #666), so it is read from this service's own table and
+ *       delivery never waits on user-service. Switch off → no attempt is created for any type.</li>
  *   <li>Explicit PUSH preference disabled → no attempt is created.</li>
  *   <li>PUSH allowed + active device tokens → one {@code PENDING} attempt per token.</li>
  *   <li>Explicit PUSH preference enabled + no active token → a single {@code SKIPPED}
@@ -47,18 +46,15 @@ public class NotificationDeliveryService {
     private final NotificationPreferenceRepository preferences;
     private final DeviceTokenRepository deviceTokens;
     private final NotificationDeliveryAttemptRepository attempts;
-    private final NotificationSwitchPort notificationSwitch;
     private final Clock clock;
 
     public NotificationDeliveryService(NotificationPreferenceRepository preferences,
                                        DeviceTokenRepository deviceTokens,
                                        NotificationDeliveryAttemptRepository attempts,
-                                       NotificationSwitchPort notificationSwitch,
                                        Clock clock) {
         this.preferences = preferences;
         this.deviceTokens = deviceTokens;
         this.attempts = attempts;
-        this.notificationSwitch = notificationSwitch;
         this.clock = clock;
     }
 
@@ -77,7 +73,7 @@ public class NotificationDeliveryService {
         boolean pushEnabled = preferences.findByUserId(userId)
                 .map(NotificationPreference::pushEnabled)
                 .orElse(!activeTokens.isEmpty());
-        if (!pushEnabled || !notificationSwitch.notificationsEnabled(userId)) {
+        if (!pushEnabled) {
             return List.of();
         }
         Instant now = clock.instant();

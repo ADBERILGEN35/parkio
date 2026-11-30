@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
+import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -20,7 +21,6 @@ import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
-import com.parkio.notification.application.port.NotificationSwitchPort;
 import com.parkio.notification.application.port.OutboxEventAppender;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushSendResult;
@@ -72,7 +72,6 @@ class NotificationApplicationServiceTest {
     private FakeDeliveryAttemptRepository deliveryAttempts;
     private FakeUserLocalePort userLocales;
     private FakeOwnerFence ownerFence;
-    private FakeNotificationSwitch notificationSwitch;
     private NotificationApplicationService service;
 
     @BeforeEach
@@ -85,11 +84,16 @@ class NotificationApplicationServiceTest {
         deliveryAttempts = new FakeDeliveryAttemptRepository();
         userLocales = new FakeUserLocalePort();
         ownerFence = new FakeOwnerFence();
-        notificationSwitch = new FakeNotificationSwitch();
-        NotificationDeliveryService delivery = new NotificationDeliveryService(
-                preferences, deviceTokens, deliveryAttempts, notificationSwitch, clock);
+        NotificationDeliveryService delivery =
+                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
-                inbox, outbox, delivery, userLocales, ownerFence, notificationSwitch, clock);
+                inbox, outbox, delivery, userLocales, ownerFence, clock);
+    }
+
+    /** user-service's event for the notifications switch (#666). */
+    private void notificationsSwitch(UUID user, boolean enabled, Instant changedAt) {
+        service.handleNotificationsSwitchChanged(
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, enabled, changedAt));
     }
 
     /**
@@ -100,7 +104,7 @@ class NotificationApplicationServiceTest {
     void notificationsSwitchStopsEveryPushAndTurningItOnRestoresThem() {
         UUID user = UUID.randomUUID();
         service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-abc", DevicePlatform.ANDROID));
-        notificationSwitch.off.add(user);
+        notificationsSwitch(user, false, NOW);
 
         service.handleUserSuspended(new UserSuspendedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
@@ -116,7 +120,7 @@ class NotificationApplicationServiceTest {
         assertThat(notifications.findRecentByUserId(user, 10)).hasSize(6);
         assertThat(deliveryAttempts.byId).isEmpty();
 
-        notificationSwitch.off.remove(user);
+        notificationsSwitch(user, true, NOW.plusSeconds(60));
         service.createSmartReturnPrompt(user);
 
         assertThat(deliveryAttempts.byId.values()).singleElement().satisfies(a -> {
@@ -125,21 +129,91 @@ class NotificationApplicationServiceTest {
         });
     }
 
-    /** The switch has one source: notification-service neither stores nor accepts a push on/off of its own. */
+    /** The switch has one writer, user-service's event: this service's preference API cannot set push. */
     @Test
     void pushPreferenceFollowsTheNotificationsSwitchAndCannotBeSetHere() {
         UUID user = UUID.randomUUID();
-        notificationSwitch.off.add(user);
+        notificationsSwitch(user, false, NOW);
 
         assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
         assertThatThrownBy(() -> service.updateMyPreferences(user, new UpdatePreferencesCommand(true, null, null)))
                 .isInstanceOf(NotificationException.class)
                 .extracting(e -> ((NotificationException) e).errorCode())
                 .isEqualTo(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH);
-        assertThat(preferences.byUser).isEmpty();
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
 
-        notificationSwitch.off.remove(user);
+        notificationsSwitch(user, true, NOW.plusSeconds(60));
         assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+    }
+
+    /** Each user's events arrive in order, but a late or replayed one must not undo a newer choice. */
+    @Test
+    void aSwitchEventOlderThanTheAppliedOneIsIgnoredAndARedeliveryIsANoOp() {
+        UUID user = UUID.randomUUID();
+        NotificationsSwitchChangedEvent turnedOn =
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, true, NOW.plusSeconds(60));
+        service.handleNotificationsSwitchChanged(turnedOn);
+
+        notificationsSwitch(user, false, NOW);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+
+        notificationsSwitch(user, false, NOW.plusSeconds(120));
+        service.handleNotificationsSwitchChanged(turnedOn); // redelivered: the inbox drops it
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
+        assertThat(preferences.byUser.get(user).notificationsSwitchChangedAt()).isEqualTo(NOW.plusSeconds(120));
+    }
+
+    /** An erased user's preferences are deleted, and a late switch event does not bring them back. */
+    @Test
+    void aSwitchEventForAnErasedUserRecreatesNothing() {
+        UUID user = UUID.randomUUID();
+        ownerFence.erased.add(user);
+
+        notificationsSwitch(user, true, NOW);
+
+        assertThat(preferences.byUser).doesNotContainKey(user);
+    }
+
+    /** A payload without the flag is a contract break: it fails (then dead-letters) and reads as nothing. */
+    @Test
+    void aSwitchEventWithoutTheFlagFailsInsteadOfReadingAsOff() {
+        UUID user = UUID.randomUUID();
+        NotificationsSwitchChangedEvent withoutFlag =
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, null, NOW);
+
+        assertThatThrownBy(() -> service.handleNotificationsSwitchChanged(withoutFlag))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(preferences.byUser).doesNotContainKey(user);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+    }
+
+    /**
+     * #666: a push queued before the user turned the switch off is not sent: the worker reads the
+     * switch again before each send. No call to user-service is involved at any point.
+     */
+    @Test
+    void aPushQueuedBeforeTheSwitchWentOffIsNotSent() {
+        UUID user = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-queued", DevicePlatform.IOS));
+        service.handlePointsEarned(new PointsEarnedEvent(UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+        assertThat(deliveryAttempts.byId.values()).singleElement()
+                .satisfies(a -> assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING));
+
+        notificationsSwitch(user, false, NOW);
+        List<PushMessage> sent = new ArrayList<>();
+        PushDeliveryWorker worker = new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications, preferences,
+                message -> {
+                    sent.add(message);
+                    return PushSendResult.sent("provider-1");
+                },
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+        worker.processPendingBatch();
+
+        assertThat(sent).isEmpty();
+        assertThat(deliveryAttempts.byId.values()).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.SKIPPED);
+            assertThat(a.failureReason()).isEqualTo("NOTIFICATIONS_SWITCH_OFF");
+        });
     }
 
     @Test
@@ -271,7 +345,7 @@ class NotificationApplicationServiceTest {
         service.handleUserLevelChanged(new UserLevelChangedEvent(UUID.randomUUID(), previousHolder, 2, 3, 200, NOW));
         service.handleUserLevelChanged(new UserLevelChangedEvent(UUID.randomUUID(), newHolder, 1, 2, 100, NOW));
         List<PushMessage> sent = new ArrayList<>();
-        PushDeliveryWorker worker = new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications,
+        PushDeliveryWorker worker = new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications, preferences,
                 message -> {
                     sent.add(message);
                     return PushSendResult.sent("provider-" + sent.size());
@@ -531,15 +605,6 @@ class NotificationApplicationServiceTest {
         @Override
         public void holdForErasure(UUID userId) {
             // Locking is an adapter concern; the fake only models the erased set.
-        }
-    }
-
-    private static final class FakeNotificationSwitch implements NotificationSwitchPort {
-        private final Set<UUID> off = new HashSet<>();
-
-        @Override
-        public boolean notificationsEnabled(UUID userId) {
-            return !off.contains(userId);
         }
     }
 

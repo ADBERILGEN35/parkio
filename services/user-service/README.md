@@ -32,9 +32,6 @@ This service follows clean architecture. Source lives under
 
 ## Internal endpoints (service-to-service only)
 
-- `GET /internal/users/{authUserId}/notification-settings` → `{ notificationsEnabled }`.
-  notification-service reads the notifications switch here before every push (#666); a
-  missing profile reports the default, `true`.
 - `GET /internal/users/{authUserId}/status` → `{ userId, status }`. Used by the
   **gateway** for per-request account-status enforcement (a JWT proves identity, not
   that the account is still active). It returns only the id + account `status`
@@ -43,6 +40,18 @@ This service follows clean architecture. Source lives under
   paths are **not** routed by the gateway (it forwards only `/api/v1/**`), so they are
   reachable only on the internal network and must never be exposed publicly
   (ai-context/07).
+
+## Published events
+
+user-service writes its events to the transactional outbox in the same transaction as the
+change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`):
+
+- `UserProfileCreated` → `parkio.user.profile`.
+- `NotificationsSwitchChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
+  whenever `notificationsEnabled` changes (`PATCH /api/v1/users/me/preferences`), and
+  notification-service gates every push on it (#666). The one-time migration
+  `V22__backfill_notifications_switch_off.sql` queued one for each user who had already turned
+  the switch off.
 
 ## Moderation account status (suspend / restore)
 
