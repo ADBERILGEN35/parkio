@@ -1,7 +1,7 @@
 import type { AdminAuditResult } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -21,31 +21,41 @@ export function AdminAuditPage() {
   const result = (params.get('result') ?? '') as AdminAuditResult | '';
   const filtered = Boolean(result || correlationId);
 
-  // The field's own text. It reaches the URL, and so the server, only once typing pauses: an
-  // exact-match search for every prefix typed would just flash "no match" (#687 review).
+  // The field's own text, and the text still waiting to reach the URL (null when none is). It
+  // reaches the URL, and so the server, only once typing pauses: an exact-match search for every
+  // prefix typed would just flash "no match" (#687 review).
   const [correlationInput, setCorrelationInput] = useState(correlationParam);
+  const [pendingCorrelation, setPendingCorrelation] = useState<string | null>(null);
   const [shownParam, setShownParam] = useState(correlationParam);
   if (correlationParam !== shownParam) {
-    // The URL changed from outside the field (back, forward, a link): show what it searches for.
+    // The URL's id changed (back, forward, a link, or the write below): show what it searches for,
+    // and drop a write still waiting, so that it cannot undo the navigation.
     setShownParam(correlationParam);
     setCorrelationInput(correlationParam);
+    setPendingCorrelation(null);
   }
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const cancelSearch = useCallback(() => clearTimeout(searchTimer.current), []);
-  useEffect(() => cancelSearch, [cancelSearch]);
+
+  // Scheduled against the current params, and again whenever they change. A filter change or Back
+  // during the wait is kept: the write adds the id to the URL as it is by then, and goes back to
+  // the first page as every new search does. (setParams(fn) would hand fn the params of the render
+  // that scheduled the write, not the latest ones.)
+  useEffect(() => {
+    if (pendingCorrelation === null) return undefined;
+    const timer = setTimeout(() => {
+      const next = new URLSearchParams(params);
+      if (pendingCorrelation) next.set('correlationId', pendingCorrelation);
+      else next.delete('correlationId');
+      next.set('page', '0');
+      setPendingCorrelation(null);
+      setParams(next);
+    }, CORRELATION_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [pendingCorrelation, params, setParams]);
 
   function changeCorrelation(value: string) {
     setCorrelationInput(value);
-    cancelSearch();
-    searchTimer.current = setTimeout(() => {
-      setParams((current) => {
-        const next = new URLSearchParams(current);
-        if (value) next.set('correlationId', value);
-        else next.delete('correlationId');
-        next.set('page', '0');
-        return next;
-      });
-    }, CORRELATION_SEARCH_DEBOUNCE_MS);
+    // Back to the id the URL already searches for: nothing left to write.
+    setPendingCorrelation(value === correlationParam ? null : value);
   }
 
   const query = useQuery({

@@ -1,7 +1,7 @@
 import type { AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/utils';
 import { AdminAuditPage } from './AdminAuditPage';
@@ -42,6 +42,15 @@ const olderEvent = auditEvent('event-older', 'ADMIN_USER_SUSPENDED', MATCHING_ID
 
 function pageOf(content: AdminAuditEvent[]): AdminPage<AdminAuditEvent> {
   return { content, page: 0, size: 25, totalElements: content.length, totalPages: 3 };
+}
+
+function BackButton() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      Go back
+    </button>
+  );
 }
 
 function renderPage(path: string) {
@@ -98,6 +107,53 @@ describe('AdminAuditPage correlation search', () => {
       .map(([params]) => (params as AdminAuditListParams).correlationId)
       .filter((id) => id !== undefined);
     expect(searched).toEqual([MATCHING_ID]);
+  });
+
+  it('keeps a result filter chosen while the search waits for typing to pause', async () => {
+    const user = userEvent.setup();
+    renderPage('/admin/audit');
+    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
+    // Within the debounce window: the delayed search must not write the URL it saw when scheduled.
+    await user.selectOptions(screen.getByRole('combobox', { name: /^Result/ }), 'FAILURE');
+
+    await waitFor(() =>
+      expect(listAuditEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ correlationId: MATCHING_ID, result: 'FAILURE', page: 0 }),
+      ),
+    );
+    expect(screen.getByRole('combobox', { name: /^Result/ })).toHaveValue('FAILURE');
+  });
+
+  it('keeps a Back navigation made while the search waits for typing to pause', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/admin/audit"
+          element={
+            <>
+              <AdminAuditPage />
+              <BackButton />
+            </>
+          }
+        />
+      </Routes>,
+      { authRoles: ['ADMIN'], initialEntries: ['/admin/audit', '/admin/audit?result=FAILURE'] },
+    );
+    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+
+    // The search lands on the page Back returned to, without the result filter Back left behind.
+    await waitFor(() =>
+      expect(listAuditEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ correlationId: MATCHING_ID, result: undefined, page: 0 }),
+      ),
+    );
+    expect(screen.getByRole('combobox', { name: /^Result/ })).toHaveValue('');
   });
 
   it('shows the id the URL searches for when the URL changes from outside the field', async () => {
