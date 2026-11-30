@@ -381,8 +381,6 @@
     "rankOption": "{{n}}. seçenek",
     "channelMunicipal": "Belediye",
     "channelCommunity": "Topluluk",
-    "distanceMeters": "{{meters}} m",
-    "distanceKm": "{{km}} km",
     "spacesAvailable": "{{available}} / {{capacity}} boş",
     "spacesAvailableOnly": "{{available}} boş yer",
     "freshnessLive": "Canlı doluluk",

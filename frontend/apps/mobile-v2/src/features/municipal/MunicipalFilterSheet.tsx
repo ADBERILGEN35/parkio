@@ -4,7 +4,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Chip } from '@/components/ui/Chip';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Sheet } from '@/components/ui/Sheet';
-import { useT } from '@/i18n/LocaleProvider';
+import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
@@ -52,6 +52,7 @@ export function MunicipalFilterSheet({
   onReset,
 }: MunicipalFilterSheetProps) {
   const t = useT();
+  const { locale } = useLocale();
   const theme = useTheme();
   const { colors } = theme;
   const canReset = hasActiveMunicipalMapFilters(filters);
@@ -138,7 +139,7 @@ export function MunicipalFilterSheet({
           {MUNICIPAL_RADIUS_OPTIONS_M.map((meters) => (
             <Chip
               key={meters}
-              label={formatMunicipalRadiusLabel(meters)}
+              label={formatMunicipalRadiusLabel(meters, locale)}
               size="sm"
               selected={filters.radiusMeters === meters}
               onPress={() => onRadiusChange(meters)}

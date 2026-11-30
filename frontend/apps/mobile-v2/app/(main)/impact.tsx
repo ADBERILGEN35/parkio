@@ -18,14 +18,10 @@ import {
   myPointsQueryOptions,
 } from '@/data/query-options/gamification';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import { formatRelative } from '@/lib/time';
+import { formatRadius, formatRelative } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 
-function formatRadius(meters: number): string {
-  return meters >= 1000 ? `${(meters / 1000).toFixed(1).replace(/\.0$/, '')} km` : `${meters} m`;
-}
-
-/** "Katkıların" (pen `tJsqx`): level hero, radius diagram, benefits, ledger, roadmap. */
+/** "Katkılarınız" (pen `tJsqx`): level hero, radius diagram, benefits, ledger, roadmap. */
 export default function ImpactScreen() {
   const theme = useTheme();
   const t = useT();
@@ -89,22 +85,22 @@ export default function ImpactScreen() {
             {policy.data && (
               <View style={styles.section}>
                 <RadiusDiagram
-                  currentLabel={formatRadius(policy.data.searchRadiusMeters)}
+                  currentLabel={formatRadius(policy.data.searchRadiusMeters, locale)}
                   nextLabel={
                     nextRule
-                      ? `${t('common.level')} ${nextRule.level} · ${formatRadius(nextRule.searchRadiusMeters)}`
+                      ? `${t('common.level')} ${nextRule.level} · ${formatRadius(nextRule.searchRadiusMeters, locale)}`
                       : null
                   }
                 />
                 <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
                   {nextRule
                     ? t('impact.radiusCaption', {
-                        current: formatRadius(policy.data.searchRadiusMeters),
+                        current: formatRadius(policy.data.searchRadiusMeters, locale),
                         next: nextRule.level,
-                        nextRadius: formatRadius(nextRule.searchRadiusMeters),
+                        nextRadius: formatRadius(nextRule.searchRadiusMeters, locale),
                       })
                     : t('impact.radiusCaptionMax', {
-                        current: formatRadius(policy.data.searchRadiusMeters),
+                        current: formatRadius(policy.data.searchRadiusMeters, locale),
                       })}
                 </AppText>
               </View>
@@ -115,7 +111,7 @@ export default function ImpactScreen() {
               <View style={styles.statsRow}>
                 <StatTile
                   icon="radar"
-                  value={formatRadius(policy.data.searchRadiusMeters)}
+                  value={formatRadius(policy.data.searchRadiusMeters, locale)}
                   label={t('impact.stat.radius')}
                 />
                 <StatTile
@@ -195,7 +191,7 @@ export default function ImpactScreen() {
                         <View style={styles.roadmapLabels}>
                           <AppText variant="bodyMd">
                             {t('impact.roadmap.perLevel', {
-                              radius: formatRadius(rule.searchRadiusMeters),
+                              radius: formatRadius(rule.searchRadiusMeters, locale),
                               results: rule.resultLimit,
                               views: rule.dailyViewLimit,
                             })}

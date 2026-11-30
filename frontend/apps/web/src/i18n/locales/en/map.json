@@ -381,8 +381,6 @@
     "rankOption": "Option {{n}}",
     "channelMunicipal": "Municipal",
     "channelCommunity": "Community",
-    "distanceMeters": "{{meters}} m",
-    "distanceKm": "{{km}} km",
     "spacesAvailable": "{{available}} / {{capacity}} free",
     "spacesAvailableOnly": "{{available}} free spaces",
     "freshnessLive": "Live availability",
