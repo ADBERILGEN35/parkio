@@ -4,12 +4,11 @@ import { Button, Icon, Input, SkeletonBlock, cn } from '@parkio/ui';
 import {
   SMART_RETURN_LEAD_MINUTES_MAX,
   SMART_RETURN_LEAD_MINUTES_MIN,
-  smartReturnSettingsSchema,
-  smartReturnTodaySchema,
+  toSmartReturnTimeInput,
   type SmartReturnSettingsFormValues,
   type SmartReturnTodayFormValues,
 } from '@parkio/validation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -24,6 +23,10 @@ import {
 } from '@/data/hooks/useSmartReturnMutations';
 import { showError, showSuccess } from '@/lib/toast';
 import { type GeocodeResult } from '@/lib/geocoding';
+import {
+  createSmartReturnSettingsSchema,
+  createSmartReturnTodaySchema,
+} from '@/lib/validation/smart-return-schemas';
 
 /** Benefits surfaced on the empty state so opting in reads as a feature, not a form. */
 const BENEFITS = [
@@ -307,13 +310,14 @@ function TimePicker({
   onCancel?: () => void;
 }) {
   const { t } = useTranslation('settings');
+  const schema = useMemo(() => createSmartReturnTodaySchema(t), [t]);
   const {
     register,
     handleSubmit,
     watch,
     formState: { errors },
   } = useForm<SmartReturnTodayFormValues>({
-    resolver: zodResolver(smartReturnTodaySchema),
+    resolver: zodResolver(schema),
     defaultValues: { returnTime: returnTimeValue(settings) },
   });
 
@@ -493,6 +497,7 @@ function SmartReturnSettingsForm({
   const { t } = useTranslation('settings');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const schema = useMemo(() => createSmartReturnSettingsSchema(t), [t]);
 
   const {
     register,
@@ -501,13 +506,14 @@ function SmartReturnSettingsForm({
     watch,
     formState: { errors },
   } = useForm<SmartReturnSettingsFormValues>({
-    resolver: zodResolver(smartReturnSettingsSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       enabled: true,
       homeLatitude: settings.homeLatitude,
       homeLongitude: settings.homeLongitude,
       homeLabel: settings.homeLabel ?? '',
-      defaultReturnTime: settings.defaultReturnTime ?? '18:30',
+      // user-service sends "HH:mm:ss"; the time input and the schema use "HH:mm" (#675).
+      defaultReturnTime: toSmartReturnTimeInput(settings.defaultReturnTime) ?? '18:30',
       reminderLeadMinutes: settings.reminderLeadMinutes,
     },
   });
@@ -730,7 +736,7 @@ function returnTimeValue(settings: SmartReturnSettings): string {
   if (settings.todayExpectedReturnAt) {
     return toTimeInputValue(new Date(settings.todayExpectedReturnAt));
   }
-  return settings.defaultReturnTime ?? '18:30';
+  return toSmartReturnTimeInput(settings.defaultReturnTime) ?? '18:30';
 }
 
 function formatClock(iso: string): string {

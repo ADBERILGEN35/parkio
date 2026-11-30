@@ -15,6 +15,7 @@ import { appConfig } from '@/config/env';
 import { myProfileQueryOptions, myStatsQueryOptions } from '@/data/query-options/me';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDate } from '@/lib/time';
+import { useToast } from '@/providers/ToastProvider';
 import { usersApi } from '@/services/api';
 import { signOut } from '@/services/auth';
 import { unregisterPushToken } from '@/services/pushNotifications';
@@ -29,8 +30,10 @@ export default function ProfileScreen() {
   const { locale, setLocale } = useLocale();
   const appearance = useAppearance();
   const router = useRouter();
+  const toast = useToast();
   const user = useAuthStore((s) => s.user);
   const [signOutAllConfirm, setSignOutAllConfirm] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [languageSheet, setLanguageSheet] = useState(false);
   const [appearanceSheet, setAppearanceSheet] = useState(false);
   const { colors } = theme;
@@ -45,8 +48,22 @@ export default function ProfileScreen() {
 
   const doSignOut = async (allDevices: boolean) => {
     await unregisterPushToken();
-    await signOut({ allDevices });
+    const { allDevicesRevoked } = await signOut({ allDevices });
+    if (allDevices && !allDevicesRevoked) {
+      toast.show(t('profile.signOutAllFailed'), 'error');
+    }
     router.replace('/(onboarding)/welcome');
+  };
+
+  // The dialog stays open, busy, while the server revokes every session (#665).
+  const signOutAllDevices = async () => {
+    setSigningOutAll(true);
+    try {
+      await doSignOut(true);
+    } finally {
+      setSigningOutAll(false);
+      setSignOutAllConfirm(false);
+    }
   };
 
   return (
@@ -197,10 +214,8 @@ export default function ProfileScreen() {
         confirmLabel={t('profile.signOutAll')}
         cancelLabel={t('common.cancel')}
         confirmVariant="destructive"
-        onConfirm={() => {
-          setSignOutAllConfirm(false);
-          void doSignOut(true);
-        }}
+        loading={signingOutAll}
+        onConfirm={() => void signOutAllDevices()}
         onCancel={() => setSignOutAllConfirm(false)}
       />
     </SafeAreaView>
