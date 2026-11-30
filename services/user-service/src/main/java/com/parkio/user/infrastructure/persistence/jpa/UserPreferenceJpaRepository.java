@@ -41,11 +41,17 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
                    OR (smart_return_today_status = 'RETURN_CHECK_IN_PROGRESS'
                        AND today_return_check_claim_expires_at <= :now))
               AND today_expected_return_at IS NOT NULL
+              AND smart_return_today_date >= :today
+              AND today_expected_return_at >= :dayStart
               AND today_return_check_completed_at IS NULL
               AND today_expected_return_at - (reminder_lead_minutes * interval '1 minute') <= :now
             ORDER BY today_expected_return_at
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<UserPreferenceEntity> claimDueSmartReturnChecks(@Param("now") Instant now, @Param("limit") int limit);
+    List<UserPreferenceEntity> claimDueSmartReturnChecks(
+            @Param("now") Instant now,
+            @Param("today") LocalDate today,
+            @Param("dayStart") Instant dayStart,
+            @Param("limit") int limit);
 }

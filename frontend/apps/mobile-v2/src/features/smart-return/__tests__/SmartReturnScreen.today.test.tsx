@@ -1,4 +1,4 @@
-import { fireEvent, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import type { SmartReturnSettings } from '@parkio/types';
 import { ValidationError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -175,5 +175,45 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
     );
     expect(today().queryByText(/expectedReturnAt/)).toBeNull();
     expect(today().getByText('Dönüş saatini kaydet')).toBeTruthy();
+  });
+});
+
+describe('Smart Return screen across the local day boundary (#717)', () => {
+  // The plan of the 29th, as fetched that evening. Device-local times throughout.
+  const plan29th = settings({
+    lastPromptDate: '2026-11-29',
+    todayStatus: 'LEFT_BY_CAR',
+    todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+    todayDate: '2026-11-29',
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("opened by a push the next morning, asks about today instead of showing yesterday's plan", async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 8, 0, 0) });
+    // Settings cached before midnight still hold the plan of the 29th.
+    const { today } = await renderToday(plan29th);
+
+    expect(today().getByText('Bugün araçla mı çıktınız?')).toBeTruthy();
+    expect(today().queryByText('Akıllı Dönüş 18:30')).toBeNull();
+  });
+
+  it('rolls an open screen over to the new day at local midnight', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
+    const { today } = await renderToday(plan29th);
+    expect(today().getByText('Akıllı Dönüş 18:30')).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(31_000);
+    });
+
+    await waitFor(() => expect(today().getByText('Bugün araçla mı çıktınız?')).toBeTruthy());
+    expect(today().queryByText('Akıllı Dönüş 18:30')).toBeNull();
   });
 });

@@ -43,6 +43,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -819,6 +820,152 @@ class UserApplicationServiceTest {
 
     // --- Fakes -----------------------------------------------------------
 
+    // --- #717: a "today" answer or plan belongs to one local day (Smart Return zone Europe/Istanbul, UTC+3) ---
+
+    /** 2026-11-29 23:59:59 in Istanbul. */
+    private static final Instant LAST_SECOND_OF_DAY_29 = Instant.parse("2026-11-29T20:59:59Z");
+    /** 2026-11-30 00:00:00 in Istanbul. */
+    private static final Instant START_OF_DAY_30 = Instant.parse("2026-11-29T21:00:00Z");
+
+    @Test
+    void theCheckClaimReadsPlansFromTheStartOfTheLocalDay() {
+        UserApplicationService users = serviceAt(new MutableClock(START_OF_DAY_30));
+
+        users.claimDueSmartReturnChecks(LAST_SECOND_OF_DAY_29, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(Instant.parse("2026-11-28T21:00:00Z"));
+
+        users.claimDueSmartReturnChecks(START_OF_DAY_30, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(START_OF_DAY_30);
+    }
+
+    private UserApplicationService serviceAt(MutableClock clock) {
+        return new UserApplicationService(profiles, preferences, vehicles, trustProfiles,
+                trustHistory, outbox, inbox, pendingStatusEvents, clock, new SmartReturnMetrics(meterRegistry));
+    }
+
+    private UUID smartReturnUser(UserApplicationService users) {
+        UUID authUserId = UUID.randomUUID();
+        users.createProfile(command(authUserId));
+        users.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15));
+        return authUserId;
+    }
+
+    @Test
+    void anAnswerFromAnEarlierLocalDayCountsAsNotAnsweredToday() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T15:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnNotByCar(authUserId);
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+        UserPreference nextMorning = users.getMySmartReturn(authUserId);
+
+        assertThat(nextMorning.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(nextMorning.todayExpectedReturnAt()).isNull();
+    }
+
+    @Test
+    void theTodayStateRollsOverAtLocalMidnight() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T20:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T20:50:00Z")));
+
+        clock.set(LAST_SECOND_OF_DAY_29);
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+
+        clock.set(START_OF_DAY_30);
+        UserPreference afterMidnight = users.getMySmartReturn(authUserId);
+        assertThat(afterMidnight.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(afterMidnight.todayExpectedReturnAt()).isNull();
+    }
+
+    @Test
+    void yesterdaysPlanIsNeverReturnChecked() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T13:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        // Planned for 18:30 local on the 29th; the scheduler did not run that evening.
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T15:30:00Z")));
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).isEmpty();
+    }
+
+    @Test
+    void theNextDayAsksAgainAndChecksTheNewPlan() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T13:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T15:30:00Z")));
+        clock.set(Instant.parse("2026-11-29T15:15:00Z"));
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).hasSize(1);
+        users.completeSmartReturnCheck(authUserId, false, Instant.parse("2026-11-29T15:16:00Z"));
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-30T15:30:00Z")));
+        clock.set(Instant.parse("2026-11-30T15:15:00Z"));
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10))
+                .singleElement()
+                .satisfies(c -> assertThat(c.expectedReturnAt()).isEqualTo(Instant.parse("2026-11-30T15:30:00Z")));
+    }
+
+    @Test
+    void aPlanForJustAfterMidnightBelongsToTheDayOfTheReturn() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T20:50:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        // 23:50 local on the 29th, returning at 00:30 on the 30th.
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T21:30:00Z")));
+
+        clock.set(Instant.parse("2026-11-29T20:55:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+
+        clock.set(Instant.parse("2026-11-29T21:15:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).hasSize(1);
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant instant;
+
+        MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        void set(Instant instant) {
+            this.instant = instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
     private static final class FakeUserProfileRepository implements UserProfileRepository {
         private final Map<UUID, UserProfile> byId = new HashMap<>();
 
@@ -846,6 +993,7 @@ class UserApplicationServiceTest {
 
     private static final class FakeUserPreferenceRepository implements UserPreferenceRepository {
         private final Map<UUID, UserPreference> byProfile = new HashMap<>();
+        private Instant lastClaimDayStart;
 
         @Override
         public UserPreference save(UserPreference preference) {
@@ -869,9 +1017,13 @@ class UserApplicationServiceTest {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart,
+                                                              int limit) {
+            lastClaimDayStart = dayStart;
             return byProfile.values().stream()
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
+                    .filter(p -> p.smartReturnTodayDate() != null && !p.smartReturnTodayDate().isBefore(today))
+                    .filter(p -> p.todayExpectedReturnAt() != null && !p.todayExpectedReturnAt().isBefore(dayStart))
                     .filter(p -> p.smartReturnTodayStatus() == SmartReturnTodayStatus.LEFT_BY_CAR
                             || (p.smartReturnTodayStatus() == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS
                             && p.todayReturnCheckClaimExpiresAt() != null

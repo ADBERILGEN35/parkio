@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VEHICLE_TYPES } from '@parkio/types';
+import { VEHICLE_TYPES, type SmartReturnSettings } from '@parkio/types';
 
 // Mirrors user-service UserPreference.MIN_RADIUS_METERS / MAX_RADIUS_METERS.
 export const PREFERRED_RADIUS_MIN_METERS = 100;
@@ -108,6 +108,36 @@ export const smartReturnTodaySchema = buildSmartReturnTodaySchema(SMART_RETURN_F
 export function toSmartReturnTimeInput(value: string | null | undefined): string | null {
   const match = value ? /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d{1,9})?)?$/.exec(value) : null;
   return match ? `${match[1]}:${match[2]}` : null;
+}
+
+/** The device-local calendar day of `date`, as "YYYY-MM-DD". */
+export function localDayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Smart Return settings as of the local day `today` ("YYYY-MM-DD", see {@link localDayKey}).
+ * An answer or plan from an earlier day counts as not answered, as in user-service, so a
+ * response cached before midnight never shows yesterday's plan (#717). A response without
+ * `todayDate`, from a user-service older than #717, is returned as it is.
+ */
+export function smartReturnSettingsOnDay(
+  settings: SmartReturnSettings,
+  today: string,
+): SmartReturnSettings {
+  if (!settings.todayDate || settings.todayDate >= today) {
+    return settings;
+  }
+  return {
+    ...settings,
+    todayStatus: 'UNKNOWN',
+    todayExpectedReturnAt: null,
+    todayReturnCheckCompletedAt: null,
+    todayNotificationSentAt: null,
+    todayDate: null,
+  };
 }
 
 export type ProfileUpdateFormValues = z.infer<typeof profileUpdateSchema>;

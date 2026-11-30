@@ -12,6 +12,8 @@ import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.domain.UserPreference;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,24 @@ class UserControllerSmartReturnFlagTest {
                 .andExpect(jsonPath("$.todayStatus").value("UNKNOWN"));
 
         verify(userService).getMySmartReturn(USER_ID);
+    }
+
+    @Test
+    void smartReturnResponseCarriesTheLocalDayOfTodaysPlan() throws Exception {
+        UserPreference preference = UserPreference.createDefault(UUID.randomUUID());
+        preference.updateSmartReturnSettings(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15);
+        // 18:30 on the 30th in Istanbul (#717).
+        preference.answerLeftByCar(Instant.parse("2026-11-30T15:30:00Z"), Instant.parse("2026-11-30T05:00:00Z"),
+                ZoneId.of("Europe/Istanbul"));
+        UserApplicationService userService = mock(UserApplicationService.class);
+        when(userService.getMySmartReturn(USER_ID)).thenReturn(preference);
+
+        mvc(userService, true)
+                .perform(get("/api/v1/users/me/smart-return").header(USER_ID_HEADER, USER_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.todayStatus").value("LEFT_BY_CAR"))
+                .andExpect(jsonPath("$.todayExpectedReturnAt").value("2026-11-30T15:30:00Z"))
+                .andExpect(jsonPath("$.todayDate").value("2026-11-30"));
     }
 
     private static MockMvc mvc(UserApplicationService userService, boolean enabled) {

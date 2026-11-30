@@ -145,6 +145,9 @@ parkio:
       lock-timeout: ${PARKIO_USER_ERASURE_FENCE_LOCK_TIMEOUT:PT2S}
   smart-return:
     enabled: ${PARKIO_SMART_RETURN_ENABLED:false}
+    # The local day of a "today" answer or plan (#717). Same variable and default as notification-service's
+    # scheduler zone, so both services agree on when a day starts.
+    zone: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:Europe/Istanbul}
   spa:
     saved-places:
       enabled: ${PARKIO_SPA_SAVED_PLACES_ENABLED:false}

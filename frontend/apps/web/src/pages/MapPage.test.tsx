@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { parkingKeys } from '@/data/keys';
+import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
@@ -313,6 +313,40 @@ describe('MapPage', () => {
     expect(nearbyUrl?.searchParams.get('lat')).toBe('38.4237');
     expect(nearbyUrl?.searchParams.get('lng')).toBe('27.1428');
     expect(geolocationCalled).toBe(false);
+  });
+
+  // #717: after midnight, the first refetch brings user-service's rolled-over today state. The map
+  // reads only the home area, so it must not jump back to it.
+  it('keeps a moved Smart Return map in place when a refetch changes only the today state', async () => {
+    let served: SmartReturnSettings = { ...smartReturnSettings, todayDate: '2026-06-28' };
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(served)),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+    );
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+
+    served = {
+      ...smartReturnSettings,
+      todayStatus: 'UNKNOWN',
+      todayExpectedReturnAt: null,
+      todayDate: null,
+    };
+    await act(async () => {
+      await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+      // React Query batches observer updates on a timer; let the page render the new payload.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(runtime.queryClient.getQueryData<SmartReturnSettings>(meKeys.smartReturn())?.todayStatus).toBe(
+      'UNKNOWN',
+    );
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
   });
 
   it('shows a friendly message and keeps manual search when geolocation is denied', async () => {

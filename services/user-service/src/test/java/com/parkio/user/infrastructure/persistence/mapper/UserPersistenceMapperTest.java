@@ -32,6 +32,7 @@ class UserPersistenceMapperTest {
                 null,
                 null,
                 null,
+                null,
                 0L);
 
         UserPreference preference = UserPersistenceMapper.toDomain(legacyPreference);
@@ -43,5 +44,6 @@ class UserPersistenceMapperTest {
         assertThat(response.enabled()).isFalse();
         assertThat(response.reminderLeadMinutes()).isEqualTo(UserPreference.DEFAULT_SMART_RETURN_LEAD_MINUTES);
         assertThat(response.todayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN.name());
+        assertThat(response.todayDate()).isNull();
     }
 }
