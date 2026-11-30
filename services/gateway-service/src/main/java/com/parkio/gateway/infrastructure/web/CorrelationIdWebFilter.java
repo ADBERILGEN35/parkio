@@ -3,12 +3,13 @@ package com.parkio.gateway.infrastructure.web;
 import com.parkio.gateway.shared.GatewayHeaders;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.springframework.cloud.gateway.filter.GatewayFilterChain;
-import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
+import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 /**
@@ -21,18 +22,27 @@ import reactor.core.publisher.Mono;
  * payloads or unbounded data. The id is propagated downstream, stored on the exchange
  * (so error responses can quote it as {@code traceId}), and echoed on the response.
  *
- * <p>Runs first ({@link Ordered#HIGHEST_PRECEDENCE}) so the id is available to
- * every later filter, including authentication error responses.
+ * <p>A WebFilter, not a Spring Cloud Gateway {@code GlobalFilter}: the gateway's own
+ * controllers (the waitlist) and the WebFilters that answer before routing
+ * ({@code WaitlistAdminSecurityWebFilter}) never reach the gateway filter chain, and their
+ * errors must quote the id as {@code traceId} too (#687). It runs at {@link #ORDER}, before
+ * every filter that can write an error, so the id is also set before any routed
+ * {@code GlobalFilter} runs. Only {@code ActuatorPublicSurfaceWebFilter}, which answers with a
+ * bare 404, runs before it.
  */
 @Component
-public class CorrelationIdGlobalFilter implements GlobalFilter, Ordered {
+@Order(CorrelationIdWebFilter.ORDER)
+public class CorrelationIdWebFilter implements WebFilter {
+
+    /** Right after {@code ActuatorPublicSurfaceWebFilter} ({@link Ordered#HIGHEST_PRECEDENCE}). */
+    public static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 1;
 
     private static final int MAX_LENGTH = 128;
 
     private static final Pattern ACCEPTED = Pattern.compile("[A-Za-z0-9._:-]{1," + MAX_LENGTH + "}");
 
     @Override
-    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
         String correlationId = accepted(request.getHeaders().getFirst(GatewayHeaders.CORRELATION_ID));
 
@@ -54,10 +64,5 @@ public class CorrelationIdGlobalFilter implements GlobalFilter, Ordered {
             }
         }
         return UUID.randomUUID().toString();
-    }
-
-    @Override
-    public int getOrder() {
-        return Ordered.HIGHEST_PRECEDENCE;
     }
 }
