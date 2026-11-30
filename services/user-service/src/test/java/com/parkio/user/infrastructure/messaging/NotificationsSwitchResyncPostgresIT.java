@@ -100,6 +100,35 @@ class NotificationsSwitchResyncPostgresIT {
         assertThat(auditedEvents()).isEqualTo(2);
     }
 
+    /** Every user is queued in batches, each its own transaction, all with the run's one event time. */
+    @Test
+    void queuesAllUsersInBatchesThatEachCommit() throws Exception {
+        Run run = script(Map.of("PARKIO_OPERATOR", OPERATOR),
+                "queue", "--all-users", "--batch-size", "1", "--pause-seconds", "0", "--reason", REASON, "--yes");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("queued 2 event(s), 1 with the switch off, in 2 batch(es)");
+        Map<UUID, JsonNode> queued = queuedEvents();
+        assertThat(queued.keySet()).containsExactlyInAnyOrder(SWITCHED_OFF, SWITCHED_ON);
+        assertThat(queued.values()).extracting(event -> event.get("occurredAt").asText())
+                .containsOnly(queued.get(SWITCHED_OFF).get("occurredAt").asText());
+        assertThat(transactions()).isEqualTo(2);
+        assertThat(auditedEvents()).isEqualTo(2);
+    }
+
+    @Test
+    void refusesABatchSizeOrAPauseOutOfRange() {
+        for (List<String> option : List.of(
+                List.of("--batch-size", "0"), List.of("--batch-size", "5001"),
+                List.of("--pause-seconds", "61"), List.of("--pause-seconds", "x"))) {
+            List<String> args = new ArrayList<>(List.of("preview", "--all-users"));
+            args.addAll(option);
+            Run run = script(Map.of(), args.toArray(String[]::new));
+            assertThat(run.exit()).as(option + ": " + run.output()).isEqualTo(2);
+            assertThat(run.output()).contains(option.get(0) + " must be an integer");
+        }
+    }
+
     @Test
     void queuesOneUser() throws Exception {
         Run run = script(Map.of("PARKIO_OPERATOR", OPERATOR),
@@ -210,6 +239,16 @@ class NotificationsSwitchResyncPostgresIT {
                 assertThat(rows.getInt("matching")).isEqualTo(rows.getInt("total"));
                 return rows.getInt("total");
             }
+        }
+    }
+
+    /** The transactions that wrote the queued rows. */
+    private static int transactions() throws SQLException {
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery("SELECT count(DISTINCT xmin::text) FROM outbox_events")) {
+            rows.next();
+            return rows.getInt(1);
         }
     }
 

@@ -163,11 +163,12 @@ So their pushes stop from the first deploy, as soon as this service consumes the
 event left in the dead-letter topic, after a rollback of user-service alone, or when more than
 7 days pass between the two deploys. `scripts/notifications-switch-resync.sh` then queues the
 current switch again through user-service's outbox, for every user or one user (#721;
-`docs/operations/disaster-recovery-runbook.md`). Each re-queued event carries the time it was
-queued, so it is the latest change and is applied.
+`docs/operations/disaster-recovery-runbook.md`). Each re-queued event carries the time the run
+started, so it is newer than the user's earlier events and is applied.
 
 **Legacy rows.** A `push_enabled = false` written earlier through this preference API (no
-client ever sent it) stays until the user's next switch change, which overwrites it.
+client ever sent it) stays until the user's next switch change, or a re-queue that includes the
+user, which overwrites it.
 
 ### Push preference default (product decision)
 

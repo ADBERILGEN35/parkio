@@ -10,6 +10,11 @@
 # in user-service's own outbox. The relay publishes them like any other event, and notification-service
 # applies each one as the latest change. Erased users are left out.
 #
+# Every user is queued in batches (--batch-size, default 500), each its own transaction, with a pause
+# between batches (--pause-seconds, default 5): the relay publishes about 100 events a second, so the
+# other events user-service queues meanwhile, erasure acknowledgements among them, go out between
+# batches instead of after the whole run. 10k users take about 100s to queue and at least as long to publish.
+#
 # Private operator tool: run from a shell with access to user-service's PostgreSQL container. It writes
 # only user-service's database (the outbox rows, and one outbox_recovery_audit row each) and reads no
 # other service's. See "Notifications switch" in docs/operations/disaster-recovery-runbook.md.
@@ -30,6 +35,8 @@ ACTION="${1:-}"
 
 ALL_USERS="0"
 AUTH_USER_ID=""
+BATCH_SIZE="500"
+PAUSE_SECONDS="5"
 REASON=""
 ASSUME_YES="0"
 TARGET="${PARKIO_TARGET:-local}"
@@ -37,16 +44,18 @@ ENV_FILE="${PARKIO_ENV_FILE:-}"
 SETTLE_SECONDS="${PARKIO_SWITCH_RESYNC_SETTLE_SECONDS:-5}"
 
 usage() {
-  sed -n '2,24p' "$0"
+  sed -n '2,29p' "$0"
   cat <<'EOF'
 
 Actions:
-  preview   Run the statement and roll it back: how many events it would queue (read-only)
+  preview   Run each batch and roll it back: how many events it would queue (read-only)
   queue     Queue the events
 
 Options:
-  --all-users                every user who is not erased
+  --all-users                every user who is not erased, in batches
   --auth-user-id <uuid>      one user (no event if the user is erased or unknown)
+  --batch-size <n>           users per transaction (default 500, 1 to 5000)
+  --pause-seconds <n>        pause between batches of queue (default 5, 0 to 60)
   --reason <text>            required for queue; kept in the audit row
   --yes                      required for queue
   --target <name>            local|hosted-beta|production (default PARKIO_TARGET, else local)
@@ -55,7 +64,7 @@ Options:
 Environment:
   PARKIO_OPERATOR                       required for queue; kept in the audit row
   PARKIO_USER_PG_CONTAINER              default parkio-postgres-user
-  PARKIO_SWITCH_RESYNC_SETTLE_SECONDS   wait between the event time and the read (default 5, 0 to 60)
+  PARKIO_SWITCH_RESYNC_SETTLE_SECONDS   wait between the event time and the first read (default 5, 0 to 60)
 EOF
 }
 
@@ -64,6 +73,10 @@ while [ "$#" -gt 0 ]; do
     --all-users) ALL_USERS="1"; shift ;;
     --auth-user-id) AUTH_USER_ID="${2:-}"; shift 2 ;;
     --auth-user-id=*) AUTH_USER_ID="${1#*=}"; shift ;;
+    --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
+    --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
+    --pause-seconds) PAUSE_SECONDS="${2:-}"; shift 2 ;;
+    --pause-seconds=*) PAUSE_SECONDS="${1#*=}"; shift ;;
     --reason) REASON="${2:-}"; shift 2 ;;
     --reason=*) REASON="${1#*=}"; shift ;;
     --yes) ASSUME_YES="1"; shift ;;
@@ -105,6 +118,14 @@ if [ -n "${AUTH_USER_ID}" ] \
   echo "ERROR: --auth-user-id must be a UUID." >&2
   exit 2
 fi
+if ! [[ "${BATCH_SIZE}" =~ ^[0-9]+$ ]] || [ "${BATCH_SIZE}" -lt 1 ] || [ "${BATCH_SIZE}" -gt 5000 ]; then
+  echo "ERROR: --batch-size must be an integer from 1 to 5000." >&2
+  exit 2
+fi
+if ! [[ "${PAUSE_SECONDS}" =~ ^[0-9]+$ ]] || [ "${PAUSE_SECONDS}" -gt 60 ]; then
+  echo "ERROR: --pause-seconds must be an integer from 0 to 60." >&2
+  exit 2
+fi
 if ! [[ "${SETTLE_SECONDS}" =~ ^[0-9]+$ ]] || [ "${SETTLE_SECONDS}" -gt 60 ]; then
   echo "ERROR: PARKIO_SWITCH_RESYNC_SETTLE_SECONDS must be an integer from 0 to 60." >&2
   exit 2
@@ -144,6 +165,10 @@ if ! docker inspect "${CONTAINER}" >/dev/null 2>&1; then
   exit 1
 fi
 
+psql_db() {
+  docker exec -i "${CONTAINER}" psql -v ON_ERROR_STOP=1 -X -q -U "${DB_USER}" -d "${DB_NAME}" "$@"
+}
+
 DRY_RUN="false"
 if [ "${ACTION}" = "preview" ]; then
   DRY_RUN="true"
@@ -151,17 +176,36 @@ if [ "${ACTION}" = "preview" ]; then
 fi
 
 # The event time is taken first, and the switch is read only after switch changes already in flight
-# have had time to commit. A change user-service timestamps before the event time is then part of the
-# value queued here; a later one has its own, newer event, which wins in notification-service. The
-# payload is the event's JSON contract (docs/architecture/event-contracts.md), built as V22 builds it.
-docker exec -i "${CONTAINER}" psql -v ON_ERROR_STOP=1 -X -U "${DB_USER}" -d "${DB_NAME}" \
-  -v auth_user_id="${AUTH_USER_ID}" \
-  -v operator="${PARKIO_OPERATOR:-preview}" \
-  -v reason="${REASON:-preview}" \
-  -v settle_seconds="${SETTLE_SECONDS}" \
-  -v dry_run="${DRY_RUN}" <<'SQL'
-SELECT clock_timestamp() AS resync_at \gset
+# have had time to commit. A change user-service timestamps before the event time is part of the value
+# queued here if it commits within that wait; a later one has its own, newer event, which wins in
+# notification-service. Every batch of the run uses this one event time.
+RESYNC_AT="$(psql_db -v settle_seconds="${SETTLE_SECONDS}" <<'SQL' | sed -n 's/^RESYNC_AT //p'
+SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS resync_at \gset
 SELECT pg_sleep(:'settle_seconds') \gset settle_
+\echo RESYNC_AT :resync_at
+SQL
+)"
+if [ -z "${RESYNC_AT}" ]; then
+  echo "ERROR: could not take the event time." >&2
+  exit 1
+fi
+
+# One batch: the next users by authUserId after the last one queued, each with the event in the outbox
+# and its audit row, in one transaction (rolled back by preview). The payload is the event's JSON
+# contract (docs/architecture/event-contracts.md), built as V22 builds it.
+AFTER=""
+TOTAL=0
+TOTAL_OFF=0
+BATCHES=0
+while :; do
+  BATCH="$(psql_db \
+    -v auth_user_id="${AUTH_USER_ID}" \
+    -v after="${AFTER}" \
+    -v batch_size="${BATCH_SIZE}" \
+    -v resync_at="${RESYNC_AT}" \
+    -v operator="${PARKIO_OPERATOR:-preview}" \
+    -v reason="${REASON:-preview}" \
+    -v dry_run="${DRY_RUN}" <<'SQL' | sed -n 's/^RESYNC_BATCH //p'
 BEGIN;
 WITH current_switch AS (
     SELECT gen_random_uuid() AS event_id,
@@ -170,9 +214,12 @@ WITH current_switch AS (
     FROM user_preferences preference
              JOIN user_profiles profile ON profile.id = preference.user_profile_id
     WHERE (NULLIF(:'auth_user_id', '') IS NULL OR profile.auth_user_id = NULLIF(:'auth_user_id', '')::uuid)
+      AND (NULLIF(:'after', '') IS NULL OR profile.auth_user_id > NULLIF(:'after', '')::uuid)
       AND NOT EXISTS (SELECT 1
                       FROM erased_user_tombstones tombstone
                       WHERE tombstone.auth_user_id = profile.auth_user_id)
+    ORDER BY profile.auth_user_id
+    LIMIT :'batch_size'::int
 ), queued AS (
     INSERT INTO outbox_events (id, event_id, aggregate_type, aggregate_id, event_type, payload, occurred_at)
     SELECT gen_random_uuid(),
@@ -184,7 +231,7 @@ WITH current_switch AS (
                    'eventId', current_switch.event_id,
                    'authUserId', current_switch.auth_user_id,
                    'notificationsEnabled', current_switch.notifications_enabled,
-                   'occurredAt', to_char(:'resync_at'::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                   'occurredAt', :'resync_at'::text
            )::text,
            :'resync_at'::timestamptz
     FROM current_switch
@@ -197,15 +244,45 @@ WITH current_switch AS (
 )
 SELECT (SELECT count(*) FROM queued) AS queued,
        (SELECT count(*) FROM current_switch WHERE NOT current_switch.notifications_enabled) AS switched_off,
-       NOT EXISTS (SELECT 1 FROM queued) AS none_queued \gset
+       coalesce((SELECT current_switch.auth_user_id::text
+                 FROM current_switch
+                 ORDER BY current_switch.auth_user_id DESC
+                 LIMIT 1), '') AS last_user \gset
 \if :dry_run
 ROLLBACK;
-\echo 'preview:' :queued 'event(s) would be queued,' :switched_off 'with the switch off. Nothing was queued.'
 \else
 COMMIT;
-\echo 'queued' :queued 'event(s),' :switched_off 'with the switch off, at' :resync_at
 \endif
-\if :none_queued
-\echo 'note: no event: no such user, the user is erased, or there are no users.'
-\endif
+\echo RESYNC_BATCH :queued :switched_off :last_user
 SQL
+)"
+  read -r QUEUED OFF LAST <<< "${BATCH}"
+  if ! [[ "${QUEUED:-}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: batch $((BATCHES + 1)) gave no result; ${TOTAL} event(s) were queued before it." >&2
+    exit 1
+  fi
+  if [ "${QUEUED}" -gt 0 ]; then
+    BATCHES=$((BATCHES + 1))
+    TOTAL=$((TOTAL + QUEUED))
+    TOTAL_OFF=$((TOTAL_OFF + OFF))
+    if [ "${ACTION}" = "queue" ]; then
+      echo "batch ${BATCHES}: queued ${QUEUED} event(s)"
+    fi
+  fi
+  if [ "${QUEUED}" -lt "${BATCH_SIZE}" ]; then
+    break
+  fi
+  AFTER="${LAST}"
+  if [ "${ACTION}" = "queue" ]; then
+    sleep "${PAUSE_SECONDS}"
+  fi
+done
+
+if [ "${ACTION}" = "preview" ]; then
+  echo "preview: ${TOTAL} event(s) would be queued, ${TOTAL_OFF} with the switch off. Nothing was queued."
+else
+  echo "queued ${TOTAL} event(s), ${TOTAL_OFF} with the switch off, in ${BATCHES} batch(es), at ${RESYNC_AT}"
+fi
+if [ "${TOTAL}" -eq 0 ]; then
+  echo "note: no event: no such user, the user is erased, or there are no users."
+fi

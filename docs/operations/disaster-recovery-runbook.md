@@ -249,9 +249,9 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
 - **Re-queue.** `scripts/notifications-switch-resync.sh` queues one event with the current switch,
   for every user or for one user (`--auth-user-id <uuid>`), in user-service's own outbox, with one
   `outbox_recovery_audit` row (`SWITCH_RESYNC`) each. It reads and writes only user-service's
-  database. The relay publishes the events as usual; each carries the time it was queued, so
+  database. The relay publishes the events as usual; each carries the time the run started, so
   notification-service applies it as the latest change, and its inbox drops duplicates. Erased
-  users are left out. `preview` runs the same statement and rolls it back:
+  users are left out. `preview` runs each batch and rolls it back:
 
   ```bash
   PARKIO_ENV_FILE=docker/.env scripts/notifications-switch-resync.sh preview --all-users
@@ -259,13 +259,26 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
     --all-users --reason "<incident or ticket>" --yes
   ```
 
+- **Batches and drain time.** `--all-users` commits one transaction per 500 users
+  (`--batch-size`, at most 5000) and pauses 5s between batches (`--pause-seconds`). The relay
+  publishes at most about 100 events a second, oldest first, so a batch of 500 takes about 5s to
+  go out. The other events user-service queues meanwhile, erasure acknowledgements among them,
+  then wait about one batch instead of the whole run. 10k users take about 100s to queue, in 20
+  batches, and at least as long to publish. A shorter pause or a larger batch makes those events
+  wait longer. If a run stops part way, the batches it printed are committed; running it again queues
+  every user again, which is harmless.
 - **What it sets.** notification-service ends up with user-service's switch as it is when the
-  command runs, also where user-service is the older side, after a restore or a rollback of
-  user-service alone. On production, pass `--target production`; the command refuses it without
+  command runs, also where user-service is the older side. After a restore of user-service alone,
+  users who turned pushes off after the backup start getting pushes again, until they switch off
+  again or the command runs again from a newer user-service state. Weigh that before running it
+  after such a restore. On production, pass `--target production`; the command refuses it without
   `PARKIO_CONFIRM_PRODUCTION=I_UNDERSTAND`.
 - **Changes while it runs.** The command takes the event time first, waits 5s for switch changes
-  already in flight to commit, and only then reads the switch. A change timestamped before the
-  event time is part of the value it queues; a later change has its own, newer event.
+  already in flight to commit, and only then reads the switch. A change user-service timestamped
+  before the event time is part of the value queued only if it committed within that wait. If a
+  switch change took longer to commit, for example while user-service or its database was slow,
+  run the command again for that user (`--auth-user-id`). A change timestamped after the event time
+  has its own, newer event, which wins.
 
 ### Full stack restore (same or new VPS) — BLOCKED for data
 
