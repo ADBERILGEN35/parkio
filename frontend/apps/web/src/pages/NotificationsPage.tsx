@@ -48,7 +48,12 @@ export function NotificationsPage() {
   const { t } = useTranslation('parking');
   const query = useQuery({
     queryKey: notificationsKeys.all,
-    queryFn: notificationsApi.getMyNotifications,
+    queryFn: async ({ signal, client }) => {
+      const notifications = await notificationsApi.getMyNotifications({ signal });
+      // A fresh list can hold notifications the nav badge has not counted yet.
+      void client.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
+      return notifications;
+    },
   });
 
   return (
@@ -200,6 +205,8 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
       queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
+      // The badge's count comes from the server, which now counts one fewer.
+      void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
       showSuccess(t('notifications.markReadSuccess'));
     },
     onError: () => showError(t('notifications.markReadError')),

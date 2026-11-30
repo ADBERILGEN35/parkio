@@ -11,6 +11,7 @@ import com.parkio.notification.presentation.dto.NotificationResponse;
 import com.parkio.notification.presentation.dto.PreferencesRequest;
 import com.parkio.notification.presentation.dto.PreferencesResponse;
 import com.parkio.notification.presentation.dto.RegisterDeviceTokenRequest;
+import com.parkio.notification.presentation.dto.UnreadCountResponse;
 import com.parkio.notification.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -61,6 +62,15 @@ public class NotificationController {
         return notificationService.getMyNotifications(requireUserId(userId), RECENT_LIMIT).stream()
                 .map(NotificationResponse::from)
                 .toList();
+    }
+
+    /** The unread count for the apps' badges: all of the caller's unread, where the list above stops at 50. */
+    @Operation(summary = "Count current user's unread notifications")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/me/unread-count")
+    public UnreadCountResponse getMyUnreadCount(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        return new UnreadCountResponse(notificationService.countMyUnread(requireUserId(userId)));
     }
 
     @Operation(summary = "Mark notification as read")

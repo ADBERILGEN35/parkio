@@ -35,12 +35,20 @@ device tokens (another user's id is treated as `404`).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /api/v1/notifications/me` | The caller's recent notifications |
+| `GET /api/v1/notifications/me` | The caller's recent notifications: the 50 most recent |
+| `GET /api/v1/notifications/me/unread-count` | `{"count": n}`: how many of the caller's notifications are unread, all of them |
 | `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
 | `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset); `pushEnabled` is the notifications switch as user-service last reported it |
 | `PATCH /api/v1/notifications/me/preferences` | Update the email/in-app channel preferences; `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`) |
+
+The **unread count** is what the apps' badges show. A notification is unread while its status is
+anything but `READ` (`PENDING`, `SENT` or `FAILED`), the rule of `isUnreadNotification` in
+`@parkio/types`, and the count covers all of the caller's notifications, so it is right past the 50
+that `GET /me` returns. Marking a notification read lowers it by one. It reads
+`idx_notifications_user_status (user_id, status)` (V19) alone, an index-only scan of the caller's
+entries, since notifications are kept with no retention.
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
 re-registering a deactivated token reactivates it. A push token is **active for at most

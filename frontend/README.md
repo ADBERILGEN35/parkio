@@ -789,8 +789,9 @@ without changing backend contracts.
 Mutation UX follows three rules:
 
 - If the mutation response is the full DTO used by an existing query, write it with
-  `queryClient.setQueryData` (notifications mark-read, profile/preferences/vehicle updates,
-  and spot detail/nearby rows after verify or claim).
+  `queryClient.setQueryData` (notifications mark-read — the list; the unread count, an
+  aggregate, is fetched again — profile/preferences/vehicle updates, and spot detail/nearby
+  rows after verify or claim).
 - If related cached data may contain owner-only or aggregate fields not returned by the
   mutation, update only the safe overlapping shape and keep invalidation for source-of-truth
   refresh (for example `/my-spots` after spot verify/claim).
@@ -1173,6 +1174,7 @@ the presentation is the "Beta" treatment.
 | Action | Endpoint | Notes |
 |--------|----------|-------|
 | List | `GET /notifications/me` | returns the most recent **50** notifications — the backend has **no pagination params** |
+| Unread count | `GET /notifications/me/unread-count` | `{count}`: every unread notification (status other than `READ`), not capped at 50 |
 | Mark read | `PATCH /notifications/{notificationId}/read` | idempotent; returns the updated notification |
 
 Design:
@@ -1188,12 +1190,13 @@ Design:
 
 Behavior preserved:
 
-- Mark-as-read invalidates only the `['notifications']` query; the list and the nav badge
-  refresh from the same cache entry.
-- **Unread badge in the nav**: there is no unread-count endpoint, so the badge derives the
-  count from the cached `['notifications']` list (`select`), sharing one fetch with the
-  page. **No polling/websocket** — the count refreshes on navigation/reload and after
-  mark-as-read. **No pagination, no push** (push delivery is a backend placeholder).
+- Mark-as-read updates the `['notifications']` list from the PATCH response, without
+  fetching the list again, and fetches the nav badge's count again.
+- **Unread badge in the nav**: it reads `GET /notifications/me/unread-count`
+  (`['notifications', 'unread-count']`), which counts every unread notification, so it is
+  right past the 50 the list holds. **No polling/websocket** — the count refreshes on
+  reload, on window focus once stale, after mark-as-read, and with each list the page
+  loads. **No pagination, no push** (push delivery is a backend placeholder).
 
 ## Gamification — Your Impact
 

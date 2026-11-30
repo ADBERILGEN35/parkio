@@ -81,6 +81,7 @@ import type {
   SpotResponse,
   StartParkingSessionRequest,
   SubmitWaitlistRequest,
+  UnreadNotificationCountResponse,
   UpdateFavouriteDestinationRequest,
   UpdatePreferenceRequest,
   UpdateProfileRequest,
@@ -207,6 +208,7 @@ import {
   deviceTokenResponseSchema,
   notificationResponseSchema,
   registerDeviceTokenRequestSchema,
+  unreadNotificationCountResponseSchema,
 } from './notification';
 import {
   communityClaimResponseSchema,
@@ -291,6 +293,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof publicProfileResponseSchema, PublicProfile>>,
   Assert<SchemaMatches<typeof registerDeviceTokenRequestSchema, RegisterDeviceTokenRequest>>,
   Assert<SchemaMatches<typeof notificationResponseSchema, AppNotification>>,
+  Assert<SchemaMatches<typeof unreadNotificationCountResponseSchema, UnreadNotificationCountResponse>>,
   Assert<SchemaMatches<typeof deviceTokenResponseSchema, DeviceToken>>,
   Assert<SchemaMatches<typeof claimedRegionResponseSchema, ClaimedRegion>>,
   Assert<SchemaMatches<typeof uploadMediaResponseSchema, UploadMediaResponse>>,

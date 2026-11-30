@@ -92,6 +92,16 @@ export default function NotificationsScreen() {
     },
   });
 
+  /**
+   * Marks the notifications read, one PATCH each, then fetches the unread count again, which the
+   * server keeps. Once, after the last of them: "mark all" adds one request, not one per row.
+   */
+  const markReadAndRecount = (ids: string[]) => {
+    void Promise.allSettled(ids.map((id) => markRead.mutateAsync(id))).then(() =>
+      queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() }),
+    );
+  };
+
   const state = queryScreenState(query);
   const notifications = useMemo(() => query.data ?? [], [query.data]);
   const unread = useMemo(() => notifications.filter(isUnreadNotification), [notifications]);
@@ -108,14 +118,12 @@ export default function NotificationsScreen() {
   }, [notifications, unread, filter]);
 
   const markAllRead = () => {
-    for (const item of unread) {
-      markRead.mutate(item.id);
-    }
+    markReadAndRecount(unread.map((item) => item.id));
   };
 
   const open = (notification: AppNotification) => {
     if (isUnreadNotification(notification)) {
-      markRead.mutate(notification.id);
+      markReadAndRecount([notification.id]);
     }
     router.push(routeFor(notification));
   };

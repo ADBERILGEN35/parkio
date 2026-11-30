@@ -8,10 +8,12 @@ import com.parkio.gateway.shared.GatewayHeaders;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
@@ -268,6 +270,24 @@ class AuthorizationGlobalFilterTest {
         filter.filter(exchange, chain).block();
 
         assertThat(chain.wasInvoked()).isTrue();
+    }
+
+    /**
+     * The caller's own notifications and their unread count match no rule, so any authenticated user reaches both,
+     * with no role gate; notification-service scopes them to the X-User-Id the gateway injects.
+     */
+    @Test
+    void ownNotificationsAndTheirUnreadCountAreOpenToAuthenticatedUser() {
+        RouteAuthorizationRules rules = new RouteAuthorizationRules();
+        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
+            CapturingChain chain = new CapturingChain();
+            ServerWebExchange exchange = exchange(HttpMethod.GET, path, "USER");
+
+            filter.filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).as(path).isTrue();
+            assertThat(rules.requiredRoles(HttpMethod.GET, PathContainer.parsePath(path))).as(path).isEmpty();
+        }
     }
 
     private static ServerWebExchange exchange(HttpMethod method, String path, String roles) {

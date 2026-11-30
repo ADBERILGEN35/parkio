@@ -145,6 +145,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint |
 |---|---|
 | Inbox | `GET /notifications/me` → `AppNotification[]` (server caps at 50, no pagination) |
+| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, not capped at 50. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
 | Device tokens | `POST /notifications/device-token` `{token, platform: 'IOS'\|'ANDROID'\|'WEB'}` · `DELETE /notifications/device-token/{tokenId}` |
 
@@ -248,6 +249,10 @@ interface AppNotification {
   title: string; body: string; metadata?: Record<string,string>;
   status: 'PENDING'|'SENT'|'FAILED'|'READ';
   createdAt: string; readAt: string | null;
+}
+
+interface UnreadNotificationCountResponse {
+  count: number; // every status but READ, all of them (the inbox lists only the 50 most recent)
 }
 
 interface GamificationAccessPolicy {
@@ -415,6 +420,7 @@ export class ParkioClient {
 
   // ---------- notifications ----------
   myNotifications = () => this.send<any[]>('GET', '/notifications/me');
+  myUnreadNotificationCount = () => this.send<{ count: number }>('GET', '/notifications/me/unread-count');
   markNotificationRead = (id: string) => this.send<any>('PATCH', `/notifications/${id}/read`);
 
   // ---------- gamification ----------

@@ -1,5 +1,12 @@
 import type { AxiosInstance } from 'axios';
-import type { AppNotification, DevicePlatform, DeviceToken } from '@parkio/types';
+import type {
+  AppNotification,
+  DevicePlatform,
+  DeviceToken,
+  UnreadNotificationCountResponse,
+} from '@parkio/types';
+import { unreadNotificationCountResponseSchema } from '@parkio/validation';
+import { ContractValidationError } from './errors';
 import type { RequestOptions } from './request-options';
 
 export function createNotificationsApi(client: AxiosInstance) {
@@ -9,6 +16,25 @@ export function createNotificationsApi(client: AxiosInstance) {
       return client
         .get<AppNotification[]>('/notifications/me', { signal: options?.signal })
         .then((r) => r.data);
+    },
+
+    /**
+     * How many of the caller's notifications are unread, counted by the backend with no cap, unlike
+     * the 50 that `getMyNotifications` returns. A body that is not a whole count rejects with
+     * `ContractValidationError`, so a badge never shows a number it did not get.
+     */
+    getMyUnreadCount(options?: RequestOptions): Promise<UnreadNotificationCountResponse> {
+      return client
+        .get<UnreadNotificationCountResponse>('/notifications/me/unread-count', {
+          signal: options?.signal,
+        })
+        .then((r) => {
+          const parsed = unreadNotificationCountResponseSchema.safeParse(r.data);
+          if (!parsed.success) {
+            throw new ContractValidationError();
+          }
+          return parsed.data;
+        });
     },
 
     /** Idempotent on the backend — re-marking a read notification is a no-op. */

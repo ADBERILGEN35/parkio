@@ -681,6 +681,13 @@ class NotificationApplicationServiceTest {
                     .limit(limit)
                     .toList();
         }
+
+        @Override
+        public long countUnreadByUserId(UUID userId) {
+            return byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .count();
+        }
     }
 
     private static final class FakeDeviceTokenRepository implements DeviceTokenRepository, DeviceTokenHandover {

@@ -45,6 +45,15 @@ export function isUnreadNotification(notification: AppNotification): boolean {
   return notification.status !== 'READ';
 }
 
+/**
+ * `GET /notifications/me/unread-count` — mirrors `UnreadCountResponse`. `count` is how many of the caller's
+ * notifications are unread by the rule of {@link isUnreadNotification}, all of them: `GET /notifications/me`
+ * returns only the 50 most recent.
+ */
+export interface UnreadNotificationCountResponse {
+  count: number;
+}
+
 /** Push platforms accepted by `POST /notifications/device-token` — mirrors `DevicePlatform`. */
 export const DEVICE_PLATFORMS = ['IOS', 'ANDROID', 'WEB'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];

@@ -36,4 +36,9 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
                 .map(NotificationPersistenceMapper::toDomain)
                 .toList();
     }
+
+    @Override
+    public long countUnreadByUserId(UUID userId) {
+        return jpa.countUnreadByUserId(userId);
+    }
 }

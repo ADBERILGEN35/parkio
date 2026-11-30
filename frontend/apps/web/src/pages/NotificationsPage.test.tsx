@@ -1,9 +1,10 @@
 import type { AppNotification } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { AppShell } from '@/components/shell/AppShell';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { NotificationsPage } from './NotificationsPage';
@@ -162,5 +163,100 @@ describe('NotificationsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Open map' }));
 
     expect(screen.getByText('map:/map?smartReturn=1')).toBeInTheDocument();
+  });
+});
+
+/** `count` unread notifications, newest first, as `GET /notifications/me` returns them. */
+function unreadNotifications(count: number): AppNotification[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `n-${index}`,
+    type: 'SYSTEM',
+    channel: 'IN_APP',
+    title: `Update ${index}`,
+    body: 'Body',
+    metadata: {},
+    status: 'SENT',
+    createdAt: new Date(Date.UTC(2026, 10, 30, 9, 0) - index * 60_000).toISOString(),
+    readAt: null,
+  }));
+}
+
+/**
+ * The server keeps the unread count: `unread` notifications, while the list returns its 50 most
+ * recent. A mark-as-read lowers both.
+ */
+function useCountedNotificationHandlers(listed: AppNotification[], unread: number) {
+  const state = { unread, listRequests: 0 };
+  server.use(
+    http.get(`${API_BASE}/notifications/me`, () => {
+      state.listRequests += 1;
+      return HttpResponse.json(listed.slice(0, 50));
+    }),
+    http.get(`${API_BASE}/notifications/me/unread-count`, () =>
+      HttpResponse.json({ count: state.unread }),
+    ),
+    http.patch(`${API_BASE}/notifications/:id/read`, ({ params }) => {
+      const target = listed.find((n) => n.id === params.id);
+      if (!target) return HttpResponse.json(null, { status: 404 });
+      if (target.status !== 'READ') state.unread -= 1;
+      target.status = 'READ';
+      target.readAt = '2026-11-30T10:30:00Z';
+      return HttpResponse.json(target);
+    }),
+  );
+  return state;
+}
+
+function renderInShell(initialEntries: string[]) {
+  return renderWithProviders(
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+      </Route>
+    </Routes>,
+    { authRoles: ['USER'], initialEntries },
+  );
+}
+
+function desktopHeader(): HTMLElement {
+  const header = screen.getByRole('link', { name: 'Parkio home' }).closest('header');
+  expect(header).not.toBeNull();
+  return header as HTMLElement;
+}
+
+describe('NotificationsPage and the nav badge', () => {
+  it('counts past the 50 the list holds, and counts again after a mark-as-read', async () => {
+    const backend = useCountedNotificationHandlers(unreadNotifications(50), 51);
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+
+    // 51 unread: the badge used to count the list, so it stopped at 50.
+    expect(await within(desktopHeader()).findByText('51')).toBeInTheDocument();
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+
+    const [firstMarkRead] = screen.getAllByRole('button', { name: 'Mark as read' });
+    await user.click(firstMarkRead!);
+
+    expect(await within(desktopHeader()).findByText('50')).toBeInTheDocument();
+    expect(within(desktopHeader()).queryByText('51')).not.toBeInTheDocument();
+    // The page updated its own list from the PATCH response, without fetching it again.
+    expect(backend.listRequests).toBe(1);
+  });
+
+  it('brings the badge up to date with the list it loads', async () => {
+    const listed = unreadNotifications(3);
+    const backend = useCountedNotificationHandlers(listed, 3);
+    renderInShell(['/map']);
+    const user = userEvent.setup();
+    expect(await within(desktopHeader()).findByText('3')).toBeInTheDocument();
+
+    // A notification arrives while the badge's count is still fresh.
+    listed.unshift({ ...unreadNotifications(1)[0]!, id: 'n-new', title: 'Update new' });
+    backend.unread = 4;
+    await user.click(within(desktopHeader()).getByRole('link', { name: /Notifications/ }));
+
+    expect(await screen.findByText('Update new')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('4')).toBeInTheDocument();
   });
 });

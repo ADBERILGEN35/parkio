@@ -68,6 +68,7 @@ const populated: Record<string, unknown> = {
   'GET /users/me/stats': { trustScore: 72, trustBand: 'MEDIUM_TRUST', totalPoints: 340, currentLevel: 3 },
   'GET /users/me/preferences': { preferredRadiusMeters: 800, notificationsEnabled: true, preferredLocale: 'tr' },
   'GET /notifications/me': [notification(1, 'POINT_EARNED', false), notification(2, 'LEVEL_UP', true), notification(3, 'SYSTEM', true)],
+  'GET /notifications/me/unread-count': { count: 1 },
   'GET /parking/spots/nearby': [spot(1, 'ACTIVE'), spot(2, 'ACTIVE')],
   'GET /parking/my-spots': [spot(1, 'ACTIVE'), spot(3, 'FILLED'), spot(4, 'EXPIRED')],
   'GET /parking/sessions/lifecycle-config': {

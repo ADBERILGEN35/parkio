@@ -8,11 +8,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
+import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -190,6 +192,22 @@ class GatewayRoutesTest {
                 MockServerHttpRequest.post("/api/v1/parking/municipal/sync").build(),
                 MockServerHttpRequest.post("/api/v1/admin/invites").build())) {
             assertThat(publicEndpoints.isPublic(request)).isFalse();
+        }
+    }
+
+    /** The unread count reaches notification-service through the same route, and so rate limit, as the list. */
+    @Test
+    void ownNotificationsAndTheirUnreadCountAreRoutedToNotificationServiceAndProtected() {
+        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
+            MockServerHttpRequest request = MockServerHttpRequest.get(path).build();
+
+            Route route = routeLocator.getRoutes()
+                    .filterWhen(candidate -> candidate.getPredicate().apply(MockServerWebExchange.from(request)))
+                    .blockFirst();
+
+            assertThat(route).as(path).isNotNull();
+            assertThat(route.getId()).as(path).isEqualTo("notification-service");
+            assertThat(publicEndpoints.isPublic(request)).as(path).isFalse();
         }
     }
 

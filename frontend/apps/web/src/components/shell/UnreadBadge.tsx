@@ -1,18 +1,18 @@
-import { isUnreadNotification } from '@parkio/types';
 import { useQuery } from '@tanstack/react-query';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { notificationsKeys } from '@/data/keys';
 
 /**
- * Unread count derived from the cached notifications list — the backend has
- * no dedicated unread-count endpoint, so a separate key would double-fetch.
+ * The caller's unread notification count, which notification-service counts in full
+ * (`GET /notifications/me/unread-count`); the notifications list holds only the 50 most recent.
+ * `NotificationsPage` fetches it again after a mark-as-read and with each list it loads.
  */
 export function UnreadBadge({ className }: { className?: string }) {
   const { notificationsApi } = useParkioSdk();
   const unreadCount = useQuery({
-    queryKey: notificationsKeys.all,
-    queryFn: notificationsApi.getMyNotifications,
-    select: (notifications) => notifications.filter(isUnreadNotification).length,
+    queryKey: notificationsKeys.unreadCount(),
+    queryFn: notificationsApi.getMyUnreadCount,
+    select: (response) => response.count,
   });
 
   if (!unreadCount.isSuccess || unreadCount.data === 0) return null;

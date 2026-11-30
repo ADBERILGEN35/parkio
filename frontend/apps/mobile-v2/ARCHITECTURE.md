@@ -51,14 +51,16 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   - **Signed out.** A tap made while signed out or suspended is dropped, so it never opens
     for whoever signs in next. One made while the session is still being restored waits for
     the outcome.
-- **Unread count:** `useUnreadNotificationCount` (`src/features/notifications/`) derives
-  it from the notifications screen's query. It shows on the Profile tab and on the
-  Profile "Bildirimler" row, and on the app icon through `setBadgeCountAsync` where the
-  platform allows it. It is fetched again on every return to the foreground and when a
-  push arrives while the app is open. The badge is cleared on sign-out. Pushes carry no
-  badge number, so the icon count changes only while the app runs. Like web's badge, it
-  counts the unread among the 50 most recent notifications, all that
-  `GET /notifications/me` returns; a server-side unread count would lift that cap.
+- **Unread count:** `useUnreadNotificationCount` (`src/features/notifications/`) reads
+  `GET /notifications/me/unread-count`, which counts all of the user's unread
+  notifications, as web's badge does; the notifications list holds only the 50 most
+  recent. It shows on the Profile tab and on the Profile "Bildirimler" row ("99+" on the
+  pill above 99, the exact count for a screen reader), and on the app icon through
+  `setBadgeCountAsync` where the platform allows it. It is fetched again on every return
+  to the foreground, when a push arrives while the app is open, after a mark-as-read
+  (once after "Tümünü okundu işaretle", not once per notification), and with each list
+  the notifications screen loads. The badge is cleared on sign-out. Pushes carry no badge
+  number, so the icon count changes only while the app runs.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
   (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
 - **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)

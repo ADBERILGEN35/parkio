@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider, focusManager, type QueryClient } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { notificationsApi, usersApi } from '@/services/api';
 import { addNotificationReceivedListener, setAppIconBadgeCount } from '@/services/pushNotifications';
 import { useAuthStore, type AuthStatus } from '@/state/authStore';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import NotificationsScreen from '../../../../app/(main)/notifications';
 import ProfileScreen from '../../../../app/(main)/(tabs)/profile';
 import { useAppIconUnreadBadge } from '../unreadNotifications';
 
@@ -18,7 +19,7 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/services/api', () => ({
-  notificationsApi: { getMyNotifications: jest.fn() },
+  notificationsApi: { getMyNotifications: jest.fn(), getMyUnreadCount: jest.fn(), markRead: jest.fn() },
   usersApi: { getMyProfile: jest.fn(), getMyStats: jest.fn() },
 }));
 
@@ -35,12 +36,16 @@ jest.mock('@/services/pushNotifications', () => ({
   }),
 }));
 
+const getMyUnreadCount = notificationsApi.getMyUnreadCount as jest.Mock;
+const getMyNotifications = notificationsApi.getMyNotifications as jest.Mock;
+const markRead = notificationsApi.markRead as jest.Mock;
+
 function notification(id: string, status: AppNotification['status']): AppNotification {
   return {
     id,
     type: 'SYSTEM',
     channel: 'PUSH',
-    title: 'Parkio',
+    title: `Bildirim ${id}`,
     body: 'Parkio',
     metadata: {},
     status,
@@ -49,12 +54,31 @@ function notification(id: string, status: AppNotification['status']): AppNotific
   };
 }
 
-/** `unread` unread notifications and one read one. */
-function inbox(unread: number): AppNotification[] {
-  return [
+/**
+ * The server's notifications, `unread` of them unread: the count is all of them, the list the 50
+ * most recent. A PATCH marks one read in both.
+ */
+function serve(unread: number, read = 0) {
+  const notifications = [
     ...Array.from({ length: unread }, (_, index) => notification(`n-${index}`, 'SENT')),
-    notification('n-read', 'READ'),
+    ...Array.from({ length: read }, (_, index) => notification(`r-${index}`, 'READ')),
   ];
+  const unreadCount = () => notifications.filter((item) => item.status !== 'READ').length;
+  getMyUnreadCount.mockImplementation(async () => ({ count: unreadCount() }));
+  getMyNotifications.mockImplementation(async () => notifications.slice(0, 50).map((item) => ({ ...item })));
+  markRead.mockImplementation(async (id: string) => {
+    const target = notifications.find((item) => item.id === id);
+    if (!target) throw new Error(`no notification ${id}`);
+    target.status = 'READ';
+    target.readAt = '2026-11-30T10:00:00Z';
+    return { ...target };
+  });
+  return {
+    /** A notification that arrives now, newest first. */
+    arrive(id: string) {
+      notifications.unshift(notification(id, 'SENT'));
+    },
+  };
 }
 
 let client: QueryClient;
@@ -84,13 +108,23 @@ const tabState = {
   routes: ['map', 'my-spots', 'leaderboard', 'profile'].map((name) => ({ key: `${name}-key`, name })),
 };
 
-function renderTabBar() {
-  return renderWithClient(
+function TabBar() {
+  return (
     <AppTabBar
       state={tabState}
       navigation={{ emit: () => ({ defaultPrevented: false }), navigate: jest.fn() }}
       onSharePress={jest.fn()}
-    />,
+    />
+  );
+}
+
+/** The tab bar, with the notifications screen open above it or not; the tab bar stays mounted. */
+function Harness({ withList }: { withList: boolean }) {
+  return (
+    <>
+      {withList ? <NotificationsScreen /> : null}
+      <TabBar />
+    </>
   );
 }
 
@@ -121,8 +155,8 @@ describe('unread notification count', () => {
   });
 
   it('shows the count on the Profile tab', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(2));
-    renderTabBar();
+    serve(2, 1);
+    renderWithClient(<TabBar />);
 
     expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
     expect(screen.getByTestId('unread-count-badge')).toHaveTextContent('2');
@@ -130,56 +164,101 @@ describe('unread notification count', () => {
   });
 
   it('shows nothing when every notification is read', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(0));
-    renderTabBar();
+    serve(0, 1);
+    renderWithClient(<TabBar />);
 
-    await waitFor(() => expect(notificationsApi.getMyNotifications).toHaveBeenCalled());
+    await waitFor(() => expect(getMyUnreadCount).toHaveBeenCalled());
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
     expect(screen.queryByTestId('unread-count-badge')).toBeNull();
   });
 
-  it('keeps a large count short on the pill and exact for a screen reader', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(120));
-    renderTabBar();
+  it('counts past the 50 the list holds: short on the pill, exact for a screen reader', async () => {
+    serve(120, 3);
+    renderWithClient(<TabBar />);
 
     expect(await screen.findByLabelText('Profil, 120 okunmamış bildirim')).toBeTruthy();
     expect(screen.getByTestId('unread-count-badge')).toHaveTextContent('99+');
+    // The count comes from the server's count alone, not from the list.
+    expect(getMyNotifications).not.toHaveBeenCalled();
   });
 
   it('shows the count on the Profile notifications row', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(3));
+    serve(75);
     renderWithClient(<ProfileScreen />);
 
-    expect(await screen.findByLabelText('Bildirimler, 3 okunmamış bildirim')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirimler, 75 okunmamış bildirim')).toBeTruthy();
+    expect(screen.getByTestId('unread-count-badge')).toHaveTextContent('75');
   });
 
   it('fetches the count again when the app comes back to the foreground', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(1));
-    renderTabBar();
+    const server = serve(1);
+    renderWithClient(<TabBar />);
     expect(await screen.findByLabelText('Profil, 1 okunmamış bildirim')).toBeTruthy();
 
     // A notification arrived while the app was in the background, within the stale time.
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(2));
+    server.arrive('n-background');
     act(() => focusManager.setFocused(false));
     act(() => focusManager.setFocused(true));
 
     expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
-    expect(notificationsApi.getMyNotifications).toHaveBeenCalledTimes(2);
+    expect(getMyUnreadCount).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the app icon on the count, refreshes it when a notification arrives in the app, and clears it on sign-out', async () => {
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(2));
+    const server = serve(120);
     const view = renderWithClient(<BadgeSync status="authenticated" />);
-    await waitFor(() => expect(setAppIconBadgeCount).toHaveBeenLastCalledWith(2));
+    await waitFor(() => expect(setAppIconBadgeCount).toHaveBeenLastCalledWith(120));
     expect(addNotificationReceivedListener).toHaveBeenCalledTimes(1);
 
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue(inbox(3));
+    server.arrive('n-foreground');
     act(() => mockOnReceived?.());
-    await waitFor(() => expect(setAppIconBadgeCount).toHaveBeenLastCalledWith(3));
+    await waitFor(() => expect(setAppIconBadgeCount).toHaveBeenLastCalledWith(121));
 
     act(() => useAuthStore.getState().clearSession());
     view.rerender(<BadgeSync status="anonymous" />);
     await waitFor(() => expect(setAppIconBadgeCount).toHaveBeenLastCalledWith(0));
     expect(mockOnReceived).toBeNull();
+  });
+
+  it('counts again after a notification opened from the list is marked read', async () => {
+    serve(2);
+    renderWithClient(<Harness withList />);
+    expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
+
+    fireEvent.press(await screen.findByLabelText('Bildirim n-0'));
+
+    expect(await screen.findByLabelText('Profil, 1 okunmamış bildirim')).toBeTruthy();
+    expect(markRead).toHaveBeenCalledWith('n-0');
+  });
+
+  it('counts again once after "mark all read", not once per notification', async () => {
+    serve(3);
+    renderWithClient(<Harness withList />);
+    expect(await screen.findByLabelText('Bildirim n-2')).toBeTruthy();
+    expect(await screen.findByLabelText('Profil, 3 okunmamış bildirim')).toBeTruthy();
+    // Let the count fetched with the list settle before measuring.
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const countsBefore = getMyUnreadCount.mock.calls.length;
+
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    expect(await screen.findByLabelText('Profil')).toBeTruthy();
+    expect(screen.queryByTestId('unread-count-badge')).toBeNull();
+    expect(markRead).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(getMyUnreadCount.mock.calls.length - countsBefore).toBe(1);
+  });
+
+  it('brings the count up to date with a list the notifications screen loads', async () => {
+    const server = serve(1);
+    const view = renderWithClient(<Harness withList={false} />);
+    expect(await screen.findByLabelText('Profil, 1 okunmamış bildirim')).toBeTruthy();
+
+    // A notification arrives while the count is still fresh, and the notifications screen opens.
+    server.arrive('n-new');
+    view.rerender(<Harness withList />);
+
+    expect(await screen.findByLabelText('Bildirim n-new')).toBeTruthy();
+    expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
   });
 });

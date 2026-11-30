@@ -205,6 +205,38 @@ class AuthenticationGlobalFilterTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    /** The unread count is the caller's own data, so it needs a signed-in caller, like the list it counts. */
+    @Test
+    void ownNotificationsAndTheirUnreadCountWithoutTokenAreRejected() {
+        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            var chain = new CapturingChain();
+
+            filter().filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).as(path).isFalse();
+            assertThat(exchange.getResponse().getStatusCode()).as(path).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(errorCode(exchange)).as(path).isEqualTo("MISSING_TOKEN");
+        }
+    }
+
+    /** notification-service counts for the X-User-Id it receives, so that is the token's user, never the client's. */
+    @Test
+    void unreadCountIsForwardedForTheTokensUserNotAClientSuppliedOne() {
+        UUID userId = UUID.randomUUID();
+        String token = validToken(userId, "rider@parkio.test", List.of("USER"));
+        var request = MockServerHttpRequest.get("/api/v1/notifications/me/unread-count")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.USER_ID, UUID.randomUUID().toString())
+                .build();
+        var chain = new CapturingChain();
+
+        filter().filter(MockServerWebExchange.from(request), chain).block();
+
+        assertThat(chain.wasInvoked()).isTrue();
+        assertThat(forwardedHeader(chain, GatewayHeaders.USER_ID)).isEqualTo(userId.toString());
+    }
+
     @Test
     void waitlistAdminAndExportRequireAuthentication() {
         for (String path : List.of(

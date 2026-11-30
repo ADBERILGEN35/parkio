@@ -872,6 +872,12 @@ function route(req, res, method, path, url, body) {
     send(res, 200, (notifications.get(user.id) ?? []).slice(0, 50));
     return;
   }
+  // Like notification-service: every unread notification, not only the 50 the list returns.
+  if (path === '/notifications/me/unread-count' && method === 'GET') {
+    const unread = (notifications.get(user.id) ?? []).filter((item) => item.status !== 'READ');
+    send(res, 200, { count: unread.length });
+    return;
+  }
   const readMatch = path.match(/^\/notifications\/([^/]+)\/read$/);
   if (readMatch && method === 'PATCH') {
     const list = notifications.get(user.id) ?? [];

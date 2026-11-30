@@ -1,4 +1,4 @@
-import type { AppNotification, Profile } from '@parkio/types';
+import type { Profile } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -157,20 +157,6 @@ describe('SessionQueryCacheSync', () => {
   });
 });
 
-function notification(id: string, status: AppNotification['status']): AppNotification {
-  return {
-    id,
-    type: 'SYSTEM',
-    channel: 'IN_APP',
-    title: `Notification ${id}`,
-    body: 'Body',
-    metadata: {},
-    status,
-    createdAt: '2026-11-30T09:00:00Z',
-    readAt: status === 'READ' ? '2026-11-30T09:30:00Z' : null,
-  };
-}
-
 /**
  * #673: the identity change at sign-in used to cancel and remove, a microtask later, the user
  * queries the new session had just started, so the nav badge and the locale preference never
@@ -179,7 +165,7 @@ function notification(id: string, status: AppNotification['status']): AppNotific
 describe('sign-in', () => {
   it('loads the unread badge count and the locale preference without a reload', async () => {
     const runtime = createTestAppRuntime();
-    const served = { notifications: 0, preferences: 0 };
+    const served = { unreadCount: 0, preferences: 0 };
     server.use(
       http.post(`${API_BASE}/auth/login`, () =>
         HttpResponse.json({
@@ -195,13 +181,9 @@ describe('sign-in', () => {
           },
         }),
       ),
-      http.get(`${API_BASE}/notifications/me`, () => {
-        served.notifications += 1;
-        return HttpResponse.json([
-          notification('n1', 'SENT'),
-          notification('n2', 'SENT'),
-          notification('n3', 'READ'),
-        ]);
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => {
+        served.unreadCount += 1;
+        return HttpResponse.json({ count: 2 });
       }),
       http.get(`${API_BASE}/users/me/preferences`, () => {
         served.preferences += 1;
@@ -232,13 +214,13 @@ describe('sign-in', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();
 
-    // Two unread of three: the desktop nav's badge.
+    // The unread count: the desktop nav's badge.
     const header = document.querySelector('header');
     expect(header).not.toBeNull();
     expect(await within(header as HTMLElement).findByText('2')).toBeInTheDocument();
     // The server-side locale preference was read and applied.
     await waitFor(() => expect(i18n.language).toBe('tr'));
-    expect(served).toEqual({ notifications: 1, preferences: 1 });
+    expect(served).toEqual({ unreadCount: 1, preferences: 1 });
     runtime.dispose();
   });
 });

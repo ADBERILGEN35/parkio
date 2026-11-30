@@ -57,6 +57,14 @@ async function installMunicipalMocks(page: Page) {
       body: JSON.stringify([]),
     });
   });
+
+  await page.route('**/api/v1/notifications/me/unread-count', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ count: 0 }),
+    });
+  });
 }
 
 /**

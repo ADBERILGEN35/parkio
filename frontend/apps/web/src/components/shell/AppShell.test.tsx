@@ -15,8 +15,20 @@ import {
 
 let runtime: WebAppRuntime;
 
-function useNavHandlers() {
-  server.use(http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])));
+/** The nav's unread badge reads the count notification-service keeps, not the notifications list. */
+function useNavHandlers(count = 0) {
+  const requests = { unreadCount: 0, list: 0 };
+  server.use(
+    http.get(`${API_BASE}/notifications/me/unread-count`, () => {
+      requests.unreadCount += 1;
+      return HttpResponse.json({ count });
+    }),
+    http.get(`${API_BASE}/notifications/me`, () => {
+      requests.list += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  return requests;
 }
 
 function renderShell(initialEntry = '/map') {
@@ -94,6 +106,23 @@ describe('AppShell navigation', () => {
     // Gamification is surfaced as "Impact" (not "Progress") in the nav.
     expect(within(morePanel!).getByRole('link', { name: 'Impact' })).toBeInTheDocument();
     expect(within(morePanel!).queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument();
+  });
+
+  it('shows the unread count past the 50 notifications the list holds, in both navs', async () => {
+    const requests = useNavHandlers(120);
+    renderShell();
+    const user = userEvent.setup();
+
+    const desktopHeader = screen.getByRole('link', { name: 'Parkio home' }).closest('header');
+    expect(desktopHeader).not.toBeNull();
+    expect(await within(desktopHeader!).findByText('120')).toBeInTheDocument();
+    // The count alone: the shell no longer fetches the notifications list for its badge.
+    expect(requests).toEqual({ unreadCount: 1, list: 0 });
+
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    const morePanel = document.getElementById('mobile-nav-more');
+    expect(morePanel).not.toBeNull();
+    expect(await within(morePanel!).findByText('120')).toBeInTheDocument();
   });
 
   it('shows privileged links in the mobile overflow menu for moderators', async () => {

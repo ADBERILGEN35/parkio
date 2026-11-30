@@ -7,6 +7,7 @@ import {
   type AppNotification,
   type DeviceToken,
   type RegisterDeviceTokenRequest,
+  type UnreadNotificationCountResponse,
 } from '@parkio/types';
 import { instantSchema, uuidSchema } from './primitives';
 
@@ -32,6 +33,13 @@ export const notificationResponseSchema = z
   .strip() satisfies z.ZodType<AppNotification>;
 
 export const notificationListResponseSchema = z.array(notificationResponseSchema);
+
+/** The caller's unread count; a whole number with no upper bound (the list's 50 does not apply). */
+export const unreadNotificationCountResponseSchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+  })
+  .strip() satisfies z.ZodType<UnreadNotificationCountResponse>;
 
 export const deviceTokenResponseSchema = z
   .object({

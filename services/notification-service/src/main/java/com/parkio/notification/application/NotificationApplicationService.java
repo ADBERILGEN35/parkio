@@ -240,6 +240,15 @@ public class NotificationApplicationService {
         return notifications.findRecentByUserId(userId, limit);
     }
 
+    /**
+     * How many of the user's notifications are unread: every status but READ. It counts all of them, while
+     * {@link #getMyNotifications} returns only the most recent, so the apps' badges do not stop at that limit.
+     */
+    @Transactional(readOnly = true)
+    public long countMyUnread(UUID userId) {
+        return notifications.countUnreadByUserId(userId);
+    }
+
     /** Marks the caller's own notification read; another user's id is treated as not found. */
     public Notification markRead(UUID userId, UUID notificationId) {
         Notification notification = notifications.findById(notificationId)

@@ -48,8 +48,10 @@ describe('default route (/)', () => {
   });
 
   it('sends authenticated users to the map product home', async () => {
-    // The AppShell's unread badge polls notifications as soon as /map renders.
-    server.use(http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])));
+    // The AppShell's unread badge reads the unread count as soon as /map renders.
+    server.use(
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 0 })),
+    );
     const router = renderAt('/', ['USER']);
 
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();

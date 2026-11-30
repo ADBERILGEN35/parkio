@@ -1,0 +1,67 @@
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createApiClient } from './client';
+import { CancellationError, ContractValidationError } from './errors';
+import { createNotificationsApi } from './notifications';
+import { MemoryTokenStorage } from './token-storage';
+
+const BASE = 'http://api.test/api/v1';
+const UNREAD_COUNT = `${BASE}/notifications/me/unread-count`;
+const server = setupServer();
+
+function notificationsApi() {
+  return createNotificationsApi(createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }));
+}
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+/** The badges' count, which the backend counts in full: the list stops at its 50 most recent. */
+describe('getMyUnreadCount', () => {
+  it('reads the count past 50 from GET /notifications/me/unread-count', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.get(UNREAD_COUNT, ({ request }) => {
+        const url = new URL(request.url);
+        requests.push(`${request.method} ${url.pathname}${url.search}`);
+        return HttpResponse.json({ count: 120 });
+      }),
+    );
+
+    await expect(notificationsApi().getMyUnreadCount()).resolves.toEqual({ count: 120 });
+    expect(requests).toEqual(['GET /api/v1/notifications/me/unread-count']);
+  });
+
+  it.each([
+    ['a negative count', { count: -1 }],
+    ['a fraction', { count: 1.5 }],
+    ['a numeric string', { count: '3' }],
+    ['no count', {}],
+  ])('rejects %s through ContractValidationError', async (_kind, body) => {
+    server.use(http.get(UNREAD_COUNT, () => HttpResponse.json(body)));
+
+    await expect(notificationsApi().getMyUnreadCount()).rejects.toBeInstanceOf(ContractValidationError);
+  });
+
+  it('forwards the AbortSignal and maps cancellation to CancellationError', async () => {
+    let forwarded = false;
+    server.use(
+      http.get(UNREAD_COUNT, ({ request }) => {
+        forwarded = request.signal instanceof AbortSignal;
+        return HttpResponse.json({ count: 2 });
+      }),
+    );
+
+    const live = new AbortController();
+    await notificationsApi().getMyUnreadCount({ signal: live.signal });
+    expect(forwarded).toBe(true);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(notificationsApi().getMyUnreadCount({ signal: aborted.signal })).rejects.toBeInstanceOf(
+      CancellationError,
+    );
+  });
+});
