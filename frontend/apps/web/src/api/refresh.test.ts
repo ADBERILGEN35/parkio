@@ -229,10 +229,12 @@ describe('refresh handler (real coordinator + store)', () => {
     expect(runtime.authStore.getState().sessionEpoch).toBe(epochBefore + 1);
   });
 
-  it('settles ACCOUNT_NOT_ACTIVE without converting it to anonymous', async () => {
+  // auth-service refuses a suspended account's refresh with USER_NOT_ACTIVE (#670); the gateway's
+  // ACCOUNT_NOT_ACTIVE never reaches this public route.
+  it('settles USER_NOT_ACTIVE as the account-not-active restriction, not anonymous', async () => {
     server.use(
       http.post(REFRESH_URL, () =>
-        HttpResponse.json(apiErrorBody('ACCOUNT_NOT_ACTIVE', 'inactive'), { status: 403 }),
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE', 'Account is not active.'), { status: 403 }),
       ),
     );
 

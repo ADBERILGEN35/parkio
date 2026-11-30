@@ -1,4 +1,5 @@
 import {
+  AccountNotActiveError,
   AccountNotVerifiedError,
   UnauthorizedError,
   isParkioApiError,
@@ -56,6 +57,11 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
+  const navigateToReturnTarget = () => {
+    const from = (location.state as { from?: unknown } | null)?.from;
+    navigate(sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from));
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     setApiError(null);
     setTraceId(undefined);
@@ -74,15 +80,18 @@ export function LoginPage() {
         beginProvisioning();
         navigate('/preparing');
       } else {
-        const from = (location.state as { from?: unknown } | null)?.from;
-        navigate(
-          sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from),
-        );
+        navigateToReturnTarget();
       }
     } catch (error) {
       trackProductEvent('auth_login_failed', {
         authFailureReason: mapLoginFailureReason(error),
       });
+      if (error instanceof AccountNotActiveError) {
+        // The SDK has already marked the account not active (onAccountNotActive). The protected
+        // route renders the suspended page, as after a refused token refresh or mid-session.
+        navigateToReturnTarget();
+        return;
+      }
       const friendly = describeAuthError(error, t('errors:auth.loginFailed'), t);
       setApiError(friendly.message);
       setTraceId(friendly.traceId);

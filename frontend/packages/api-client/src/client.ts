@@ -12,7 +12,10 @@ export interface ApiClientOptions {
   tokenStorage: TokenStorage;
   /** Called when refresh fails or is not implemented — app should hard-logout. */
   onAuthFailure?: () => void;
-  /** Called on any 403 ACCOUNT_NOT_ACTIVE — app should enter the suspended state. */
+  /**
+   * Called on any 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE or
+   * auth-service's USER_NOT_ACTIVE) — app should enter the suspended state.
+   */
   onAccountNotActive?: () => void;
   /**
    * Static headers stamped on every request. The native app uses this to send
