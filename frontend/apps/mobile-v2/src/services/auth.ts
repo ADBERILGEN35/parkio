@@ -28,6 +28,11 @@ export class SessionPersistenceFailure extends Error {
 /**
  * Cold-start session restore. Hydrates the keystore tokens into memory, then
  * rotates the refresh token via the shared single-flight coordinator.
+ *
+ * A transient failure (offline, timeout, 5xx, 429) keeps the stored session and
+ * leaves the app in `restorePending` instead of looking signed out, where a new
+ * sign-in would make a second session (#672). {@link retrySessionRestore} then
+ * runs on reconnect, on return to the foreground, or on request.
  */
 export async function bootstrapSession(): Promise<void> {
   try {
@@ -38,9 +43,39 @@ export async function bootstrapSession(): Promise<void> {
     await refreshSession();
   } catch (error) {
     console.warn('[auth] bootstrap failed', error instanceof Error ? error.name : 'error');
+    if (tokenStorage.getRefreshToken()) {
+      useAuthStore.getState().markRestorePending();
+    }
   } finally {
     useAuthStore.getState().finishBootstrap();
   }
+}
+
+let restoreAttempt: Promise<void> | null = null;
+
+/**
+ * Retries a pending cold-start restore. On success the refresh handler adopts the session; a
+ * definite 401 signs out; another transient failure leaves the restore pending. Overlapping calls
+ * share one attempt, and it does nothing unless a restore is pending.
+ */
+export function retrySessionRestore(): Promise<void> {
+  if (useAuthStore.getState().status !== 'restorePending') {
+    return Promise.resolve();
+  }
+  restoreAttempt ??= (async () => {
+    try {
+      const accessToken = await refreshSession();
+      if (!accessToken && useAuthStore.getState().status === 'restorePending') {
+        // Nothing left to restore (e.g. the stored token is gone): show the signed-out app.
+        useAuthStore.getState().clearSession();
+      }
+    } catch (error) {
+      console.warn('[auth] session restore retry failed', error instanceof Error ? error.name : 'error');
+    }
+  })().finally(() => {
+    restoreAttempt = null;
+  });
+  return restoreAttempt;
 }
 
 /**

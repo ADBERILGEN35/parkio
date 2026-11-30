@@ -11,7 +11,7 @@ import {
   setRefreshHandler,
 } from './client';
 import { CORRELATION_HEADER } from './correlation';
-import { UnauthorizedError } from './errors';
+import { NetworkError, RateLimitError, ServerError, TimeoutError, UnauthorizedError } from './errors';
 import { IDEMPOTENCY_HEADER, createIdempotencyKey } from './idempotency';
 import { createParkingApi } from './parking';
 import { MemoryTokenStorage } from './token-storage';
@@ -181,6 +181,61 @@ describe('401 refresh behavior', () => {
     const { client, storage, onAuthFailure } = makeClient();
     storage.setTokens({ accessToken: 'stale-token' });
     setRefreshHandler(vi.fn(async () => null));
+
+    await expect(client.get('/users/me')).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(onAuthFailure).toHaveBeenCalledTimes(1);
+  });
+
+  // #672 (AUTH-06): only a definite 401 from the refresh endpoint ends the session.
+  it.each([
+    ['a 5xx', () => new ServerError(503, apiErrorBody('SERVICE_UNAVAILABLE'))],
+    ['a 429', () => new RateLimitError(apiErrorBody('RATE_LIMITED'))],
+    ['a timeout', () => new TimeoutError('Request timed out.', { timeoutMs: 30_000 })],
+    ['an offline network', () => new NetworkError('Network Error')],
+  ])('keeps the session when the refresh fails with %s, and the next call refreshes again', async (_label, transient) => {
+    const authHeaders: Array<string | null> = [];
+    server.use(
+      http.get(`${BASE}/users/me`, ({ request }) => {
+        const auth = request.headers.get('authorization');
+        authHeaders.push(auth);
+        if (auth !== 'Bearer fresh-token') {
+          return HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 });
+        }
+        return HttpResponse.json({ id: 'user-1' });
+      }),
+    );
+    const { client, storage, onAuthFailure } = makeClient();
+    storage.setTokens({ accessToken: 'stale-token' });
+    const failure = transient();
+    const refresh = vi.fn<() => Promise<string | null>>().mockRejectedValueOnce(failure);
+    refresh.mockResolvedValueOnce('fresh-token');
+    setRefreshHandler(refresh);
+
+    await expect(client.get('/users/me')).rejects.toBe(failure);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+    expect(storage.getAccessToken()).toBe('stale-token');
+
+    const response = await client.get('/users/me');
+
+    expect(response.data).toEqual({ id: 'user-1' });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(authHeaders).toEqual(['Bearer stale-token', 'Bearer stale-token', 'Bearer fresh-token']);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it('hard-logs-out when the refresh handler rejects with a 401 from the refresh endpoint', async () => {
+    server.use(
+      http.get(`${BASE}/users/me`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 }),
+      ),
+    );
+    const { client, storage, onAuthFailure } = makeClient();
+    storage.setTokens({ accessToken: 'stale-token' });
+    setRefreshHandler(
+      vi.fn(async () => {
+        throw new UnauthorizedError(apiErrorBody('INVALID_REFRESH_TOKEN'));
+      }),
+    );
 
     await expect(client.get('/users/me')).rejects.toBeInstanceOf(UnauthorizedError);
     expect(onAuthFailure).toHaveBeenCalledTimes(1);

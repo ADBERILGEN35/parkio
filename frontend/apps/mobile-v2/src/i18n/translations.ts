@@ -201,6 +201,9 @@ export const tr = {
   'auth.passwordRule.lower': 'Bir küçük harf',
   'auth.passwordRule.digit': 'Bir rakam',
   'auth.passwordRule.common': 'Yaygın bir şifre değil',
+  'auth.restorePending.title': 'Oturumunuz açılmayı bekliyor',
+  'auth.restorePending.body':
+    'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
   'auth.passwordTooLong': 'Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.',
   'auth.checkEmail.title': 'E-postanı kontrol et',
   'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
@@ -740,7 +743,8 @@ export const tr = {
   'profile.password.title': 'Şifre değiştir',
   'profile.password.current': 'Mevcut şifre',
   'profile.password.new': 'Yeni şifre',
-  'profile.password.changed': 'Şifren güncellendi.',
+  'profile.password.changed':
+    'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
   'profile.password.wrongCurrent': 'Mevcut şifre hatalı.',
   'profile.appearance.system': 'Sistem',
   'profile.appearance.light': 'Açık',
@@ -1153,6 +1157,9 @@ export const en: Record<TranslationKey, string> = {
   'auth.passwordRule.lower': 'One lowercase letter',
   'auth.passwordRule.digit': 'One digit',
   'auth.passwordRule.common': 'Not a common password',
+  'auth.restorePending.title': 'Your session is waiting to open',
+  'auth.restorePending.body':
+    'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
   'auth.passwordTooLong': 'Password must be at most 72 bytes; letters such as ş, ğ or ü count as two.',
   'auth.checkEmail.title': 'Check your email',
   'auth.checkEmail.body': 'We sent a verification link to {email}.',
@@ -1680,7 +1687,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.password.title': 'Change password',
   'profile.password.current': 'Current password',
   'profile.password.new': 'New password',
-  'profile.password.changed': 'Password updated.',
+  'profile.password.changed':
+    'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',
   'profile.password.wrongCurrent': 'Current password is incorrect.',
   'profile.appearance.system': 'System',
   'profile.appearance.light': 'Light',

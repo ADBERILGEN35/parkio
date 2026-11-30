@@ -4,13 +4,17 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { CORRELATION_HEADER, createCorrelationId } from './correlation';
-import { AccountNotActiveError, getAxiosParkioError, UnauthorizedError } from './errors';
+import { AccountNotActiveError, getAxiosParkioError, toSdkError, UnauthorizedError } from './errors';
 import type { TokenStorage } from './token-storage';
 
 export interface ApiClientOptions {
   baseURL: string;
   tokenStorage: TokenStorage;
-  /** Called when refresh fails or is not implemented — app should hard-logout. */
+  /**
+   * Called when a 401 cannot be recovered: the refresh handler found the session gone (it
+   * resolved `null` or rejected with a 401). The app should hard-logout. Never called for a
+   * transient refresh failure.
+   */
   onAuthFailure?: () => void;
   /** Called on any 403 ACCOUNT_NOT_ACTIVE — app should enter the suspended state. */
   onAccountNotActive?: () => void;
@@ -57,7 +61,15 @@ export function withAuthBinding(
 let refreshHandler: RefreshHandler | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
-/** Wire the auth refresh implementation from the app layer. */
+/**
+ * Wire the auth refresh implementation from the app layer. The handler:
+ * - resolves the new access token;
+ * - resolves `null` when the session is gone: the refresh endpoint answered 401, no refresh
+ *   token is held, or a sign-out won the race;
+ * - rejects when the refresh could not complete (offline, timeout, 5xx, 429). The refresh token
+ *   may still be valid, so the session is kept: the 401'd call fails with that error, no
+ *   `onAuthFailure`, and the next call refreshes again.
+ */
 export function setRefreshHandler(handler: RefreshHandler | null): void {
   refreshHandler = handler;
 }
@@ -175,7 +187,13 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
         try {
           // Shared single-flight: concurrent 401s collapse into one refresh.
           newToken = await refreshSession();
-        } catch {
+        } catch (refreshError) {
+          // Only a definite 401 from the refresh endpoint ends the session. Anything else
+          // (offline, timeout, 5xx, 429) leaves the refresh token usable: keep the session and
+          // fail this call with the refresh's error; the next call refreshes again.
+          if (!(refreshError instanceof UnauthorizedError)) {
+            throw toSdkError(refreshError);
+          }
           newToken = null;
         }
 
@@ -195,8 +213,9 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
           return client(original);
         }
 
-        // Refresh tokens are rotated and reuse-revoked server-side, so any
-        // refresh failure means the session is unrecoverable: hard logout.
+        // The session is gone (the refresh endpoint answered 401, or there is no refresh
+        // token). Refresh tokens are rotated and reuse-revoked server-side, so it cannot be
+        // recovered: hard logout.
         onAuthFailure?.();
         throw new UnauthorizedError({
           code: 'INVALID_TOKEN',

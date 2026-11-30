@@ -11,6 +11,8 @@ import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
+import { signOut } from '@/services/auth';
+import { registerForPushNotifications, unregisterPushToken } from '@/services/pushNotifications';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -26,11 +28,23 @@ export default function ChangePasswordScreen() {
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const newPasswordTooLong = !isWithinPasswordByteLimit(newPassword);
 
+  // A successful change revokes every session on the server, this one included (#672). Like
+  // web, the app then signs out and says why. This device's push token is released first, while
+  // the session can still authorize that; a failed change takes it back.
   const change = useMutation({
-    mutationFn: () => authApi.changePassword({ currentPassword, newPassword }),
-    onSuccess: () => {
+    mutationFn: async () => {
+      await unregisterPushToken();
+      try {
+        await authApi.changePassword({ currentPassword, newPassword });
+      } catch (error) {
+        void registerForPushNotifications();
+        throw error;
+      }
+    },
+    onSuccess: async () => {
+      await signOut();
       toast.show(t('profile.password.changed'), 'success');
-      router.back();
+      router.replace('/(auth)/login');
     },
     onError: (raw) => setError(describeApiError(raw, t)),
   });

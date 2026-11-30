@@ -10,6 +10,9 @@ export default function MainLayout() {
   if (authStatus === 'anonymous') {
     return <Redirect href="/(onboarding)/welcome" />;
   }
+  if (authStatus === 'restorePending') {
+    return <Redirect href="/session-restore" />;
+  }
 
   return (
     <Stack

@@ -102,13 +102,16 @@ setRefreshHandler(async () => {
   } catch (error) {
     // A definitive 401 means the refresh token is invalid/revoked → drop it so
     // it is never replayed and tripped as reuse. Anything else (offline, DNS,
-    // 5xx) is transient: the stored token is still valid server-side and MUST
+    // 5xx, 429) is transient: the stored token is still valid server-side and MUST
     // survive, otherwise an offline cold start permanently signs the user out.
     if (error instanceof UnauthorizedError) {
       tokenStorage.clearTokens();
       useAuthStore.getState().clearSession();
       clearPendingAuthGateIntent();
+      return null;
     }
-    return null;
+    // Rejecting (not resolving null) tells the api-client the session is kept: it fails the
+    // call that needed the refresh without its hard logout, and the next call refreshes again.
+    throw error;
   }
 });
