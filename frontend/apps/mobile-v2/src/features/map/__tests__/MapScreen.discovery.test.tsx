@@ -12,6 +12,8 @@ const mockLocation = jest.fn();
 const mockPolicy = jest.fn();
 const mockPush = jest.fn();
 const mockSetMunicipalFacilities = jest.fn();
+const mockFlyTo = jest.fn();
+const mockRetryMap = jest.fn();
 const mockMapSurfaceProps: { current: Record<string, unknown> } = { current: {} };
 
 jest.mock('@/config/env', () => ({
@@ -76,7 +78,8 @@ jest.mock('@/features/map/MapSurface', () => {
     MapSurface: ReactLocal.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
       mockMapSurfaceProps.current = props;
       ReactLocal.useImperativeHandle(ref, () => ({
-        flyTo: jest.fn(),
+        flyTo: mockFlyTo,
+        retry: mockRetryMap,
         setUserLocation: jest.fn(),
         setSpots: jest.fn(),
         setSelected: jest.fn(),
@@ -322,6 +325,16 @@ describe('MapScreen discovery (#683)', () => {
       );
     });
 
+    it('says the device is offline when a new area waits behind the previous area', async () => {
+      mockNearbyMunicipal.mockReturnValue({
+        ...healthy([facility]),
+        isPlaceholderData: true,
+        fetchStatus: 'paused',
+      });
+      const { findByText } = renderWithProviders(<MapScreen />);
+      expect(await findByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
+    });
+
     it('still says none is nearby after a successful empty answer', async () => {
       mockNearbyMunicipal.mockReturnValue(healthy([]));
       const { getByText } = renderWithProviders(<MapScreen />);
@@ -369,8 +382,8 @@ describe('MapScreen discovery (#683)', () => {
           request: jest.fn(async () => null),
         }),
       );
+      // #683 review: after "İzin ver" → deny, no need to dismiss the permission card first.
       const { getByText, getByLabelText } = renderWithProviders(<MapScreen />);
-      fireEvent.press(getByText('Şimdi değil'));
       await waitFor(() =>
         expect(
           getByText('Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.'),
@@ -438,5 +451,68 @@ describe('MapScreen discovery (#683)', () => {
         params: { id: spot.id },
       });
     });
+
+    async function showList() {
+      const view = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
+      await act(async () => {
+        (mockMapSurfaceProps.current.onError as (code: string) => void)('webgl-unavailable');
+      });
+      return view;
+    }
+
+    // #683 review: "Bu bölgede gösterilecek sonuç yok." only after a search answered with nothing.
+    it('says results are loading, not that there are none', async () => {
+      const loading = { ...healthy(undefined), isSuccess: false, isFetching: true, fetchStatus: 'fetching' };
+      mockNearbySpots.mockReturnValue(loading);
+      mockNearbyMunicipal.mockReturnValue(loading);
+      const { getByText, queryByText } = await showList();
+      expect(getByText('Sonuçlar yükleniyor…')).toBeTruthy();
+      expect(queryByText('Bu bölgede gösterilecek sonuç yok.')).toBeNull();
+    });
+
+    it('says the results could not be loaded, and retries', async () => {
+      const refetchSpots = jest.fn();
+      const refetchMunicipal = jest.fn();
+      mockNearbySpots.mockReturnValue(loadFailed(new ServerError(503, errorBody('UNAVAILABLE')), refetchSpots));
+      mockNearbyMunicipal.mockReturnValue(loadFailed(new ServerError(503, errorBody('UNAVAILABLE')), refetchMunicipal));
+      const { getByText, getByTestId, queryByText } = await showList();
+      expect(getByText('Sonuçlar yüklenemedi.')).toBeTruthy();
+      expect(queryByText('Bu bölgede gösterilecek sonuç yok.')).toBeNull();
+      fireEvent.press(getByTestId('map-list-retry'));
+      expect(refetchSpots).toHaveBeenCalled();
+      expect(refetchMunicipal).toHaveBeenCalled();
+    });
+
+    it('asks for a location or an area before any search', async () => {
+      mockLocation.mockReturnValue(locatedAt(null, { status: 'unknown' }));
+      const { getByText, queryByText } = await showList();
+      expect(getByText('Sonuçları görmek için konumunuzu kullanın ya da bir yer arayın.')).toBeTruthy();
+      expect(queryByText('Bu bölgede gösterilecek sonuç yok.')).toBeNull();
+    });
+
+    it('still says there are none after a search answered with nothing', async () => {
+      mockNearbySpots.mockReturnValue(healthy([]));
+      mockNearbyMunicipal.mockReturnValue(healthy([]));
+      const { getByText } = await showList();
+      expect(getByText('Bu bölgede gösterilecek sonuç yok.')).toBeTruthy();
+    });
+
+    // #683 review: the reloaded map document starts empty at the default center.
+    it('sends the markers and the camera again when the map comes back', async () => {
+      const { getByText } = await showList();
+      fireEvent.press(getByText('Haritayı yeniden deneyin'));
+      expect(mockRetryMap).toHaveBeenCalled();
+      mockSetMunicipalFacilities.mockClear();
+      mockFlyTo.mockClear();
+      await act(async () => {
+        (mockMapSurfaceProps.current.onReady as () => void)();
+      });
+      expect(lastMunicipalMarkers().map((marker) => marker.id)).toEqual([facility.id]);
+      expect(mockFlyTo).toHaveBeenCalledWith(
+        expect.objectContaining({ lat: 38.4237, lng: 27.1428 }),
+      );
+    });
   });
+
 });

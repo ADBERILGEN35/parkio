@@ -137,4 +137,14 @@ describe('municipal marker labels name the access restriction (#683, MAP-06)', (
     expect(marker?.accessibilityLabel).toContain('Access unknown');
     expect(marker?.accessibilityLabel).not.toContain('Public access');
   });
+
+  // #683 review: a value the client does not know yet must not crash the marker list.
+  it('leaves an access value it does not know out of the label', () => {
+    const marker = toMapMunicipalMarker(
+      makeFacility({ accessClassification: 'CARPOOL' as never }),
+      { ...labelOptions, accessLabels },
+    );
+    expect(marker?.accessibilityLabel).toBeTruthy();
+    expect(marker?.accessibilityLabel).not.toContain('undefined');
+  });
 });

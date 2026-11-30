@@ -5,6 +5,7 @@ import {
   ServerError,
   TimeoutError,
   ValidationError,
+  toParkioError,
 } from '@parkio/api-client';
 import { discoveryFailureKind, discoveryLoadState } from '../discoveryQueryState';
 
@@ -65,5 +66,26 @@ describe('discoveryLoadState', () => {
     expect(
       discoveryLoadState(query({ isError: true, error: new ServerError(500, body('INTERNAL')) })),
     ).toBe('error');
+  });
+
+  // #683 review: a new area that waits for a connection shows the previous area's data.
+  it('is offline while a new area waits for a connection behind the previous area', () => {
+    expect(
+      discoveryLoadState(query({ data: [1], isPlaceholderData: true, fetchStatus: 'paused' })),
+    ).toBe('offline');
+  });
+
+  it('keeps showing the previous area while the new one loads online', () => {
+    expect(
+      discoveryLoadState(query({ data: [1], isPlaceholderData: true, fetchStatus: 'fetching' })),
+    ).toBe('ready');
+  });
+});
+
+// #683 review: Caddy answers an empty 502 while the gateway is down. That is a response, so the
+// device is online; only a missing response (NetworkError) is offline.
+describe('a server error without an API error body', () => {
+  it('is an error, not offline', () => {
+    expect(discoveryFailureKind(toParkioError(502, ''))).toBe('error');
   });
 });

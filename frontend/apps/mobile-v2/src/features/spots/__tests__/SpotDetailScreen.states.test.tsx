@@ -11,10 +11,11 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockParams = jest.fn(() => ({ id: mockSpotId }));
 const mockSpotQuery = jest.fn();
+const mockBack = jest.fn();
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams(),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
 }));
 
 jest.mock('@tanstack/react-query', () => {
@@ -127,5 +128,18 @@ describe('SpotDetailScreen load states', () => {
     });
     const { getByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Bu bağlantı geçersiz.')).toBeTruthy();
+  });
+
+  // #683 review: the error states offer a retry, and a way back.
+  it.each([
+    ['a server error', new ServerError(503, body('SERVICE_UNAVAILABLE'))],
+    ['a rate limit', new RateLimitError(body('RATE_LIMITED'))],
+    ['no connection', new NetworkError()],
+  ])('offers a visible back action after %s', (_reason, error) => {
+    mockBack.mockClear();
+    mockSpotQuery.mockReturnValue(failed(error));
+    const { getByLabelText } = renderWithProviders(<SpotDetailScreen />);
+    fireEvent.press(getByLabelText('Geri'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
   });
 });
