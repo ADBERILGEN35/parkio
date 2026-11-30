@@ -138,7 +138,8 @@ export default function RegisterScreen() {
         />
         <PasswordChecklist password={password} />
       </View>
-      <View style={styles.consentBlock}>
+      {/* Grouped so the screen's gap does not separate the links from the consent they belong to. */}
+      <View>
         <Checkbox checked={consent} onToggle={() => setConsent(!consent)} error={consentError}>
           <AppText variant="bodySm" style={styles.consentText} color={theme.colors.onSurfaceVariant}>
             {t('auth.register.consent')}
@@ -172,7 +173,6 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   passwordBlock: { gap: 10 },
-  consentBlock: { gap: 6 },
   consentText: { flex: 1 },
   // Aligned with the consent text: the checkbox box (20) plus its gap (10).
   legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, paddingLeft: 30 },
