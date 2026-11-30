@@ -28,6 +28,8 @@ jest.mock('expo-router', () => {
   return {
     Redirect: ({ href }: { href: string }) => <Text testID="redirect">{href}</Text>,
     Stack,
+    // The (main) layout reads the pathname for its suspended redirect (#693).
+    usePathname: () => '/',
     useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn() }),
   };
 });
