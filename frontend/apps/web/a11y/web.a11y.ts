@@ -106,6 +106,12 @@ const populated: Record<string, unknown> = {
     { id: '0b8f6c3a-0000-0000-0000-00000000c112', reporterUserId: USER_ID, targetType: 'PARKING_SPOT', targetId: spot(2, 'ACTIVE').id,
       reason: 'DUPLICATE_PHOTO', description: null, caseId: '0b8f6c3a-0000-0000-0000-00000000d111', createdAt: NOW },
   ],
+  'GET /moderation/cases/me': [
+    { id: '0b8f6c3a-0000-0000-0000-00000000e111', reason: 'SPAM_BEHAVIOR', resolutionAction: 'DEDUCT_POINTS',
+      resolvedAt: NOW, appealable: true, appealStatus: null },
+    { id: '0b8f6c3a-0000-0000-0000-00000000e112', reason: 'ABUSE_REPORT', resolutionAction: 'REDUCE_TRUST',
+      resolvedAt: NOW, appealable: false, appealStatus: 'OPEN' },
+  ],
   // Within the explore query's 5 km of its default origin (İzmir centre, 38.4237, 27.1428), as the API
   // returns them, and about 3 km apart. They used to sit in Istanbul, 330 km away, so the map framed
   // both cities and the two markers covered each other (WCAG 2.5.8, Asana 1219147334320125).

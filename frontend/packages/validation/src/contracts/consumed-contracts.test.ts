@@ -37,6 +37,7 @@ import {
 import { geocodeSearchResponseSchema } from './geocoding';
 import { uploadMediaResponseSchema } from './media';
 import {
+  caseAboutMeListResponseSchema,
   createAppealRequestSchema,
   createReportRequestSchema,
   moderationAppealListResponseSchema,
@@ -289,6 +290,28 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
         resolutionNote: null,
         createdAt: instant,
         resolvedAt: null,
+      },
+    ],
+  },
+  {
+    name: 'moderation cases about me',
+    schema: caseAboutMeListResponseSchema,
+    payload: [
+      {
+        id,
+        reason: 'SPAM_BEHAVIOR',
+        resolutionAction: 'DEDUCT_POINTS',
+        resolvedAt: instant,
+        appealable: true,
+        appealStatus: null,
+      },
+      {
+        id: otherId,
+        reason: 'ABUSE_REPORT',
+        resolutionAction: 'REDUCE_TRUST',
+        resolvedAt: instant,
+        appealable: false,
+        appealStatus: 'OPEN',
       },
     ],
   },
