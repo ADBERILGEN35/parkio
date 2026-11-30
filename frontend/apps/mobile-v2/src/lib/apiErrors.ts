@@ -1,4 +1,5 @@
 import {
+  AccountNotActiveError,
   CancellationError,
   NetworkError,
   TimeoutError,
@@ -55,6 +56,10 @@ export function describeApiError(error: unknown, t: Translator): FriendlyApiErro
   }
   if (error instanceof NetworkError) {
     return { message: t('common.error.network'), traceId: null, code: 'NETWORK_ERROR' };
+  }
+  if (error instanceof AccountNotActiveError) {
+    // The gateway's ACCOUNT_NOT_ACTIVE and auth-service's USER_NOT_ACTIVE: the session is suspended.
+    return { message: t('auth.suspended.title'), traceId: error.traceId || null, code: error.code };
   }
   if (isParkioApiError(error)) {
     const key = CODE_TO_KEY[error.code];
