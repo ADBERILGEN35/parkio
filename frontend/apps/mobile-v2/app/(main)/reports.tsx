@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { CaseAboutMe } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -50,6 +51,8 @@ export default function ReportsScreen() {
 
   const reports = useQuery(myReportsQueryOptions());
   const cases = useQuery(casesAboutMeQueryOptions());
+  const reportsState = queryScreenState(reports);
+  const casesState = queryScreenState(cases);
 
   const requestedAppealable = cases.data?.some(
     (item) => item.id === requestedCaseId && item.appealable,
@@ -99,11 +102,18 @@ export default function ReportsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {tab === 'sent' ? (
-          reports.isLoading ? (
+          reportsState === 'loading' ? (
             <View style={styles.loading}>
               <Skeleton height={84} radius={16} />
               <Skeleton height={84} radius={16} />
             </View>
+          ) : reportsState !== 'ready' ? (
+            <QueryFailureState
+              state={reportsState}
+              error={reports.error}
+              title={t('reports.sent.loadError')}
+              onRetry={() => void reports.refetch()}
+            />
           ) : (reports.data ?? []).length === 0 ? (
             <EmptyState title={t('reports.sent.empty')} />
           ) : (
@@ -138,16 +148,16 @@ export default function ReportsScreen() {
               </Card>
             ))
           )
-        ) : cases.isLoading ? (
+        ) : casesState === 'loading' ? (
           <View style={styles.loading}>
             <Skeleton height={84} radius={16} />
           </View>
-        ) : cases.isError ? (
-          <EmptyState
+        ) : casesState !== 'ready' ? (
+          <QueryFailureState
+            state={casesState}
+            error={cases.error}
             title={t('reports.decisions.error')}
-            body={describeApiError(cases.error, t).message}
-            ctaLabel={t('common.retry')}
-            onCtaPress={() => void cases.refetch()}
+            onRetry={() => void cases.refetch()}
           />
         ) : (cases.data ?? []).length === 0 ? (
           <EmptyState title={t('reports.penalties.empty')} />

@@ -236,4 +236,64 @@ describe('DiscoveryResults', () => {
       Element.prototype.scrollIntoView = previous;
     }
   });
+  it('keeps cached results and says the refresh failed when a refetch fails (#669)', async () => {
+    const refetch = vi.fn();
+    const withDist = withDistance(spots, center);
+    const search = {
+      isPending: false,
+      isError: true,
+      error: new Error('Service unavailable'),
+      data: spots,
+      refetch,
+    } as unknown as UseQueryResult<PublicSpot[], Error>;
+    renderWithProviders(
+      <DiscoveryResults
+        search={search}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={sortSpots(withDist, defaultSort(true))}
+        totalCount={withDist.length}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={availableStatuses(withDist)}
+        sort={defaultSort(true)}
+        onSortChange={() => undefined}
+        sortOptions={availableSorts(true)}
+        selectedId={null}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Near Avenue')).toBeInTheDocument();
+    const notice = screen.getByTestId('discovery-refresh-failed');
+    expect(notice).toHaveTextContent("Couldn't refresh the results. They may be out of date.");
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('still shows the load error when no results were ever loaded', () => {
+    const search = {
+      isPending: false,
+      isError: true,
+      error: new Error('Service unavailable'),
+      data: undefined,
+      refetch: vi.fn(),
+    } as unknown as UseQueryResult<PublicSpot[], Error>;
+    renderWithProviders(
+      <DiscoveryResults
+        search={search}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={[]}
+        totalCount={0}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={[]}
+        sort={defaultSort(true)}
+        onSortChange={() => undefined}
+        sortOptions={availableSorts(true)}
+        selectedId={null}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(screen.queryByTestId('discovery-refresh-failed')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
 });

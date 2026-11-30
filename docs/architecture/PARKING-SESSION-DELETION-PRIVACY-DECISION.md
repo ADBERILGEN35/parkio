@@ -284,7 +284,10 @@ Rejected alternative: leave ACTIVE stranded after auth user is gone.
 **Location logs (PRIV-002, CL-F17, 2026-10-07).** `parking_spot_search_logs` (searcher id, coordinates,
 radius, result count) and `parking_spot_view_logs` (viewer id, spot id) are written by the nearby
 search and the spot detail view and read by no product feature; their purpose is abuse and incident
-forensics. `RetentionCleanupJob` deletes rows older than `parkio.lifecycle.retention.location-log-retention`
+forensics. A nearby search is not logged when it repeats one the same user logged in the last
+5 minutes: a center within 100 m and a radius no larger (#669, 2026-11-30). A map left open refetches
+every 30 s, so it adds at most one search row per area every 5 minutes, and a new area or a larger
+radius is always logged; the server decides, not a client parameter. `RetentionCleanupJob` deletes rows older than `parkio.lifecycle.retention.location-log-retention`
 (default 30 days) in bounded batches of `batch-size` rows per table per run, oldest first, on the same
 schedule as the outbox and inbox cleanup; V42 adds the `created_at` indexes the range scan uses. The
 cleanup is **off by default** (`PARKIO_LOCATION_LOG_RETENTION_ENABLED=false`): once enabled, every

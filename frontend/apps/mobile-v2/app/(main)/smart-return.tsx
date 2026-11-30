@@ -3,6 +3,7 @@ import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -60,6 +61,7 @@ export default function SmartReturnScreen() {
   }
 
   const data = settings.data;
+  const settingsState = queryScreenState(settings);
   const hh = Math.floor(returnMinutes / 60) % 24;
   const mm = returnMinutes % 60;
   const timeLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -101,7 +103,14 @@ export default function SmartReturnScreen() {
         title={t('smartReturn.title')}
         trailing={<Chip label={t('smartReturn.beta')} size="sm" />}
       />
-      {settings.isLoading || !data ? (
+      {settingsState === 'offline' || settingsState === 'error' ? (
+        <QueryFailureState
+          state={settingsState}
+          error={settings.error}
+          title={t('smartReturn.loadError')}
+          onRetry={() => void settings.refetch()}
+        />
+      ) : settingsState === 'loading' || !data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />
           <Skeleton height={140} radius={16} />

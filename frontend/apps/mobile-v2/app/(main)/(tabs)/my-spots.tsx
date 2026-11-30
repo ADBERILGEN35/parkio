@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -36,6 +37,7 @@ export default function MySpotsScreen() {
     refetchInterval: 30_000,
   });
 
+  const state = queryScreenState(mySpots);
   const spots = useMemo(() => {
     const all = [...(mySpots.data ?? [])].sort(
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
@@ -69,11 +71,18 @@ export default function MySpotsScreen() {
         ))}
       </View>
 
-      {mySpots.isLoading ? (
+      {state === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={230} radius={16} />
           <Skeleton height={230} radius={16} />
         </View>
+      ) : state !== 'ready' ? (
+        <QueryFailureState
+          state={state}
+          error={mySpots.error}
+          title={t('mySpots.loadError')}
+          onRetry={() => void mySpots.refetch()}
+        />
       ) : spots.length === 0 ? (
         <EmptyState
           title={t('mySpots.empty.title')}

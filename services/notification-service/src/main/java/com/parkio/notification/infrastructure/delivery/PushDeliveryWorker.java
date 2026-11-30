@@ -2,6 +2,7 @@ package com.parkio.notification.infrastructure.delivery;
 
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
+import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushNotificationSender;
@@ -10,6 +11,7 @@ import com.parkio.notification.domain.DeliveryStatus;
 import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
+import com.parkio.notification.domain.NotificationPreference;
 import com.parkio.notification.infrastructure.config.PushDeliverySchedulingConfig;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -46,6 +48,11 @@ import org.springframework.transaction.annotation.Transactional;
  * Boot's single shared thread. While Expo does not answer, a tick waits out the read timeout once per attempt, and
  * the outbox relay, retention and Smart Return jobs must not wait with it (#641).
  *
+ * <p><b>Notifications switch:</b> before each send the worker reads the user's push preference, which
+ * follows the notifications switch (#666), from this service's own table. An attempt queued before the
+ * user turned the switch off ends {@code SKIPPED} ({@value #REASON_NOTIFICATIONS_SWITCH_OFF}) instead of
+ * being sent.
+ *
  * <p>Disabled by default in tests via {@code parkio.notification.delivery.push.enabled}.
  * Never logs device tokens or other secrets (ai-context/07).
  */
@@ -56,10 +63,13 @@ public class PushDeliveryWorker {
 
     /** Sanitised reason recorded when the sender throws; never the raw exception message. */
     static final String REASON_PROVIDER_ERROR = "PROVIDER_ERROR";
+    /** Recorded when the user turned the notifications switch off after the attempt was queued (#666). */
+    static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
 
     private final NotificationDeliveryAttemptRepository attempts;
     private final DeviceTokenRepository deviceTokens;
     private final NotificationRepository notifications;
+    private final NotificationPreferenceRepository preferences;
     private final PushNotificationSender sender;
     private final Clock clock;
     private final boolean enabled;
@@ -74,6 +84,7 @@ public class PushDeliveryWorker {
             NotificationDeliveryAttemptRepository attempts,
             DeviceTokenRepository deviceTokens,
             NotificationRepository notifications,
+            NotificationPreferenceRepository preferences,
             PushNotificationSender sender,
             Clock clock,
             MeterRegistry meterRegistry,
@@ -84,6 +95,7 @@ public class PushDeliveryWorker {
         this.attempts = attempts;
         this.deviceTokens = deviceTokens;
         this.notifications = notifications;
+        this.preferences = preferences;
         this.sender = sender;
         this.clock = clock;
         this.enabled = enabled;
@@ -156,6 +168,13 @@ public class PushDeliveryWorker {
      * attempt untouched, when the tick was interrupted before the send started.
      */
     private boolean deliver(NotificationDeliveryAttempt attempt) {
+        if (!pushAllowed(attempt)) {
+            // The user turned the notifications switch off after this push was queued (#666).
+            attempt.markSkipped(REASON_NOTIFICATIONS_SWITCH_OFF, clock.instant());
+            attempts.save(attempt);
+            log.debug("Push attempt {} skipped: notifications switch off", attempt.id());
+            return true;
+        }
         if (attempt.deviceTokenId() == null) {
             fail(attempt, "MISSING_DEVICE_TOKEN");
             return true;
@@ -198,6 +217,11 @@ public class PushDeliveryWorker {
             fail(attempt, result.failureReason(), target);
         }
         return true;
+    }
+
+    /** The push preference as the attempt is sent; no row means the switch was never turned off. */
+    private boolean pushAllowed(NotificationDeliveryAttempt attempt) {
+        return preferences.findByUserId(attempt.userId()).map(NotificationPreference::pushEnabled).orElse(true);
     }
 
     private void fail(NotificationDeliveryAttempt attempt, String reason, DeviceToken deviceToken) {
