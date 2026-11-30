@@ -235,6 +235,32 @@ class AuthorizationGlobalFilterTest {
     }
 
     @Test
+    void casesAboutTheCallerAreOpenToAuthenticatedUser() {
+        CapturingChain chain = new CapturingChain();
+        ServerWebExchange exchange = exchange(HttpMethod.GET, "/api/v1/moderation/cases/me", "USER");
+
+        filter.filter(exchange, chain).block();
+
+        assertThat(chain.wasInvoked()).isTrue();
+    }
+
+    @Test
+    void normalUserStillCannotReadOrResolveACaseById() {
+        String caseId = "00000000-0000-0000-0000-000000000001";
+        for (ServerWebExchange exchange : new ServerWebExchange[] {
+                exchange(HttpMethod.GET, "/api/v1/moderation/cases/" + caseId, "USER"),
+                exchange(HttpMethod.POST, "/api/v1/moderation/cases/me", "USER"),
+                exchange(HttpMethod.POST, "/api/v1/moderation/cases/" + caseId + "/resolve", "USER")}) {
+            CapturingChain chain = new CapturingChain();
+
+            filter.filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).isFalse();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+    }
+
+    @Test
     void unprivilegedRouteWithoutAnyRuleIsAllowed() {
         CapturingChain chain = new CapturingChain();
         ServerWebExchange exchange = exchange(HttpMethod.GET, "/api/v1/users/me", "USER");

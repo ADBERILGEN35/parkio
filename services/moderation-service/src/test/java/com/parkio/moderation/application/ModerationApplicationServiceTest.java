@@ -17,6 +17,7 @@ import com.parkio.moderation.application.port.OutboxEventAppender;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationDecision;
@@ -293,6 +294,84 @@ class ModerationApplicationServiceTest {
                 .isEqualTo(ModerationErrorCode.CASE_NOT_FOUND);
     }
 
+    /**
+     * #667: the user can list the decisions about them — the RESOLVED cases that targeted
+     * their account — each saying whether it can still be appealed. The list and
+     * createAppeal agree: a listed appealable case can be appealed, then no longer is.
+     */
+    @Test
+    void listsTheResolvedCasesAboutTheUserWithTheirAppealState() {
+        UUID user = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID appealedCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(appealedCase, admin, ModerationAction.DEDUCT_POINTS, "x", true));
+        service.createAppeal(user, appealedCase, "please reconsider");
+        UUID appealableCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(appealableCase, admin, ModerationAction.REDUCE_TRUST, "x", true));
+        UUID dismissedCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(dismissedCase, admin, ModerationAction.APPROVE, "x", true));
+        openSeriousCase(ModerationTargetType.USER, user); // still open: nothing was decided yet
+        UUID otherUsersCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(otherUsersCase, admin, ModerationAction.REDUCE_TRUST, "x", true));
+        UUID spotCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(spotCase, admin, ModerationAction.REJECT, "x", true));
+
+        List<CaseAboutUser> aboutUser = service.getCasesAboutUser(user);
+
+        assertThat(aboutUser).extracting(c -> c.moderationCase().id())
+                .containsExactlyInAnyOrder(appealedCase, appealableCase);
+        CaseAboutUser appealed = caseAbout(aboutUser, appealedCase);
+        assertThat(appealed.appealable()).isFalse();
+        assertThat(appealed.appeal().status()).isEqualTo(AppealStatus.OPEN);
+        CaseAboutUser appealable = caseAbout(aboutUser, appealableCase);
+        assertThat(appealable.appealable()).isTrue();
+        assertThat(appealable.appeal()).isNull();
+
+        service.createAppeal(user, appealableCase, "unfair");
+
+        assertThat(caseAbout(service.getCasesAboutUser(user), appealableCase).appealable()).isFalse();
+    }
+
+    /** A decision in the user's favour (RESTORE_USER) is listed, but it cannot be appealed. */
+    @Test
+    void aRestoreDecisionIsListedButCannotBeAppealed() {
+        UUID user = UUID.randomUUID();
+        UUID restored = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(restored, UUID.randomUUID(), ModerationAction.RESTORE_USER, "x",
+                true));
+
+        assertThat(caseAbout(service.getCasesAboutUser(user), restored).appealable()).isFalse();
+        assertThatThrownBy(() -> service.createAppeal(user, restored, "why"))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_NOT_APPEALABLE);
+        assertThat(appeals.byId).isEmpty();
+    }
+
+    /**
+     * The resolution event says whether its target can appeal the decision, with the same rule
+     * as the list and createAppeal, so notification-service does not re-derive it.
+     */
+    @Test
+    void resolutionEventSaysWhetherTheTargetCanAppeal() {
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.REDUCE_TRUST)).isTrue();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.SUSPEND_USER)).isTrue();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.RESTORE_USER)).isFalse();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.APPROVE)).isFalse();
+        assertThat(appealableInEvent(ModerationTargetType.PARKING_SPOT, ModerationAction.REJECT)).isFalse();
+    }
+
+    private boolean appealableInEvent(ModerationTargetType targetType, ModerationAction action) {
+        UUID caseId = openSeriousCase(targetType, UUID.randomUUID());
+        outbox.events.clear();
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action, "x", true));
+        return outbox.events.stream()
+                .filter(ModerationCaseResolvedEvent.class::isInstance)
+                .map(ModerationCaseResolvedEvent.class::cast)
+                .findFirst().orElseThrow()
+                .appealable();
+    }
+
     @Test
     void cannotAppealCaseThatIsNotResolved() {
         UUID targetUser = UUID.randomUUID();
@@ -508,6 +587,10 @@ class ModerationApplicationServiceTest {
         return report.caseId();
     }
 
+    private static CaseAboutUser caseAbout(List<CaseAboutUser> cases, UUID caseId) {
+        return cases.stream().filter(c -> c.moderationCase().id().equals(caseId)).findFirst().orElseThrow();
+    }
+
     // --- fakes -------------------------------------------------------------
 
     private static final class FakeCaseRepository implements ModerationCaseRepository {
@@ -540,6 +623,15 @@ class ModerationApplicationServiceTest {
         @Override
         public List<ModerationCase> findByStatus(ModerationStatus status) {
             return byId.values().stream().filter(c -> c.status() == status).toList();
+        }
+
+        @Override
+        public List<ModerationCase> findResolvedTargetingUser(UUID userId) {
+            return byId.values().stream()
+                    .filter(c -> c.targetType() == ModerationTargetType.USER && c.targetId().equals(userId))
+                    .filter(c -> c.status() == ModerationStatus.RESOLVED)
+                    .limit(CASES_ABOUT_USER_LIMIT)
+                    .toList();
         }
     }
 
@@ -588,6 +680,13 @@ class ModerationApplicationServiceTest {
         @Override
         public List<Appeal> findRecent() {
             return new ArrayList<>(byId.values());
+        }
+
+        @Override
+        public List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, java.util.Collection<UUID> caseIds) {
+            return byId.values().stream()
+                    .filter(a -> a.appealUserId().equals(appealUserId) && caseIds.contains(a.caseId()))
+                    .toList();
         }
     }
 

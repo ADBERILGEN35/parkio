@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
-import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -116,15 +115,6 @@ function MySpotRow({ spot }: { spot: Spot }) {
             size="sm"
           />
           <Chip icon="chart-arc" label={t('mySpots.confidence', { score: spot.confidenceScore })} size="sm" />
-          {spot.status === 'REJECTED' && (
-            <Button
-              label={t('spot.appeal')}
-              variant="ghost"
-              size="sm"
-              block={false}
-              onPress={() => router.push('/(main)/reports')}
-            />
-          )}
         </View>
       }
     />

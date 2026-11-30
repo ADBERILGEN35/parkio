@@ -2,6 +2,7 @@ import type * as NotificationsTypes from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
+import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { notificationsApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
@@ -229,13 +230,16 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
   const data = response.notification.request.content.data as {
     route?: unknown;
     deeplink?: unknown;
+    caseId?: unknown;
   } | undefined;
   const deeplink = typeof data?.deeplink === 'string' ? data.deeplink : '';
   if (deeplink.includes('parkingSession=active') || deeplink === '/map') {
     return '/(main)/(tabs)/map';
   }
   const raw = typeof data?.route === 'string' ? data.route : '';
-  return mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
+  const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
+  // A decision about the user names its case: open that case's appeal (#667).
+  return route === '/(main)/reports' ? (appealRouteFor(data?.caseId) ?? route) : route;
 }
 
 /** Own entries only: a payload such as "constructor" must not resolve to an inherited member. */
