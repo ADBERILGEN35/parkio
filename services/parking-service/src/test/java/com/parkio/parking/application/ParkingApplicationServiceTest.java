@@ -1016,18 +1016,55 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void nearbyBackgroundRefreshAnswersButWritesNoSearchLog() {
-        // #669: a client's automatic refetch of results it already shows is not a new search, so
-        // polling writes no location rows; the answer itself is unchanged.
+    void nearbySearchRepeatedNearTheSameCenterWithinFiveMinutesIsAnsweredButNotLoggedAgain() {
+        // #669: a map left open refetches every 30 s; the repeats must not store a location trail.
         ParkingSpot active = buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE,
-                NOW.plus(5, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+                NOW.plus(10, ChronoUnit.MINUTES), LegalStatus.LEGAL);
         spots.save(active);
+        UUID user = UUID.randomUUID();
 
-        List<ParkingSpot> results = service.searchNearby(
-                new SearchNearbyQuery(UUID.randomUUID(), 41.0, 29.0, null, null, false));
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, null, null));
+        clock.set(NOW.plusSeconds(30));
+        // About 45 m north of the first center: the same area.
+        List<ParkingSpot> repeat = service.searchNearby(new SearchNearbyQuery(user, 41.0004, 29.0, null, null));
+        clock.set(NOW.plus(Duration.ofMinutes(4)).plusSeconds(59));
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, null, null));
 
-        assertThat(results).extracting(ParkingSpot::id).containsExactly(active.id());
-        assertThat(searchLogs.all).isEmpty();
+        assertThat(repeat).extracting(ParkingSpot::id).containsExactly(active.id());
+        assertThat(searchLogs.all).singleElement()
+                .satisfies(s -> assertThat(s.createdAt()).isEqualTo(NOW));
+    }
+
+    @Test
+    void nearbySearchOfANewCenterIsLoggedWithinTheWindow() {
+        UUID user = UUID.randomUUID();
+
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, null, null));
+        clock.set(NOW.plusSeconds(30));
+        // About 220 m north: a new search area.
+        service.searchNearby(new SearchNearbyQuery(user, 41.002, 29.0, null, null));
+
+        assertThat(searchLogs.all).extracting(ParkingSpotSearchLog::latitude).containsExactly(41.0, 41.002);
+    }
+
+    @Test
+    void nearbySearchOfTheSameCenterIsLoggedAgainOnceFiveMinutesHavePassed() {
+        UUID user = UUID.randomUUID();
+
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, null, null));
+        clock.set(NOW.plus(Duration.ofMinutes(5)));
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, null, null));
+
+        assertThat(searchLogs.all).extracting(ParkingSpotSearchLog::createdAt)
+                .containsExactly(NOW, NOW.plus(Duration.ofMinutes(5)));
+    }
+
+    @Test
+    void nearbySearchOfTheSameCenterByAnotherUserIsLogged() {
+        service.searchNearby(new SearchNearbyQuery(UUID.randomUUID(), 41.0, 29.0, null, null));
+        service.searchNearby(new SearchNearbyQuery(UUID.randomUUID(), 41.0, 29.0, null, null));
+
+        assertThat(searchLogs.all).hasSize(2);
     }
 
     @Test
@@ -1283,6 +1320,12 @@ class ParkingApplicationServiceTest {
         public ParkingSpotSearchLog save(ParkingSpotSearchLog searchLog) {
             all.add(searchLog);
             return searchLog;
+        }
+
+        public List<ParkingSpotSearchLog> findBySearcherSince(UUID searcherUserId, Instant since) {
+            return all.stream()
+                    .filter(entry -> entry.searcherUserId().equals(searcherUserId) && entry.createdAt().isAfter(since))
+                    .toList();
         }
     }
 

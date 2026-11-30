@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.parking.application.port.ParkingSpotRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -33,6 +35,11 @@ class NearbySpotSearchValidationHttpTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    // The spot query is PostGIS (ST_DWithin), which this H2 context cannot run. The search log
+    // does not depend on it: the mock answers with no spots, and the log is real.
+    @MockitoBean
+    private ParkingSpotRepository spots;
 
     @BeforeEach
     void clearSearchLogs() {
@@ -69,35 +76,44 @@ class NearbySpotSearchValidationHttpTest {
                 .isZero();
     }
 
-    /** A search the user makes writes one search-log row. */
-    @Test
-    void searchIsLogged() throws Exception {
-        mockMvc.perform(get("/api/v1/parking/spots/nearby")
-                        .header("X-Gateway-Auth", GATEWAY_SECRET)
-                        .header("X-User-Id", UUID.randomUUID().toString())
-                        .param("lat", "41.0")
-                        .param("lng", "29.0"))
-                .andExpect(status().isOk());
-
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
-                .isOne();
-    }
-
     /**
-     * #669: an automatic refetch of results the client already shows (polling, window focus) is
-     * answered, but writes no search-log row, so a map left open stores no location trail.
+     * #669: a map left open refetches every 30 s. The repeats are answered, but only the first
+     * search of an area writes a search-log row.
      */
     @Test
-    void backgroundRefreshIsAnsweredWithoutASearchLogRow() throws Exception {
+    void repeatedSearchOfTheSameAreaIsLoggedOnce() throws Exception {
+        UUID user = UUID.randomUUID();
+
+        search(user, "41.0", "29.0");
+        search(user, "41.0", "29.0");
+        // About 45 m north: the same area.
+        search(user, "41.0004", "29.0");
+
+        assertThat(searchLogRows()).isOne();
+    }
+
+    /** #669: a search of a new area is logged, however recent the last one was. */
+    @Test
+    void searchOfANewAreaIsLogged() throws Exception {
+        UUID user = UUID.randomUUID();
+
+        search(user, "41.0", "29.0");
+        // About 1.1 km north.
+        search(user, "41.01", "29.0");
+
+        assertThat(searchLogRows()).isEqualTo(2);
+    }
+
+    private void search(UUID user, String lat, String lng) throws Exception {
         mockMvc.perform(get("/api/v1/parking/spots/nearby")
                         .header("X-Gateway-Auth", GATEWAY_SECRET)
-                        .header("X-User-Id", UUID.randomUUID().toString())
-                        .param("lat", "41.0")
-                        .param("lng", "29.0")
-                        .param("refresh", "true"))
+                        .header("X-User-Id", user.toString())
+                        .param("lat", lat)
+                        .param("lng", lng))
                 .andExpect(status().isOk());
+    }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
-                .isZero();
+    private Integer searchLogRows() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class);
     }
 }
