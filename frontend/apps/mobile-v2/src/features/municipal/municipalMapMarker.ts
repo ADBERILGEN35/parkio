@@ -24,6 +24,8 @@ export interface MunicipalMarkerBuildOptions {
   unnamedLabel: string;
   /** Localized occupancy state words keyed by presentation kind. */
   occupancyLabels: Record<MunicipalOccupancyPresentationKind, string>;
+  /** Screen clock (#669): ages cached live occupancy so aged markers stop looking live. */
+  nowMs?: number;
 }
 
 function buildAccessibilityLabel(
@@ -49,7 +51,7 @@ export function toMapMunicipalMarker(
   if (!isValidLatLng(facility.latitude, facility.longitude)) {
     return null;
   }
-  const presented = presentMunicipalFacility(facility);
+  const presented = presentMunicipalFacility(facility, options.nowMs);
   return {
     id: facility.id,
     lat: facility.latitude,

@@ -13,6 +13,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import {
   DEFAULT_MUNICIPAL_RADIUS_METERS,
   MUNICIPAL_RADIUS_PRESETS_METERS,
@@ -55,6 +56,8 @@ export interface MunicipalFacilityResultsProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   selectionFromMap?: boolean;
+  /** Client clock for aging cached live occupancy in the summary (#669). */
+  nowMs?: number;
 }
 
 function facilityTypeLabelKey(type: MunicipalFacilityType): string {
@@ -88,13 +91,18 @@ export function MunicipalFacilityResults({
   selectedId,
   onSelect,
   selectionFromMap = false,
+  nowMs,
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
   const occupancySummary = useMemo(
-    () => summarizeMunicipalOccupancy(search.data ?? []),
-    [search.data],
+    () => summarizeMunicipalOccupancy(search.data ?? [], nowMs),
+    [search.data, nowMs],
   );
+  // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
+  // list them, and say the occupancy could not be refreshed, instead of hiding them.
+  const refreshFailed = search.isError && search.data !== undefined;
+  const hasResults = search.isSuccess || refreshFailed;
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
   const expandTo = nextMunicipalRadiusMeters(activeRadius);
@@ -174,13 +182,22 @@ export function MunicipalFacilityResults({
         </div>
       ) : null}
 
-      {search.isError ? (
+      {search.isError && !refreshFailed ? (
         <div data-testid="municipal-facility-error">
           <FriendlyApiErrorMessage error={search.error} />
         </div>
       ) : null}
 
-      {search.isSuccess && totalCount === 0 ? (
+      {refreshFailed ? (
+        <RefreshFailedNotice
+          testId="municipal-refresh-failed"
+          message={t('municipal.refreshFailed')}
+          retryLabel={t('discovery.refreshRetry')}
+          onRetry={() => void search.refetch()}
+        />
+      ) : null}
+
+      {hasResults && totalCount === 0 ? (
         <div data-testid="municipal-facility-empty">
           <EmptyState
             icon="garage"
@@ -205,7 +222,7 @@ export function MunicipalFacilityResults({
         </div>
       ) : null}
 
-      {search.isSuccess && totalCount > 0 ? (
+      {hasResults && totalCount > 0 ? (
         <>
           <p
             className="m-0 text-label-sm font-semibold text-on-surface"

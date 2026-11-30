@@ -54,6 +54,7 @@ import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } f
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import {
   EMPTY_FILTERS,
   availableMunicipalFacilityTypes,
@@ -66,6 +67,7 @@ import {
   haversineMeters,
   sortSpots,
   withDistance,
+  withoutExpiredSpots,
   type MunicipalFacilityFilters,
   type SpotFilters,
   type SpotSort,
@@ -272,6 +274,9 @@ export function MapPage({
 
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  // One page clock (#669): ages cached municipal occupancy, ticks spot countdowns and
+  // drops spots past expiresAt between the nearby queries' 30 s refetches.
+  const nowMs = useDiscoveryClock();
 
   // Nearby hook keeps prior results via placeholderData while a re-search loads
   // (new center/radius/"use my location") instead of flashing the skeleton.
@@ -373,9 +378,15 @@ export function MapPage({
     () => (params ? { lat: params.lat, lng: params.lng } : null),
     [params],
   );
-  const spotsWithDistance = useMemo(
+  const allSpotsWithDistance = useMemo(
     () => withDistance(search.data ?? [], searchCenter),
     [search.data, searchCenter],
+  );
+  // Expired spots leave the list, the map and the selection without waiting for a refetch.
+  // Same array while nothing expires, so the clock does not rebuild the markers.
+  const spotsWithDistance = useMemo(
+    () => withoutExpiredSpots(allSpotsWithDistance, nowMs),
+    [allSpotsWithDistance, nowMs],
   );
 
   const statuses = useMemo(() => deriveStatuses(spotsWithDistance), [spotsWithDistance]);
@@ -456,8 +467,8 @@ export function MapPage({
     [persistedStateFromComponent, urlStateOptions],
   );
   const visibleMunicipalFacilities = useMemo(
-    () => filterMunicipalFacilities(municipalFacilities, municipalFilters),
-    [municipalFacilities, municipalFilters],
+    () => filterMunicipalFacilities(municipalFacilities, municipalFilters, nowMs),
+    [municipalFacilities, municipalFilters, nowMs],
   );
   // Selection resolves from the unfiltered set so a selected facility survives
   // filter changes (and /facilities/:id deep links stay independent of filters).
@@ -821,6 +832,8 @@ export function MapPage({
   const bothLayersHidden =
     municipalDiscoveryEnabled && !communityLayerVisible && !municipalLayerVisible;
 
+  const communityLoadFailed = search.isError && search.data === undefined;
+  const municipalLoadFailed = municipalSearch.isError && municipalSearch.data === undefined;
   const discoveryChrome = useMemo(
     () =>
       resolveMapDiscoveryChrome({
@@ -829,11 +842,13 @@ export function MapPage({
         municipalLayerVisible,
         hasSearchParams: params !== null,
         communityPending: search.isPending,
-        communityError: search.isError,
+        // A failed refetch keeps the cached results on screen (#669); the summary describes
+        // them, and the result lists say the refresh failed.
+        communityError: communityLoadFailed,
         communityVisibleCount: visibleSpots.length,
         communityTotalCount: spotsWithDistance.length,
         municipalPending: municipalSearch.isPending,
-        municipalError: municipalSearch.isError,
+        municipalError: municipalLoadFailed,
         municipalVisibleCount: visibleMunicipalFacilities.length,
         municipalTotalCount: municipalFacilities.length,
       }),
@@ -843,11 +858,11 @@ export function MapPage({
       municipalLayerVisible,
       params,
       search.isPending,
-      search.isError,
+      communityLoadFailed,
       visibleSpots.length,
       spotsWithDistance.length,
       municipalSearch.isPending,
-      municipalSearch.isError,
+      municipalLoadFailed,
       visibleMunicipalFacilities.length,
       municipalFacilities.length,
     ],
@@ -938,6 +953,7 @@ export function MapPage({
           selectedId={selectedMunicipalId}
           onSelect={(id) => handleSelectMunicipalWithAssistant(id, 'list')}
           selectionFromMap={selectionOrigin === 'map'}
+          nowMs={nowMs}
         />
       ) : null}
       {communityLayerVisible ? (
@@ -957,6 +973,7 @@ export function MapPage({
           selectionFromMap={selectionOrigin === 'map'}
           userVehicleType={vehicleQuery.data?.vehicleType ?? null}
           siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate}
+          nowMs={nowMs}
         />
       ) : null}
     </>
@@ -1040,6 +1057,7 @@ export function MapPage({
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
+            nowMs={nowMs}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');
               focusParkedCar();
@@ -1426,6 +1444,7 @@ export function MapPage({
                   !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
                 }
                 showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
+                nowMs={nowMs}
               />
             ) : null}
           </div>

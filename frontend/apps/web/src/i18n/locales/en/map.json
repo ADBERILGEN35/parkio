@@ -76,7 +76,9 @@
     "filterResultsAria": "Filter results",
     "clear": "Clear",
     "noMatchTitle": "No spots match these filters",
-    "noMatchDescription": "Try clearing filters or adjusting status and legal options."
+    "noMatchDescription": "Try clearing filters or adjusting status and legal options.",
+    "refreshFailed": "Couldn't refresh the results. They may be out of date.",
+    "refreshRetry": "Try again"
   },
   "preview": {
     "viewDetails": "View details",
@@ -171,6 +173,7 @@
     "capacityOnly": "{{capacity}} spaces",
     "summaryBreakdown": "{{total}} facilities · {{live}} live occupancy · {{staticOnly}} static info only",
     "summaryBreakdownWithStale": "{{total}} facilities · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
+    "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
     "provenance": "Field provenance",
     "provenanceOnly": "Has provenance",
     "viewFacilityDetails": "View facility details",

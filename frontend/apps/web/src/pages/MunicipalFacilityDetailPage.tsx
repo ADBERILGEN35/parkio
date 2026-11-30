@@ -17,8 +17,9 @@ import { useAuthStore } from '@/auth/store';
 import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
-import { formatRelativeAgo } from '@/lib/format';
+import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { isValidRouteParameter } from '@/routing/route-manifest';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { MunicipalFacilityLocationSection } from './MunicipalFacilityLocationSection';
@@ -101,15 +102,16 @@ function OccupancyMetric({
 function FacilityOccupancySection({
   facility,
   occupancyKind,
+  nowMs,
 }: {
   facility: MunicipalFacility;
   occupancyKind: MunicipalOccupancyPresentationKind;
+  nowMs: number;
 }) {
   const { t } = useTranslation('map');
   const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
   const isLive = occupancyKind === 'live' || occupancyKind === 'aging';
-  const observationAt =
-    facility.availabilityObservationTimestamp ?? facility.lastUpdatedAt;
+  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, nowMs);
 
   return (
     <DetailSection
@@ -187,14 +189,12 @@ function FacilityOccupancySection({
           </p>
         )}
 
-        {isLive && observationAt ? (
+        {occupancyAge ? (
           <p
             className="m-0 text-label-sm text-on-surface-variant"
             data-testid="municipal-occupancy-updated"
           >
-            {t('municipal.detail.updatedAgo', {
-              time: formatRelativeAgo(observationAt),
-            })}
+            {t('municipal.detail.updatedAgo', { time: occupancyAge })}
           </p>
         ) : null}
       </div>
@@ -290,7 +290,9 @@ function FacilityDetailBody({
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
     t('municipal.unnamedFacility');
-  const occupancyKind = municipalOccupancyPresentationKind(facility);
+  // The page owns the clock: a detail left open stops calling aged occupancy live (#669).
+  const nowMs = useDiscoveryClock();
+  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
   const dataSourceLabels = municipalDataSourceLabels(facility);
   const typeKey = facilityTypeLabelKey(facility.facilityType);
 
@@ -354,7 +356,7 @@ function FacilityDetailBody({
         ) : null}
       </header>
 
-      <FacilityOccupancySection facility={facility} occupancyKind={occupancyKind} />
+      <FacilityOccupancySection facility={facility} occupancyKind={occupancyKind} nowMs={nowMs} />
 
       <MunicipalFacilityLocationSection
         facility={facility}

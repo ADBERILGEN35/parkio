@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -28,6 +29,11 @@ export interface SelectedMunicipalFacilityPreviewProps {
   onViewDetails?: () => void;
   /** Hide the facility detail CTA (e.g. roadside has no facility detail route). */
   showViewDetails?: boolean;
+  /**
+   * Page clock (#669): ages cached live occupancy and shows how old it is. Omitted →
+   * the server's classification, without an age.
+   */
+  nowMs?: number;
 }
 
 /**
@@ -42,6 +48,7 @@ export function SelectedMunicipalFacilityPreview({
   parkHereEnabled = true,
   onViewDetails,
   showViewDetails = true,
+  nowMs,
 }: SelectedMunicipalFacilityPreviewProps) {
   const { t } = useTranslation('map');
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -49,7 +56,8 @@ export function SelectedMunicipalFacilityPreview({
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
     t('municipal.unnamedFacility');
-  const occupancyKind = municipalOccupancyPresentationKind(facility);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
+  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, nowMs);
   const dataSourceLabels = municipalDataSourceLabels(facility);
   const dataSourceLine = formatMunicipalDataSourcesLine(facility);
   const dataSourceHeadingKey =
@@ -127,6 +135,7 @@ export function SelectedMunicipalFacilityPreview({
             >
               <Icon name="schedule" className="text-[14px] leading-none" />
               {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
+              {occupancyAge ? ` · ${occupancyAge}` : null}
             </span>
           </div>
 

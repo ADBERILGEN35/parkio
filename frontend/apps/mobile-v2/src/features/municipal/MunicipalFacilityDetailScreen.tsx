@@ -19,10 +19,11 @@ import {
   parseFacilityRouteId,
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
+import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatDistance, formatShortDuration } from '@/lib/time';
+import { formatDistance } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
@@ -82,8 +83,10 @@ export function MunicipalFacilityDetailScreen() {
     return buildMunicipalFacilityDetailFields(detailQuery.data, {
       unnamedLabel: t('map.municipal.unnamed'),
       distanceMeters,
+      // The screen clock ages a cached live answer (#669).
+      nowMs: now,
     });
-  }, [detailQuery.data, distanceMeters, t]);
+  }, [detailQuery.data, distanceMeters, now, t]);
 
   if (authStatus === 'anonymous') {
     return <Redirect href="/(public)/explore" />;
@@ -124,9 +127,9 @@ export function MunicipalFacilityDetailScreen() {
 
   const updatedLabel =
     fields?.lastUpdatedAt && fields.showLiveMetrics
-      ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
+      ? formatMunicipalUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
       : fields?.lastUpdatedAt && fields.occupancyKind === 'stale_live'
-        ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
+        ? formatMunicipalUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
         : null;
 
   const a11yOccupancySummary = fields
@@ -352,23 +355,6 @@ export function MunicipalFacilityDetailScreen() {
       ) : null}
     </SafeAreaView>
   );
-}
-
-function formatUpdatedAgo(
-  iso: string,
-  now: number,
-  locale: 'tr' | 'en',
-  t: ReturnType<typeof useT>,
-): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return '';
-  const elapsed = Math.max(0, now - then);
-  if (elapsed < 60_000) {
-    return t('map.municipal.detail.updatedJustNow');
-  }
-  return t('map.municipal.detail.updatedAgo', {
-    time: formatShortDuration(elapsed, locale),
-  });
 }
 
 function occupancyStatusLabel(

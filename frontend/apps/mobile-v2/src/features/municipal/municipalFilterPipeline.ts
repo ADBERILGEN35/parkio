@@ -92,9 +92,10 @@ export function matchesMunicipalSourceFilter(
 export function matchesMunicipalOccupancyFilter(
   facility: MunicipalFacility,
   occupancy: MunicipalOccupancyFilter,
+  nowMs?: number,
 ): boolean {
   if (occupancy === 'all') return true;
-  const kind = municipalOccupancyPresentationKind(facility);
+  const kind = municipalOccupancyPresentationKind(facility, nowMs);
   if (occupancy === 'live') return kind === 'live' || kind === 'aging';
   if (occupancy === 'static') return kind === 'static';
   return true;
@@ -103,10 +104,11 @@ export function matchesMunicipalOccupancyFilter(
 export function facilityMatchesMunicipalFilters(
   facility: MunicipalFacility,
   filters: Pick<MunicipalMapFilters, 'source' | 'occupancy'>,
+  nowMs?: number,
 ): boolean {
   return (
     matchesMunicipalSourceFilter(facility, filters.source) &&
-    matchesMunicipalOccupancyFilter(facility, filters.occupancy)
+    matchesMunicipalOccupancyFilter(facility, filters.occupancy, nowMs)
   );
 }
 
@@ -122,6 +124,7 @@ function toSummaryCounts(occupancy: MunicipalOccupancySummary): MunicipalFilterS
 /**
  * Pure municipal filtering pipeline.
  * Does not mutate input. Leaves TanStack Query cache untouched (caller passes a snapshot).
+ * `nowMs` (the screen clock) ages cached live occupancy for the filter and the summary (#669).
  */
 export function applyMunicipalMapFilters(
   facilities: readonly MunicipalFacility[],
@@ -129,10 +132,12 @@ export function applyMunicipalMapFilters(
   options?: {
     selectedId?: string | null;
     resultLimit?: number | null;
+    nowMs?: number;
   },
 ): MunicipalFilterPipelineResult {
   const selectedId = options?.selectedId ?? null;
   const resultLimit = options?.resultLimit ?? null;
+  const nowMs = options?.nowMs;
   const resultLimitReached =
     resultLimit != null && resultLimit > 0 && facilities.length >= resultLimit;
 
@@ -147,10 +152,10 @@ export function applyMunicipalMapFilters(
   }
 
   const filtered = hasActiveMunicipalMapFilters(filters)
-    ? facilities.filter((facility) => facilityMatchesMunicipalFilters(facility, filters))
+    ? facilities.filter((facility) => facilityMatchesMunicipalFilters(facility, filters, nowMs))
     : [...facilities];
 
-  const summary = toSummaryCounts(summarizeMunicipalOccupancy(filtered));
+  const summary = toSummaryCounts(summarizeMunicipalOccupancy(filtered, nowMs));
 
   let emptyReason: MunicipalFilterEmptyReason | null = null;
   if (filtered.length === 0) {

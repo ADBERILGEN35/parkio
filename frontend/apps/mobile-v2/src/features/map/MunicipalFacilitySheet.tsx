@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { municipalObservationTimestamp } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useParkHereAtTarget } from '@/features/parking/useParkHereAtTarget';
@@ -37,6 +39,11 @@ export interface MunicipalFacilitySheetProps {
   ) => void;
   /** Explicit municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
+  /**
+   * Screen clock (#669): ages a cached live answer and shows how old the reading is.
+   * Omitted → the server's classification, without an age.
+   */
+  nowMs?: number;
 }
 
 const PEEK_HEIGHT = 200;
@@ -53,6 +60,7 @@ export function MunicipalFacilitySheet({
   openDetailLabel,
   onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
+  nowMs,
 }: MunicipalFacilitySheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -130,7 +138,16 @@ export function MunicipalFacilitySheet({
     return null;
   }
 
-  const presented = presentMunicipalFacility(facility);
+  const presented = presentMunicipalFacility(facility, nowMs);
+  const observedAt = municipalObservationTimestamp(facility);
+  const updatedAgo =
+    nowMs !== undefined &&
+    observedAt &&
+    (presented.occupancyKind === 'live' ||
+      presented.occupancyKind === 'aging' ||
+      presented.occupancyKind === 'stale_live')
+      ? formatMunicipalUpdatedAgo(observedAt, nowMs, locale, t)
+      : '';
   const showType =
     presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';
   const isLiveMetrics =
@@ -255,6 +272,12 @@ export function MunicipalFacilitySheet({
             {t('map.municipal.availabilityStatic')}
           </AppText>
         )}
+
+        {updatedAgo ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {updatedAgo}
+          </AppText>
+        ) : null}
 
         {presented.addressText?.trim() ? (
           <View style={styles.addressRow}>

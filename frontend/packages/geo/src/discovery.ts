@@ -57,6 +57,23 @@ export function withDistance(spots: PublicSpot[], center: LatLng | null): SpotWi
   }));
 }
 
+/**
+ * Drop spots whose `expiresAt` is at or before `nowMs` (#669). A spot without a
+ * usable expiry is kept. Returns the input array itself when nothing expired, so a
+ * ticking clock does not change the list identity between expiries.
+ */
+export function withoutExpiredSpots<T extends Pick<PublicSpot, 'expiresAt'>>(
+  spots: T[],
+  nowMs: number,
+): T[] {
+  const isExpired = (spot: T) => {
+    if (!spot.expiresAt) return false;
+    const expiresMs = Date.parse(spot.expiresAt);
+    return Number.isFinite(expiresMs) && expiresMs <= nowMs;
+  };
+  return spots.some(isExpired) ? spots.filter((spot) => !isExpired(spot)) : spots;
+}
+
 /** Apply presentation filters; returns a new array. */
 export function filterSpots<T extends PublicSpot>(spots: T[], filters: SpotFilters): T[] {
   if (!hasActiveFilters(filters)) return spots;

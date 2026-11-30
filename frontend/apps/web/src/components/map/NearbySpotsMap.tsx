@@ -90,6 +90,8 @@ export interface NearbySpotsMapProps {
   fanOutMunicipalMarkers?: boolean;
   /** Controls drawn over the top of the map: framing and fanned markers stay below them. */
   topOverlayRef?: MapTopOverlayRef;
+  /** Page clock (#669) for aging municipal occupancy on the markers. */
+  nowMs?: number;
 }
 
 type PixelOffset = [number, number];
@@ -265,6 +267,7 @@ export function NearbySpotsMap({
   onStyleUnavailable,
   fanOutMunicipalMarkers = false,
   topOverlayRef,
+  nowMs,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
   const styleReadyRef = useRef(false);
@@ -342,11 +345,12 @@ export function NearbySpotsMap({
               recommended={recommendedRefIds?.has(facility.id) ?? false}
               onSelect={handleSelectMunicipal}
               inertHalo={fanOutMunicipalMarkers}
+              nowMs={nowMs}
             />
           </Marker>
         );
       }),
-    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets],
+    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, nowMs],
   );
 
   const fanConnectors = useMemo(
