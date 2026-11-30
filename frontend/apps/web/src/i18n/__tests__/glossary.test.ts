@@ -106,7 +106,7 @@ describe('Turkish voice and glossary (#680)', () => {
   // The admin console's System and Security pages name services on purpose: they are for operators.
   it.each(['tr', 'en'] as const)('keeps developer terms out of %s user copy', (locale) => {
     const jargon =
-      /backend|arka uç|ard uç|HttpOnly|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})API(?!\p{L})|(?<!\d)403(?!\d)/iu;
+      /backend|arka uç|ard uç|HttpOnly|jeton|token|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})API(?!\p{L})|(?<!\d)403(?!\d)/iu;
     expect(strings(locale, ['admin']).filter(([, value]) => jargon.test(value))).toEqual([]);
   });
 });

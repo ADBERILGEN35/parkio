@@ -100,13 +100,13 @@
     },
     "revokeSessions": {
       "confirmationTitle": "Tüm oturumları iptal et",
-      "confirmationDescription": "Bu kullanıcı için tüm aktif yenileme jetonlarını geçersiz kıl.",
+      "confirmationDescription": "Bu kullanıcının tüm aktif yenileme jetonları geçersiz kılınır.",
       "confirmLabel": "Oturumları iptal et",
       "button": "Tüm oturumları iptal et"
     },
     "resendVerification": {
       "confirmationTitle": "Doğrulamayı yeniden gönder",
-      "confirmationDescription": "Hesap beklemedeyse yeni bir doğrulama e-postası gönder.",
+      "confirmationDescription": "Hesap beklemedeyse yeni bir doğrulama e-postası gönderilir.",
       "confirmLabel": "Yeniden gönder",
       "button": "Doğrulamayı yeniden gönder"
     },
@@ -119,13 +119,13 @@
     "roleChange": {
       "grantTitle": "{{role}} ver",
       "revokeTitle": "{{role}} kaldır",
-      "description": "{{email}} için {{role}} rolünü {{action}}.",
+      "description": "{{email}} için {{role}} rolü {{action}}",
       "grantConfirmLabel": "Rol ver",
       "revokeConfirmLabel": "Rolü kaldır",
       "grantButton": "{{role}} ver",
       "revokeButton": "{{role}} kaldır",
-      "actionGrant": "Ver",
-      "actionRevoke": "Kaldır"
+      "actionGrant": "verilsin mi?",
+      "actionRevoke": "kaldırılsın mı?"
     },
     "detail": {
       "title": "Kullanıcı",

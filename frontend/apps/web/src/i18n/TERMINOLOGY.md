@@ -26,7 +26,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 - **Confirmation questions use the passive optative or a siz question:** "Park oturumu bitirilsin mi?", "Ev adresiniz kaldırılsın mı?", "Park yerinden ayrılıyor musunuz?". Avoid "Park oturumunu bitir?".
 - **No developer terms in user copy.**
   - No "backend", "arka uç" or "API".
-  - No cookie or token details ("HttpOnly").
+  - No cookie or token details ("HttpOnly", "erişim jetonu").
   - No HTTP status codes, error codes such as `ILLEGAL_SPOT_REJECTED`, or field names such as `lastVerifiedAt`.
   - Say what the user can do instead. The admin console's System and Security pages may still name services, because they are written for operators.
 - **Names are in sentence case** ("Park geçmişi"), except feature names ("Akıllı Dönüş") and document titles ("Kullanım Koşulları").
