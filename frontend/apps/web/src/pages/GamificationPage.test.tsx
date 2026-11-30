@@ -107,7 +107,7 @@ describe('GamificationPage', () => {
     useGamificationHandlers();
     renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
 
-    expect(await screen.findByText('Parking verified')).toBeInTheDocument();
+    expect(await screen.findByText('Spot verified')).toBeInTheDocument();
     expect(screen.getByText('Your current benefits')).toBeInTheDocument();
     expect(screen.getByText('2000 m')).toBeInTheDocument();
     expect(screen.getByText('Results per search')).toBeInTheDocument();

@@ -194,13 +194,13 @@
     "REJECTED": "Rejected"
   },
   "pointSource": {
-    "PARKING_UPLOAD": "Parking upload",
-    "PARKING_VERIFIED": "Parking verified",
-    "PARKING_CLAIMED": "Parking claimed",
-    "PARKING_FILLED_BY_USER": "Parking filled by user",
-    "PENALTY_FAKE": "Penalty: fake",
+    "PARKING_UPLOAD": "Spot shared",
+    "PARKING_VERIFIED": "Spot verified",
+    "PARKING_CLAIMED": "Spot claimed",
+    "PARKING_FILLED_BY_USER": "Spot marked filled",
+    "PENALTY_FAKE": "Penalty: fake content",
     "PENALTY_SPAM": "Penalty: spam",
-    "PENALTY_ILLEGAL_RISK": "Penalty: illegal risk"
+    "PENALTY_ILLEGAL_RISK": "Penalty: risky share"
   },
   "unknownEnum": "Unknown"
 }

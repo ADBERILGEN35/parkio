@@ -196,10 +196,10 @@ These labels are neutral. The gamification service records the owner's reward an
 
 | Source | Turkish | English |
 |---|---|---|
-| `PARKING_UPLOAD` | Park yeri paylaşıldı | Parking upload |
-| `PARKING_VERIFIED` | Park yeri doğrulandı | Parking verified |
-| `PARKING_CLAIMED` | Park yeri alındı | Parking claimed |
-| `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Parking filled by user |
-| `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake |
+| `PARKING_UPLOAD` | Park yeri paylaşıldı | Spot shared |
+| `PARKING_VERIFIED` | Park yeri doğrulandı | Spot verified |
+| `PARKING_CLAIMED` | Park yeri alındı | Spot claimed |
+| `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Spot marked filled |
+| `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake content |
 | `PENALTY_SPAM` | Ceza: spam | Penalty: spam |
-| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: illegal risk |
+| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: risky share |
