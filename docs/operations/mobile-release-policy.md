@@ -89,8 +89,6 @@ The invite-production column is web only; no mobile profile mirrors it yet.
     and sign-up screens offer no Explore entry.
 - **Open defects these flags expose** (parity audit of 2026-11-30; check their state before a
   build):
-  - #683: mobile map discovery shows load and location errors as "nothing found" (municipal
-    discovery; fix in PR #712).
   - #684: saved places cannot be managed (fix in PR #714). This needs the Smart Parking
     Assistant, which no mobile profile enables; web invite-production does.
 - **Drift check.** `pnpm release:flags` (from `frontend/`, in Frontend CI) compares every mobile
