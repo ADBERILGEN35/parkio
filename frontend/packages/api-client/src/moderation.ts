@@ -1,5 +1,6 @@
 import type { AxiosInstance } from 'axios';
 import type {
+  CaseAboutMe,
   CreateAppealRequest,
   CreateReportRequest,
   ModerationAppeal,
@@ -12,8 +13,10 @@ import type {
 import type { RequestOptions } from './request-options';
 
 /**
- * Moderation endpoints. The moderator/admin functions require a MODERATOR or
- * ADMIN role — the gateway and the service both enforce it (403 FORBIDDEN).
+ * Moderation endpoints. The moderator functions need a MODERATOR or ADMIN role, which
+ * the gateway and the service enforce; the service also reserves the account-level
+ * ones to ADMIN (403 FORBIDDEN). `moderationActionsFor` in `@parkio/types` lists the
+ * case actions a role may apply.
  */
 export function createModerationApi(client: AxiosInstance) {
   return {
@@ -29,6 +32,16 @@ export function createModerationApi(client: AxiosInstance) {
     },
 
     /**
+     * The decisions about the caller: the RESOLVED cases that targeted their account,
+     * newest first. `appealable` says whether `createAppeal` still accepts one.
+     */
+    getCasesAboutMe(options?: RequestOptions): Promise<CaseAboutMe[]> {
+      return client
+        .get<CaseAboutMe[]>('/moderation/cases/me', { signal: options?.signal })
+        .then((r) => r.data);
+    },
+
+    /**
      * Only a RESOLVED case that targets the appealing user can be appealed —
      * 404 CASE_NOT_FOUND otherwise, 409 CASE_NOT_RESOLVED / DUPLICATE_APPEAL.
      */
@@ -36,7 +49,7 @@ export function createModerationApi(client: AxiosInstance) {
       return client.post<ModerationAppeal>('/moderation/appeals', request).then((r) => r.data);
     },
 
-    // --- Moderator/admin (MODERATOR or ADMIN role required) ---
+    // --- Moderator/admin: MODERATOR or ADMIN, unless a function says ADMIN only ---
 
     /** Recent cases; `status` is the only filter the backend supports. */
     getModerationCases(status?: ModerationStatus): Promise<ModerationCase[]> {
@@ -56,7 +69,11 @@ export function createModerationApi(client: AxiosInstance) {
       return client.post<ModerationCase>(`/moderation/cases/${caseId}/assign`).then((r) => r.data);
     },
 
-    /** 409 INVALID_CASE_STATE when the case is already resolved/rejected. */
+    /**
+     * 409 INVALID_CASE_STATE when the case is already resolved/rejected, and for MARK_FILLED,
+     * which is refused for every role. REDUCE_TRUST, DEDUCT_POINTS, SUSPEND_USER and
+     * RESTORE_USER need ADMIN: 403 FORBIDDEN for a moderator.
+     */
     resolveModerationCase(caseId: string, request: ResolveCaseRequest): Promise<ModerationCase> {
       return client
         .post<ModerationCase>(`/moderation/cases/${caseId}/resolve`, request)
@@ -68,7 +85,10 @@ export function createModerationApi(client: AxiosInstance) {
       return client.get<ModerationAppeal[]>('/moderation/appeals').then((r) => r.data);
     },
 
-    /** 409 INVALID_APPEAL_STATE when the appeal is not OPEN anymore. */
+    /**
+     * ADMIN only (403 FORBIDDEN for a moderator): accepting an appeal reverses a sanction.
+     * 409 INVALID_APPEAL_STATE when the appeal is not OPEN anymore.
+     */
     resolveModerationAppeal(
       appealId: string,
       request: ResolveAppealRequest,

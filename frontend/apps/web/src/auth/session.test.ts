@@ -14,7 +14,12 @@ import type { AuthResponse, User } from '@parkio/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
 import type { CrossTabSessionSync } from './crossTabSync';
-import { getPendingProfile, setPendingProfile } from './pendingProfile';
+import {
+  PENDING_PROFILE_MAX_AGE_MS,
+  getPendingProfile,
+  getPendingProfileFor,
+  setPendingProfile,
+} from './pendingProfile';
 import { createAuthSession, type AuthSession } from './session';
 
 const user: User = {
@@ -99,6 +104,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * #688: the pending registration profile lives in localStorage, so it must not outlive its expiry on
+ * a browser where nobody signs in again, for example after the account was verified on a phone.
+ */
+describe('pending registration profile on every page load', () => {
+  it.each(['public', 'protected'] as const)('drops an expired record on a %s entry', async (entry) => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new Error('no session'));
+    localStorage.setItem(
+      'parkio.pendingProfile',
+      JSON.stringify({
+        ownerUserId: user.id,
+        displayName: 'New Driver',
+        savedAt: Date.now() - PENDING_PROFILE_MAX_AGE_MS - 1,
+      }),
+    );
+
+    await authSession.bootstrap(entry);
+
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
+  });
+
+  it('keeps a current record for its owner', async () => {
+    setPendingProfile({ displayName: 'New Driver' }, user.id);
+
+    await authSession.bootstrap('public');
+
+    expect(getPendingProfileFor(user.id)?.displayName).toBe('New Driver');
+  });
+
+  it("removes the record an earlier build kept in this tab's sessionStorage", async () => {
+    sessionStorage.setItem(
+      'parkio.pendingProfile',
+      JSON.stringify({ ownerUserId: user.id, displayName: 'New Driver' }),
+    );
+
+    await authSession.bootstrap('public');
+
+    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+  });
+});
+
 describe('deterministic authentication bootstrap', () => {
   it('settles public authentication entry as anonymous without restoration', async () => {
     await expect(authSession.bootstrap('public')).resolves.toBe('anonymous');
@@ -143,7 +189,7 @@ describe('deterministic authentication bootstrap', () => {
 
     expect(authStore.getState().provisioning).toBe(false);
     expect(getPendingProfile()).toBeNull();
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
   });
 
   // The refresh endpoint answers a suspended account with auth-service's 403 USER_NOT_ACTIVE (#670).

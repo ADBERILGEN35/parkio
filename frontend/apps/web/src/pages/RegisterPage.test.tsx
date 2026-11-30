@@ -230,11 +230,12 @@ describe('RegisterPage', () => {
       displayName: 'New Driver',
       phoneNumber: '5551234567',
     });
-    // Phone stays in memory only — never in sessionStorage (CodeQL sensitive storage).
-    expect(JSON.parse(sessionStorage.getItem('parkio.pendingProfile')!)).toEqual({
+    // Phone stays in memory only — never in browser storage (CodeQL sensitive storage).
+    expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
       ownerUserId: newcomer.id,
       displayName: 'New Driver',
       needsPhoneReentry: true,
+      savedAt: expect.any(Number),
     });
     expect(runtime.authStore.getState().provisioning).toBe(false);
   });

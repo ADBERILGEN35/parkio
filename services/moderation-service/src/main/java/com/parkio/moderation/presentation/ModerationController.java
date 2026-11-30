@@ -8,6 +8,7 @@ import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.presentation.dto.AppealResponse;
+import com.parkio.moderation.presentation.dto.CaseAboutMeResponse;
 import com.parkio.moderation.presentation.dto.CaseResponse;
 import com.parkio.moderation.presentation.dto.CreateAppealRequest;
 import com.parkio.moderation.presentation.dto.CreateReportRequest;
@@ -86,6 +87,16 @@ public class ModerationController {
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
         return moderationService.getMyReports(requireUserId(userId)).stream()
                 .map(ReportResponse::from)
+                .toList();
+    }
+
+    @Operation(summary = "List the resolved cases about the current user, with their appeal state")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/cases/me")
+    public List<CaseAboutMeResponse> getCasesAboutMe(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        return moderationService.getCasesAboutUser(requireUserId(userId)).stream()
+                .map(CaseAboutMeResponse::from)
                 .toList();
     }
 

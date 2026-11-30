@@ -11,7 +11,7 @@ import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
 } from './crossTabSync';
-import { getPendingProfileFor } from './pendingProfile';
+import { getPendingProfileFor, prunePendingProfile } from './pendingProfile';
 
 export interface LogoutResult {
   readonly backendSucceeded: boolean;
@@ -129,6 +129,8 @@ export function createAuthSession({
       if (!state.bootstrapPending && state.lifecycle !== 'bootstrapping') {
         return Promise.resolve(state.lifecycle);
       }
+      // Once per page load, signed in or not: an expired pending registration profile goes (#688).
+      prunePendingProfile();
 
       if (entry === 'public') {
         authStore.getState().endBootstrap();

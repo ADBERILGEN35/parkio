@@ -8,3 +8,11 @@ export function myReportsQueryOptions(sdk: ParkioSdk) {
     queryFn: ({ signal }) => sdk.moderationApi.getMyReports({ signal }),
   });
 }
+
+/** The decisions about the caller, each saying whether it can still be appealed (#667). */
+export function casesAboutMeQueryOptions(sdk: ParkioSdk) {
+  return queryOptions({
+    queryKey: reportsKeys.casesAboutMe(),
+    queryFn: ({ signal }) => sdk.moderationApi.getCasesAboutMe({ signal }),
+  });
+}

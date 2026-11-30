@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NetworkError } from '@parkio/api-client';
+import { NetworkError, toParkioError } from '@parkio/api-client';
+import { tr } from '@/i18n/translations';
 const activeParkingSessionFixture = {
   id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
   status: 'ACTIVE' as const,
@@ -133,6 +134,25 @@ describe('ActiveParkingSessionBanner', () => {
       expect(screen.getByTestId('active-parking-session')).toBeTruthy();
     });
     expect(api.parkingApi.getActiveParkingSession).toHaveBeenCalledTimes(2);
+  });
+
+  // #688: the gateway answers a rate-limited parking session request with 429 RATE_LIMITED, which is
+  // not a lost connection.
+  it('shows a rate-limited request as rate limiting, not as a network failure', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockRejectedValueOnce(
+      toParkioError(429, {
+        code: 'RATE_LIMITED',
+        message: 'Too many requests. Try again later.',
+        traceId: 'trace-429',
+        timestamp: '2026-11-30T10:00:00Z',
+      }),
+    );
+
+    renderBanner();
+
+    expect(await screen.findByText(tr['common.error.rateLimited'])).toBeTruthy();
+    expect(screen.queryByText(tr['common.error.network'])).toBeNull();
+    expect(screen.queryByText(/Too many requests/)).toBeNull();
   });
 
   it('keeps neighboring map chrome concepts intact when empty', async () => {
