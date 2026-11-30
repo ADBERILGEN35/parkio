@@ -162,6 +162,17 @@ export function createAuthSession({
         if (!result.accessToken) {
           throw new Error('Refresh response did not include an access token.');
         }
+        if (isSignOutPending()) {
+          if (authStore.getState().sessionEpoch !== epochAtStart) {
+            // This tab signed out meanwhile, and its own logout is revoking the cookie.
+            preserveCurrentSessionFromSdkTeardown();
+            return null;
+          }
+          // Another tab signed out while this refresh was in flight: revoke the cookie it just
+          // rotated instead of restoring the session.
+          await retryPendingRevoke();
+          return null;
+        }
 
         const restored = authStore
           .getState()

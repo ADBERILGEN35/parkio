@@ -456,6 +456,59 @@ describe('logout and remote invalidation', () => {
       expect(authApi.refresh).toHaveBeenCalledTimes(1);
     });
 
+    // From the review of #697: a refresh another tab started before this sign-out must not
+    // restore the session (and so end the pending sign-out) when it resolves afterwards.
+    it('is not ended by a refresh that resolves after another tab signed out', async () => {
+      const refreshInTabB = deferred<AuthResponse>();
+      const authApiB: Pick<AuthApi, 'logout' | 'refresh'> = {
+        logout: vi.fn(async () => {
+          throw new NetworkError('Network Error');
+        }),
+        refresh: vi.fn(() => refreshInTabB.promise),
+      };
+      const storeB = createAuthStore();
+      const tabB = createAuthSession({
+        authApi: authApiB,
+        authStore: storeB,
+        crossTabSync: new FakeCrossTabSync(),
+      });
+      setRefreshHandler(tabB.refreshThroughSdk);
+      const bootstrapB = tabB.bootstrap('protected');
+      expect(authApiB.refresh).toHaveBeenCalledTimes(1);
+
+      // Tab A signs out; the server does not confirm.
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+
+      refreshInTabB.resolve(authResponse('rotated-in-tab-b'));
+
+      await expect(bootstrapB).resolves.toBe('anonymous');
+      expect(storeB.getState().accessToken).toBeNull();
+      // Tab B tries to revoke the cookie its refresh rotated, instead of restoring it.
+      expect(authApiB.logout).toHaveBeenCalledTimes(1);
+      tabB.dispose();
+
+      nextVisit();
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(authApi.refresh).not.toHaveBeenCalled();
+    });
+
+    it('sends no second revoke when this tab signs out while its own refresh is in flight', async () => {
+      authStore.getState().setSession('initial-token', user);
+      const refresh = deferred<AuthResponse>();
+      vi.mocked(authApi.refresh).mockReturnValueOnce(refresh.promise);
+      const refreshing = authSession.refreshThroughSdk();
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+
+      refresh.resolve(authResponse('late-token'));
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+      expect(authStore.getState().accessToken).toBeNull();
+    });
+
     it('ends when the user signs in again', async () => {
       authStore.getState().setSession('access', user);
       vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
