@@ -174,6 +174,11 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
   }
 }
 
+/** Whether this process holds a push registration (permission granted, token registered). */
+export function hasPushRegistration(): boolean {
+  return registration !== null;
+}
+
 /** Best-effort deactivation on logout so a signed-out device stops receiving pushes. */
 export async function unregisterPushToken(): Promise<void> {
   const backendTokenId = registration?.backendTokenId;

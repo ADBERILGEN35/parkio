@@ -5,7 +5,8 @@ import { useOnboardingStore } from '@/state/onboardingStore';
 /**
  * Entry router. Root layout blocks render until bootstrap settles, so the
  * decision here is synchronous: first-run → onboarding; signed-in → map;
- * suspended → the suspended wall; anonymous post-onboarding → public Explore.
+ * suspended → the suspended wall; a restore still pending → its waiting screen;
+ * anonymous post-onboarding → public Explore.
  */
 export default function Index() {
   const authStatus = useAuthStore((s) => s.status);
@@ -13,6 +14,9 @@ export default function Index() {
 
   if (authStatus === 'suspended') {
     return <Redirect href="/(main)/suspended" />;
+  }
+  if (authStatus === 'restorePending') {
+    return <Redirect href="/session-restore" />;
   }
   if (authStatus === 'authenticated') {
     return <Redirect href="/(main)/(tabs)/map" />;
