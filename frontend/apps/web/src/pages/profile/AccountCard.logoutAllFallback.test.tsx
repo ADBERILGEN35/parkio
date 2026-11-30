@@ -1,12 +1,15 @@
 import type { Profile } from '@parkio/types';
-import { screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WebAppRuntime } from '@/app/runtime';
+import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
+import { createWebAppRuntime, type WebAppRuntime } from '@/app/runtime';
+import { AuthBootstrap } from '@/auth/AuthBootstrap';
 import i18n from '@/i18n';
 import * as toast from '@/lib/toast';
+import { createMemoryAppRouter } from '@/routing/create-app-router';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { AccountCard } from './AccountCard';
@@ -76,28 +79,43 @@ describe('AccountCard log out of all devices, when it fails', () => {
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
   });
 
-  it('keeps the next visit from restoring the session when the plain sign-out fails too', async () => {
-    server.use(
-      http.post(`${API_BASE}/auth/logout-all`, () => HttpResponse.error()),
-      http.post(`${API_BASE}/auth/logout`, () => HttpResponse.error()),
-    );
+  // The next load of a protected entry restores through the refresh cookie unless the sign-out
+  // is still pending. '/', '/map' and '/profile' are protected entries of the real route manifest.
+  it.each(['/', '/map', '/profile'])(
+    'keeps the next load of %s from restoring the session when the plain sign-out fails too',
+    async (pathname) => {
+      server.use(
+        http.post(`${API_BASE}/auth/logout-all`, () => HttpResponse.error()),
+        http.post(`${API_BASE}/auth/logout`, () => HttpResponse.error()),
+      );
+      await logOutOfAllDevices();
+      runtime.dispose();
 
-    await logOutOfAllDevices();
-    runtime.dispose();
+      // The next visit: the cookie would still restore the session if the app asked for it.
+      let refreshes = 0;
+      server.use(
+        http.post(`${API_BASE}/auth/refresh-token`, () => {
+          refreshes += 1;
+          return HttpResponse.json({
+            accessToken: 'restored',
+            user: { id: 'u1', email: 'tester@parkio.dev', status: 'ACTIVE', roles: ['USER'] },
+          });
+        }),
+      );
+      const nextVisit = createWebAppRuntime({
+        baseURL: API_BASE,
+        createRouter: () => createMemoryAppRouter({ initialEntries: [pathname] }),
+      });
+      render(
+        <AppRuntimeProvider runtime={nextVisit}>
+          <AuthBootstrap />
+        </AppRuntimeProvider>,
+      );
 
-    // The next visit: the refresh cookie would still restore the session if it were asked.
-    let refreshes = 0;
-    server.use(
-      http.post(`${API_BASE}/auth/refresh-token`, () => {
-        refreshes += 1;
-        return HttpResponse.json({ accessToken: 'restored', user: { id: 'u1', email: 'tester@parkio.dev', status: 'ACTIVE', roles: ['USER'] } });
-      }),
-    );
-    const nextVisit = createTestAppRuntime();
-    nextVisit.authStore.setState({ bootstrapPending: true, lifecycle: 'bootstrapping' });
-
-    await expect(nextVisit.authSession.bootstrap('protected')).resolves.toBe('anonymous');
-    expect(refreshes).toBe(0);
-    nextVisit.dispose();
-  });
+      await waitFor(() => expect(nextVisit.authStore.getState().bootstrapPending).toBe(false));
+      expect(nextVisit.authStore.getState().lifecycle).toBe('anonymous');
+      expect(refreshes).toBe(0);
+      nextVisit.dispose();
+    },
+  );
 });

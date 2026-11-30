@@ -1,7 +1,9 @@
 import type { ParkioLocale } from '@parkio/types';
+import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as toast from '@/lib/toast';
-import { withLocale } from '@/test/utils';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
+import { createTestAppRuntime, signInAs, withLocale } from '@/test/utils';
 import { performLogout } from './logout';
 import type { AuthSession } from './session';
 
@@ -33,5 +35,26 @@ describe('performLogout', () => {
     await performLogout(sessionWhoseLogout(true));
 
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  // With no refresh cookie (e.g. after a refused login) the server answers logout with 401: there
+  // is nothing to revoke, so this is not "Could not reach the server".
+  it('does not warn when the server has no session to revoke (401)', async () => {
+    const warn = vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
+    server.use(
+      http.post(`${API_BASE}/auth/logout`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_REFRESH_TOKEN', 'No refresh cookie.'), {
+          status: 401,
+        }),
+      ),
+    );
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+
+    await performLogout(runtime.authSession);
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+    runtime.dispose();
   });
 });

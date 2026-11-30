@@ -468,6 +468,21 @@ describe('logout and remote invalidation', () => {
       expect(authApi.logout).toHaveBeenCalledTimes(1);
     });
 
+    it('treats a 401 from logout as nothing to revoke, not as a failure', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(
+        new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+      );
+
+      await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+      expect(authStore.getState().lifecycle).toBe('anonymous');
+
+      nextVisit();
+      await authSession.bootstrap('protected');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+    });
+
     it('is not left behind by a confirmed sign-out', async () => {
       authStore.getState().setSession('access', user);
       await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });

@@ -255,8 +255,10 @@ export function createAuthSession({
           return Object.freeze({ backendSucceeded: true });
         } catch (error) {
           if (error instanceof UnauthorizedError) {
-            // The cookie no longer holds a session: nothing is left to revoke.
+            // No refresh cookie, or one the server no longer accepts (e.g. after a refused
+            // login): there is no session to revoke, so the sign-out is complete.
             setSignOutPending(false);
+            return Object.freeze({ backendSucceeded: true });
           }
           return Object.freeze({ backendSucceeded: false });
         }
