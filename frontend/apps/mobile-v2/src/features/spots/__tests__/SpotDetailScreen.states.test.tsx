@@ -12,10 +12,12 @@ const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockParams = jest.fn(() => ({ id: mockSpotId }));
 const mockSpotQuery = jest.fn();
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockCanGoBack = jest.fn(() => true);
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams(),
-  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: mockReplace, canGoBack: () => mockCanGoBack() }),
 }));
 
 jest.mock('@tanstack/react-query', () => {
@@ -141,5 +143,31 @@ describe('SpotDetailScreen load states', () => {
     const { getByLabelText } = renderWithProviders(<SpotDetailScreen />);
     fireEvent.press(getByLabelText('Geri'));
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  // #723: a spot link that opened the app has nothing to go back to, so Back opens the map.
+  describe('after a cold-start deep link', () => {
+    beforeEach(() => {
+      mockCanGoBack.mockReturnValue(false);
+      mockBack.mockClear();
+      mockReplace.mockClear();
+    });
+    afterEach(() => mockCanGoBack.mockReturnValue(true));
+
+    it('goes to the map from a spot that no longer exists', () => {
+      mockSpotQuery.mockReturnValue(failed(new NotFoundError(body('SPOT_NOT_FOUND'))));
+      const { getByText } = renderWithProviders(<SpotDetailScreen />);
+      fireEvent.press(getByText('Geri'));
+      expect(mockReplace).toHaveBeenCalledWith('/(main)/(tabs)/map');
+      expect(mockBack).not.toHaveBeenCalled();
+    });
+
+    it('goes to the map from a spot that could not be loaded', () => {
+      mockSpotQuery.mockReturnValue(failed(new ServerError(503, body('SERVICE_UNAVAILABLE'))));
+      const { getByLabelText } = renderWithProviders(<SpotDetailScreen />);
+      fireEvent.press(getByLabelText('Geri'));
+      expect(mockReplace).toHaveBeenCalledWith('/(main)/(tabs)/map');
+      expect(mockBack).not.toHaveBeenCalled();
+    });
   });
 });
