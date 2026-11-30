@@ -173,7 +173,17 @@
     "loadErrorTitle": "Akıllı Dönüş ayarlarınız yüklenemedi",
     "loadErrorBody": "Bağlantınızı kontrol edip tekrar deneyin.",
     "retrying": "Yeniden deneniyor…",
-    "tryAgain": "Tekrar dene"
+    "tryAgain": "Tekrar dene",
+    "validation": {
+      "latitudeRange": "Enlem -90 ile 90 arasında olmalı",
+      "longitudeRange": "Boylam -180 ile 180 arasında olmalı",
+      "homeLabelMax": "Ev alanı adı en fazla 160 karakter olabilir",
+      "timeFormat": "Saati SS:dd biçiminde girin (ör. 18:30)",
+      "leadMinutesInteger": "Kontrol süresi tam dakika olmalı",
+      "leadMinutesMin": "Kontrol süresi en az {{min}} dakika olmalı",
+      "leadMinutesMax": "Kontrol süresi en fazla {{max}} dakika olabilir",
+      "homeRequired": "Akıllı Dönüşü açmadan önce kayıtlı bir ev alanı seçin"
+    }
   },
   "parkingHistory": {
     "title": "Park Geçmişi",

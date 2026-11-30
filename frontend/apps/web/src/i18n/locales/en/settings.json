@@ -173,7 +173,17 @@
     "loadErrorTitle": "Couldn't load your Smart Return settings",
     "loadErrorBody": "Check your connection and try again.",
     "retrying": "Retrying…",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "validation": {
+      "latitudeRange": "Latitude must be between -90 and 90",
+      "longitudeRange": "Longitude must be between -180 and 180",
+      "homeLabelMax": "Home label must be at most 160 characters",
+      "timeFormat": "Use HH:mm time",
+      "leadMinutesInteger": "Lead time must be a whole number",
+      "leadMinutesMin": "Lead time must be at least {{min}} minutes",
+      "leadMinutesMax": "Lead time must be at most {{max}} minutes",
+      "homeRequired": "Choose a saved home area before enabling Smart Return"
+    }
   },
   "parkingHistory": {
     "title": "Parking History",
