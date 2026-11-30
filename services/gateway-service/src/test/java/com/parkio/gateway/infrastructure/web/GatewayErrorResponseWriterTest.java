@@ -59,6 +59,24 @@ class GatewayErrorResponseWriterTest {
         assertThat(body.traceId()).isEqualTo("corr-403");
     }
 
+    /**
+     * #722: every error the gateway writes carries a traceId, even one written before
+     * CorrelationIdWebFilter assigned the request an id. The writer then assigns one and echoes it.
+     */
+    @Test
+    void anErrorWrittenBeforeTheRequestHasACorrelationIdGetsOneOfItsOwn() throws Exception {
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.method(HttpMethod.GET, "/api/v1/parking/spots/nearby").build());
+
+        writer.write(exchange, HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found.").block();
+
+        ApiError body = readBody(exchange);
+        assertThat(body.traceId()).matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+        assertThat(exchange.getResponse().getHeaders().getFirst(GatewayHeaders.CORRELATION_ID))
+                .isEqualTo(body.traceId());
+        assertThat(exchange.<String>getAttribute(GatewayHeaders.CORRELATION_ID_ATTRIBUTE)).isEqualTo(body.traceId());
+    }
+
     private ApiError readBody(MockServerWebExchange exchange) throws Exception {
         Flux<DataBuffer> body = exchange.getResponse().getBody();
         DataBuffer buffer = body.single().block();

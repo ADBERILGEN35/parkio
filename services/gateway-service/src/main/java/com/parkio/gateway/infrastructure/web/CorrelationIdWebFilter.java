@@ -37,7 +37,12 @@ public class CorrelationIdWebFilter implements WebFilter {
     /** Right after {@code ActuatorPublicSurfaceWebFilter} ({@link Ordered#HIGHEST_PRECEDENCE}). */
     public static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 1;
 
-    private static final int MAX_LENGTH = 128;
+    /**
+     * The width of the columns that store a request's correlation id: auth-service's
+     * {@code admin_audit_events.correlation_id} and {@code trace_id} are {@code VARCHAR(64)} (V20).
+     * A longer id used to pass here and then fail the audit insert of an admin action (#722).
+     */
+    private static final int MAX_LENGTH = 64;
 
     private static final Pattern ACCEPTED = Pattern.compile("[A-Za-z0-9._:-]{1," + MAX_LENGTH + "}");
 

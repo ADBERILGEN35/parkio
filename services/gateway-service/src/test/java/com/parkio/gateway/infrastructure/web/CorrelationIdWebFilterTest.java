@@ -19,8 +19,12 @@ import reactor.core.publisher.Mono;
 
 class CorrelationIdWebFilterTest {
 
-    /** The documented bound on accepted client correlation ids. */
-    private static final int MAX_LENGTH = 128;
+    /**
+     * The documented bound on accepted client correlation ids: the width of the columns that store
+     * one, auth-service's {@code admin_audit_events.correlation_id} and {@code trace_id}
+     * ({@code VARCHAR(64)}, #722).
+     */
+    private static final int MAX_LENGTH = 64;
     private static final String UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
     private final CorrelationIdWebFilter filter = new CorrelationIdWebFilter();
@@ -85,6 +89,7 @@ class CorrelationIdWebFilterTest {
                 Arguments.of("markup", "<script>alert(1)</script>"),
                 Arguments.of("quotes", "\"abc\""),
                 Arguments.of("one character over the maximum", "a".repeat(MAX_LENGTH + 1)),
+                Arguments.of("the previous 128-character maximum", "a".repeat(128)),
                 Arguments.of("an oversized value", "a".repeat(8192)),
                 Arguments.of("whitespace only", " \t "),
                 Arguments.of("an empty value", ""));
