@@ -101,6 +101,21 @@ jobs:
             ~/.gradle/wrapper
           key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
 
+      # #681: compare the OpenAPI document parking-service serves, which the build above wrote
+      # (OpenApiDocumentExportTest), with the contract manifest the web and mobile clients rely on.
+      # Drift on either side fails this check. The CI gate also requires the comparator's summary line
+      # (.github/ci-gate-policy.json). The comparator uses only Node built-ins, so nothing is installed.
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Parking OpenAPI contract comparison
+        run: >-
+          node frontend/scripts/contracts/openapi-comparison.mjs
+          services/parking-service/build/openapi/parking-service.json
+          frontend/contracts/sprint-2.3/parking-openapi-manifest.json
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

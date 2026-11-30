@@ -1,5 +1,13 @@
+// Compares an OpenAPI document with a frozen contract manifest, such as
+// contracts/sprint-2.3/parking-openapi-manifest.json. Backend CI ("Build & unit tests") runs it on
+// the document parking-service serves, which OpenApiDocumentExportTest writes during the build, so
+// drift on either side fails a required check (#681). It uses only Node built-ins.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+
+// springdoc lists a response under `*/*` when its mapping declares no `produces`, as
+// parking-service's do. Those responses are JSON, so they count as JSON bodies here.
+const JSON_RESPONSE_MEDIA_TYPES = ['application/json', '*/*'];
 
 function asObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
@@ -25,7 +33,12 @@ function schemaReferenceName(schema) {
 }
 
 function responseSchema(operation, status) {
-  return operation?.responses?.[status]?.content?.['application/json']?.schema;
+  const content = operation?.responses?.[status]?.content;
+  for (const mediaType of JSON_RESPONSE_MEDIA_TYPES) {
+    const schema = content?.[mediaType]?.schema;
+    if (schema !== undefined) return schema;
+  }
+  return undefined;
 }
 
 function requestSchema(operation) {
@@ -255,7 +268,12 @@ async function runCli() {
     return;
   }
 
-  console.log(`OpenAPI contract comparison passed: ${manifest.service}`);
+  // The CI gate reads this line as evidence that the comparison ran (.github/ci-gate-policy.json).
+  const operations = (manifest.operations ?? []).length;
+  const schemas = Object.keys(manifest.schemas ?? {}).length;
+  console.log(
+    `OpenAPI contract comparison passed: ${manifest.service} (${operations} operations, ${schemas} schemas)`,
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
