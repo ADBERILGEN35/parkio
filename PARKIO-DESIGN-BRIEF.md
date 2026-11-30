@@ -196,7 +196,7 @@ Centered 640px card on `background`, wizard progress on top, "Kaydetmeden çıka
 - **Step 2 Konum:** place search + interactive map with center teardrop pin + "Pin'i sürükleyerek düzelt" + manual lat/lng accordion.
 - **Step 3 Detaylar:** description textarea (≤1000 counter) · vehicle-fit chip group (Sedan, Hatchback, SUV, Van, Motosiklet, Tüm araçlar — multi) · context select (Cadde üstü, Açık otopark, Kapalı otopark, AVM otoparkı, Konut bölgesi, Ofis bölgesi, Bilinmiyor) · legal segmented control (Yasal görünüyor / Emin değilim / **Riskli** — choosing Riskli shows inline stop card: "Riskli yerler paylaşılamaz" and blocks continue) · optional advisory flags checklist (Park yasağı levhası, Garaj girişi, Otobüs durağı, Yaya geçidi, Yangın musluğu, Kaldırım üstü, Trafiği engelliyor, Özel mülk, Diğer).
 - **Step 4 Önizleme:** the actual spot card rendered as it will appear + edit links per section + primary "Paylaş".
-- **Success:** celebration banner (§7.19) "+5 puan · Yerini paylaştın!", then immediately the honest gate state: "Fotoğrafın doğrulanıyor — onaylanınca haritada görünecek" with a subtle indeterminate Freshness Ring. Secondary CTA "Park yerlerime git".
+- **Success:** celebration banner (§7.19) "Yerinizi paylaştınız!". The upload reward is awarded only once the spot is ACTIVE, so while the spot is pending the banner shows it as conditional ("Onaylanınca +5 puan"), and "+5 puan" only for a spot that is already ACTIVE. Then immediately the honest gate state: "Fotoğrafınız doğrulanıyor — onaylanınca haritada görünecek" with a subtle indeterminate Freshness Ring. Secondary CTA "Park yerlerime git".
 
 ### 9.4 /my-spots
 Toolbar (status filter chips + sort) over spot-card grid; each card shows status badge prominently, countdown if alive, and per-status footers (e.g., Rejected → "İtiraz et"). **Empty state:** pulse illustration, "Henüz yer paylaşmadın." + "İlk yerini paylaş" CTA.
@@ -281,7 +281,7 @@ Photo hero with ring+countdown overlay, status badge, attribute chips, verificat
 6. Location adjust: map with fixed center teardrop pin, address preview, "Pin'i kaydırarak düzelt".
 7. Details: same fields as web step 3, mobile-optimized (chip groups, segmented legal control with Riskli block state).
 8. Review: rendered spot card + "Paylaş".
-9. Success: celebration + "+5 puan" + pending-validation honest state.
+9. Success: celebration + the reward as conditional on approval ("Onaylanınca +5 puan"; "+5 puan" only for a spot that is already ACTIVE) + pending-validation honest state.
 10. Draft persistence: returning-user state "Yarım kalan paylaşımın var — devam et / sil".
 
 ### 12.6 My spots · Leaderboard · Impact

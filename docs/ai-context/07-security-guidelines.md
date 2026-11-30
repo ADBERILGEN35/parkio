@@ -27,9 +27,9 @@ content; only admins touch user accounts.
 - **USER** — own resources only (own profile, spots, reports, appeals, analytics).
 - **MODERATOR** — review content: view non-public spots/media, read AI findings and
   create manual AI validations, work the moderation queue (list/assign cases), and
-  resolve cases with **content** outcomes (`APPROVE`, `REJECT`, `MARK_FILLED`,
-  `MARK_RISKY`). May read the appeal queue. **Cannot** suspend/restore accounts, adjust
-  trust/points, resolve appeals, manage roles, or view platform analytics.
+  resolve cases with **content** outcomes (`APPROVE`, `REJECT`, `MARK_RISKY`). May read
+  the appeal queue. **Cannot** suspend/restore accounts, adjust trust/points, resolve
+  appeals, manage roles, or view platform analytics.
 - **ADMIN** — everything a moderator can do, plus account-level / destructive actions:
   resolve cases with sanctions/overrides (`SUSPEND_USER`, `RESTORE_USER`,
   `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (reverses sanctions / restores
@@ -41,7 +41,7 @@ content; only admins touch user accounts.
 | View non-public spot / others' media | ❌ | ✅ | ✅ |
 | Read AI findings / create manual validation | ❌ | ✅ | ✅ |
 | Moderation queue: list / assign cases | ❌ | ✅ | ✅ |
-| Resolve case — content (`APPROVE`/`REJECT`/`MARK_*`) | ❌ | ✅ | ✅ |
+| Resolve case — content (`APPROVE`/`REJECT`/`MARK_RISKY`) | ❌ | ✅ | ✅ |
 | Resolve case — account sanction/override (`SUSPEND`/`RESTORE`/`REDUCE_TRUST`/`DEDUCT_POINTS`) | ❌ | ❌ | ✅ |
 | Resolve appeals (reverse sanctions) | ❌ | ❌ | ✅ |
 | Suspend / restore accounts | ❌ | ❌ | ✅ |
@@ -71,6 +71,9 @@ Privilege boundaries / enforcement notes:
   carved out for the owner only.
 - **Appeals**: moderators may read the queue, but *resolving* an appeal is ADMIN-only
   because acceptance reverses a sanction (can restore a suspended account).
+- **`MARK_FILLED` is refused for every role** (`409 INVALID_CASE_STATE`): a filled spot
+  is reported through community verification and claims. The clients offer each role
+  only the actions it may apply (`moderationActionsFor` in `@parkio/types`).
 - **Role management** has no API today (new accounts get `USER`; roles are DB-seeded).
   When introduced it must be ADMIN-only — prefer ADMIN whenever a capability's tier is
   uncertain.

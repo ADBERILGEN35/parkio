@@ -154,7 +154,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
     });
     expect(patches).toEqual([]);
     expect(getPendingProfile()).toBeNull();
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
   });
 
   it('A registration → A login applies exactly the intended update once', async () => {
@@ -215,7 +215,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
   it('never applies a legacy pending payload that has no owner', async () => {
     const patches = recordProfilePatches();
     meByBearer();
-    sessionStorage.setItem(
+    localStorage.setItem(
       'parkio.pendingProfile',
       JSON.stringify({ displayName: 'Legacy Name', needsPhoneReentry: true }),
     );
@@ -227,7 +227,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(patches).toEqual([]);
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(screen.queryByText(/phone number was not kept/)).not.toBeInTheDocument();
   });
 

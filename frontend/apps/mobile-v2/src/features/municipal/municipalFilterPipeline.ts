@@ -8,6 +8,7 @@ import {
   municipalDataSourceLabels,
   municipalOccupancyPresentationKind,
   summarizeMunicipalOccupancy,
+  type MunicipalFreshnessClock,
   type MunicipalOccupancySummary,
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
@@ -92,9 +93,10 @@ export function matchesMunicipalSourceFilter(
 export function matchesMunicipalOccupancyFilter(
   facility: MunicipalFacility,
   occupancy: MunicipalOccupancyFilter,
+  clock?: MunicipalFreshnessClock,
 ): boolean {
   if (occupancy === 'all') return true;
-  const kind = municipalOccupancyPresentationKind(facility);
+  const kind = municipalOccupancyPresentationKind(facility, clock);
   if (occupancy === 'live') return kind === 'live' || kind === 'aging';
   if (occupancy === 'static') return kind === 'static';
   return true;
@@ -103,10 +105,11 @@ export function matchesMunicipalOccupancyFilter(
 export function facilityMatchesMunicipalFilters(
   facility: MunicipalFacility,
   filters: Pick<MunicipalMapFilters, 'source' | 'occupancy'>,
+  clock?: MunicipalFreshnessClock,
 ): boolean {
   return (
     matchesMunicipalSourceFilter(facility, filters.source) &&
-    matchesMunicipalOccupancyFilter(facility, filters.occupancy)
+    matchesMunicipalOccupancyFilter(facility, filters.occupancy, clock)
   );
 }
 
@@ -122,6 +125,7 @@ function toSummaryCounts(occupancy: MunicipalOccupancySummary): MunicipalFilterS
 /**
  * Pure municipal filtering pipeline.
  * Does not mutate input. Leaves TanStack Query cache untouched (caller passes a snapshot).
+ * `clock` (screen clock + receive time) ages cached live occupancy for the filter and summary (#669).
  */
 export function applyMunicipalMapFilters(
   facilities: readonly MunicipalFacility[],
@@ -129,10 +133,12 @@ export function applyMunicipalMapFilters(
   options?: {
     selectedId?: string | null;
     resultLimit?: number | null;
+    clock?: MunicipalFreshnessClock;
   },
 ): MunicipalFilterPipelineResult {
   const selectedId = options?.selectedId ?? null;
   const resultLimit = options?.resultLimit ?? null;
+  const clock = options?.clock;
   const resultLimitReached =
     resultLimit != null && resultLimit > 0 && facilities.length >= resultLimit;
 
@@ -147,10 +153,10 @@ export function applyMunicipalMapFilters(
   }
 
   const filtered = hasActiveMunicipalMapFilters(filters)
-    ? facilities.filter((facility) => facilityMatchesMunicipalFilters(facility, filters))
+    ? facilities.filter((facility) => facilityMatchesMunicipalFilters(facility, filters, clock))
     : [...facilities];
 
-  const summary = toSummaryCounts(summarizeMunicipalOccupancy(filtered));
+  const summary = toSummaryCounts(summarizeMunicipalOccupancy(filtered, clock));
 
   let emptyReason: MunicipalFilterEmptyReason | null = null;
   if (filtered.length === 0) {

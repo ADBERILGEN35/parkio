@@ -22,6 +22,7 @@ import { frontendConfig } from '@/config/env';
 import { GEOCODING_RESULT_LIMIT, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 
 const NearbySpotsMap = lazy(() =>
@@ -72,6 +73,8 @@ export function PublicExplorePage() {
   const { t } = useTranslation(['explore', 'navigation', 'map']);
   const navigate = useNavigate();
   const { requireAuth, authGate } = useRequireAuth();
+  // Ages cached live occupancy on the markers and the preview (#669).
+  const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
@@ -140,6 +143,11 @@ export function PublicExplorePage() {
     staleTime: 30_000,
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
+
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: query.dataUpdatedAt }),
+    [nowMs, query.dataUpdatedAt],
+  );
 
   /** Only facilities with usable coordinates may count or render as green pins. */
   const municipalFacilities = useMemo(
@@ -551,6 +559,7 @@ export function PublicExplorePage() {
                 // When the style never loaded (CL-F20) the list fallback replaces the map; markers left on the
                 // dead map would still take keyboard focus behind that list (WCAG 2.4.11, Asana 1219147334320125).
                 municipalFacilities={mapUnavailable ? NO_MAP_FACILITIES : municipalFacilities}
+                municipalFreshnessClock={freshnessClock}
                 destinationMarker={destinationMarker}
                 discoveryFrame={{
                   anchor: discoveryOrigin,
@@ -583,6 +592,7 @@ export function PublicExplorePage() {
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
                   parkHereEnabled={false}
+                  freshnessClock={freshnessClock}
                   onClose={() => setSelectedId(null)}
                   onViewDetails={() => {
                     // Roadside has no facility detail route — gate to authenticated /map.

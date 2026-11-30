@@ -12,6 +12,10 @@ export default function OnboardingLayout() {
   if (authStatus === 'suspended') {
     return <Redirect href="/(main)/suspended" />;
   }
+  if (authStatus === 'restorePending') {
+    // The stored session may still be valid: no second sign-in until it is restored or gone.
+    return <Redirect href="/session-restore" />;
+  }
 
   return (
     <Stack

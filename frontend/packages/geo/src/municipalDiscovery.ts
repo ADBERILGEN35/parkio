@@ -1,6 +1,9 @@
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import { MUNICIPAL_FACILITY_TYPES } from '@parkio/types';
-import { municipalOccupancyPresentationKind } from './municipalOccupancyPresentation';
+import {
+  municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
+} from './municipalOccupancyPresentation';
 
 /**
  * Client-side municipal discovery filters (WEB-MUNI-03).
@@ -66,12 +69,14 @@ export function hasActiveMunicipalFilters(filters: MunicipalFacilityFilters): bo
  * - anything else → unknown: stale, unavailable, invalid or missing
  *   freshness, or no published `availableSpaces`
  *
- * Does not infer from capacity or source.
+ * Does not infer from capacity or source. Pass the same clock the UI uses so an aged live
+ * answer lands in `unknown` exactly when the card stops showing numbers.
  */
 export function municipalAvailabilityBucket(
   facility: MunicipalFacility,
+  clock?: MunicipalFreshnessClock,
 ): Exclude<MunicipalAvailabilityFilter, 'all'> {
-  const kind = municipalOccupancyPresentationKind(facility);
+  const kind = municipalOccupancyPresentationKind(facility, clock);
   const spaces = facility.availableSpaces;
   if ((kind !== 'live' && kind !== 'aging') || spaces == null) return 'unknown';
   return spaces > 0 ? 'available' : 'unavailable';
@@ -100,16 +105,20 @@ export function availableMunicipalFacilityTypes(
   return MUNICIPAL_FACILITY_TYPES.filter((type) => present.has(type));
 }
 
-/** Apply presentation filters; returns a new array. */
+/**
+ * Apply presentation filters; returns a new array (the input itself when no filter is
+ * active). The clock ages live occupancy as {@link municipalAvailabilityBucket} does.
+ */
 export function filterMunicipalFacilities(
   facilities: MunicipalFacility[],
   filters: MunicipalFacilityFilters,
+  clock?: MunicipalFreshnessClock,
 ): MunicipalFacility[] {
   if (!hasActiveMunicipalFilters(filters)) return facilities;
   return facilities.filter((facility) => {
     if (
       filters.availability !== 'all' &&
-      municipalAvailabilityBucket(facility) !== filters.availability
+      municipalAvailabilityBucket(facility, clock) !== filters.availability
     ) {
       return false;
     }

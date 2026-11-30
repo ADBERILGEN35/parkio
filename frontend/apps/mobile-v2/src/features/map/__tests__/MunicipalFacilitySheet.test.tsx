@@ -191,3 +191,64 @@ describe('MunicipalFacilitySheet', () => {
     expect(Linking.openURL).not.toHaveBeenCalled();
   });
 });
+
+describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
+  // Frozen clock: the screen passes its clock as `nowMs`; each case fixes it.
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = makeFacility({
+    availableSpaces: 45,
+    occupiedSpaces: 55,
+    capacityTotal: 100,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    availabilitySource: 'istanbul-ispark-parks',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    sourceLabel: 'ISPARK',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  it('shows how old a live reading is', () => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={live}
+        freshnessClock={{ nowMs: OBSERVED_MS + 2 * 60_000, receivedAtMs: OBSERVED_MS }}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('45')).toBeTruthy();
+    expect(getByText('Canlı')).toBeTruthy();
+    expect(getByText('2 dk önce güncellendi')).toBeTruthy();
+  });
+
+  it('labels an aging reading as aging, not plain live (MAP-07)', () => {
+    const { getByText, queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={live}
+        freshnessClock={{ nowMs: OBSERVED_MS + 6 * 60_000, receivedAtMs: OBSERVED_MS }}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Canlı (eskiyor)')).toBeTruthy();
+    expect(queryByText('Canlı')).toBeNull();
+    expect(getByText('6 dk önce güncellendi')).toBeTruthy();
+  });
+
+  it('stops showing live numbers once the reading is older than the freshness bound', () => {
+    const { getByText, queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={live}
+        freshnessClock={{ nowMs: OBSERVED_MS + 16 * 60_000, receivedAtMs: OBSERVED_MS }}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Güncel değil')).toBeTruthy();
+    expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
+    expect(queryByText('45')).toBeNull();
+    expect(getByText('16 dk önce güncellendi')).toBeTruthy();
+  });
+});

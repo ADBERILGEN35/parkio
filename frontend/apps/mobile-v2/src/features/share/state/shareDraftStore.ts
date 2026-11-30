@@ -32,7 +32,9 @@ export type UploadPhase =
   | 'scanning'
   | 'ready'
   | 'failed'
-  | 'offline';
+  | 'offline'
+  /** The user cancelled the upload; it starts again only on an explicit retry. */
+  | 'cancelled';
 
 export interface DraftPhoto {
   /** Local uri of the prepared (resized/compressed) JPEG, inside the app sandbox. */
