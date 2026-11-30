@@ -296,6 +296,27 @@ describe('a cold-start restore that fails transiently', () => {
     await expectNoMoreAttempts();
   });
 
+  // From the review of #727: a restore that hangs until the request times out shows the waiting
+  // state, with its retry and sign-out, instead of the bare loading skeleton.
+  it('shows the waiting state when the restore takes longer than 5 seconds', async () => {
+    const response = deferred<AuthResponse>();
+    vi.mocked(authApi.refresh).mockReturnValueOnce(response.promise);
+    const restoring = authSession.bootstrap('protected');
+
+    try {
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(authStore.getState().restorePending).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'bootstrapping', restorePending: true });
+    } finally {
+      // The SDK's refresh is shared by the whole test file: never leave it pending.
+      response.resolve(authResponse());
+    }
+    await expect(restoring).resolves.toBe('authenticated');
+    expect(authStore.getState().restorePending).toBe(false);
+    await expectNoMoreAttempts();
+  });
+
   it('retries with backoff until the server answers, then restores the session', async () => {
     vi.mocked(authApi.refresh)
       .mockRejectedValueOnce(unavailable())
@@ -461,17 +482,23 @@ describe('a cold-start restore that fails transiently', () => {
       Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
     }
 
+    /** The restore lock, held by another tab until `released` settles. */
+    function lockHeldUntil(released: Promise<void>) {
+      const request = vi.fn(async (_name: string, callback: () => unknown) => {
+        await released;
+        return callback();
+      });
+      withLocks(request as unknown as LockManager['request']);
+      return request;
+    }
+
     // Tabs that all retry when the browser is back online would otherwise present the same refresh
     // cookie at once, and the server revokes the session when it sees a rotated cookie again.
     it('restores one tab at a time', async () => {
       vi.mocked(authApi.refresh).mockRejectedValueOnce(new NetworkError('Network Error'));
       await authSession.bootstrap('protected');
       const otherTabDone = deferred<void>();
-      const request = vi.fn(async (_name: string, callback: () => unknown) => {
-        await otherTabDone.promise;
-        return callback();
-      });
-      withLocks(request as unknown as LockManager['request']);
+      const request = lockHeldUntil(otherTabDone.promise);
 
       window.dispatchEvent(new Event('online'));
       await vi.advanceTimersByTimeAsync(0);
@@ -483,6 +510,42 @@ describe('a cold-start restore that fails transiently', () => {
 
       expect(authApi.refresh).toHaveBeenCalledTimes(2);
       expect(authStore.getState().lifecycle).toBe('authenticated');
+    });
+
+    // From the review of #727: a restore that waits for the lock must not run once this tab has
+    // settled. A refresh then could sign the tab back in, or replay the cookie of a sign-out.
+    it.each([
+      ['another tab signs out', () => crossTab.emitRemoteDestruction()],
+      ['the user signs out', () => void authSession.logout()],
+    ])('does not refresh when %s while the restore waits for the lock', async (_label, signOut) => {
+      vi.mocked(authApi.refresh).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.bootstrap('protected');
+      const otherTabDone = deferred<void>();
+      lockHeldUntil(otherTabDone.promise);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      signOut();
+      otherTabDone.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', accessToken: null });
+    });
+
+    // A tab queued behind another tab's slow restore shows the waiting state too.
+    it('shows the waiting state while another tab holds the lock for long', async () => {
+      const otherTabDone = deferred<void>();
+      lockHeldUntil(otherTabDone.promise);
+      const restoring = authSession.bootstrap('protected');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'bootstrapping', restorePending: true });
+      expect(authApi.refresh).not.toHaveBeenCalled();
+
+      otherTabDone.resolve();
+      await expect(restoring).resolves.toBe('authenticated');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('restores without the lock when the browser refuses it', async () => {

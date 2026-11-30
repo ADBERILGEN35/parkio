@@ -72,6 +72,13 @@ const RESTORE_RETRY_BASE_MS = 2_000;
 const RESTORE_RETRY_MAX_MS = 30_000;
 
 /**
+ * A restore still running after this long shows the waiting state, with its retry and sign-out,
+ * instead of the bare loading skeleton: the server may hang until the request times out, or
+ * another tab's restore may hold the lock.
+ */
+const SLOW_RESTORE_MS = 5_000;
+
+/**
  * Held by the tab whose restore is talking to the server. The refresh cookie rotates on every
  * refresh, and the server revokes the whole session when it sees a rotated cookie again, so tabs
  * that restore at once (all retrying when the browser comes back online, say) would sign each other
@@ -122,6 +129,7 @@ export function createAuthSession({
   let preservedRefreshEpoch: number | null = null;
   let lastBroadcastEpoch: number | null = null;
   let restoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let slowRestoreTimer: ReturnType<typeof setTimeout> | null = null;
   let restoreRetries = 0;
   let disposed = false;
 
@@ -160,6 +168,13 @@ export function createAuthSession({
     if (restoreRetryTimer !== null) {
       clearTimeout(restoreRetryTimer);
       restoreRetryTimer = null;
+    }
+  };
+
+  const clearSlowRestoreTimer = () => {
+    if (slowRestoreTimer !== null) {
+      clearTimeout(slowRestoreTimer);
+      slowRestoreTimer = null;
     }
   };
 
@@ -202,7 +217,15 @@ export function createAuthSession({
     }
     // This attempt replaces the one scheduled after the previous failure.
     cancelScheduledRestore();
-    bootstrapPromise = oneTabAtATime(refreshSession)
+    if (!disposed && !authStore.getState().restorePending) {
+      slowRestoreTimer = setTimeout(() => {
+        slowRestoreTimer = null;
+        authStore.getState().markRestorePending();
+      }, SLOW_RESTORE_MS);
+    }
+    // The tab may settle while it waits for the lock (a sign-out here or in another tab). The
+    // restore then has nothing left to do: a refresh could sign the tab back in.
+    bootstrapPromise = oneTabAtATime(() => (isBootstrapping() ? refreshSession() : Promise.resolve(null)))
       .then(
         () => {
           authStore.getState().endBootstrap();
@@ -223,6 +246,7 @@ export function createAuthSession({
       )
       .then(() => authStore.getState().lifecycle)
       .finally(() => {
+        clearSlowRestoreTimer();
         bootstrapPromise = null;
       });
     return bootstrapPromise;
@@ -408,6 +432,7 @@ export function createAuthSession({
       unsubscribeSignIn();
       unsubscribeRestoreSettled();
       stopRestoreRetries();
+      clearSlowRestoreTimer();
       crossTabSync.dispose();
     },
   };
