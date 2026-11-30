@@ -1016,6 +1016,21 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void nearbyBackgroundRefreshAnswersButWritesNoSearchLog() {
+        // #669: a client's automatic refetch of results it already shows is not a new search, so
+        // polling writes no location rows; the answer itself is unchanged.
+        ParkingSpot active = buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE,
+                NOW.plus(5, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+        spots.save(active);
+
+        List<ParkingSpot> results = service.searchNearby(
+                new SearchNearbyQuery(UUID.randomUUID(), 41.0, 29.0, null, null, false));
+
+        assertThat(results).extracting(ParkingSpot::id).containsExactly(active.id());
+        assertThat(searchLogs.all).isEmpty();
+    }
+
+    @Test
     void nearbySearchAcceptsCoordinateBoundaries() {
         service.searchNearby(new SearchNearbyQuery(UUID.randomUUID(), 90.0, 180.0, null, null));
         service.searchNearby(new SearchNearbyQuery(UUID.randomUUID(), -90.0, -180.0, null, null));

@@ -55,13 +55,16 @@ describe('MunicipalFacilityMarker', () => {
           facility={{ ...facility, id: 'fresh' }}
           selected={false}
           onSelect={() => undefined}
-          nowMs={Date.parse(observedAt) + 60_000}
+          freshnessClock={{ nowMs: Date.parse(observedAt) + 60_000, receivedAtMs: Date.parse(observedAt) }}
         />
         <MunicipalFacilityMarker
           facility={{ ...facility, id: 'aged' }}
           selected={false}
           onSelect={() => undefined}
-          nowMs={Date.parse(observedAt) + 16 * 60_000}
+          freshnessClock={{
+            nowMs: Date.parse(observedAt) + 16 * 60_000,
+            receivedAtMs: Date.parse(observedAt),
+          }}
         />
       </>,
     );

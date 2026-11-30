@@ -286,6 +286,11 @@ describe('MapScreen keeps cached discovery honest (#669)', () => {
 
   it('ages cached live occupancy on the markers as the clock runs, without a refetch', async () => {
     jest.useFakeTimers({ now: OBSERVED_MS + 60_000 });
+    // The facilities arrived at the frozen "now"; no refetch follows.
+    mockNearbyMunicipal.mockReturnValue({
+      ...healthy([liveFacility]),
+      dataUpdatedAt: OBSERVED_MS + 60_000,
+    });
 
     renderWithProviders(<MapScreen />);
 

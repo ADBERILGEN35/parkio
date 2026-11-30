@@ -275,16 +275,28 @@ describe('availability buckets follow the aged presentation (#669)', () => {
     availabilityObservationTimestamp: OBSERVED_AT,
   });
 
+  const after = (elapsedMs: number) => ({
+    nowMs: OBSERVED_MS + elapsedMs,
+    receivedAtMs: OBSERVED_MS,
+  });
+
   it('moves an aged live facility from available to unknown', () => {
-    expect(municipalAvailabilityBucket(live, OBSERVED_MS + 60_000)).toBe('available');
-    expect(municipalAvailabilityBucket(live, OBSERVED_MS + 15 * 60_000)).toBe('unknown');
+    expect(municipalAvailabilityBucket(live, after(60_000))).toBe('available');
+    expect(municipalAvailabilityBucket(live, after(15 * 60_000))).toBe('unknown');
+  });
+
+  it('keeps a just-received live facility available on a device clock 20 min ahead', () => {
+    const receivedAtMs = OBSERVED_MS + 21 * 60_000;
+    expect(municipalAvailabilityBucket(live, { nowMs: receivedAtMs, receivedAtMs })).toBe(
+      'available',
+    );
   });
 
   it('filters by the aged bucket when a clock is passed', () => {
     const available = { ...EMPTY_MUNICIPAL_FILTERS, availability: 'available' as const };
-    expect(filterMunicipalFacilities([live], available, OBSERVED_MS + 60_000)).toEqual([live]);
-    expect(filterMunicipalFacilities([live], available, OBSERVED_MS + 15 * 60_000)).toEqual([]);
+    expect(filterMunicipalFacilities([live], available, after(60_000))).toEqual([live]);
+    expect(filterMunicipalFacilities([live], available, after(15 * 60_000))).toEqual([]);
     const unknown = { ...EMPTY_MUNICIPAL_FILTERS, availability: 'unknown' as const };
-    expect(filterMunicipalFacilities([live], unknown, OBSERVED_MS + 15 * 60_000)).toEqual([live]);
+    expect(filterMunicipalFacilities([live], unknown, after(15 * 60_000))).toEqual([live]);
   });
 });

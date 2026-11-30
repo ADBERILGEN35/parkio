@@ -142,11 +142,17 @@ describe('SelectedMunicipalFacilityPreview', () => {
       availabilityObservationTimestamp: observedAt,
     });
 
+    // The response arrived as the reading was observed (synced clocks).
+    const clockAt = (elapsedMs: number) => ({
+      nowMs: observedMs + elapsedMs,
+      receivedAtMs: observedMs,
+    });
+
     it('shows how old the live observation is', () => {
       renderWithProviders(
         <SelectedMunicipalFacilityPreview
           facility={liveIzum}
-          nowMs={observedMs + 2 * 60_000}
+          freshnessClock={clockAt(2 * 60_000)}
           onClose={() => undefined}
         />,
       );
@@ -162,7 +168,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
       renderWithProviders(
         <SelectedMunicipalFacilityPreview
           facility={liveIzum}
-          nowMs={observedMs + 16 * 60_000}
+          freshnessClock={clockAt(16 * 60_000)}
           onClose={() => undefined}
         />,
       );
@@ -172,6 +178,21 @@ describe('SelectedMunicipalFacilityPreview', () => {
       const copy = screen.getByTestId('municipal-availability-copy');
       expect(copy).toHaveTextContent('Live data is temporarily out of date');
       expect(copy).not.toHaveTextContent('42 open');
+    });
+
+    it('keeps a reading the server just called live, live on a device clock 20 min ahead', () => {
+      const receivedAtMs = observedMs + 21 * 60_000;
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={liveIzum}
+          freshnessClock={{ nowMs: receivedAtMs, receivedAtMs }}
+          onClose={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
+      expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
+        '42 open / 100 spaces',
+      );
     });
   });
 });

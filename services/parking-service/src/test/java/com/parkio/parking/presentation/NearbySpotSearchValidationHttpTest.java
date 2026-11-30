@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,38 @@ class NearbySpotSearchValidationHttpTest {
         mockMvc.perform(request)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
+                .isZero();
+    }
+
+    /** A search the user makes writes one search-log row. */
+    @Test
+    void searchIsLogged() throws Exception {
+        mockMvc.perform(get("/api/v1/parking/spots/nearby")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .param("lat", "41.0")
+                        .param("lng", "29.0"))
+                .andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
+                .isOne();
+    }
+
+    /**
+     * #669: an automatic refetch of results the client already shows (polling, window focus) is
+     * answered, but writes no search-log row, so a map left open stores no location trail.
+     */
+    @Test
+    void backgroundRefreshIsAnsweredWithoutASearchLogRow() throws Exception {
+        mockMvc.perform(get("/api/v1/parking/spots/nearby")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .param("lat", "41.0")
+                        .param("lng", "29.0")
+                        .param("refresh", "true"))
+                .andExpect(status().isOk());
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
                 .isZero();

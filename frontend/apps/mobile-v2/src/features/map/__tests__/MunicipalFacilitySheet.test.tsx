@@ -213,7 +213,7 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
     const { getByText } = renderWithProviders(
       <MunicipalFacilitySheet
         facility={live}
-        nowMs={OBSERVED_MS + 2 * 60_000}
+        freshnessClock={{ nowMs: OBSERVED_MS + 2 * 60_000, receivedAtMs: OBSERVED_MS }}
         distanceMeters={null}
         onClose={jest.fn()}
       />,
@@ -227,7 +227,7 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
     const { getByText, queryByText } = renderWithProviders(
       <MunicipalFacilitySheet
         facility={live}
-        nowMs={OBSERVED_MS + 6 * 60_000}
+        freshnessClock={{ nowMs: OBSERVED_MS + 6 * 60_000, receivedAtMs: OBSERVED_MS }}
         distanceMeters={null}
         onClose={jest.fn()}
       />,
@@ -241,7 +241,7 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
     const { getByText, queryByText } = renderWithProviders(
       <MunicipalFacilitySheet
         facility={live}
-        nowMs={OBSERVED_MS + 16 * 60_000}
+        freshnessClock={{ nowMs: OBSERVED_MS + 16 * 60_000, receivedAtMs: OBSERVED_MS }}
         distanceMeters={null}
         onClose={jest.fn()}
       />,

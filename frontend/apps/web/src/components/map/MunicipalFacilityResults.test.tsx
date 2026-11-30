@@ -327,7 +327,10 @@ describe('MunicipalFacilityResults', () => {
       search: queryResult({ isSuccess: true, status: 'success', data: [osm, izum] }),
       facilities: [osm, izum],
       totalCount: 2,
-      nowMs: Date.parse(observedAt) + 16 * 60_000,
+      freshnessClock: {
+        nowMs: Date.parse(observedAt) + 16 * 60_000,
+        receivedAtMs: Date.parse(observedAt),
+      },
     });
     expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
       '2 facilities · 0 live occupancy · 1 static info only · 1 live data out of date',

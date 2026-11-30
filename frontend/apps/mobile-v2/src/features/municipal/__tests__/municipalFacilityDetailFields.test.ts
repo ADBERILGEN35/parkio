@@ -145,7 +145,7 @@ describe('buildMunicipalFacilityDetailFields ages cached live occupancy (#669)',
   it('hides live metrics once the reading is older than the freshness bound', () => {
     const fresh = buildMunicipalFacilityDetailFields(live, {
       unnamedLabel: 'Belediye otoparkı',
-      nowMs: OBSERVED_MS + 60_000,
+      clock: { nowMs: OBSERVED_MS + 60_000, receivedAtMs: OBSERVED_MS },
     });
     expect(fresh.occupancyKind).toBe('live');
     expect(fresh.showLiveMetrics).toBe(true);
@@ -153,7 +153,7 @@ describe('buildMunicipalFacilityDetailFields ages cached live occupancy (#669)',
 
     const aged = buildMunicipalFacilityDetailFields(live, {
       unnamedLabel: 'Belediye otoparkı',
-      nowMs: OBSERVED_MS + 16 * 60_000,
+      clock: { nowMs: OBSERVED_MS + 16 * 60_000, receivedAtMs: OBSERVED_MS },
     });
     expect(aged.occupancyKind).toBe('stale_live');
     expect(aged.showLiveMetrics).toBe(false);

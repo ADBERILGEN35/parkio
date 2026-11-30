@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityDetailPage } from './MunicipalFacilityDetailPage';
@@ -176,11 +176,20 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       availabilityObservationTimestamp: '2026-11-30T10:00:00Z',
       sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
     });
-    vi.setSystemTime(new Date('2026-11-30T10:20:00Z'));
+    // The server answers LIVE at 10:01; the page then stays open and does not refetch.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-30T10:01:00Z'));
 
     renderDetail(`/facilities/${FACILITY_ID}`);
 
     expect(await screen.findByTestId('municipal-facility-occupancy')).toBeInTheDocument();
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
+
+    await act(async () => {
+      vi.setSystemTime(new Date('2026-11-30T10:19:40Z'));
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
       'Live data temporarily out of date',
     );

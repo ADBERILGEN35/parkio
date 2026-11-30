@@ -119,9 +119,11 @@ describe('municipalOccupancyPresentation', () => {
 });
 
 describe('client-side aging of cached live occupancy (#669)', () => {
-  // Frozen clock: every case passes an explicit `nowMs` relative to one observation.
+  // Frozen clocks: every case passes the device time now and the device time the response
+  // arrived (TanStack's dataUpdatedAt), relative to one observation stamped by the server.
   const OBSERVED_AT = '2026-11-30T10:00:00Z';
   const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const SECOND = 1_000;
   const MINUTE = 60_000;
 
   function live(overrides: Partial<MunicipalFacility> = {}): MunicipalFacility {
@@ -137,96 +139,139 @@ describe('client-side aging of cached live occupancy (#669)', () => {
     });
   }
 
+  /** Synced clocks: the response arrived as the reading was observed. */
+  const synced = (elapsedMs: number) => ({
+    nowMs: OBSERVED_MS + elapsedMs,
+    receivedAtMs: OBSERVED_MS,
+  });
+
   it('mirrors the server bounds of the live sources (aging 300 s, stale 900 s)', () => {
     expect(MUNICIPAL_LIVE_AGING_AFTER_MS).toBe(300_000);
     expect(MUNICIPAL_LIVE_STALE_AFTER_MS).toBe(900_000);
   });
 
-  it('keeps a fresh observation live', () => {
-    expect(municipalOccupancyPresentationKind(live(), OBSERVED_MS + 4 * MINUTE)).toBe('live');
+  describe('with synced clocks', () => {
+    it('keeps a fresh observation live', () => {
+      expect(municipalOccupancyPresentationKind(live(), synced(4 * MINUTE))).toBe('live');
+    });
+
+    it('ages a live observation once it is older than the aging bound', () => {
+      expect(municipalOccupancyPresentationKind(live(), synced(5 * MINUTE))).toBe('aging');
+    });
+
+    it('downgrades a cached live answer to stale once it is older than the freshness bound', () => {
+      const kind = municipalOccupancyPresentationKind(live(), synced(15 * MINUTE));
+      expect(kind).toBe('stale_live');
+      expect(municipalAvailabilityCopyKey(kind)).toBe('availabilityStaleLive');
+      expect(municipalFreshnessCopyKey(kind)).toBe('staleLive');
+    });
+
+    it('downgrades a cached aging answer to stale as well', () => {
+      const aging = live({
+        freshness: 'AGING',
+        availabilityFreshness: 'AGING',
+        lastUpdatedAt: '2026-11-30T09:54:00Z',
+        availabilityObservationTimestamp: '2026-11-30T09:54:00Z',
+      });
+      expect(municipalOccupancyPresentationKind(aging, synced(0))).toBe('aging');
+      expect(municipalOccupancyPresentationKind(aging, synced(9 * MINUTE))).toBe('stale_live');
+    });
+
+    it('reports the observation age', () => {
+      expect(municipalObservationAgeMs(live(), synced(7 * MINUTE))).toBe(7 * MINUTE);
+    });
   });
 
-  it('ages a live observation once it is older than the aging bound', () => {
-    expect(municipalOccupancyPresentationKind(live(), OBSERVED_MS + 5 * MINUTE)).toBe('aging');
+  describe('with the device clock 20 minutes ahead of the server', () => {
+    // Observed 10:00 and answered LIVE at 10:01 server time; the device read 10:21 on receipt.
+    const receivedAtMs = OBSERVED_MS + 21 * MINUTE;
+    const ahead = (elapsedMs: number) => ({ nowMs: receivedAtMs + elapsedMs, receivedAtMs });
+
+    it('keeps a reading the server just called live, live on first paint', () => {
+      expect(municipalOccupancyPresentationKind(live(), ahead(0))).toBe('live');
+      expect(municipalObservationAgeMs(live(), ahead(0))).toBeLessThan(MUNICIPAL_LIVE_AGING_AFTER_MS);
+    });
+
+    it('goes stale at most one class width early', () => {
+      // True age 11 min at receipt + 10 min; it cannot be stale before 10 min have elapsed.
+      expect(municipalOccupancyPresentationKind(live(), ahead(10 * MINUTE))).toBe('aging');
+      expect(municipalOccupancyPresentationKind(live(), ahead(10 * MINUTE + SECOND))).toBe(
+        'stale_live',
+      );
+    });
   });
 
-  it('downgrades a cached live answer to stale once it is older than the freshness bound', () => {
-    const kind = municipalOccupancyPresentationKind(live(), OBSERVED_MS + 15 * MINUTE);
-    expect(kind).toBe('stale_live');
-    expect(municipalAvailabilityCopyKey(kind)).toBe('availabilityStaleLive');
-    expect(municipalFreshnessCopyKey(kind)).toBe('staleLive');
-  });
+  describe('with the device clock 20 minutes behind the server', () => {
+    // Observed 10:00 and answered LIVE at 10:01 server time; the device read 09:41 on receipt.
+    const receivedAtMs = OBSERVED_MS - 19 * MINUTE;
+    const behind = (elapsedMs: number) => ({ nowMs: receivedAtMs + elapsedMs, receivedAtMs });
 
-  it('downgrades a cached aging answer to stale as well', () => {
-    const aging = live({ freshness: 'AGING', availabilityFreshness: 'AGING' });
-    expect(municipalOccupancyPresentationKind(aging, OBSERVED_MS + 6 * MINUTE)).toBe('aging');
-    expect(municipalOccupancyPresentationKind(aging, OBSERVED_MS + 16 * MINUTE)).toBe('stale_live');
+    it('still ages on the time elapsed since the response', () => {
+      expect(municipalOccupancyPresentationKind(live(), behind(0))).toBe('live');
+      expect(municipalOccupancyPresentationKind(live(), behind(5 * MINUTE))).toBe('aging');
+      expect(municipalOccupancyPresentationKind(live(), behind(14 * MINUTE))).toBe('aging');
+      expect(municipalOccupancyPresentationKind(live(), behind(15 * MINUTE))).toBe('stale_live');
+    });
+
+    it('never reports a negative age', () => {
+      expect(municipalObservationAgeMs(live(), behind(0))).toBe(0);
+      expect(municipalObservationAgeMs(live(), behind(3 * MINUTE))).toBe(3 * MINUTE);
+    });
   });
 
   it('never upgrades the server classification', () => {
     const aging = live({ freshness: 'AGING', availabilityFreshness: 'AGING' });
-    expect(municipalOccupancyPresentationKind(aging, OBSERVED_MS)).toBe('aging');
+    expect(municipalOccupancyPresentationKind(aging, synced(0))).toBe('aging');
     const stale = live({ availableSpaces: null, freshness: 'STALE', availabilityFreshness: null });
-    expect(municipalOccupancyPresentationKind(stale, OBSERVED_MS)).toBe('stale_live');
+    expect(municipalOccupancyPresentationKind(stale, synced(0))).toBe('stale_live');
+  });
+
+  it('keeps the server class while the receive time is unknown (placeholder data)', () => {
+    const unknownReceipt = { nowMs: OBSERVED_MS + 40 * MINUTE, receivedAtMs: 0 };
+    expect(municipalOccupancyPresentationKind(live(), unknownReceipt)).toBe('live');
   });
 
   it('falls back to lastUpdatedAt when the observation timestamp is absent', () => {
     const facilityWithoutObservation = live({ availabilityObservationTimestamp: null });
     expect(
-      municipalOccupancyPresentationKind(facilityWithoutObservation, OBSERVED_MS + 20 * MINUTE),
+      municipalOccupancyPresentationKind(facilityWithoutObservation, synced(20 * MINUTE)),
     ).toBe('stale_live');
   });
 
   it('does not present live occupancy whose age cannot be known', () => {
     const undated = live({ lastUpdatedAt: null, availabilityObservationTimestamp: null });
-    expect(municipalOccupancyPresentationKind(undated, OBSERVED_MS)).toBe('stale_live');
+    expect(municipalOccupancyPresentationKind(undated, synced(0))).toBe('stale_live');
+    expect(municipalObservationAgeMs(undated, synced(0))).toBeNull();
     const garbled = live({ lastUpdatedAt: 'not-a-date', availabilityObservationTimestamp: null });
-    expect(municipalOccupancyPresentationKind(garbled, OBSERVED_MS)).toBe('stale_live');
-  });
-
-  it('treats an observation stamped ahead of the client clock as age zero', () => {
-    expect(municipalOccupancyPresentationKind(live(), OBSERVED_MS - 3 * MINUTE)).toBe('live');
-    expect(municipalObservationAgeMs(live(), OBSERVED_MS - 3 * MINUTE)).toBe(0);
-  });
-
-  it('reports the observation age, or null without a usable timestamp', () => {
-    expect(municipalObservationAgeMs(live(), OBSERVED_MS + 7 * MINUTE)).toBe(7 * MINUTE);
-    expect(
-      municipalObservationAgeMs(
-        live({ lastUpdatedAt: null, availabilityObservationTimestamp: null }),
-        OBSERVED_MS,
-      ),
-    ).toBeNull();
+    expect(municipalOccupancyPresentationKind(garbled, synced(0))).toBe('stale_live');
   });
 
   it('leaves static, invalid and unavailable facilities alone', () => {
-    const later = OBSERVED_MS + 60 * MINUTE;
-    expect(municipalOccupancyPresentationKind(facility(), later)).toBe('static');
+    expect(municipalOccupancyPresentationKind(facility(), synced(60 * MINUTE))).toBe('static');
     expect(
       municipalOccupancyPresentationKind(
         live({ freshness: 'INVALID', availabilityFreshness: 'INVALID' }),
-        later,
+        synced(60 * MINUTE),
       ),
     ).toBe('invalid');
   });
 
-  it('counts aged facilities as stale in the summary', () => {
+  it('counts aged facilities in the summary', () => {
+    // One response: `a` was 4:59 old and `b` brand new on receipt; both answered LIVE.
+    const receivedAtMs = OBSERVED_MS + 5 * MINUTE - SECOND;
+    const b = '2026-11-30T10:04:59Z';
     const summary = summarizeMunicipalOccupancy(
       [
         live({ id: 'a' }),
-        live({
-          id: 'b',
-          lastUpdatedAt: '2026-11-30T10:14:00Z',
-          availabilityObservationTimestamp: '2026-11-30T10:14:00Z',
-        }),
+        live({ id: 'b', lastUpdatedAt: b, availabilityObservationTimestamp: b }),
         facility({ id: 'c' }),
       ],
-      OBSERVED_MS + 16 * MINUTE,
+      { nowMs: OBSERVED_MS + 15 * MINUTE, receivedAtMs },
     );
     expect(summary).toEqual({
       total: 3,
-      live: 1,
-      aging: 0,
+      live: 0,
+      aging: 1,
       staleLive: 1,
       staticOnly: 1,
       invalid: 0,

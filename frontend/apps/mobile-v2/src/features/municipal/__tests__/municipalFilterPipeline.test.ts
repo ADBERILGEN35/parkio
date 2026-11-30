@@ -207,13 +207,15 @@ describe('applyMunicipalMapFilters ages cached live occupancy (#669)', () => {
     availabilityObservationTimestamp: OBSERVED_AT,
   });
 
+  const at = (elapsedMs: number) => ({ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS });
+
   it('moves an aged reading from live to stale in the summary', () => {
     const fresh = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
-      nowMs: OBSERVED_MS + 60_000,
+      clock: at(60_000),
     });
     expect(fresh.summary).toEqual({ total: 2, live: 1, staticOnly: 1, staleLive: 0 });
     const aged = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
-      nowMs: OBSERVED_MS + 16 * 60_000,
+      clock: at(16 * 60_000),
     });
     expect(aged.summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 1 });
   });
@@ -221,11 +223,11 @@ describe('applyMunicipalMapFilters ages cached live occupancy (#669)', () => {
   it('drops an aged reading from the live occupancy filter', () => {
     const liveOnly = { ...DEFAULT_MUNICIPAL_MAP_FILTERS, occupancy: 'live' as const };
     expect(
-      applyMunicipalMapFilters([live], liveOnly, { nowMs: OBSERVED_MS + 60_000 }).facilities,
+      applyMunicipalMapFilters([live], liveOnly, { clock: at(60_000) }).facilities,
     ).toEqual([live]);
     expect(
-      applyMunicipalMapFilters([live], liveOnly, { nowMs: OBSERVED_MS + 16 * 60_000 }).facilities,
+      applyMunicipalMapFilters([live], liveOnly, { clock: at(16 * 60_000) }).facilities,
     ).toEqual([]);
-    expect(matchesMunicipalOccupancyFilter(live, 'live', OBSERVED_MS + 16 * 60_000)).toBe(false);
+    expect(matchesMunicipalOccupancyFilter(live, 'live', at(16 * 60_000))).toBe(false);
   });
 });

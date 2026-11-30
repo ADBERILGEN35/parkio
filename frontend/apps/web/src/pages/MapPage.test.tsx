@@ -1,5 +1,5 @@
 import type { GeocodeResult, PublicSpot, SmartReturnSettings } from '@parkio/types';
-import { fireEvent, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2287,6 +2287,7 @@ describe('MapPage keeps discovery results current (#669)', () => {
   }
 
   it('refetches nearby spots on an interval, ticks the countdown and drops an expired spot', async () => {
+    // The server never returns an expired spot, so the client drops one only while refreshes fail.
     const expiring: PublicSpot = {
       ...spot,
       addressText: 'Expiring Lane',
@@ -2298,7 +2299,9 @@ describe('MapPage keeps discovery results current (#669)', () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => {
         spotRequests += 1;
-        return HttpResponse.json([expiring]);
+        return spotRequests === 1
+          ? HttpResponse.json([expiring])
+          : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
       }),
     );
 
@@ -2316,7 +2319,7 @@ describe('MapPage keeps discovery results current (#669)', () => {
     await advance(90_000);
     expect(screen.getByText(/3m left/)).toBeInTheDocument();
 
-    // The server keeps returning the spot; the client still drops it once expiresAt passes.
+    // Refreshes keep failing; the cached spot still leaves once its expiresAt passes.
     await advance(4 * 60_000);
     await waitFor(() => expect(screen.queryByText('Expiring Lane')).not.toBeInTheDocument());
     expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
@@ -2360,14 +2363,52 @@ describe('MapPage keeps discovery results current (#669)', () => {
     );
 
     await advance(30_000);
-    expect(await screen.findByTestId('municipal-refresh-failed')).toBeInTheDocument();
+    // Selecting the marker collapsed the sheet, so its content is aria-hidden and inert. The phone
+    // notice sits above the sheet: role queries, which skip aria-hidden subtrees, still find it.
+    expect(screen.getByRole('complementary', { name: 'Search results' })).toHaveAttribute(
+      'data-state',
+      'collapsed',
+    );
+    const overlay = await screen.findByTestId('map-refresh-failed-overlay');
+    expect(overlay).toHaveTextContent(
+      "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
+    );
+    expect(within(overlay).getByRole('button', { name: 'Try again' })).toBeVisible();
+    // One notice on phones: the list inside the sheet does not repeat it.
+    expect(screen.queryByTestId('municipal-refresh-failed')).not.toBeInTheDocument();
     expect(screen.getByTestId('municipal-facility-list')).toHaveTextContent('Aging Municipal Lot');
     expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1');
+
+    const requestsBeforeRetry = facilityRequests;
+    await user.click(within(overlay).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(facilityRequests).toBeGreaterThan(requestsBeforeRetry));
 
     await advance(14 * 60_000);
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
       'Live data temporarily out of date · 15m ago',
     );
     expect(screen.getByTestId('municipal-availability-copy')).not.toHaveTextContent('45 open');
+  });
+  it('does not poll municipal facilities while the municipal layer is hidden', async () => {
+    let facilityRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => {
+        facilityRequests += 1;
+        return HttpResponse.json([makeMunicipalFacility({ id: 'fac-hidden', displayName: 'Hidden Lot' })]);
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Hidden Lot', '1');
+
+    await user.click(screen.getByTestId('map-layer-municipal'));
+    expect(screen.getByTestId('map-layer-municipal')).toHaveAttribute('aria-pressed', 'false');
+    const requestsWhenHidden = facilityRequests;
+
+    await advance(2 * 60_000);
+    expect(facilityRequests).toBe(requestsWhenHidden);
   });
 });

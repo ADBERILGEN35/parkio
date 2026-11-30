@@ -108,26 +108,36 @@ describe('availableStatuses', () => {
 });
 
 describe('withoutExpiredSpots (#669)', () => {
-  const NOW_MS = Date.parse('2026-11-30T10:00:00Z');
+  const RECEIVED_MS = Date.parse('2026-11-30T10:00:00Z');
   const spotExpiringAt = (id: string, expiresAt: string | null) =>
     ({ id, expiresAt }) as { id: string; expiresAt: string | null };
+  const clock = (nowIso: string) => ({ nowMs: Date.parse(nowIso), receivedAtMs: RECEIVED_MS });
 
-  it('drops spots whose expiresAt is at or before the clock', () => {
+  it('drops spots that expired after the response arrived', () => {
     const spots = [
-      spotExpiringAt('past', '2026-11-30T09:59:00Z'),
-      spotExpiringAt('now', '2026-11-30T10:00:00Z'),
-      spotExpiringAt('future', '2026-11-30T10:04:00Z'),
+      spotExpiringAt('expired', '2026-11-30T10:03:00Z'),
+      spotExpiringAt('now', '2026-11-30T10:05:00Z'),
+      spotExpiringAt('future', '2026-11-30T10:09:00Z'),
     ];
-    expect(withoutExpiredSpots(spots, NOW_MS).map((spot) => spot.id)).toEqual(['future']);
+    expect(withoutExpiredSpots(spots, clock('2026-11-30T10:05:00Z')).map((s) => s.id)).toEqual([
+      'future',
+    ]);
+  });
+
+  it('keeps a spot the device thinks had expired before the server returned it', () => {
+    // The server only returns spots that are still valid by its own clock, so a device that
+    // disagrees on receipt is ahead: the spot stays until the next refresh decides.
+    const spots = [spotExpiringAt('device-ahead', '2026-11-30T09:58:00Z')];
+    expect(withoutExpiredSpots(spots, clock('2026-11-30T10:05:00Z'))).toBe(spots);
   });
 
   it('keeps spots without a usable expiry', () => {
     const spots = [spotExpiringAt('none', null), spotExpiringAt('garbled', 'soon')];
-    expect(withoutExpiredSpots(spots, NOW_MS)).toBe(spots);
+    expect(withoutExpiredSpots(spots, clock('2026-11-30T10:05:00Z'))).toBe(spots);
   });
 
   it('returns the same array when nothing expired', () => {
-    const spots = [spotExpiringAt('future', '2026-11-30T10:04:00Z')];
-    expect(withoutExpiredSpots(spots, NOW_MS)).toBe(spots);
+    const spots = [spotExpiringAt('future', '2026-11-30T10:09:00Z')];
+    expect(withoutExpiredSpots(spots, clock('2026-11-30T10:05:00Z'))).toBe(spots);
   });
 });

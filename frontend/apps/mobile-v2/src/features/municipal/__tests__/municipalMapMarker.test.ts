@@ -126,12 +126,14 @@ describe('toMapMunicipalMarkers ages cached live occupancy (#669)', () => {
     availabilityObservationTimestamp: OBSERVED_AT,
   });
 
+  const at = (elapsedMs: number) => ({ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS });
+
   it('paints an aged reading as stale and says so to screen readers', () => {
-    const [fresh] = toMapMunicipalMarkers([live], { ...labelOptions, nowMs: OBSERVED_MS + 60_000 });
+    const [fresh] = toMapMunicipalMarkers([live], { ...labelOptions, clock: at(60_000) });
     expect(fresh?.occupancyKind).toBe('live');
     const [aged] = toMapMunicipalMarkers([live], {
       ...labelOptions,
-      nowMs: OBSERVED_MS + 16 * 60_000,
+      clock: at(16 * 60_000),
     });
     expect(aged?.occupancyKind).toBe('stale_live');
     expect(aged?.accessibilityLabel).toContain('Out of date');

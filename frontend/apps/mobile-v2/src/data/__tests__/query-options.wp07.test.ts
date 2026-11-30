@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { myProfileQueryOptions, mySmartReturnQueryOptions } from '../query-options/me';
 import {
   nearbySpotsQueryOptions,
@@ -58,13 +59,30 @@ describe('WP-07 mobile query-options signal forwarding', () => {
     await myReportsQueryOptions().queryFn!({ signal } as never);
     expect(api.moderationApi.getMyReports).toHaveBeenCalledWith({ signal });
 
-    await nearbySpotsQueryOptions({ lat: 38.4, lng: 27.1 }).queryFn!({ signal } as never);
+    const nearby = nearbySpotsQueryOptions({ lat: 38.4, lng: 27.1 });
+    await nearby.queryFn!({ signal, client: new QueryClient(), queryKey: nearby.queryKey } as never);
     expect(api.parkingApi.getNearbySpots).toHaveBeenCalledWith(
       expect.objectContaining({ lat: 38.4, lng: 27.1 }),
       signal,
+      { refresh: false },
     );
 
     await activeParkingSessionQueryOptions().queryFn!({ signal } as never);
     expect(api.parkingApi.getActiveParkingSession).toHaveBeenCalledWith(signal);
+  });
+});
+
+describe('nearby spots polling is not logged as searching (#669)', () => {
+  it('marks a refetch of cached spots as a refresh', async () => {
+    const signal = new AbortController().signal;
+    const nearby = nearbySpotsQueryOptions({ lat: 38.4, lng: 27.1 });
+    const client = new QueryClient();
+    client.setQueryData(nearby.queryKey, []);
+    await nearby.queryFn!({ signal, client, queryKey: nearby.queryKey } as never);
+    expect(api.parkingApi.getNearbySpots).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lat: 38.4, lng: 27.1 }),
+      signal,
+      { refresh: true },
+    );
   });
 });
