@@ -32,18 +32,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # #674: each code the services and the gateway emit needs a Turkish and an English message in the
-      # shared error catalogue (frontend/packages/types/src/api-error-catalogue.json) that both apps show,
-      # and the catalogue maps no other code. Frontend CI skips backend-only changes, so a new code must
-      # fail here. The check reads source files with Node built-ins, so nothing is installed.
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Error catalogue coverage
-        run: node frontend/scripts/contracts/error-catalogue.mjs
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -115,6 +103,14 @@ jobs:
           node frontend/scripts/contracts/openapi-comparison.mjs
           services/parking-service/build/openapi/parking-service.json
           frontend/contracts/sprint-2.3/parking-openapi-manifest.json
+
+      # #674: each code the services and the gateway emit needs a Turkish and an English message in the
+      # shared error catalogue (frontend/packages/types/src/api-error-catalogue.json) that both apps show,
+      # and the catalogue maps no other code. Frontend CI skips backend-only changes, so a new code must
+      # fail here. The check reads the sources with Node built-ins (the Node set up above), and the CI
+      # gate requires its summary line (.github/ci-gate-policy.json).
+      - name: Error catalogue coverage
+        run: node frontend/scripts/contracts/error-catalogue.mjs
 
       - name: Upload test reports on failure
         if: failure()
