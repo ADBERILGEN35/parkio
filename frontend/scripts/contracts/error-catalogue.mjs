@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
  * so a backend change that adds a code fails there too.
  *
  * Codes are collected from:
- * - every `*ErrorCode` enum under `services/<service>/src/main/java`, constant by constant;
+ * - every enum in a `*ErrorCode.java` file under `services/<service>/src/main/java`, constant by
+ *   constant (annotations are skipped; a constant it cannot read fails the check);
  * - the literal codes the handlers, filters and writers put in error bodies (EMITTERS below), and
  *   the status-to-code arms of the exception handlers (HANDLER_EMITTERS).
  */
@@ -66,7 +67,14 @@ function stripCommentsAndLiterals(source) {
   return out;
 }
 
-/** The constants of a Java enum's source, in declaration order, without comments or arguments. */
+/** A Java annotation's name (`@Deprecated`, `@com.example.Documented`); its arguments are already gone. */
+const ANNOTATION = /@[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g;
+const CONSTANT = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * The constants of a Java enum's source, in declaration order, without comments, annotations or
+ * arguments. Throws on anything else between the separators, so that no constant is skipped unseen.
+ */
 export function enumConstants(source) {
   const code = stripCommentsAndLiterals(source);
   const start = /\benum\s+\w+[^{]*\{/.exec(code);
@@ -86,10 +94,15 @@ export function enumConstants(source) {
       constants += character;
     }
   }
-  return constants
+  const names = constants
+    .replace(ANNOTATION, ' ')
     .split(',')
-    .map((name) => name.trim())
-    .filter((name) => /^[A-Z][A-Z0-9_]*$/.test(name));
+    .map((name) => name.trim().replace(/\s+/g, ' '))
+    .filter((name) => name !== '');
+  for (const name of names) {
+    if (!CONSTANT.test(name)) throw new Error(`cannot read the enum constant "${name}"`);
+  }
+  return names;
 }
 
 /** The literal codes a Java source puts in error bodies (EMITTERS, MAP_CODE, HANDLER_EMITTERS). */
@@ -139,7 +152,13 @@ export async function collectServiceErrorCodes(servicesRoot) {
       const source = await readFile(file, 'utf8');
       const where = `${service}:${fileName}`;
       if (/ErrorCode\.java$/.test(fileName)) {
-        for (const code of enumConstants(source)) add(code, where);
+        let constants;
+        try {
+          constants = enumConstants(source);
+        } catch (error) {
+          throw new Error(`${where}: ${error.message}`, { cause: error });
+        }
+        for (const code of constants) add(code, where);
       }
       for (const code of emittedLiteralCodes(source, fileName)) add(code, where);
     }
@@ -196,7 +215,14 @@ export const DEFAULT_PATHS = Object.freeze({
 });
 
 async function runCli() {
-  const result = await checkErrorCatalogue(DEFAULT_PATHS);
+  let result;
+  try {
+    result = await checkErrorCatalogue(DEFAULT_PATHS);
+  } catch (error) {
+    console.error(`Error catalogue coverage could not read the services: ${error.message}`);
+    process.exitCode = 1;
+    return;
+  }
   for (const { code, sources } of result.missing) {
     console.error(`${code}: emitted by ${sources.join(', ')}, but the catalogue has no message for it`);
   }

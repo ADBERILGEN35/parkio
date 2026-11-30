@@ -121,6 +121,36 @@ test('reads enum constants with arguments, comments and without a trailing separ
   assert.deepEqual(enumConstants('public enum Last {\n  ONE,\n  TWO\n}\n'), ['ONE', 'TWO']);
 });
 
+test('reads annotated enum constants', () => {
+  const source = `public enum DemoErrorCode {
+    @Deprecated OLD_CODE,
+    @Deprecated(since = "2", forRemoval = true)
+    OTHER_CODE("Message."),
+    @com.example.Documented @JsonProperty("third") THIRD_CODE
+}
+`;
+  assert.deepEqual(enumConstants(source), ['OLD_CODE', 'OTHER_CODE', 'THIRD_CODE']);
+});
+
+test('fails, naming the file, on an enum constant it cannot read', async () => {
+  assert.throws(
+    () => enumConstants('public enum DemoErrorCode {\n    GOOD_CODE,\n    lowerCaseCode\n}\n'),
+    /cannot read the enum constant "lowerCaseCode"/,
+  );
+  await withServices(
+    {
+      'demo-service/src/main/java/com/parkio/demo/domain/exception/DemoErrorCode.java':
+        'public enum DemoErrorCode {\n    GOOD_CODE,\n    Weird Code\n}\n',
+    },
+    async (servicesRoot) => {
+      await assert.rejects(
+        collectServiceErrorCodes(servicesRoot),
+        /demo-service:DemoErrorCode\.java: cannot read the enum constant "Weird Code"/,
+      );
+    },
+  );
+});
+
 test('reads the literal codes that the handlers, filters and writers put in error bodies', () => {
   const source = `
     errorWriter.write(exchange, HttpStatus.FORBIDDEN, "GATEWAY_CODE",
