@@ -24,6 +24,7 @@ export function useDraftUpload() {
   const abortRef = useRef<AbortController | null>(null);
   const keyByUriRef = useRef<{ uri: string; key: string } | null>(null);
   const inFlightRef = useRef(false);
+  const cancelledByUserRef = useRef(false);
 
   const run = useCallback(async () => {
     const state = useShareDraftStore.getState();
@@ -50,6 +51,7 @@ export function useDraftUpload() {
     };
 
     inFlightRef.current = true;
+    cancelledByUserRef.current = false;
     const abort = new AbortController();
     abortRef.current = abort;
     state.setUpload('uploading', 0);
@@ -77,7 +79,8 @@ export function useDraftUpload() {
         return;
       }
       if (abort.signal.aborted) {
-        store.setUpload('idle', 0);
+        // 'idle' would auto-start the same upload again; only a wizard leave resumes later.
+        store.setUpload(cancelledByUserRef.current ? 'cancelled' : 'idle', 0);
       } else if (!onlineRef.current) {
         store.setUpload('offline');
       } else {
@@ -110,7 +113,10 @@ export function useDraftUpload() {
   }, []);
 
   const cancel = useCallback(() => {
-    abortRef.current?.abort();
+    if (abortRef.current) {
+      cancelledByUserRef.current = true;
+      abortRef.current.abort();
+    }
   }, []);
 
   const retry = useCallback(() => {

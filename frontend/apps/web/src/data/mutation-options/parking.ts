@@ -50,10 +50,16 @@ export function createClaimSpotMutationOptions(
   };
 }
 
+export type CreateSpotMutationInput = {
+  body: CreateSpotRequest;
+  /** Owned by the draft: a retry of the same request must reuse it, or a lost response duplicates the spot (#676). */
+  idempotencyKey: string;
+};
+
 export function createCreateSpotMutationOptions(sdk: ParkioSdk, queryClient: QueryClient) {
   return {
-    mutationFn: (body: CreateSpotRequest): Promise<Spot> =>
-      sdk.parkingApi.createParkingSpot(body, createIdempotencyKey()),
+    mutationFn: ({ body, idempotencyKey }: CreateSpotMutationInput): Promise<Spot> =>
+      sdk.parkingApi.createParkingSpot(body, idempotencyKey),
     onSuccess: async () => {
       await syncAfterSpotCreate(queryClient);
     },
