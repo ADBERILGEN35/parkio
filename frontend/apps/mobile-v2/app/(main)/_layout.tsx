@@ -1,4 +1,4 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, usePathname } from 'expo-router';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -6,9 +6,15 @@ import { useTheme } from '@/theme/ThemeProvider';
 export default function MainLayout() {
   const theme = useTheme();
   const authStatus = useAuthStore((s) => s.status);
+  const pathname = usePathname();
 
   if (authStatus === 'anonymous') {
     return <Redirect href="/(onboarding)/welcome" />;
+  }
+  // A 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE, auth-service's
+  // USER_NOT_ACTIVE) suspends the session while any screen is open: leave it for the wall.
+  if (authStatus === 'suspended' && pathname !== '/suspended') {
+    return <Redirect href="/(main)/suspended" />;
   }
 
   return (

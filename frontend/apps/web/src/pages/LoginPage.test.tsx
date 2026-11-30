@@ -1,16 +1,26 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { I18nextProvider } from 'react-i18next';
+import { Route, RouterProvider, Routes } from 'react-router-dom';
 import { useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { clearPendingProfile, setPendingProfile } from '@/auth/pendingProfile';
 import { AUTH_RETURN_QUERY_PARAM } from '@/auth/redirect';
+import i18n from '@/i18n';
 import { useLocaleStore } from '@/i18n/localeStore';
+import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { createTestAppRuntimeWithAppRouter, renderWithProviders } from '@/test/utils';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { LoginPage } from './LoginPage';
+
+// The real app router lazy-loads MapPage for /map, which pulls in maplibre (jsdom cannot render it).
+vi.mock('@/pages/MapPage', () => ({
+  MapPage: () => <div>Map page stub</div>,
+}));
 
 const authResponse = {
   accessToken: 'access-1',
@@ -262,6 +272,41 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Please verify your email before signing in.')).toBeInTheDocument();
     expect(screen.getByText('Trace: trace-verify-1')).toBeInTheDocument();
+    expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+  });
+
+  // #670: auth-service refuses a suspended account's login with 403 USER_NOT_ACTIVE. The user lands
+  // on the app's suspended page, as at token refresh and mid-session, never on the raw English message.
+  it('shows the suspended page when the account is not active (USER_NOT_ACTIVE)', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/login`, () =>
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE', 'Account is not active.', 'trace-inactive-1'), {
+          status: 403,
+        }),
+      ),
+    );
+    const runtime = createTestAppRuntimeWithAppRouter(undefined, ['/login']);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AppRuntimeProvider runtime={runtime}>
+          <DisposeTestRuntime runtime={runtime} />
+          <QueryClientProvider client={runtime.queryClient}>
+            <RouterProvider router={runtime.router} />
+          </QueryClientProvider>
+        </AppRuntimeProvider>
+      </I18nextProvider>,
+    );
+
+    // The app router focuses the page heading after each route render (RouteAccessibility); typing
+    // before that would lose keystrokes to the heading.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Welcome back' })).toHaveFocus());
+    await fillAndSubmit('tester@parkio.dev', 'password-1');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your account is not active' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Account is not active.')).not.toBeInTheDocument();
+    expect(runtime.authStore.getState().restriction).toBe('ACCOUNT_NOT_ACTIVE');
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
