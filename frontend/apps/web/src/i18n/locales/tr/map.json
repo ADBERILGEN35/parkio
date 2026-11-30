@@ -310,9 +310,9 @@
       "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin."
     },
     "start": {
-      "title": "Buraya park et",
+      "title": "Park ettim",
       "lead": "Mevcut konumunuzla park oturumu başlatın",
-      "cta": "Buraya park et",
+      "cta": "Park ettim",
       "a11y": "Mevcut konumunuzla park oturumu başlatın",
       "regionAria": "Park oturumu başlat",
       "locating": "Konum alınıyor…",

@@ -89,7 +89,8 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | View spot | Park yerini görüntüle | View spot | |
 | Verify a spot | Doğrula | Verify | |
-| Claim a spot | Park ettim, Buraya park ettim | I parked here | The spot is then "alındı" (taken). |
+| Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
+| Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
 | Moderation case | Vaka | Case | |

@@ -310,9 +310,9 @@
       "networkError": "Network error. Check your connection and try again."
     },
     "start": {
-      "title": "Park Here",
+      "title": "I parked",
       "lead": "Save your current location as a parking session",
-      "cta": "Park Here",
+      "cta": "I parked",
       "a11y": "Start a parking session with your current location",
       "regionAria": "Start parking session",
       "locating": "Locating…",

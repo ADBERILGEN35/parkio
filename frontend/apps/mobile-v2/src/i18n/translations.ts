@@ -408,7 +408,7 @@ export const tr = {
   'spot.distance.m': '{m} m',
   'spot.distance.km': '{km} km',
   'spot.verify': 'Doğrula',
-  'spot.claim': 'Park ettim',
+  'spot.claim': 'Buraya park ettim',
   'spot.report': 'Bildir',
   'spot.communitySignal': 'Topluluk sinyali',
   'spot.timeline.shared': 'Paylaşıldı',
@@ -511,7 +511,7 @@ export const tr = {
   'spot.claim.confirmTitle': 'Bu yeri aldığınızı işaretleyin',
   'spot.claim.confirmBody':
     'Yer "Dolu" olarak kapanır. Paylaşan +30, siz +10 puan kazanırsınız. Ücretsizdir — rezervasyon değildir.',
-  'spot.claim.confirmCta': 'Park ettim',
+  'spot.claim.confirmCta': 'Buraya park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
