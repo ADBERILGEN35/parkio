@@ -55,6 +55,10 @@ describe('Turkish voice and glossary (#680)', () => {
   // The en table showed English users 11 Turkish values, three of them in "sen".
   it('keeps Turkish out of the en table', () => {
     const turkishLetters = /[çğıöşüâÇĞİÖŞÜÂ]/u;
+    // Turkish written in plain ASCII letters passes the letter check: "Park oturumunu bitir?" once
+    // sat in this table. Function words and the commonest such words in Parkio's Turkish count too.
+    const turkishWords =
+      /(?<![\p{L}'’])(?:ve|veya|bir|bu|ile|mi|mu|evet|olarak|daha|sonra|tekrar|deneyin|iptal|yeri\p{L}*|konum\p{L}*|oturum\p{L}*|otopark\p{L}*|tamam\p{L}*)(?![\p{L}'’])/iu;
     // English copy that names something Turkish on purpose: the language, a city, a provider,
     // the letters themselves, and the Turkish half of the first-run language line.
     const namesTurkish = new Set([
@@ -83,7 +87,11 @@ describe('Turkish voice and glossary (#680)', () => {
       if (namesTurkish.has(key)) return false;
       const copied =
         value === tr[key as keyof typeof tr] && /\p{L}{3}/u.test(value.replace(/\{\w+\}/g, ''));
-      return turkishLetters.test(value) || (copied && !sameInBoth.has(value));
+      return (
+        turkishLetters.test(value) ||
+        turkishWords.test(value) ||
+        (copied && !sameInBoth.has(value))
+      );
     });
     expect(turkish).toEqual([]);
   });

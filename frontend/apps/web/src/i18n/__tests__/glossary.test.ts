@@ -43,7 +43,11 @@ describe('Turkish voice and glossary (#680)', () => {
   // Mobile's en table showed English users untranslated Turkish; web's is held to the same check.
   it('keeps Turkish out of the en catalogue', () => {
     const tr = new Map(strings('tr'));
-    // English copy that names something Turkish on purpose: the language and the letters themselves.
+    // Turkish written in plain ASCII letters passes the letter check: mobile's en table once held
+    // "Park oturumunu bitir?". Function words and the commonest such Turkish words count too.
+    const turkishWords =
+      /(?<![\p{L}'’])(?:ve|veya|bir|bu|ile|mi|mu|evet|olarak|daha|sonra|tekrar|deneyin|iptal|yeri\p{L}*|konum\p{L}*|oturum\p{L}*|otopark\p{L}*|tamam\p{L}*)(?![\p{L}'’])/iu;
+    // English that names Turkish on purpose: the language's name and the password hint's letters.
     const namesTurkish = new Set([
       'settings:language.turkish',
       'validation:password.maxBytes',
@@ -66,7 +70,11 @@ describe('Turkish voice and glossary (#680)', () => {
       if (namesTurkish.has(id)) return false;
       const copied =
         value === tr.get(id) && /\p{L}{3}/u.test(value.replace(/\{\{\w+\}\}/g, ''));
-      return /[çğıöşüâÇĞİÖŞÜÂ]/u.test(value) || (copied && !sameInBoth.has(value));
+      return (
+        /[çğıöşüâÇĞİÖŞÜÂ]/u.test(value) ||
+        turkishWords.test(value) ||
+        (copied && !sameInBoth.has(value))
+      );
     });
     expect(turkish).toEqual([]);
   });
