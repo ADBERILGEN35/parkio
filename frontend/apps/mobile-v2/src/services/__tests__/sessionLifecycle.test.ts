@@ -140,6 +140,23 @@ describe('session lifecycle through the real api client (#672)', () => {
       expect(useAuthStore.getState().status).toBe('authenticated');
     });
 
+    // From the review of #697: the server has already rotated the token it was sent, so keeping
+    // it would replay a spent token on the next refresh, trip reuse detection and revoke every
+    // session of the user. The session ends here instead, without a second refresh.
+    it('ends the session, without replaying the spent token, when a refresh returns no rotated tokens', async () => {
+      const seen = gateway({
+        'GET /users/me': profileRoute,
+        'POST /auth/refresh-token': () => ({ status: 200, data: { accessToken: 'access-new', user } }),
+      });
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+      await Promise.resolve();
+      expectSignedOut();
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+      expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(1);
+    });
+
     it('signs out on a definite 401 from the refresh endpoint', async () => {
       gateway({
         'GET /users/me': profileRoute,

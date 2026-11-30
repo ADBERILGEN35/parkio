@@ -78,7 +78,12 @@ setRefreshHandler(async () => {
   try {
     const result = await authApi.refresh(refreshToken);
     if (!result.accessToken || !result.refreshToken) {
-      throw new Error('Refresh response did not include rotated tokens.');
+      // Definite, not transient: the server has already rotated the token it was sent, so a
+      // retry would replay a spent token, trip reuse detection and revoke every session.
+      tokenStorage.clearTokens();
+      useAuthStore.getState().clearSession();
+      clearPendingAuthGateIntent();
+      return null;
     }
     if (useAuthStore.getState().sessionEpoch !== epochAtStart) {
       return null;
