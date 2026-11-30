@@ -65,6 +65,7 @@ export {
   type MunicipalOccupancyPresentationKind,
   type MunicipalOccupancySummary,
   type MunicipalFreshnessClock,
+  type MunicipalOccupancyFields,
   MUNICIPAL_LIVE_AGING_AFTER_MS,
   MUNICIPAL_LIVE_STALE_AFTER_MS,
   municipalObservationTimestamp,
@@ -74,6 +75,7 @@ export {
   municipalFreshnessCopyKey,
   summarizeMunicipalOccupancy,
 } from './municipalOccupancyPresentation';
+export { occupancyPresentationKind } from './occupancyPresentationKind';
 export {
   type Availability,
   type ConfidenceTier,

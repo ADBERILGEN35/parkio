@@ -28,6 +28,7 @@ const PUBLIC_KEYS = [
   // eas.json / `.env.<profile>` / process env (MOBILE-V2-RELEASE-01).
   'EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED',
   'EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED',
+  'EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED',
 ];
 
 function loadEasProfile(profileName) {

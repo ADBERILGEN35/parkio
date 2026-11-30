@@ -8,6 +8,16 @@ export type MunicipalOccupancyPresentationKind =
   | 'static'
   | 'invalid';
 
+/**
+ * The fields the occupancy presentation reads. A facility has them; an answer that is not a
+ * facility, such as a recommendation candidate's availability, maps onto them
+ * (`occupancyPresentationKind`), so both are classified and aged the same way.
+ */
+export type MunicipalOccupancyFields = Pick<
+  MunicipalFacility,
+  'freshness' | 'availabilityFreshness' | 'availableSpaces' | 'lastUpdatedAt' | 'availabilityObservationTimestamp'
+>;
+
 export interface MunicipalOccupancySummary {
   total: number;
   live: number;
@@ -51,12 +61,12 @@ const CLASS_AGE_RANGE_MS: Partial<Record<MunicipalOccupancyFreshness, readonly [
   STALE: [MUNICIPAL_LIVE_STALE_AFTER_MS, Number.POSITIVE_INFINITY],
 };
 
-function effectiveFreshness(facility: MunicipalFacility): MunicipalOccupancyFreshness | null {
+function effectiveFreshness(facility: MunicipalOccupancyFields): MunicipalOccupancyFreshness | null {
   return facility.availabilityFreshness ?? facility.freshness;
 }
 
 /** When the published occupancy was observed: the availability timestamp, else lastUpdatedAt. */
-export function municipalObservationTimestamp(facility: MunicipalFacility): string | null {
+export function municipalObservationTimestamp(facility: MunicipalOccupancyFields): string | null {
   return facility.availabilityObservationTimestamp ?? facility.lastUpdatedAt ?? null;
 }
 
@@ -71,7 +81,7 @@ export function municipalObservationTimestamp(facility: MunicipalFacility): stri
  * behind still ages on elapsed time.
  */
 export function municipalObservationAgeMs(
-  facility: MunicipalFacility,
+  facility: MunicipalOccupancyFields,
   clock: MunicipalFreshnessClock,
 ): number | null {
   const timestamp = municipalObservationTimestamp(facility);
@@ -90,7 +100,7 @@ export function municipalObservationAgeMs(
 
 function agedLiveKind(
   kind: 'live' | 'aging',
-  facility: MunicipalFacility,
+  facility: MunicipalOccupancyFields,
   clock: MunicipalFreshnessClock | undefined,
 ): MunicipalOccupancyPresentationKind {
   if (clock === undefined) return kind;
@@ -111,7 +121,7 @@ function agedLiveKind(
  * (see {@link municipalObservationAgeMs}). Without a clock the server's class is returned as is.
  */
 export function municipalOccupancyPresentationKind(
-  facility: MunicipalFacility,
+  facility: MunicipalOccupancyFields,
   clock?: MunicipalFreshnessClock,
 ): MunicipalOccupancyPresentationKind {
   const freshness = effectiveFreshness(facility);

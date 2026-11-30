@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { isStrongPassword, isWithinPasswordByteLimit, registerSchema } from '@parkio/validation';
+import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -99,10 +100,12 @@ export default function RegisterScreen() {
         title={t(invite ? 'auth.register.inviteTitle' : 'auth.register.closedTitle')}
         subtitle={t(invite ? 'auth.register.inviteBody' : 'auth.register.closedBody')}
       >
-        <Button
-          label={t('auth.register.exploreLive')}
-          onPress={() => escapeToPublicExplore(router)}
-        />
+        {appConfig.features.publicExplore ? (
+          <Button
+            label={t('auth.register.exploreLive')}
+            onPress={() => escapeToPublicExplore(router)}
+          />
+        ) : null}
         <Button
           label={t('auth.register.loginLink')}
           variant="tonal"

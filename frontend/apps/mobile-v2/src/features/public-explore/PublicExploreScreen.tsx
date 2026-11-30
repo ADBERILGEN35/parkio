@@ -37,6 +37,8 @@ import {
 } from '@/features/public-explore/fitDiscoveryFrame';
 import { PublicExploreContributeCta } from '@/features/public-explore/PublicExploreContributeCta';
 import { PublicExploreSummary } from '@/features/public-explore/PublicExploreSummary';
+import { PublicExploreUnavailable } from '@/features/public-explore/PublicExploreUnavailable';
+import { isPublicExploreOffError } from '@/features/public-explore/publicExploreAvailability';
 import { PublicMapSearchOverlay } from '@/features/public-explore/PublicMapSearchOverlay';
 import { toRenderablePublicFacilities } from '@/features/public-explore/renderablePublicFacilities';
 import { toMunicipalFacilityFromPublicExplore } from '@/features/public-explore/toMunicipalFacilityFromPublicExplore';
@@ -87,14 +89,22 @@ export function PublicExploreScreen() {
     }
   }
 
-  const exploreQuery = useQuery(
-    publicExploreQueryOptions({
+  // Once the server says it does not offer Explore, that holds for this visit (#679): a late GPS
+  // fix moves the origin, and a new request could only fail again, showing the map in between.
+  const [serverOff, setServerOff] = useState(false);
+  const exploreQuery = useQuery({
+    ...publicExploreQueryOptions({
       lat: discoveryOrigin.lat,
       lng: discoveryOrigin.lng,
       radiusMeters: PUBLIC_EXPLORE_RADIUS_METERS,
       limit: PUBLIC_EXPLORE_LIMIT,
     }),
-  );
+    enabled: !serverOff,
+  });
+  const serverOffNow = exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error);
+  if (serverOffNow && !serverOff) {
+    setServerOff(true);
+  }
 
   // Cached occupancy ages from the device time the snapshot arrived (#669).
   const freshnessClock = useMemo(
@@ -284,6 +294,11 @@ export function PublicExploreScreen() {
   // Truthful summary origin: never label destination/default as "near you".
   const summaryOrigin =
     selectedDestination == null && userLocation != null ? 'user-location' : 'area';
+
+  // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
+  if (serverOff || serverOffNow) {
+    return <PublicExploreUnavailable />;
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
