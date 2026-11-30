@@ -195,6 +195,9 @@ export const tr = {
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
+  'auth.register.inviteTitle': 'Kayıt yalnızca davetle',
+  'auth.register.inviteBody':
+    'Davet e-postanızdaki bağlantıyı açarak kaydolun. Kaydınız tamamlandıktan sonra bu uygulamada giriş yapın.',
   'auth.register.exploreLive': "Canlı Parkio'yu keşfet",
   'auth.passwordRule.length': 'En az 12 karakter',
   'auth.passwordRule.upper': 'Bir büyük harf',
@@ -712,6 +715,8 @@ export const tr = {
   'profile.signOut': 'Çıkış yap',
   'profile.signOutAll': 'Tüm cihazlardan çıkış yap',
   'profile.signOutAllConfirm': 'Tüm cihazlardaki oturumların kapatılacak.',
+  'profile.signOutAllFailed':
+    'Diğer cihazlardaki oturumlar kapatılamadı, ancak bu cihazdan çıkış yapıldı. Tekrar giriş yapıp yeniden deneyin.',
   'profile.account.displayName': 'Görünen ad',
   'profile.account.displayNamePlaceholder': 'Örn. Mert K.',
   'profile.account.phone': 'Telefon (isteğe bağlı)',
@@ -1152,6 +1157,9 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
+  'auth.register.inviteTitle': 'Registration is by invitation only',
+  'auth.register.inviteBody':
+    'Open the link in your invitation email to sign up. Once you have signed up, sign in in this app.',
   'auth.register.exploreLive': 'Explore live Parkio',
   'auth.passwordRule.length': 'At least 12 characters',
   'auth.passwordRule.upper': 'One uppercase letter',
@@ -1657,6 +1665,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.signOut': 'Sign out',
   'profile.signOutAll': 'Sign out on all devices',
   'profile.signOutAllConfirm': 'Your sessions on all devices will be closed.',
+  'profile.signOutAllFailed':
+    'Could not sign out your other devices, but this device was signed out. Sign in and try again.',
   'profile.account.displayName': 'Display name',
   'profile.account.displayNamePlaceholder': 'e.g. Mert K.',
   'profile.account.phone': 'Phone (optional)',

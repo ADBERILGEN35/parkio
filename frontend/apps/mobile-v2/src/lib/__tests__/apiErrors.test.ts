@@ -1,4 +1,4 @@
-import { ParkioApiError } from '@parkio/api-client';
+import { ParkioApiError, toParkioError } from '@parkio/api-client';
 import { tr } from '@/i18n/translations';
 import { interpolate } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -37,6 +37,21 @@ describe('describeApiError', () => {
     );
     expect(described.message).toBe(tr['auth.verify.linkInvalid']);
     expect(described.traceId).toBe('trc_123');
+  });
+
+  // #670: auth-service answers USER_NOT_ACTIVE (login, refresh, change password), the gateway
+  // ACCOUNT_NOT_ACTIVE. Neither shows the backend's English text.
+  it.each([
+    ['USER_NOT_ACTIVE', 'Account is not active.'],
+    ['ACCOUNT_NOT_ACTIVE', 'Your account is not active.'],
+  ])('describes 403 %s as the suspended account, not the backend text', (code, message) => {
+    const described = describeApiError(
+      toParkioError(403, { code, message, traceId: 'trc_403', timestamp: new Date().toISOString() }),
+      t,
+    );
+    expect(described.message).toBe(tr['auth.suspended.title']);
+    expect(described.code).toBe(code);
+    expect(described.traceId).toBe('trc_403');
   });
 
   it('describes the 72-byte password bound in the app language, not the backend text', () => {

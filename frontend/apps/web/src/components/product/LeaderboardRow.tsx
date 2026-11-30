@@ -1,15 +1,20 @@
-import type { LeaderboardEntry, PublicProfile } from '@parkio/types';
+import type { LeaderboardEntry } from '@parkio/types';
 import { SoftBadge, cn } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
-import { enumLabel } from '@/lib/format';
-import { trustBandTone } from '@/pages/profile/accountVisuals';
 
-export function shortId(userId: string): string {
-  return `${userId.slice(0, 8)}…`;
+/**
+ * The handle the leaderboard shows instead of a name: the first four hex digits of the user id,
+ * upper-cased. The leaderboard is anonymous on web and mobile (owner decision, 2026-11-30), and
+ * this is mobile-v2's `anonymousDriverLabel` derivation, so a driver has the same handle on both.
+ */
+function anonymousId(userId: string): string {
+  return userId.replace(/-/g, '').slice(0, 4).toUpperCase();
 }
 
-export function labelFor(userId: string, profile?: PublicProfile | null): string {
-  return profile?.displayName?.trim() || shortId(userId);
+/** "Sürücü ABCD" / "Driver ABCD": the only label the leaderboard shows for anyone. */
+export function useAnonymousLabel(userId: string): string {
+  const { t } = useTranslation('parking');
+  return t('leaderboard.anonymous', { id: anonymousId(userId) });
 }
 
 export function initialsFor(label: string): string {
@@ -22,14 +27,12 @@ export function initialsFor(label: string): string {
 
 export interface LeaderboardRowProps {
   entry: LeaderboardEntry;
-  profile: PublicProfile | null;
   isMe: boolean;
 }
 
-export function LeaderboardRow({ entry, profile, isMe }: LeaderboardRowProps) {
-  const { t } = useTranslation('common');
-  const label = labelFor(entry.userId, profile);
-  const band = profile?.trustBand?.trim() || null;
+export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
+  const { t } = useTranslation('parking');
+  const label = useAnonymousLabel(entry.userId);
 
   return (
     <li
@@ -51,15 +54,13 @@ export function LeaderboardRow({ entry, profile, isMe }: LeaderboardRowProps) {
 
       <span className="min-w-0 flex-1 truncate text-body-md text-on-surface" title={label}>
         {label}
-        {isMe ? <span className="ml-sm text-label-sm text-primary">(you)</span> : null}
+        {isMe ? <span className="ml-sm text-label-sm text-primary">{t('leaderboard.you')}</span> : null}
       </span>
 
-      {band ? <SoftBadge tone={trustBandTone(band)}>{enumLabel(band, t)}</SoftBadge> : null}
-
-      <SoftBadge tone="neutral">Level {entry.currentLevel}</SoftBadge>
+      <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
 
       <span className="shrink-0 text-body-md font-semibold text-on-surface">
-        {entry.totalPoints} pts
+        {t('leaderboard.pointsValue', { points: entry.totalPoints })}
       </span>
     </li>
   );
