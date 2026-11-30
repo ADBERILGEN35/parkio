@@ -136,7 +136,7 @@ describe('deterministic authentication bootstrap', () => {
 
     expect(authStore.getState().provisioning).toBe(false);
     expect(getPendingProfile()).toBeNull();
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
   });
 
   it('settles ACCOUNT_NOT_ACTIVE as account-restricted', async () => {

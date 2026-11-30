@@ -110,6 +110,9 @@ async function installMockApi(context: BrowserContext) {
       state.cookieSession = null;
       return json(null);
     }
+    if (method === 'POST' && path === '/auth/verify-email') {
+      return json({ ...accountA, status: 'ACTIVE' });
+    }
     if (method === 'GET' && path === '/auth/me') {
       return bearerAccount ? json(bearerAccount) : json({ code: 'UNAUTHORIZED', message: 'no' }, 401);
     }
@@ -161,7 +164,7 @@ async function login(page: Page, account: Account) {
 }
 
 function pendingStorage(page: Page) {
-  return page.evaluate(() => sessionStorage.getItem('parkio.pendingProfile'));
+  return page.evaluate(() => localStorage.getItem('parkio.pendingProfile'));
 }
 
 /** Bearer of a recorded request, as the account it authenticates. */
@@ -229,11 +232,32 @@ test('after a full reload, A gets the name only and is asked to re-enter the pho
   expect(api.patches.map((p) => p.body)).toEqual([{ displayName: 'Registrant A' }]);
 });
 
+// #688: the verification email's link opens another tab, with its own sessionStorage and memory.
+test('cross-tab: A opens the email link in another tab and signs in there: A\'s name is applied once, the phone is asked again', async ({
+  context,
+  page,
+}) => {
+  const api = await installMockApi(context);
+  await register(page, accountA);
+
+  const linkTab = await context.newPage();
+  await linkTab.goto('/verify-email?token=synthetic-verify-token&lang=en');
+  await linkTab.getByRole('button', { name: 'Sign in' }).click();
+  await expect(linkTab).toHaveURL(/\/login$/);
+  await login(linkTab, accountA);
+
+  await expect(linkTab.getByText(/phone number was not kept/)).toBeVisible();
+  expect(api.patches).toEqual([
+    { body: { displayName: 'Registrant A' }, authorization: `Bearer ${tokenFor(accountA, 2)}` },
+  ]);
+  expect(await pendingStorage(linkTab)).toBeNull();
+});
+
 test('a legacy ownerless pending payload is never applied', async ({ context, page }) => {
   const api = await installMockApi(context);
   await page.goto('/login');
   await page.evaluate(() =>
-    sessionStorage.setItem(
+    localStorage.setItem(
       'parkio.pendingProfile',
       JSON.stringify({ displayName: 'Legacy Name', needsPhoneReentry: true }),
     ),

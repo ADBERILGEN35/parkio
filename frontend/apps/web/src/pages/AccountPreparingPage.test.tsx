@@ -240,13 +240,14 @@ describe('AccountPreparingPage', () => {
     ]);
   });
 
-  it('PATCHes in-memory phone without ever persisting it to sessionStorage', async () => {
+  it('PATCHes in-memory phone without ever persisting it to browser storage', async () => {
     let patchBody: Record<string, unknown> | null = null;
     setPendingProfile({ displayName: 'New Driver', phoneNumber: '5551234567' }, meUser.id);
-    expect(JSON.parse(sessionStorage.getItem('parkio.pendingProfile')!)).toEqual({
+    expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
       ownerUserId: meUser.id,
       displayName: 'New Driver',
       needsPhoneReentry: true,
+      savedAt: expect.any(Number),
     });
 
     server.use(
@@ -264,7 +265,7 @@ describe('AccountPreparingPage', () => {
       displayName: 'New Driver',
       phoneNumber: '5551234567',
     });
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
 
@@ -292,7 +293,7 @@ describe('AccountPreparingPage', () => {
     expect(patchBody).toEqual({
       displayName: 'New Driver',
     });
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('provisioning');
     expect(navigationTransitions).toEqual([]);
 

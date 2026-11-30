@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -14,8 +13,9 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { useToast } from '@/providers/ToastProvider';
 
 /**
- * Email verification — reached from the emailed deep link
- * (`parkio-v2://verify-email?token=…`) or manually with a pasted code.
+ * Email verification. The verification email links to the web app only, and the app has no app
+ * links yet, so no email holds a code to type here. Without a link token the screen explains the
+ * email link and sign-in. A `parkio-v2://verify-email?token=…` link still verifies on arrival.
  * Screen phase derives entirely from the mutation state.
  */
 export default function VerifyEmailScreen() {
@@ -25,15 +25,14 @@ export default function VerifyEmailScreen() {
   const router = useRouter();
   const toast = useToast();
   const params = useLocalSearchParams<{ token?: string; email?: string }>();
-  const linkToken = typeof params.token === 'string' ? params.token : '';
+  const linkToken = typeof params.token === 'string' ? params.token.trim() : '';
   const email = typeof params.email === 'string' ? params.email : '';
-  const [token, setToken] = useState(linkToken);
 
   const verifyMutation = useMutation({
-    mutationFn: (value: string) => authApi.verifyEmail({ token: value.trim() }),
+    mutationFn: (value: string) => authApi.verifyEmail({ token: value }),
   });
 
-  // The emailed link auto-verifies once on arrival.
+  // The link auto-verifies once on arrival.
   useEffect(() => {
     if (linkToken) {
       verifyMutation.mutate(linkToken);
@@ -42,7 +41,7 @@ export default function VerifyEmailScreen() {
   }, [linkToken]);
 
   const error = verifyMutation.isError ? describeApiError(verifyMutation.error, t) : null;
-  const verifying = verifyMutation.isPending;
+  const verifying = linkToken !== '' && (verifyMutation.isIdle || verifyMutation.isPending);
 
   const resend = async () => {
     if (!email) {
@@ -74,7 +73,10 @@ export default function VerifyEmailScreen() {
   }
 
   return (
-    <AuthScreen title={t('auth.verify.tokenLabel')}>
+    <AuthScreen
+      title={t('auth.verify.title')}
+      subtitle={linkToken ? undefined : t('auth.verify.openLinkBody')}
+    >
       {verifying ? (
         <View style={styles.center}>
           <ActivityIndicator color={theme.colors.primary} />
@@ -84,30 +86,21 @@ export default function VerifyEmailScreen() {
         </View>
       ) : (
         <>
-          <TextField
-            label={t('auth.verify.tokenLabel')}
-            placeholder={t('auth.verify.tokenPlaceholder')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={token}
-            onChangeText={setToken}
-            error={error?.message ?? null}
-            traceId={error?.traceId ?? null}
-          />
-          <Button
-            label={t('auth.verify.submit')}
-            onPress={() => verifyMutation.mutate(token)}
-            disabled={token.trim().length === 0}
-          />
-          {verifyMutation.isError && (
-            <>
-              <Button
-                label={t('onboarding.welcome.signIn')}
-                variant="ghost"
-                onPress={() => router.replace('/(auth)/login')}
-              />
-              <Button label={t('auth.login.notVerifiedCta')} variant="ghost" onPress={() => void resend()} />
-            </>
+          {error && (
+            <View style={styles.errorBlock}>
+              <AppText variant="bodyMd" color={theme.colors.error}>
+                {error.message}
+              </AppText>
+              {error.traceId ? (
+                <AppText variant="labelSm" color={theme.colors.outline} numberOfLines={1}>
+                  {t('common.error.trace', { id: error.traceId })}
+                </AppText>
+              ) : null}
+            </View>
+          )}
+          <Button label={t('onboarding.welcome.signIn')} onPress={() => router.replace('/(auth)/login')} />
+          {(error || email) && (
+            <Button label={t('auth.login.notVerifiedCta')} variant="ghost" onPress={() => void resend()} />
           )}
         </>
       )}
@@ -117,6 +110,7 @@ export default function VerifyEmailScreen() {
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', gap: 12, paddingVertical: 24 },
+  errorBlock: { gap: 4 },
   iconBubble: {
     width: 64,
     height: 64,
