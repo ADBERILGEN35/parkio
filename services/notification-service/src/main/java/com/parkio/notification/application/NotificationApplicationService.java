@@ -4,6 +4,7 @@ import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
+import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -278,21 +279,63 @@ public class NotificationApplicationService {
         deviceTokens.save(token);
     }
 
+    /**
+     * The user's channel preferences. {@code pushEnabled} is the notifications switch as user-service
+     * last reported it ({@link #handleNotificationsSwitchChanged}, #666).
+     */
     @Transactional(readOnly = true)
     public NotificationPreference getMyPreferences(UUID userId) {
         return preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, clock.instant()));
     }
 
+    /**
+     * Updates the email/in-app channel preferences. Push on/off is the notifications switch in
+     * user preferences ({@code PATCH /api/v1/users/me/preferences}), its one source (#666), so a
+     * {@code pushEnabled} here is refused instead of creating a second on/off that could disagree.
+     */
     public NotificationPreference updateMyPreferences(UUID userId, UpdatePreferencesCommand command) {
+        if (command.pushEnabled() != null) {
+            throw new NotificationException(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH,
+                    "Push notifications follow notificationsEnabled in PATCH /api/v1/users/me/preferences.");
+        }
         if (!ownerFence.admitWrite(userId)) {
             throw new NotificationException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
         }
         Instant now = clock.instant();
         NotificationPreference preference = preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, now));
-        preference.update(command.pushEnabled(), command.emailEnabled(), command.inAppEnabled(), now);
+        preference.update(null, command.emailEnabled(), command.inAppEnabled(), now);
         return preferences.save(preference);
+    }
+
+    /**
+     * Applies the user's notifications switch, which user-service owns and publishes, to the push
+     * preference: the one value that gates push delivery (#666), both when a push is enqueued and
+     * when the worker sends it. Events arrive in order per user (the topic is keyed by the authUserId),
+     * and the latest {@code occurredAt} wins over a late or replayed one. The inbox makes a redelivery
+     * a no-op, and an erased user's preferences are not recreated.
+     */
+    public void handleNotificationsSwitchChanged(NotificationsSwitchChangedEvent event) {
+        if (event.eventId() == null || event.authUserId() == null || event.notificationsEnabled() == null
+                || event.occurredAt() == null) {
+            // Retried, then dead-lettered: a contract break must not read as "off" or "on".
+            throw new IllegalArgumentException(NotificationsSwitchChangedEvent.TYPE
+                    + " needs eventId, authUserId, notificationsEnabled and occurredAt");
+        }
+        if (!claimEvent(event.eventId(), NotificationsSwitchChangedEvent.TYPE)) {
+            return;
+        }
+        UUID userId = event.authUserId();
+        if (!ownerFence.admitWrite(userId)) {
+            return;
+        }
+        Instant now = clock.instant();
+        NotificationPreference preference = preferences.findByUserId(userId)
+                .orElseGet(() -> NotificationPreference.createDefault(userId, now));
+        if (preference.applyNotificationsSwitch(event.notificationsEnabled(), event.occurredAt(), now)) {
+            preferences.save(preference);
+        }
     }
 
     public Notification createSmartReturnPrompt(UUID userId) {

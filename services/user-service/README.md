@@ -41,6 +41,18 @@ This service follows clean architecture. Source lives under
   reachable only on the internal network and must never be exposed publicly
   (ai-context/07).
 
+## Published events
+
+user-service writes its events to the transactional outbox in the same transaction as the
+change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`):
+
+- `UserProfileCreated` → `parkio.user.profile`.
+- `NotificationsSwitchChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
+  whenever `notificationsEnabled` changes (`PATCH /api/v1/users/me/preferences`), and
+  notification-service gates every push on it (#666). The one-time migration
+  `V22__backfill_notifications_switch_off.sql` queued one for each user who had already turned
+  the switch off.
+
 ## Moderation account status (suspend / restore)
 
 user-service consumes `UserSuspended` / `UserRestored` from

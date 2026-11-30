@@ -39,8 +39,8 @@ device tokens (another user's id is treated as `404`).
 | `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
-| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset) |
-| `PATCH /api/v1/notifications/me/preferences` | Update channel preferences |
+| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset); `pushEnabled` is the notifications switch as user-service last reported it |
+| `PATCH /api/v1/notifications/me/preferences` | Update the email/in-app channel preferences; `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`) |
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
 re-registering a deactivated token reactivates it. A push token is **active for at most
@@ -75,6 +75,9 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
 - `PointsDeducted` → `WARNING` in-app notification
 - `ParkingSpotRejected` → `WARNING` notification for the spot owner
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
+- `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
+  preference (see "The notifications switch" below); `UserProfileCreated` on the same
+  topic is ignored
 
 Content is rendered from seeded `notification_templates` (with a code fallback).
 Each created notification appends a `NotificationCreatedEvent` to the outbox.
@@ -90,6 +93,8 @@ with no Firebase/APNS/SMTP credentials.
   `GET /api/v1/notifications/me` API serves these.
 - **Push**: when a notification is created, `NotificationDeliveryService` enqueues
   delivery attempts in `notification_delivery_attempts`:
+  - the user's **notifications switch is off** (`push_enabled = false`, see below) → **no**
+    attempt is created;
   - push allowed + **active device token(s)** → one `PENDING` attempt per active
     token (due immediately via `next_attempt_at`);
   - push **explicitly enabled** + **no active token** → one `SKIPPED` attempt
@@ -101,14 +106,55 @@ with no Firebase/APNS/SMTP credentials.
     token, nothing is recorded.
 - **Email**: intentionally **not** implemented (see backlog).
 
+### The notifications switch (#666)
+
+The apps' "Bildirimler" switch is user-service's `notificationsEnabled`
+(`PATCH /api/v1/users/me/preferences`), and it is the **one on/off source for push**.
+user-service writes each change to its outbox as `NotificationsSwitchChanged`
+(`authUserId`, `notificationsEnabled`, `occurredAt`; `docs/architecture/event-contracts.md`),
+in the same transaction. It publishes the event on `parkio.user.profile`, keyed by the
+authUserId. `UserProfileKafkaConsumer` (group `parkio.notification`) applies it to
+`notification_preferences.push_enabled` through the inbox:
+- **In order:** one user's events share a partition.
+- **Latest wins:** `notifications_switch_changed_at` keeps the `occurredAt` applied last, so a
+  late or replayed event cannot undo a newer one.
+- **Erasure:** an erased user's preferences are not recreated (owner fence).
+- **Contract breaks:** an event without the flag fails and is dead-lettered. It is never read
+  as off or on.
+
+That row is the value that gates delivery, so **delivery never calls user-service** and keeps
+working while user-service is down or restarting:
+- **Off:** `NotificationDeliveryService` creates no push attempt for any notification, Smart
+  Return included. user-service also stops claiming Smart Return prompts for that user.
+- **Already queued:** `PushDeliveryWorker` reads the switch again before each send, so an
+  attempt queued before the switch turned off ends `SKIPPED` (`NOTIFICATIONS_SWITCH_OFF`)
+  instead of being sent.
+- **On again:** pushes resume with the next notification.
+- **In-app:** the in-app notification is always created.
+- **Lag:** pushes stop and resume as soon as the event is consumed, usually within seconds.
+
+**One writer.** This service's own preference API no longer sets push, so it cannot disagree
+with the switch. `PATCH /me/preferences` refuses `pushEnabled` with
+`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`; `emailEnabled` and `inAppEnabled` still update.
+
+**Backfill.** user-service's migration `V22__backfill_notifications_switch_off.sql` queued
+one off event for each user who had already turned the switch off (erased users excepted).
+So their pushes stop from the first deploy, as soon as this service consumes the topic
+(`auto.offset.reset=earliest`; the topic keeps 7 days).
+
+**Legacy rows.** A `push_enabled = false` written earlier through this preference API (no
+client ever sent it) stays until the user's next switch change, which overwrites it.
+
 ### Push preference default (product decision)
 
-Push is **disabled until an opt-in signal exists**: either an explicit
-`pushEnabled=true` preference or a registered active device token. An explicit
-preference always wins (disabled blocks delivery even with active tokens). The
-preferences API continues to report the all-channels-enabled defaults for users
-without a stored preference row; actual push delivery additionally requires the
-device-token opt-in above.
+Push needs an **opt-in signal**: a registered active device token. Registering one
+requires the OS push permission. A user this service has no switch event for has no
+preference row, and push goes to their active tokens; with no token, nothing is
+recorded. Once a switch event has created the row, `push_enabled` (the switch) decides:
+- **Off:** no push, even with active tokens.
+- **On, with no active token:** one `SKIPPED` attempt is recorded, for auditability.
+
+The preferences API reports the all-channels-enabled defaults for users without a row.
 
 Delivery attempts store only a `device_token_id` reference, a provider message id and
 a sanitised failure reason — **never** the raw token value (ai-context/07).
