@@ -1294,20 +1294,23 @@ Spot targets link back to `/spots/:spotId`.
 ### Appeals
 
 The backend accepts an appeal only for a **RESOLVED case whose target is the
-appealing user** (`targetType = USER`, `targetId = you`), once per case. So:
+appealing user** (`targetType = USER`, `targetId = you`) and that decided against
+them, once per case. So:
 
 - The `caseId` on your own reports cannot be appealed by you — that case targets the
   *reported* spot/user, not you (`404 CASE_NOT_FOUND`). A rejected spot's case targets
   the spot, so it cannot be appealed either.
-- `GET /moderation/cases/me` lists the cases you can appeal, with `appealable` and
-  `appealStatus`. `/reports` shows them as "Decisions about you": a decision you can
-  still appeal opens the appeal form with its case filled in; an appealed one shows the
-  appeal's status instead.
-- A decision notification (`moderationCaseResolved` for an upheld case) carries
+- A decision in your favour (`RESTORE_USER`) cannot be appealed (`409 CASE_NOT_APPEALABLE`).
+- `GET /moderation/cases/me` lists the decisions about you, newest first and at most 50,
+  with `appealable` and `appealStatus`. `/reports` shows them as "Decisions about you": a
+  decision you can still appeal opens the appeal form with its case filled in; an
+  appealed one shows the appeal's status instead.
+- A decision notification (`moderationCaseResolved` for an appealable decision) carries
   `metadata.caseId`; its "View the decision" action opens `/reports?caseId=…`.
 
 Expected errors: `404 CASE_NOT_FOUND`, `409 CASE_NOT_RESOLVED`,
-`409 DUPLICATE_APPEAL` — all mapped to friendly messages with `code`/`traceId`.
+`409 CASE_NOT_APPEALABLE`, `409 DUPLICATE_APPEAL` — all mapped to friendly messages with
+`code`/`traceId`.
 
 ## Moderator dashboard (Beta)
 

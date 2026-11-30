@@ -643,7 +643,7 @@ export const tr = {
   'reports.decision.MARK_FILLED': 'Dolu olarak işaretlendi',
   'reports.decision.MARK_RISKY': 'Riskli olarak işaretlendi',
   'reports.decision.REDUCE_TRUST': 'Güven puanınız düşürüldü',
-  'reports.decision.DEDUCT_POINTS': 'Puanınızdan düşüldü',
+  'reports.decision.DEDUCT_POINTS': 'Puanlarınızdan kesinti yapıldı',
   'reports.decision.SUSPEND_USER': 'Hesabınız askıya alındı',
   'reports.decision.RESTORE_USER': 'Hesabınız yeniden açıldı',
   'reports.case.OPEN': 'Açık',

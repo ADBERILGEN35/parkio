@@ -214,18 +214,18 @@ public class NotificationApplicationService {
 
     /**
      * Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op.
-     * An upheld decision carries its {@code caseId}, so the apps can open the appeal for that
-     * case; a dismissed one ({@code APPROVE}) decided nothing against the user and carries none.
+     * A decision the user can appeal carries its {@code caseId}, so the apps can open the appeal
+     * for that case. moderation-service decides that ({@code appealable}), with the rule its
+     * appeal endpoint applies; a dismissal or a decision in the user's favour carries none.
      */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
             return;
         }
         if (ModerationCaseResolvedEvent.TARGET_TYPE_USER.equals(event.targetType()) && event.targetId() != null) {
-            Map<String, String> metadata = event.caseId() == null
-                    || ModerationCaseResolvedEvent.ACTION_DISMISS.equals(event.action())
-                    ? Map.of("deeplink", "/reports")
-                    : Map.of("deeplink", "/reports", "caseId", event.caseId().toString());
+            Map<String, String> metadata = event.caseId() != null && Boolean.TRUE.equals(event.appealable())
+                    ? Map.of("deeplink", "/reports", "caseId", event.caseId().toString())
+                    : Map.of("deeplink", "/reports");
             createInAppNotification(event.targetId(), NotificationType.SYSTEM,
                     Map.of("messageKey", "moderationCaseResolved"),
                     metadata);

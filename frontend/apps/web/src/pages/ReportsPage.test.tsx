@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { NotificationsPage } from './NotificationsPage';
 import { ReportsPage } from './ReportsPage';
@@ -145,14 +145,32 @@ describe('ReportsPage', () => {
     expect(await screen.findByText('Appeal submitted —')).toBeInTheDocument();
   });
 
+  it('explains a refused appeal for a decision that is not against the user', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    server.use(
+      http.post(`${API_BASE}/moderation/appeals`, () =>
+        HttpResponse.json(
+          apiErrorBody('CASE_NOT_APPEALABLE', 'Only a decision against you can be appealed.'),
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    expect(
+      await screen.findByText('This decision is not against you, so it cannot be appealed.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows the error of the decisions list instead of an empty state', async () => {
     useReportsHandlers([]);
     server.use(
       http.get(`${API_BASE}/moderation/cases/me`, () =>
-        HttpResponse.json(
-          { code: 'INTERNAL_ERROR', message: 'boom', traceId: 'trace-cases' },
-          { status: 500 },
-        ),
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
       ),
     );
     renderWithProviders(<ReportsPage />, {

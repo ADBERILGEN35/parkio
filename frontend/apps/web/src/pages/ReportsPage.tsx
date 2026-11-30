@@ -369,9 +369,9 @@ function mapAppealError(
     return t('reports.caseNotFound');
   }
   if (error.status === 409) {
-    return error.code === 'DUPLICATE_APPEAL'
-      ? t('reports.duplicateAppeal')
-      : t('reports.caseNotResolved');
+    if (error.code === 'DUPLICATE_APPEAL') return t('reports.duplicateAppeal');
+    if (error.code === 'CASE_NOT_APPEALABLE') return t('reports.caseNotAppealable');
+    return t('reports.caseNotResolved');
   }
   return null;
 }

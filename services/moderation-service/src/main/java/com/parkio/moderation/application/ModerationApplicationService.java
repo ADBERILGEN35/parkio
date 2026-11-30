@@ -150,6 +150,10 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.CASE_NOT_RESOLVED,
                     "Only a resolved case can be appealed.");
         }
+        if (!moderationCase.isAppealableBy(appealUserId)) {
+            throw new ModerationException(ModerationErrorCode.CASE_NOT_APPEALABLE,
+                    "Only a decision against you can be appealed.");
+        }
         if (appeals.existsByCaseIdAndAppealUserId(caseId, appealUserId)) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_APPEAL,
                     "You have already appealed this case.");
@@ -161,15 +165,24 @@ public class ModerationApplicationService {
     }
 
     /**
-     * The decisions about the user: the cases {@link #createAppeal} accepts an appeal for
-     * (RESOLVED, targeting them), each with the appeal the user already filed, if any.
+     * The decisions about the user: the newest RESOLVED cases that targeted them (at most
+     * {@link ModerationCaseRepository#CASES_ABOUT_USER_LIMIT}), each with the appeal the user
+     * already filed against it, if any. Whether one can still be appealed follows
+     * {@link ModerationCase#isAppealableBy}, the rule {@link #createAppeal} applies.
      */
     @Transactional(readOnly = true)
     public List<CaseAboutUser> getCasesAboutUser(UUID userId) {
-        Map<UUID, Appeal> appealByCase = appeals.findByAppealUserId(userId).stream()
-                .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
-        return cases.findResolvedTargetingUser(userId).stream()
+        List<ModerationCase> decisions = cases.findResolvedTargetingUser(userId).stream()
                 .filter(c -> c.targetsUser(userId) && c.isResolved())
+                .toList();
+        if (decisions.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Appeal> appealByCase = appeals
+                .findByAppealUserIdAndCaseIdIn(userId, decisions.stream().map(ModerationCase::id).toList())
+                .stream()
+                .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
+        return decisions.stream()
                 .map(c -> new CaseAboutUser(c, appealByCase.get(c.id())))
                 .toList();
     }

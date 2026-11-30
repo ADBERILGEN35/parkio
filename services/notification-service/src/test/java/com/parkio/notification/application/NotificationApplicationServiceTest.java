@@ -362,7 +362,7 @@ class NotificationApplicationServiceTest {
         UUID caseId = UUID.randomUUID();
 
         service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
-                UUID.randomUUID(), caseId, "USER", user, "DEDUCT_POINTS", UUID.randomUUID(), NOW));
+                UUID.randomUUID(), caseId, "USER", user, "DEDUCT_POINTS", UUID.randomUUID(), NOW, true));
 
         assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
                 .satisfies(n -> assertThat(n.metadata())
@@ -371,18 +371,30 @@ class NotificationApplicationServiceTest {
                         .containsEntry("deeplink", "/reports"));
     }
 
-    /** A dismissed case (APPROVE) decided nothing against the user, so there is nothing to appeal. */
+    /**
+     * A decision the user cannot appeal (a dismissal, or RESTORE_USER in their favour) names no
+     * case, and neither does an event from before moderation-service sent {@code appealable}.
+     */
     @Test
-    void dismissedCaseAboutTheUserCarriesNoCaseId() {
-        UUID user = UUID.randomUUID();
+    void decisionTheUserCannotAppealCarriesNoCaseId() {
+        UUID dismissed = UUID.randomUUID();
+        UUID restored = UUID.randomUUID();
+        UUID legacy = UUID.randomUUID();
 
         service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
-                UUID.randomUUID(), UUID.randomUUID(), "USER", user, "APPROVE", UUID.randomUUID(), NOW));
+                UUID.randomUUID(), UUID.randomUUID(), "USER", dismissed, "APPROVE", UUID.randomUUID(), NOW, false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", restored, "RESTORE_USER", UUID.randomUUID(), NOW,
+                false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", legacy, "REDUCE_TRUST", UUID.randomUUID(), NOW, null));
 
-        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
-                .satisfies(n -> assertThat(n.metadata())
-                        .containsEntry("messageKey", "moderationCaseResolved")
-                        .doesNotContainKey("caseId"));
+        for (UUID user : List.of(dismissed, restored, legacy)) {
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.metadata())
+                            .containsEntry("messageKey", "moderationCaseResolved")
+                            .doesNotContainKey("caseId"));
+        }
     }
 
     @Test

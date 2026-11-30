@@ -22,6 +22,8 @@ import com.parkio.moderation.domain.ModerationReason;
 import com.parkio.moderation.domain.ModerationSeverity;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
+import com.parkio.moderation.domain.exception.ModerationErrorCode;
+import com.parkio.moderation.domain.exception.ModerationException;
 import org.springframework.http.MediaType;
 import java.time.Clock;
 import java.time.Instant;
@@ -104,6 +106,19 @@ class ModerationControllerTest {
                 // The moderator's identity and note stay internal.
                 .andExpect(jsonPath("$[0].assignedModeratorId").doesNotExist())
                 .andExpect(jsonPath("$[0].resolutionNote").doesNotExist());
+    }
+
+    @Test
+    void appealAgainstADecisionInTheUsersFavourIsAConflict() throws Exception {
+        when(service.createAppeal(any(), any(), any()))
+                .thenThrow(new ModerationException(ModerationErrorCode.CASE_NOT_APPEALABLE));
+
+        mockMvc.perform(post("/api/v1/moderation/appeals")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASE_NOT_APPEALABLE"));
     }
 
     @Test

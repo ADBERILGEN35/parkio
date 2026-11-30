@@ -211,7 +211,7 @@
       "MARK_FILLED": "Dolu olarak işaretlendi",
       "MARK_RISKY": "Riskli olarak işaretlendi",
       "REDUCE_TRUST": "Güven puanınız düşürüldü",
-      "DEDUCT_POINTS": "Puanınızdan düşüldü",
+      "DEDUCT_POINTS": "Puanlarınızdan kesinti yapıldı",
       "SUSPEND_USER": "Hesabınız askıya alındı",
       "RESTORE_USER": "Hesabınız yeniden açıldı"
     },
@@ -221,7 +221,8 @@
       "ACCEPTED": "İtirazınız kabul edildi",
       "REJECTED": "İtirazınız reddedildi"
     },
-    "appealPickCase": "İtiraz etmek için “Hakkınızdaki kararlar” listesinden bir karar seçin."
+    "appealPickCase": "İtiraz etmek için “Hakkınızdaki kararlar” listesinden bir karar seçin.",
+    "caseNotAppealable": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez."
   },
   "gamification": {
     "title": "Katkılarınız",

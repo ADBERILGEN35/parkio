@@ -12,6 +12,8 @@ import com.parkio.moderation.domain.ModerationSeverity;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,13 +56,35 @@ class CasesAboutUserQueryTest {
                 .containsExactly(newer.id(), older.id());
     }
 
+    /** The list is bounded: the newest {@value ModerationCaseRepository#CASES_ABOUT_USER_LIMIT} decisions. */
     @Test
-    void findsEveryAppealTheUserFiled() {
+    void returnsAtMostTheNewestFiftyDecisions() {
         UUID user = UUID.randomUUID();
-        Appeal appeal = appeals.save(Appeal.create(user, UUID.randomUUID(), "please reconsider", DECIDED));
-        appeals.save(Appeal.create(UUID.randomUUID(), UUID.randomUUID(), "someone else", DECIDED));
+        List<ModerationCase> saved = new ArrayList<>();
+        for (int i = 0; i <= ModerationCaseRepository.CASES_ABOUT_USER_LIMIT; i++) {
+            saved.add(cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.RESOLVED,
+                    ModerationAction.DEDUCT_POINTS, DECIDED.plusSeconds(i))));
+        }
 
-        assertThat(appeals.findByAppealUserId(user)).extracting(Appeal::id).containsExactly(appeal.id());
+        List<ModerationCase> found = cases.findResolvedTargetingUser(user);
+
+        assertThat(ModerationCaseRepository.CASES_ABOUT_USER_LIMIT).isEqualTo(50);
+        assertThat(found).hasSize(ModerationCaseRepository.CASES_ABOUT_USER_LIMIT);
+        assertThat(found.get(0).id()).isEqualTo(saved.get(saved.size() - 1).id());
+        assertThat(found).extracting(ModerationCase::id).doesNotContain(saved.get(0).id());
+    }
+
+    @Test
+    void findsOnlyTheUsersAppealsOnTheGivenCases() {
+        UUID user = UUID.randomUUID();
+        UUID listedCase = UUID.randomUUID();
+        Appeal appeal = appeals.save(Appeal.create(user, listedCase, "please reconsider", DECIDED));
+        appeals.save(Appeal.create(user, UUID.randomUUID(), "a case not listed", DECIDED));
+        appeals.save(Appeal.create(UUID.randomUUID(), listedCase, "someone else", DECIDED));
+
+        assertThat(appeals.findByAppealUserIdAndCaseIdIn(user, List.of(listedCase)))
+                .extracting(Appeal::id)
+                .containsExactly(appeal.id());
     }
 
     private static ModerationCase caseAbout(ModerationTargetType targetType, UUID targetId, ModerationStatus status,

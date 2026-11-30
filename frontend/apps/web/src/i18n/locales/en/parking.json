@@ -221,7 +221,8 @@
       "ACCEPTED": "Your appeal was accepted",
       "REJECTED": "Your appeal was rejected"
     },
-    "appealPickCase": "To appeal, choose a decision from “Decisions about you”."
+    "appealPickCase": "To appeal, choose a decision from “Decisions about you”.",
+    "caseNotAppealable": "This decision is not against you, so it cannot be appealed."
   },
   "gamification": {
     "title": "Your Impact",

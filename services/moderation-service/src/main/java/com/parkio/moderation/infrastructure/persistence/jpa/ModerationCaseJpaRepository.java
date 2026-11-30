@@ -17,6 +17,7 @@ public interface ModerationCaseJpaRepository extends JpaRepository<ModerationCas
 
     List<ModerationCaseEntity> findByStatusOrderByOpenedAtDesc(ModerationStatus status);
 
-    List<ModerationCaseEntity> findByTargetTypeAndTargetIdAndStatusOrderByResolvedAtDesc(
+    /** Top 50: {@code ModerationCaseRepository.CASES_ABOUT_USER_LIMIT}. */
+    List<ModerationCaseEntity> findTop50ByTargetTypeAndTargetIdAndStatusOrderByResolvedAtDesc(
             ModerationTargetType targetType, UUID targetId, ModerationStatus status);
 }
