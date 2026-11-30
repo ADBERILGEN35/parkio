@@ -1,5 +1,6 @@
 import { isUnreadNotification, type AppNotification } from '@parkio/types';
 import {
+  Button,
   EmptyState,
   Icon,
   NotificationSkeleton,
@@ -16,6 +17,7 @@ import { MarkReadButton, NotificationItemCard } from '@/components/product/Notif
 import { notificationsKeys } from '@/data/keys';
 import { showError, showSuccess } from '@/lib/toast';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
+import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
 import { useAuthStore } from '@/auth/store';
 
 /**
@@ -204,9 +206,11 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
   });
 
   const smartReturnAction = smartReturnNotificationAction(notification, navigate, roles, t);
-  const action = smartReturnAction || unread ? (
+  const decisionAction = decisionNotificationAction(notification, navigate, t);
+  const action = smartReturnAction || decisionAction || unread ? (
     <div className="flex flex-wrap gap-sm">
       {smartReturnAction}
+      {decisionAction}
       {unread ? (
         <MarkReadButton onClick={() => markRead.mutate()} pending={markRead.isPending} />
       ) : null}
@@ -219,6 +223,32 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
       action={action}
       error={markRead.isError ? <FriendlyApiErrorMessage error={markRead.error} /> : null}
     />
+  );
+}
+
+/** A moderation case id, as the notification metadata carries it (#667). */
+const CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A decision about the user opens "My reports" on that case, where its appeal starts. */
+function decisionNotificationAction(
+  notification: AppNotification,
+  navigate: (to: string) => void,
+  t: (key: string) => string,
+): ReactNode {
+  const caseId = notification.metadata?.caseId;
+  if (!caseId || !CASE_ID.test(caseId)) {
+    return null;
+  }
+  return (
+    <Button
+      variant="outline"
+      onClick={() =>
+        navigate(`${buildRoutePath(ROUTE_IDS.REPORTS)}?caseId=${encodeURIComponent(caseId)}`)
+      }
+    >
+      <Icon name="balance" className="text-[18px] leading-none" />
+      {t('notifications.viewDecision')}
+    </Button>
   );
 }
 

@@ -1273,6 +1273,7 @@ own section below):
 |--------|----------|-------|
 | Report a target | `POST /moderation/reports` | `{ targetType, targetId, reason, description? }` |
 | List my reports | `GET /moderation/reports/me` | Query key `['reports']` |
+| List the decisions about me | `GET /moderation/cases/me` | Query key `['reports', 'cases-about-me']`; `appealable` says whether an appeal is still possible |
 | Appeal a case | `POST /moderation/appeals` | `{ caseId, note? }` |
 
 ### Report flow
@@ -1295,19 +1296,26 @@ status field**; "serious" reasons (`ILLEGAL_OR_RISKY`, `FAKE_PHOTO`,
 report then carries a `caseId` — the UI shows "Case opened: <id>" vs "Recorded".
 Spot targets link back to `/spots/:spotId`.
 
-### Appeal limitations
+### Appeals
 
 The backend accepts an appeal only for a **RESOLVED case whose target is the
-appealing user** (`targetType = USER`, `targetId = you`). Two consequences:
+appealing user** (`targetType = USER`, `targetId = you`) and that decided against
+them, once per case. So:
 
 - The `caseId` on your own reports cannot be appealed by you — that case targets the
-  *reported* spot/user, not you (`404 CASE_NOT_FOUND`).
-- There is **no user-facing endpoint to list cases against your own account**, so the
-  appeal form on `/reports` takes a manually entered case id (e.g. from a warning
-  notification). This is a documented backend gap, not worked around client-side.
+  *reported* spot/user, not you (`404 CASE_NOT_FOUND`). A rejected spot's case targets
+  the spot, so it cannot be appealed either.
+- A decision in your favour (`RESTORE_USER`) cannot be appealed (`409 CASE_NOT_APPEALABLE`).
+- `GET /moderation/cases/me` lists the decisions about you, newest first and at most 50,
+  with `appealable` and `appealStatus`. `/reports` shows them as "Decisions about you": a
+  decision you can still appeal opens the appeal form with its case filled in; an
+  appealed one shows the appeal's status instead.
+- A decision notification (`moderationCaseResolved` for an appealable decision) carries
+  `metadata.caseId`; its "View the decision" action opens `/reports?caseId=…`.
 
 Expected errors: `404 CASE_NOT_FOUND`, `409 CASE_NOT_RESOLVED`,
-`409 DUPLICATE_APPEAL` — all mapped to friendly messages with `code`/`traceId`.
+`409 CASE_NOT_APPEALABLE`, `409 DUPLICATE_APPEAL` — all mapped to friendly messages with
+`code`/`traceId`.
 
 ## Moderator dashboard (Beta)
 

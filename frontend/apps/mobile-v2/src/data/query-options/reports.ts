@@ -8,3 +8,11 @@ export function myReportsQueryOptions() {
     queryFn: ({ signal }) => moderationApi.getMyReports({ signal }),
   });
 }
+
+/** The decisions about the caller, each saying whether it can still be appealed (#667). */
+export function casesAboutMeQueryOptions() {
+  return queryOptions({
+    queryKey: reportsKeys.casesAboutMe(),
+    queryFn: ({ signal }) => moderationApi.getCasesAboutMe({ signal }),
+  });
+}
