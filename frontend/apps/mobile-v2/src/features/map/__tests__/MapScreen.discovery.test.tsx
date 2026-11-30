@@ -12,6 +12,8 @@ const mockLocation = jest.fn();
 const mockPolicy = jest.fn();
 const mockPush = jest.fn();
 const mockSetMunicipalFacilities = jest.fn();
+const mockSetSelected = jest.fn();
+const mockSetSelectedMunicipal = jest.fn();
 const mockFlyTo = jest.fn();
 const mockRetryMap = jest.fn();
 const mockMapSurfaceProps: { current: Record<string, unknown> } = { current: {} };
@@ -82,9 +84,9 @@ jest.mock('@/features/map/MapSurface', () => {
         retry: mockRetryMap,
         setUserLocation: jest.fn(),
         setSpots: jest.fn(),
-        setSelected: jest.fn(),
+        setSelected: mockSetSelected,
         setMunicipalFacilities: mockSetMunicipalFacilities,
-        setSelectedMunicipal: jest.fn(),
+        setSelectedMunicipal: mockSetSelectedMunicipal,
         setDestinationMarker: jest.fn(),
         setParkedCarMarker: jest.fn(),
         setRecommendedHighlights: jest.fn(),
@@ -521,6 +523,20 @@ describe('MapScreen discovery (#683)', () => {
     });
 
     // #683 review: the reloaded map document starts empty at the default center.
+    // #723: the list says the daily view limit was reached; it is not a rate limit to wait out.
+    it('says the daily view limit in the list, not a rate limit', async () => {
+      mockNearbySpots.mockReturnValue(loadFailed(new RateLimitError(errorBody('DAILY_VIEW_LIMIT_REACHED'))));
+      const { getByTestId } = await showList();
+      const list = within(getByTestId('map-list-fallback'));
+      expect(
+        list.getByText('Bugünlük görüntüleme hakkınız doldu. Topluluk park yerlerini yarın yeniden görebilirsiniz.'),
+      ).toBeTruthy();
+      expect(list.queryByText('Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.')).toBeNull();
+      expect(list.queryByText('Bu bölgede gösterilecek sonuç yok.')).toBeNull();
+      // Municipal parking is not limited, so it is still listed.
+      expect(list.getByText('Kadıköy Otoparkı')).toBeTruthy();
+    });
+
     it('sends the markers and the camera again when the map comes back', async () => {
       const { getByText } = await showList();
       fireEvent.press(getByText('Haritayı yeniden deneyin'));
@@ -537,4 +553,36 @@ describe('MapScreen discovery (#683)', () => {
     });
   });
 
+  // #723: a reloaded map document starts empty, so the selection is sent again with the markers.
+  describe('the selection survives a map reload', () => {
+    async function reloadMap() {
+      await act(async () => {
+        (mockMapSurfaceProps.current.onReady as () => void)();
+      });
+    }
+
+    it('highlights the selected spot again', async () => {
+      const { getByTestId } = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(getByTestId('map-surface')).toBeTruthy());
+      await act(async () => {
+        (mockMapSurfaceProps.current.onSpotTap as (id: string) => void)(spot.id);
+      });
+      expect(mockSetSelected).toHaveBeenLastCalledWith(spot.id);
+      mockSetSelected.mockClear();
+      await reloadMap();
+      expect(mockSetSelected).toHaveBeenCalledWith(spot.id);
+    });
+
+    it('highlights the selected facility again', async () => {
+      const { getByTestId } = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(getByTestId('map-surface')).toBeTruthy());
+      await act(async () => {
+        (mockMapSurfaceProps.current.onMunicipalTap as (id: string) => void)(facility.id);
+      });
+      expect(mockSetSelectedMunicipal).toHaveBeenLastCalledWith(facility.id);
+      mockSetSelectedMunicipal.mockClear();
+      await reloadMap();
+      expect(mockSetSelectedMunicipal).toHaveBeenCalledWith(facility.id);
+    });
+  });
 });
