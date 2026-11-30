@@ -111,10 +111,6 @@ export const gamificationKeys = {
       : (['leaderboard', limit] as const),
 };
 
-export const publicProfileKeys = {
-  detail: (userId: string) => ['public-profile', userId] as const,
-};
-
 export const moderationKeys = {
   all: ['moderation'] as const,
   cases: (statusFilter: string) => [...moderationKeys.all, 'cases', statusFilter] as const,

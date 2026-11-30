@@ -9,6 +9,7 @@ import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { LeaderboardPage } from './LeaderboardPage';
 
@@ -37,7 +38,10 @@ const progress: GamificationProgress = {
   updatedAt: '2026-06-11T09:00:00Z',
 };
 
-/** Display names per user id; userId absent here ⇒ profile fetch 404s. */
+/**
+ * Real display names the users service holds for these ids. The leaderboard is anonymous
+ * (owner decision, 2026-11-30): none of them may appear, and no profile is requested.
+ */
 const profileNames: Record<string, string> = {
   '11111111-0000-0000-0000-000000000001': 'Ada Lovelace',
   [MY_USER_ID]: 'Test Driver',
@@ -60,9 +64,8 @@ interface HandlerOptions {
   /** Override the leaderboard rows returned for a specific requested limit. */
   rowsByLimit?: Record<string, LeaderboardEntry[]>;
   myProgress?: GamificationProgress | null;
-  /** User ids whose profile fetch should fail (simulating a 404/500). */
-  failingProfiles?: string[];
   onLeaderboardRequest?: (limit: string | null) => void;
+  onProfileRequest?: (userId: string) => void;
 }
 
 function useLeaderboardHandlers(options: HandlerOptions = {}) {
@@ -70,8 +73,8 @@ function useLeaderboardHandlers(options: HandlerOptions = {}) {
     rows = entries,
     rowsByLimit,
     myProgress = progress,
-    failingProfiles = [],
     onLeaderboardRequest,
+    onProfileRequest,
   } = options;
 
   server.use(
@@ -85,11 +88,10 @@ function useLeaderboardHandlers(options: HandlerOptions = {}) {
       const resolved = (limit && rowsByLimit?.[limit]) || rows;
       return HttpResponse.json(resolved);
     }),
+    // Answers like the real endpoint, so a page that still enriched rows would show the names.
     http.get(`${API_BASE}/users/:userId/public-profile`, ({ params }) => {
       const userId = String(params.userId);
-      if (failingProfiles.includes(userId)) {
-        return new HttpResponse(null, { status: 404 });
-      }
+      onProfileRequest?.(userId);
       const name = profileNames[userId];
       if (!name) return new HttpResponse(null, { status: 404 });
       return HttpResponse.json(publicProfile(userId, name));
@@ -108,27 +110,57 @@ describe('LeaderboardPage', () => {
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
     const podium = await screen.findByRole('region', { name: 'Top contributors' });
-    // All three podium contributors are present (names resolved from public profiles).
-    expect(within(podium).getByText('Ada Lovelace')).toBeInTheDocument();
-    expect(within(podium).getByText('Grace Hopper')).toBeInTheDocument();
+    // All three podium contributors are present under their anonymous labels.
+    expect(within(podium).getByText('Driver 1111')).toBeInTheDocument();
+    expect(within(podium).getByText('Driver 3333')).toBeInTheDocument();
     expect(within(podium).getByText('500')).toBeInTheDocument();
   });
 
-  it('uses the public-profile display name when available', async () => {
-    useLeaderboardHandlers();
+  it('shows other users only by their anonymous label and requests no profiles', async () => {
+    const profileRequests: string[] = [];
+    useLeaderboardHandlers({ onProfileRequest: (userId) => profileRequests.push(userId) });
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
-    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
-    // Trust band from the public profile surfaces in the table row (rank 4).
-    expect(screen.getByText('100 pts')).toBeInTheDocument();
+    // Same label as mobile: the first four hex digits of the user id, upper-cased.
+    expect(await screen.findByText('Driver 1111')).toBeInTheDocument();
+    expect(screen.getByText('Driver 3333')).toBeInTheDocument();
+    expect(screen.getByText('Driver 4444')).toBeInTheDocument();
+    // The caller sees their own anonymous label, marked as theirs.
+    expect(screen.getByText('Driver AAAA')).toBeInTheDocument();
+    expect(await screen.findByText('Your standing')).toBeInTheDocument();
+    // Give a profile request time to land before asserting that none was made.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(profileRequests).toEqual([]);
+    for (const name of Object.values(profileNames)) {
+      expect(document.body).not.toHaveTextContent(name);
+    }
+    // The trust band came from the profile, so it no longer shows either.
+    expect(document.body).not.toHaveTextContent(/trusted/i);
   });
 
-  it('falls back to a shortened user id when the profile fetch fails', async () => {
-    useLeaderboardHandlers({ failingProfiles: ['11111111-0000-0000-0000-000000000001'] });
+  it('renders the row text in Turkish', async () => {
+    await withLocale('tr');
+    // Caller ranked 5th, so their own row is in the table (ranks 4+) rather than on the podium.
+    const rows: LeaderboardEntry[] = [
+      { rank: 1, userId: '11111111-0000-0000-0000-000000000001', totalPoints: 500, currentLevel: 5 },
+      { rank: 2, userId: '33333333-0000-0000-0000-000000000003', totalPoints: 200, currentLevel: 2 },
+      { rank: 3, userId: '44444444-0000-0000-0000-000000000004', totalPoints: 150, currentLevel: 2 },
+      { rank: 4, userId: '55555555-0000-0000-0000-000000000005', totalPoints: 100, currentLevel: 1 },
+      { rank: 5, userId: MY_USER_ID, totalPoints: 50, currentLevel: 1 },
+    ];
+    useLeaderboardHandlers({ rows, myProgress: { ...progress, totalPoints: 50, currentLevel: 1 } });
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
-    // Rank 1's profile 404s, so the podium shows the shortened id instead of a name.
-    expect(await screen.findByText('11111111…')).toBeInTheDocument();
+    const table = await screen.findByRole('list');
+    const [otherRow, myRow] = within(table).getAllByRole('listitem');
+    expect(otherRow).toHaveTextContent('Sürücü 5555');
+    expect(otherRow).toHaveTextContent('Seviye 1');
+    expect(otherRow).toHaveTextContent('100 puan');
+    expect(myRow).toHaveTextContent('Sürücü AAAA');
+    expect(myRow).toHaveTextContent('(siz)');
+    expect(myRow).toHaveTextContent('50 puan');
+    expect(table).not.toHaveTextContent(/\(you\)|Level|pts/);
   });
 
   it('highlights the current user with a "Your standing" card', async () => {
