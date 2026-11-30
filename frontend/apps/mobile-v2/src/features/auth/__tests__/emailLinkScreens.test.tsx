@@ -99,7 +99,7 @@ describe('email link screens', () => {
     );
     renderWithProviders(<VerifyEmailScreen />);
 
-    expect(await screen.findByText(tr['auth.verify.linkInvalid'])).toBeOnTheScreen();
+    expect(await screen.findByText(tr['apiError.INVALID_VERIFICATION_TOKEN'])).toBeOnTheScreen();
     expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
     expect(screen.queryByPlaceholderText(CODE_PLACEHOLDER)).toBeNull();
     expect(screen.getByRole('button', { name: tr['auth.login.notVerifiedCta'] })).toBeOnTheScreen();

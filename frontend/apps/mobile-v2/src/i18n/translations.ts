@@ -7,7 +7,7 @@
  * Turkish copy avoids apostrophe suffixes on interpolated numbers (vowel
  * harmony can't be computed safely), so phrasing uses `için` / `ile` / `→`.
  */
-import { apiErrorMessages, type CataloguedErrorCode } from '@parkio/types';
+import { API_ERROR_CATALOGUE, apiErrorMessages, type CataloguedErrorCode } from '@parkio/types';
 
 /** `apiError.<CODE>` keys for every code in the shared error catalogue (@parkio/types, #674). */
 type ApiErrorKey = `apiError.${CataloguedErrorCode}`;
@@ -46,7 +46,8 @@ export const tr = {
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantını kontrol et.',
   'common.error.timeout': 'İstek zaman aşımına uğradı. Lütfen tekrar dene.',
-  'common.error.rateLimited': 'Çok fazla istek gönderildi. Lütfen biraz bekleyip yeniden deneyin.',
+  // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
@@ -1027,7 +1028,7 @@ export const en: Record<TranslationKey, string> = {
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
   'common.error.timeout': 'The request timed out. Please try again.',
-  'common.error.rateLimited': 'Too many requests. Please wait a moment and try again.',
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
