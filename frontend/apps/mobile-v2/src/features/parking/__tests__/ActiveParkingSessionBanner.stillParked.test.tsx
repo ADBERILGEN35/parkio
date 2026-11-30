@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -96,20 +96,27 @@ describe('ActiveParkingSessionBanner still parked', () => {
   });
 
   it('clears a session that already ended without an error', async () => {
-    (api.parkingApi.getActiveParkingSession as jest.Mock)
-      .mockResolvedValueOnce(staleSession())
-      .mockResolvedValue(null);
-    (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockRejectedValueOnce(
-      new ConflictError({
+    // The session ended on the server: confirming it is refused, and it is gone from then on.
+    let ended = false;
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockImplementation(async () =>
+      ended ? null : staleSession(),
+    );
+    (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockImplementationOnce(async () => {
+      ended = true;
+      throw new ConflictError({
         code: PARKING_SESSION_NOT_ACTIVE,
         message: 'not active',
         traceId: 't1',
         timestamp: '2026-07-21T09:00:00Z',
-      }),
-    );
+      });
+    });
     renderBanner();
+    const stillParked = await screen.findByTestId('active-parking-still-parked');
 
-    fireEvent.press(await screen.findByTestId('active-parking-still-parked'));
+    // The press starts an async clear and refetch; act lets them settle instead of a slow poll.
+    await act(async () => {
+      fireEvent.press(stillParked);
+    });
 
     await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
     expect(screen.queryByText(CONFIRM_ERROR)).toBeNull();
