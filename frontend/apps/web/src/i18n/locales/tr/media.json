@@ -43,6 +43,18 @@
     "invalidFile": "Geçersiz dosya",
     "unsupportedType": "Yalnızca JPEG ve PNG görselleri yüklenebilir",
     "fileTooLarge": "Fotoğraf en fazla 10 MB olabilir",
+    "validation": {
+      "latitudeRequired": "Enlem gerekli",
+      "latitudeRange": "Enlem -90 ile 90 arasında olmalı",
+      "longitudeRequired": "Boylam gerekli",
+      "longitudeRange": "Boylam -180 ile 180 arasında olmalı",
+      "addressMax": "Adres en fazla 512 karakter olabilir",
+      "descriptionMax": "Açıklama en fazla 1000 karakter olabilir",
+      "vehicleTypesMin": "En az bir araç türü seçin",
+      "parkingContextRequired": "Park bağlamını seçin",
+      "legalStatusRequired": "Yasal durumu seçin",
+      "illegalNotAllowed": "Yasadışı veya riskli olarak işaretlenen yerler oluşturulamaz"
+    },
     "locationHint": "Bir adres veya yer arayın, ardından haritaya tıklayarak pini ince ayarlayın. Ters jeokodlama yok — haritaya tıklamak yalnızca koordinatları günceller.",
     "selectedLocation": "Seçilen konum: {{label}}",
     "selectedMapPoint": "Seçilen harita noktası",

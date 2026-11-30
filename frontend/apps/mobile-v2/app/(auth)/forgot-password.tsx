@@ -51,15 +51,8 @@ export default function ForgotPasswordScreen() {
             {t('auth.forgot.sentBody')}
           </AppText>
         </View>
-        <Button
-          label={t('auth.reset.title')}
-          onPress={() => router.push('/(auth)/reset-password')}
-        />
-        <Button
-          label={t('onboarding.welcome.signIn')}
-          variant="ghost"
-          onPress={() => router.replace('/(auth)/login')}
-        />
+        {/* The email links to the web app only; there is no code to enter in this app. */}
+        <Button label={t('onboarding.welcome.signIn')} onPress={() => router.replace('/(auth)/login')} />
       </AuthScreen>
     );
   }

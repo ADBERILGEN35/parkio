@@ -25,12 +25,20 @@ No additional feature flag.
 | Provenance | non-empty `selectedFieldProvenanceSummary` | Optional “Has provenance” chip |
 
 - Nearby query params unchanged (`lat` / `lng` / `radius` / `limit`).
-- No extra requests, no polling, no backend faceting.
+- Filters add no requests and no backend faceting. The nearby query itself polls every 30 s
+  while the tab is visible and the municipal layer is shown (`DISCOVERY_REFETCH_INTERVAL_MS`,
+  #669); a hidden layer sends no request.
 - Source chips use **exact** backend labels — no fabricated İZUM/OSM groups.
 - Availability does **not** infer from freshness or capacity alone. It follows the same
   occupancy presentation kind that decides whether the card and detail page show numbers
   (`municipalOccupancyPresentationKind`). Stale, unavailable, invalid or missing freshness
   is Unknown, even when a number is retained (#598).
+- The bucket uses the map page's clock (#669): a cached LIVE or AGING answer whose observation
+  is older than 15 minutes counts as stale, so it moves to Unknown when the card stops showing
+  its numbers. The age starts from the server's class at the time the answer arrived
+  (`municipalObservationAgeMs`): a reading the server just called LIVE is never stale on arrival,
+  and a device clock that is minutes off moves a transition by at most the width of that class
+  (5 minutes for LIVE).
 
 ## Map behaviour
 

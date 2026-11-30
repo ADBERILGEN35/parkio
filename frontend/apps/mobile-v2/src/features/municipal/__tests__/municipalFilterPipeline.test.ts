@@ -189,3 +189,45 @@ describe('municipalFilterPipeline', () => {
     expect(result.summary.total).toBe(50);
   });
 });
+
+describe('applyMunicipalMapFilters ages cached live occupancy (#669)', () => {
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = facility({
+    id: 'ispark-live',
+    availableSpaces: 45,
+    occupiedSpaces: 55,
+    capacityTotal: 100,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    availabilitySource: 'istanbul-ispark-parks',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  const at = (elapsedMs: number) => ({ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS });
+
+  it('moves an aged reading from live to stale in the summary', () => {
+    const fresh = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
+      clock: at(60_000),
+    });
+    expect(fresh.summary).toEqual({ total: 2, live: 1, staticOnly: 1, staleLive: 0 });
+    const aged = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
+      clock: at(16 * 60_000),
+    });
+    expect(aged.summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 1 });
+  });
+
+  it('drops an aged reading from the live occupancy filter', () => {
+    const liveOnly = { ...DEFAULT_MUNICIPAL_MAP_FILTERS, occupancy: 'live' as const };
+    expect(
+      applyMunicipalMapFilters([live], liveOnly, { clock: at(60_000) }).facilities,
+    ).toEqual([live]);
+    expect(
+      applyMunicipalMapFilters([live], liveOnly, { clock: at(16 * 60_000) }).facilities,
+    ).toEqual([]);
+    expect(matchesMunicipalOccupancyFilter(live, 'live', at(16 * 60_000))).toBe(false);
+  });
+});

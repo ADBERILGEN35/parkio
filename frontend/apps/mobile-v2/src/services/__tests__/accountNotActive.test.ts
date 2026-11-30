@@ -3,7 +3,7 @@
  * the services emit. auth-service answers USER_NOT_ACTIVE on login and token refresh; the gateway
  * answers ACCOUNT_NOT_ACTIVE on protected routes. The layouts route the suspended state to the wall.
  */
-import { AccountNotActiveError, UnauthorizedError } from '@parkio/api-client';
+import { AccountNotActiveError } from '@parkio/api-client';
 import { useAuthStore } from '@/state/authStore';
 import { apiClient, authApi } from '../api';
 import { bootstrapSession } from '../auth';
@@ -123,7 +123,9 @@ describe('account not active (#670)', () => {
     routes['GET /users/me'] = () => ({ status: 401, data: errorBody('INVALID_TOKEN') });
     routes['POST /auth/refresh-token'] = () => ({ status: 403, data: errorBody('USER_NOT_ACTIVE') });
 
-    await expect(apiClient.get('/users/me')).rejects.toBeInstanceOf(UnauthorizedError);
+    // A refresh refused with a non-401 keeps the session (#672): the call fails with the
+    // refresh's own error instead of a generic 401.
+    await expect(apiClient.get('/users/me')).rejects.toBeInstanceOf(AccountNotActiveError);
 
     expect(useAuthStore.getState().status).toBe('suspended');
     // The suspended wall's sign-out revokes this refresh token on the server.

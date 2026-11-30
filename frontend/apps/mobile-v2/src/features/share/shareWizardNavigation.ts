@@ -1,4 +1,9 @@
-import { SHARE_STEPS, type ShareStep } from '@/features/share/state/shareDraftStore';
+import {
+  SHARE_STEPS,
+  type DraftPhoto,
+  type ShareStep,
+  type UploadPhase,
+} from '@/features/share/state/shareDraftStore';
 
 /** Previous wizard step, or `null` when already on the first step (`photo`). */
 export function previousShareStep(step: ShareStep): ShareStep | null {
@@ -11,6 +16,15 @@ export function previousShareStep(step: ShareStep): ShareStep | null {
 
 export function isFirstShareStep(step: ShareStep): boolean {
   return SHARE_STEPS.indexOf(step) <= 0;
+}
+
+/**
+ * Whether the photo step may continue: a photo is chosen and its upload has neither failed nor
+ * been cancelled. A cancelled upload starts again only on an explicit retry (#676), so going on
+ * would reach Review with nothing uploading. The claimed region stays optional.
+ */
+export function canContinueFromPhoto(photo: DraftPhoto | null, uploadPhase: UploadPhase): boolean {
+  return photo !== null && uploadPhase !== 'failed' && uploadPhase !== 'cancelled';
 }
 
 export type ShareBackDecision =

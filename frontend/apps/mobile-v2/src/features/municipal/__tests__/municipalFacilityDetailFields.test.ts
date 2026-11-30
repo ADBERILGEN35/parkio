@@ -125,3 +125,39 @@ describe('municipalFacilityDetailFields', () => {
     expect(fields.addressText).not.toContain('38.4237');
   });
 });
+
+describe('buildMunicipalFacilityDetailFields ages cached live occupancy (#669)', () => {
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = makeFacility({
+    availableSpaces: 45,
+    occupiedSpaces: 55,
+    capacityTotal: 100,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    availabilitySource: 'istanbul-ispark-parks',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  it('hides live metrics once the reading is older than the freshness bound', () => {
+    const fresh = buildMunicipalFacilityDetailFields(live, {
+      unnamedLabel: 'Belediye otoparkı',
+      clock: { nowMs: OBSERVED_MS + 60_000, receivedAtMs: OBSERVED_MS },
+    });
+    expect(fresh.occupancyKind).toBe('live');
+    expect(fresh.showLiveMetrics).toBe(true);
+    expect(fresh.availableSpaces).toBe(45);
+
+    const aged = buildMunicipalFacilityDetailFields(live, {
+      unnamedLabel: 'Belediye otoparkı',
+      clock: { nowMs: OBSERVED_MS + 16 * 60_000, receivedAtMs: OBSERVED_MS },
+    });
+    expect(aged.occupancyKind).toBe('stale_live');
+    expect(aged.showLiveMetrics).toBe(false);
+    expect(aged.availableSpaces).toBeNull();
+    expect(aged.lastUpdatedAt).toBe(OBSERVED_AT);
+  });
+});

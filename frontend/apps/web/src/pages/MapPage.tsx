@@ -34,6 +34,7 @@ import {
   isValidLatLng,
 } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
 import { SelectedSpotPreview } from '@/components/map/SelectedSpotPreview';
 import type { ParkedCarFocusRequest } from '@/components/map/parkedCarCoords';
@@ -54,6 +55,7 @@ import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } f
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import {
   EMPTY_FILTERS,
   availableMunicipalFacilityTypes,
@@ -66,6 +68,7 @@ import {
   haversineMeters,
   sortSpots,
   withDistance,
+  withoutExpiredSpots,
   type MunicipalFacilityFilters,
   type SpotFilters,
   type SpotSort,
@@ -272,6 +275,9 @@ export function MapPage({
 
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  // One page clock (#669): ages cached municipal occupancy, ticks spot countdowns and
+  // drops spots past expiresAt between the nearby queries' 30 s refetches.
+  const nowMs = useDiscoveryClock();
 
   // Nearby hook keeps prior results via placeholderData while a re-search loads
   // (new center/radius/"use my location") instead of flashing the skeleton.
@@ -286,9 +292,16 @@ export function MapPage({
       limit: 100,
     };
   }, [municipalRadiusMeters, params]);
+  // No request, and so no 30 s poll, while the municipal layer is hidden (as mobile).
   const municipalSearch = useNearbyMunicipalFacilitiesQuery(municipalParams, {
-    enabled: municipalDiscoveryEnabled,
+    enabled: municipalDiscoveryEnabled && municipalLayerVisible,
   });
+  // Cached occupancy ages from the device time the facilities arrived, so device clock skew
+  // moves a transition by at most one class width (#669).
+  const municipalFreshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: municipalSearch.dataUpdatedAt }),
+    [nowMs, municipalSearch.dataUpdatedAt],
+  );
   /** Roadside API max radius is 5 km — clamp independently of facility radius presets. */
   const roadsideParams = useMemo((): RoadsideSegmentNearbyParams | null => {
     if (!params) return null;
@@ -373,9 +386,15 @@ export function MapPage({
     () => (params ? { lat: params.lat, lng: params.lng } : null),
     [params],
   );
-  const spotsWithDistance = useMemo(
+  const allSpotsWithDistance = useMemo(
     () => withDistance(search.data ?? [], searchCenter),
     [search.data, searchCenter],
+  );
+  // Expired spots leave the list, the map and the selection without waiting for a refetch.
+  // Same array while nothing expires, so the clock does not rebuild the markers.
+  const spotsWithDistance = useMemo(
+    () => withoutExpiredSpots(allSpotsWithDistance, { nowMs, receivedAtMs: search.dataUpdatedAt }),
+    [allSpotsWithDistance, nowMs, search.dataUpdatedAt],
   );
 
   const statuses = useMemo(() => deriveStatuses(spotsWithDistance), [spotsWithDistance]);
@@ -456,8 +475,8 @@ export function MapPage({
     [persistedStateFromComponent, urlStateOptions],
   );
   const visibleMunicipalFacilities = useMemo(
-    () => filterMunicipalFacilities(municipalFacilities, municipalFilters),
-    [municipalFacilities, municipalFilters],
+    () => filterMunicipalFacilities(municipalFacilities, municipalFilters, municipalFreshnessClock),
+    [municipalFacilities, municipalFilters, municipalFreshnessClock],
   );
   // Selection resolves from the unfiltered set so a selected facility survives
   // filter changes (and /facilities/:id deep links stay independent of filters).
@@ -821,6 +840,21 @@ export function MapPage({
   const bothLayersHidden =
     municipalDiscoveryEnabled && !communityLayerVisible && !municipalLayerVisible;
 
+  const communityLoadFailed = search.isError && search.data === undefined;
+  const municipalLoadFailed = municipalSearch.isError && municipalSearch.data === undefined;
+  // A failed background refetch keeps the cached results (#669). The desktop sidebar says so in
+  // each list; on phones one notice sits above the sheet, where collapsing the sheet cannot hide it.
+  const communityRefreshFailed =
+    communityLayerVisible && search.isError && search.data !== undefined;
+  const municipalRefreshFailed =
+    municipalDiscoveryEnabled &&
+    municipalLayerVisible &&
+    municipalSearch.isError &&
+    municipalSearch.data !== undefined;
+  const retryFailedRefreshes = () => {
+    if (communityRefreshFailed) void search.refetch();
+    if (municipalRefreshFailed) void municipalSearch.refetch();
+  };
   const discoveryChrome = useMemo(
     () =>
       resolveMapDiscoveryChrome({
@@ -829,11 +863,13 @@ export function MapPage({
         municipalLayerVisible,
         hasSearchParams: params !== null,
         communityPending: search.isPending,
-        communityError: search.isError,
+        // A failed refetch keeps the cached results on screen (#669); the summary describes
+        // them, and the result lists say the refresh failed.
+        communityError: communityLoadFailed,
         communityVisibleCount: visibleSpots.length,
         communityTotalCount: spotsWithDistance.length,
         municipalPending: municipalSearch.isPending,
-        municipalError: municipalSearch.isError,
+        municipalError: municipalLoadFailed,
         municipalVisibleCount: visibleMunicipalFacilities.length,
         municipalTotalCount: municipalFacilities.length,
       }),
@@ -843,11 +879,11 @@ export function MapPage({
       municipalLayerVisible,
       params,
       search.isPending,
-      search.isError,
+      communityLoadFailed,
       visibleSpots.length,
       spotsWithDistance.length,
       municipalSearch.isPending,
-      municipalSearch.isError,
+      municipalLoadFailed,
       visibleMunicipalFacilities.length,
       municipalFacilities.length,
     ],
@@ -938,6 +974,8 @@ export function MapPage({
           selectedId={selectedMunicipalId}
           onSelect={(id) => handleSelectMunicipalWithAssistant(id, 'list')}
           selectionFromMap={selectionOrigin === 'map'}
+          freshnessClock={municipalFreshnessClock}
+          showRefreshFailedNotice={isDesktop}
         />
       ) : null}
       {communityLayerVisible ? (
@@ -957,6 +995,8 @@ export function MapPage({
           selectionFromMap={selectionOrigin === 'map'}
           userVehicleType={vehicleQuery.data?.vehicleType ?? null}
           siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate}
+          nowMs={nowMs}
+          showRefreshFailedNotice={isDesktop}
         />
       ) : null}
     </>
@@ -1040,6 +1080,7 @@ export function MapPage({
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
+            municipalFreshnessClock={municipalFreshnessClock}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');
               focusParkedCar();
@@ -1307,6 +1348,23 @@ export function MapPage({
             </div>
           ) : null}
 
+          {communityRefreshFailed || municipalRefreshFailed ? (
+            <div
+              className="pointer-events-auto mx-auto mt-xs w-full max-w-[430px]"
+              data-testid="map-refresh-failed-overlay"
+            >
+              <RefreshFailedNotice
+                testId="map-refresh-failed"
+                className="bg-surface/90 shadow-soft backdrop-blur-xl"
+                message={t(
+                  communityRefreshFailed ? 'discovery.refreshFailed' : 'municipal.refreshFailed',
+                )}
+                retryLabel={t('discovery.refreshRetry')}
+                onRetry={retryFailedRefreshes}
+              />
+            </div>
+          ) : null}
+
           {advancedOpen ? (
             <div className="pointer-events-auto mx-auto mt-xs max-w-[430px] animate-fade-in-up rounded-2xl glass-panel p-md shadow-deep">
               <div className="mb-sm flex items-start justify-between gap-sm">
@@ -1426,6 +1484,7 @@ export function MapPage({
                   !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
                 }
                 showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
+                freshnessClock={municipalFreshnessClock}
               />
             ) : null}
           </div>

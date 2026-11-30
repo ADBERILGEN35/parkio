@@ -2,6 +2,7 @@ package com.parkio.parking.application;
 
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
+import com.parkio.parking.application.exposure.GeographyDistanceMeters;
 import com.parkio.parking.application.outcome.OutcomeEvaluationIdentity;
 import com.parkio.parking.application.outcome.OutcomeEvaluationTriggerRequest;
 import com.parkio.parking.application.port.MediaAccessPort;
@@ -67,6 +68,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParkingApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(ParkingApplicationService.class);
+
+    /**
+     * A nearby search is not logged again when the same user searched within
+     * {@link #REPEAT_SEARCH_DISTANCE_METERS} of its center, with at least its radius, during this
+     * window (#669). A map left open refetches every 30 s, and would otherwise store the user's
+     * location twice a minute; a new search area, a larger radius, or the same search after the
+     * window, is still logged.
+     */
+    static final Duration REPEAT_SEARCH_WINDOW = Duration.ofMinutes(5);
+
+    /** Centers this close count as the same search area for {@link #REPEAT_SEARCH_WINDOW}. */
+    static final int REPEAT_SEARCH_DISTANCE_METERS = 100;
 
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
@@ -649,7 +662,8 @@ public class ParkingApplicationService {
                 .toList();
 
         UUID searcher = query.searcherUserId();
-        if (searcher == null || ownerFence.admitWrite(searcher)) {
+        if (!isRepeatSearch(searcher, query.latitude(), query.longitude(), radius, now)
+                && (searcher == null || ownerFence.admitWrite(searcher))) {
             searchLogs.save(ParkingSpotSearchLog.record(
                     searcher, query.latitude(), query.longitude(), radius, visible.size(), now));
         }
@@ -663,6 +677,22 @@ public class ParkingApplicationService {
                 query.searcherUserId() != null);
 
         return visible;
+    }
+
+    /**
+     * Whether a search the user logged within {@link #REPEAT_SEARCH_WINDOW} already covers this one
+     * (#669): a center this close, and a radius at least this large.
+     */
+    private boolean isRepeatSearch(UUID searcher, double latitude, double longitude, double radius,
+                                   Instant now) {
+        if (searcher == null) {
+            return false;
+        }
+        return searchLogs.findBySearcherSince(searcher, now.minus(REPEAT_SEARCH_WINDOW)).stream()
+                .anyMatch(previous -> previous.radiusMeters() >= radius
+                        && GeographyDistanceMeters.haversineMeters(
+                                previous.latitude(), previous.longitude(), latitude, longitude)
+                        <= REPEAT_SEARCH_DISTANCE_METERS);
     }
 
     private static void requireCoordinates(double latitude, double longitude) {

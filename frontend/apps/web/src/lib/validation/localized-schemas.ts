@@ -1,5 +1,6 @@
 import {
   MEDIA_MAX_FILE_SIZE_BYTES,
+  buildCreateSpotFormSchema,
   isAllowedImageType,
   isStrongPassword,
   isWithinPasswordByteLimit,
@@ -103,6 +104,22 @@ export function createMediaUploadSchema(t: SchemaTranslate) {
       .refine((f) => f.size > 0, t('media:upload.choosePhoto'))
       .refine((f) => isAllowedImageType(f.type), { message: t('media:upload.unsupportedType') })
       .refine((f) => f.size <= MEDIA_MAX_FILE_SIZE_BYTES, t('media:upload.fileTooLarge')),
+  });
+}
+
+/** Localized create-spot form of the upload wizard: the rules of `createSpotFormSchema` in @parkio/validation. */
+export function createCreateSpotFormSchema(t: SchemaTranslate) {
+  return buildCreateSpotFormSchema({
+    latitudeRequired: t('media:upload.validation.latitudeRequired'),
+    latitudeRange: t('media:upload.validation.latitudeRange'),
+    longitudeRequired: t('media:upload.validation.longitudeRequired'),
+    longitudeRange: t('media:upload.validation.longitudeRange'),
+    addressMax: t('media:upload.validation.addressMax'),
+    descriptionMax: t('media:upload.validation.descriptionMax'),
+    vehicleTypesMin: t('media:upload.validation.vehicleTypesMin'),
+    parkingContextRequired: t('media:upload.validation.parkingContextRequired'),
+    legalStatusRequired: t('media:upload.validation.legalStatusRequired'),
+    illegalNotAllowed: t('media:upload.validation.illegalNotAllowed'),
   });
 }
 
