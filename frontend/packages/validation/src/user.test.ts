@@ -1,10 +1,13 @@
+import type { SmartReturnSettings } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import {
   SMART_RETURN_FORM_MESSAGES_EN,
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
+  localDayKey,
   preferencesUpdateSchema,
   profileUpdateSchema,
+  smartReturnSettingsOnDay,
   smartReturnSettingsSchema,
   smartReturnTodaySchema,
   toSmartReturnTimeInput,
@@ -153,5 +156,74 @@ describe('Smart Return forms (#675)', () => {
       'msg:homeRequired',
     ]);
     expect(messagesOf(today.safeParse({ returnTime: '25:00' }))).toEqual(['msg:timeFormat']);
+  });
+});
+
+describe('Smart Return today state across the local day boundary (#717)', () => {
+  const plan: SmartReturnSettings = {
+    enabled: true,
+    homeLatitude: 38.4237,
+    homeLongitude: 27.1428,
+    homeLabel: 'Konak',
+    defaultReturnTime: '18:30:00',
+    reminderLeadMinutes: 15,
+    lastPromptDate: '2026-11-29',
+    todayStatus: 'LEFT_BY_CAR',
+    todayExpectedReturnAt: '2026-11-29T15:30:00Z',
+    todayReturnCheckCompletedAt: null,
+    todayNotificationSentAt: null,
+    todayDate: '2026-11-29',
+  };
+  // Device-local times: Date's local constructor, so the keys do not depend on the runner's zone.
+  const lastSecondOf29th = new Date(2026, 10, 29, 23, 59, 59);
+  const midnightOf30th = new Date(2026, 10, 30, 0, 0, 0);
+
+  it('gives the device-local calendar day', () => {
+    expect(localDayKey(lastSecondOf29th)).toBe('2026-11-29');
+    expect(localDayKey(midnightOf30th)).toBe('2026-11-30');
+    expect(localDayKey(new Date(2027, 0, 5, 12, 0, 0))).toBe('2027-01-05');
+  });
+
+  it("keeps the day's plan until local midnight and drops it from then on", () => {
+    expect(smartReturnSettingsOnDay(plan, localDayKey(lastSecondOf29th))).toBe(plan);
+    expect(smartReturnSettingsOnDay(plan, localDayKey(midnightOf30th))).toEqual({
+      ...plan,
+      todayStatus: 'UNKNOWN',
+      todayExpectedReturnAt: null,
+      todayReturnCheckCompletedAt: null,
+      todayNotificationSentAt: null,
+      todayDate: null,
+    });
+  });
+
+  it("counts an earlier day's checked plan, or its other answers, as not answered", () => {
+    const checked: SmartReturnSettings = {
+      ...plan,
+      todayStatus: 'RETURN_CHECK_IN_PROGRESS',
+      todayReturnCheckCompletedAt: '2026-11-29T15:15:00Z',
+      todayNotificationSentAt: '2026-11-29T15:15:01Z',
+    };
+    for (const earlier of [
+      checked,
+      { ...plan, todayStatus: 'NOT_BY_CAR', todayExpectedReturnAt: null },
+      { ...plan, todayStatus: 'CANCELLED', todayExpectedReturnAt: null },
+    ] satisfies SmartReturnSettings[]) {
+      expect(smartReturnSettingsOnDay(earlier, '2026-11-30')).toMatchObject({
+        todayStatus: 'UNKNOWN',
+        todayExpectedReturnAt: null,
+        todayReturnCheckCompletedAt: null,
+        todayNotificationSentAt: null,
+        todayDate: null,
+      });
+    }
+  });
+
+  it('keeps a plan for a later day, and a response from a user-service without the day', () => {
+    // A plan saved before midnight for a return after it belongs to the day of the return.
+    const afterMidnight = { ...plan, todayExpectedReturnAt: '2026-11-29T21:30:00Z', todayDate: '2026-11-30' };
+    expect(smartReturnSettingsOnDay(afterMidnight, '2026-11-29')).toBe(afterMidnight);
+    const withoutDay: SmartReturnSettings = { ...plan };
+    delete withoutDay.todayDate;
+    expect(smartReturnSettingsOnDay(withoutDay, '2026-11-30')).toBe(withoutDay);
   });
 });

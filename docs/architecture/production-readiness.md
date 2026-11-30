@@ -913,8 +913,11 @@ retried, while completed checks and sent notifications remain single-day idempot
 guards.
 
 The V1 scheduler uses the configured `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (default:
-`Europe/Istanbul`) for the morning prompt. Per-user timezone support is intentionally a
-future enhancement. Production follow-up: add field-level encryption for exact home
+`Europe/Istanbul`) for the morning prompt. user-service reads the same variable to date
+each answer and plan (`smart_return_today_date`): one from an earlier local day counts as
+not answered, and its return check never runs, so set the variable to the same value for
+both services. The apps compare that date with the device's local day. Per-user timezone
+support is intentionally a future enhancement. Production follow-up: add field-level encryption for exact home
 coordinates before broad public launch if the deployment does not already provide
 equivalent database encryption controls.
 

@@ -1,8 +1,10 @@
 import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import type { SmartReturnSettings } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { ValidationError } from '@parkio/api-client';
 import { useAuthStore } from '@/state/authStore';
+import { usersApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
 import MapScreen from '../../../../app/(main)/(tabs)/map';
 
@@ -123,7 +125,7 @@ jest.mock('@/features/map/hooks', () => ({
 }));
 
 // Settings as user-service returns them: enabled, a saved home, today not answered yet.
-const mockSettings = {
+const mockSettings: SmartReturnSettings = {
   enabled: true,
   homeLatitude: 38.4237,
   homeLongitude: 27.1428,
@@ -154,11 +156,13 @@ const mockMutations: { leftByCar: ReturnType<typeof failingMutation>; notByCar: 
   notByCar: failingMutation(new Error('unset')),
 };
 
+// The real settings query (served by a spy on usersApi.getSmartReturn), with stubbed answers.
 jest.mock('@/features/smart-return/useSmartReturn', () => ({
-  useSmartReturn: () => ({ data: mockSettings }),
+  ...jest.requireActual<typeof import('@/features/smart-return/useSmartReturn')>(
+    '@/features/smart-return/useSmartReturn',
+  ),
   useSmartReturnMutations: () => mockMutations,
   todayAt: (hours: number, minutes: number) => `today ${hours}:${minutes}`,
-  todayKey: () => '2026-11-30',
 }));
 
 jest.mock('@/features/parking/ActiveParkingSessionBanner', () => ({
@@ -199,25 +203,35 @@ const pastTimeError = () =>
     timestamp: '2026-11-30T08:00:00Z',
   });
 
+function signIn() {
+  useAuthStore.setState({
+    status: 'authenticated',
+    user: { id: 'user-1', email: 'demo@parkio.dev', displayName: 'Demo', roles: ['USER'] } as never,
+    sessionEpoch: 1,
+  });
+}
+
+function serveSmartReturn(settings: SmartReturnSettings) {
+  jest.spyOn(usersApi, 'getSmartReturn').mockResolvedValue(settings);
+}
+
+function shownMarks() {
+  return (writeJson as jest.Mock).mock.calls.filter(([key]) => key === 'sr-prompt-shown');
+}
+
 describe('MapScreen morning prompt (#682 SHARE-09)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers({ now: new Date(2026, 10, 30, 8, 0, 0) });
     (readJson as jest.Mock).mockResolvedValue(null);
-    useAuthStore.setState({
-      status: 'authenticated',
-      user: { id: 'user-1', email: 'demo@parkio.dev', displayName: 'Demo', roles: ['USER'] } as never,
-      sessionEpoch: 1,
-    });
+    serveSmartReturn(mockSettings);
+    signIn();
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
-
-  function shownMarks() {
-    return (writeJson as jest.Mock).mock.calls.filter(([key]) => key === 'sr-prompt-shown');
-  }
 
   it('a failed yes shows a Turkish error and does not mark the prompt as shown', async () => {
     mockMutations.leftByCar = failingMutation(pastTimeError());
@@ -250,5 +264,83 @@ describe('MapScreen morning prompt (#682 SHARE-09)', () => {
     await waitFor(() => expect(shownMarks()).toEqual([['sr-prompt-shown', '2026-11-30']]));
     await waitFor(() => expect(view.queryByText('Evet, arabayla')).toBeNull());
     expect(mockMutations.leftByCar.mutateAsync).toHaveBeenCalledWith('today 18:30');
+  });
+});
+
+describe('MapScreen Smart Return across the local day boundary (#717)', () => {
+  // Yesterday (the 29th): the prompt was shown and answered. Device-local times throughout.
+  const yesterdaysPlan: SmartReturnSettings = {
+    ...mockSettings,
+    lastPromptDate: '2026-11-29',
+    todayStatus: 'LEFT_BY_CAR',
+    todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+    todayDate: '2026-11-29',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (readJson as jest.Mock).mockImplementation(async (key: string) =>
+      key === 'sr-prompt-shown' ? '2026-11-29' : null,
+    );
+    signIn();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it("asks again the next morning when the settings still hold yesterday's answer", async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 8, 0, 0) });
+    // A response cached before midnight: "not by car" on the 29th.
+    serveSmartReturn({ ...yesterdaysPlan, todayStatus: 'NOT_BY_CAR', todayExpectedReturnAt: null });
+    const view = renderWithProviders(<MapScreen />);
+
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+
+  it("drops yesterday's plan banner at local midnight, and asks about the new day from 05:00", async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
+    serveSmartReturn(yesterdaysPlan);
+    const view = renderWithProviders(<MapScreen />);
+
+    expect(await view.findByText('Akıllı Dönüş 18:30')).toBeTruthy();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // 00:00:01: the plan is gone, and the morning prompt waits for the morning.
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+    });
+    expect(view.queryByText('Akıllı Dönüş 18:30')).toBeNull();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // 04:59:59, then 05:00:00.
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60 * 60 * 1000 - 2_000);
+    });
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+
+  it('a map opened after midnight waits for 05:00 to ask', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 3, 0, 0) });
+    serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-29' });
+    const view = renderWithProviders(<MapScreen />);
+    // Let the settings load and the prompt effect run.
+    for (let second = 0; second < 5; second += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+    }
+    expect(usersApi.getSmartReturn).toHaveBeenCalled();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(2 * 60 * 60 * 1000);
+    });
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
   });
 });

@@ -135,6 +135,7 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
       todayExpectedReturnAt: null,
       todayReturnCheckCompletedAt: null,
       todayNotificationSentAt: null,
+      todayDate: null,
     },
   },
   {

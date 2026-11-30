@@ -1,12 +1,36 @@
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SmartReturnSettings, UpdateSmartReturnSettingsRequest } from '@parkio/types';
+import { localDayKey, smartReturnSettingsOnDay } from '@parkio/validation';
 import { meKeys } from '@/data/keys';
 import { mySmartReturnQueryOptions } from '@/data/query-options/me';
 import { usersApi } from '@/services/api';
 
-/** Smart Return settings/today state — disabled entirely when feature-flagged off. */
+/**
+ * Smart Return settings/today state — disabled entirely when feature-flagged off.
+ * Today's state is the device-local day's: an answer or plan of an earlier day reads as not
+ * answered, also from a cached response and on a screen left open past midnight (#717).
+ */
 export function useSmartReturn() {
-  return useQuery(mySmartReturnQueryOptions());
+  const today = useTodayKey();
+  const select = useCallback(
+    (settings: SmartReturnSettings) => smartReturnSettingsOnDay(settings, today),
+    [today],
+  );
+  return useQuery({ ...mySmartReturnQueryOptions(), select });
+}
+
+/** {@link todayKey}, read again at each local midnight. */
+function useTodayKey(): string {
+  const [wakeUps, setWakeUps] = useState(0);
+  const today = todayKey();
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = setTimeout(() => setWakeUps((n) => n + 1), nextMidnight.getTime() - now.getTime());
+    return () => clearTimeout(timer);
+  }, [today, wakeUps]);
+  return today;
 }
 
 export function useSmartReturnMutations() {
@@ -41,10 +65,7 @@ export function useSmartReturnMutations() {
 
 /** Today's date key (device-local) for one-shot morning-prompt gating. */
 export function todayKey(now = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return localDayKey(now);
 }
 
 /** ISO timestamp for today at HH:mm (device timezone — Europe/Istanbul beta). */

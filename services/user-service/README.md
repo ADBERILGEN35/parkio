@@ -51,7 +51,9 @@ change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`
   whenever `notificationsEnabled` changes (`PATCH /api/v1/users/me/preferences`), and
   notification-service gates every push on it (#666). The one-time migration
   `V22__backfill_notifications_switch_off.sql` queued one for each user who had already turned
-  the switch off.
+  the switch off. When notification-service's copy lags the switch, the operator command
+  `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
+  user (#721; `docs/operations/disaster-recovery-runbook.md`).
 
 ## Moderation account status (suspend / restore)
 

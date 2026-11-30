@@ -163,7 +163,10 @@ configured so the contracts above hold and evolve safely:
   change of `notificationsEnabled` (`PATCH /api/v1/users/me/preferences`), and only when the
   value changes. The relay is `UserOutboxRelay` → `parkio.user.profile`. The one-time migration
   `V22__backfill_notifications_switch_off.sql` queued one off event for each user who had already
-  turned the switch off (erased users excepted).
+  turned the switch off (erased users excepted). The operator command
+  `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
+  user, when the consumer's copy lags (#721). Its `occurredAt` is the time the run starts, so each
+  one is newer than the user's earlier events; see the disaster-recovery runbook.
 - **Consumers:** `notification-service` (`UserProfileKafkaConsumer`, group `parkio.notification`).
   It writes the flag to `notification_preferences.push_enabled`, which gates every push, both when
   a push is enqueued and when it is sent (#666). It dedupes by `eventId` through the inbox, and the

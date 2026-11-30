@@ -75,6 +75,9 @@ public class UserPreferenceEntity {
     @Column(name = "today_notification_sent_at")
     private Instant todayNotificationSentAt;
 
+    @Column(name = "smart_return_today_date")
+    private LocalDate smartReturnTodayDate;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -101,6 +104,7 @@ public class UserPreferenceEntity {
                                 Instant todayReturnCheckClaimExpiresAt,
                                 Instant todayReturnCheckCompletedAt,
                                 Instant todayNotificationSentAt,
+                                LocalDate smartReturnTodayDate,
                                 Long version) {
         this.id = id;
         this.userProfileId = userProfileId;
@@ -120,6 +124,7 @@ public class UserPreferenceEntity {
         this.todayReturnCheckClaimExpiresAt = todayReturnCheckClaimExpiresAt;
         this.todayReturnCheckCompletedAt = todayReturnCheckCompletedAt;
         this.todayNotificationSentAt = todayNotificationSentAt;
+        this.smartReturnTodayDate = smartReturnTodayDate;
         this.version = version;
     }
 
@@ -193,6 +198,10 @@ public class UserPreferenceEntity {
 
     public Instant getTodayNotificationSentAt() {
         return todayNotificationSentAt;
+    }
+
+    public LocalDate getSmartReturnTodayDate() {
+        return smartReturnTodayDate;
     }
 
     public Long getVersion() {

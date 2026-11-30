@@ -105,6 +105,7 @@ export const smartReturnSettingsResponseSchema = z
     todayExpectedReturnAt: instantSchema.nullable(),
     todayReturnCheckCompletedAt: instantSchema.nullable(),
     todayNotificationSentAt: instantSchema.nullable(),
+    todayDate: localDateSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<SmartReturnSettings>;
 

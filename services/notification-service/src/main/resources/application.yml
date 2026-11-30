@@ -163,6 +163,11 @@ parkio:
   notification:
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}
+      # Bounds of the locale lookup that renders each notification (#721). It runs mostly in the Kafka
+      # listener's transaction; a lookup that does not connect or answer in time falls back to tr.
+      # Limits: 0 < each <= 2s, so a poll of 100 records stays under max.poll.interval (300s).
+      connect-timeout: ${PARKIO_USER_LOCALE_CONNECT_TIMEOUT:1s}
+      read-timeout: ${PARKIO_USER_LOCALE_READ_TIMEOUT:2s}
     delivery:
       push:
         # Scheduled worker that drains PENDING push attempts. Enabled by default; the

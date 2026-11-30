@@ -16,7 +16,9 @@ public record SmartReturnSettingsResponse(
         String todayStatus,
         Instant todayExpectedReturnAt,
         Instant todayReturnCheckCompletedAt,
-        Instant todayNotificationSentAt) {
+        Instant todayNotificationSentAt,
+        /** The local day the today answer or plan belongs to; null when not answered today (#717). */
+        LocalDate todayDate) {
 
     public static SmartReturnSettingsResponse from(UserPreference preference) {
         return new SmartReturnSettingsResponse(
@@ -30,6 +32,7 @@ public record SmartReturnSettingsResponse(
                 preference.smartReturnTodayStatus().name(),
                 preference.todayExpectedReturnAt(),
                 preference.todayReturnCheckCompletedAt(),
-                preference.todayNotificationSentAt());
+                preference.todayNotificationSentAt(),
+                preference.smartReturnTodayDate());
     }
 }

@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { useMySmartReturnQuery } from '@/data/hooks/useMeQueries';
+import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
   useSmartReturnLeftByCarMutation,
@@ -42,7 +42,7 @@ export interface SmartReturnCardProps {
 
 export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps) {
   const { t } = useTranslation('settings');
-  const query = useMySmartReturnQuery();
+  const query = useMySmartReturnTodayQuery();
 
   return (
     <SettingsSectionCard
