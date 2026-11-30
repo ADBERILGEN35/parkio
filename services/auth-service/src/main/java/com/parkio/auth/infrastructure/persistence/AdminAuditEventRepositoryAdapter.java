@@ -57,6 +57,9 @@ public class AdminAuditEventRepositoryAdapter implements AdminAuditEventReposito
             if (query.occurredTo() != null) {
                 predicates.add(cb.lessThanOrEqualTo(root.get("occurredAt"), query.occurredTo()));
             }
+            if (query.correlationId() != null) {
+                predicates.add(cb.equal(root.get("correlationId"), query.correlationId()));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
         Pageable pageable = PageRequest.of(query.page(), query.size(), parseSort(query.sort(), "occurredAt"));
