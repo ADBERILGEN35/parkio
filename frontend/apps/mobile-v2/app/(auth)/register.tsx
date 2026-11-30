@@ -10,6 +10,7 @@ import { AuthScreen } from '@/features/auth/AuthScreen';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { stashPendingProfile } from '@/features/auth/pendingProfile';
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
+import { LegalDocumentLink } from '@/features/legal/LegalDocumentLink';
 import {
   isRegistrationSignupAllowed,
   useRegistrationMode,
@@ -137,11 +138,18 @@ export default function RegisterScreen() {
         />
         <PasswordChecklist password={password} />
       </View>
-      <Checkbox checked={consent} onToggle={() => setConsent(!consent)} error={consentError}>
-        <AppText variant="bodySm" style={styles.consentText} color={theme.colors.onSurfaceVariant}>
-          {t('auth.register.consent')}
-        </AppText>
-      </Checkbox>
+      <View style={styles.consentBlock}>
+        <Checkbox checked={consent} onToggle={() => setConsent(!consent)} error={consentError}>
+          <AppText variant="bodySm" style={styles.consentText} color={theme.colors.onSurfaceVariant}>
+            {t('auth.register.consent')}
+          </AppText>
+        </Checkbox>
+        {/* Outside the checkbox, so that each document is a link of its own for screen readers. */}
+        <View style={styles.legalLinks}>
+          <LegalDocumentLink document="terms" />
+          <LegalDocumentLink document="privacy" />
+        </View>
+      </View>
       {consentError && (
         <AppText variant="bodySm" color={theme.colors.error}>
           {t('auth.register.consentRequired')}
@@ -164,6 +172,9 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   passwordBlock: { gap: 10 },
+  consentBlock: { gap: 6 },
   consentText: { flex: 1 },
+  // Aligned with the consent text: the checkbox box (20) plus its gap (10).
+  legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, paddingLeft: 30 },
   footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 8 },
 });
