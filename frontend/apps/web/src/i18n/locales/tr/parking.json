@@ -262,7 +262,9 @@
     "showingTop": "İlk {{limit}} gösteriliyor",
     "footerNote": "Sıralama yaşam boyu puana dayanır. Haftalık/aylık sıralamalar için arka uç desteği gerekir.",
     "levelLabel": "Seviye {{level}}",
-    "you": "(siz)"
+    "you": "(siz)",
+    "anonymous": "Sürücü {{id}}",
+    "pointsValue": "{{points}} puan"
   },
   "notifications": {
     "title": "Bildirimler",
