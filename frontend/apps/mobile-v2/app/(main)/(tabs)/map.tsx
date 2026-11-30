@@ -331,9 +331,10 @@ export default function MapScreen() {
     mapRevision,
   ]);
 
+  // After the markers, also on a map reload: a reloaded document starts with nothing selected (#723).
   useEffect(() => {
     mapRef.current?.setSelected(selectedSpotId);
-  }, [selectedSpotId]);
+  }, [selectedSpotId, mapRevision]);
 
   const selectedSpot = useMemo(
     () => spots.find((spot) => spot.id === selectedSpotId) ?? null,
@@ -350,7 +351,7 @@ export default function MapScreen() {
       return;
     }
     mapRef.current?.setSelectedMunicipal(selectedMunicipal?.id ?? null);
-  }, [municipalDiscovery, selectedMunicipal?.id]);
+  }, [municipalDiscovery, selectedMunicipal?.id, mapRevision]);
 
   // Assistant destination marker + recommendation highlights (flag-off: clear).
   useEffect(() => {
@@ -660,6 +661,7 @@ export default function MapScreen() {
           topInset={insets.top + 16 + topOverlayHeight}
           searched={effectiveSearchCenter !== null}
           communityState={communityState}
+          viewLimited={viewLimited}
           municipalState={municipalLayerActive ? municipalState : null}
           onRetryLoad={() => {
             void nearby.refetch();
