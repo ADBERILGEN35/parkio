@@ -53,6 +53,13 @@ describe('toParkioError', () => {
     );
   });
 
+  // auth-service's code for the same state, on login, token refresh and change password (#670).
+  it('maps 403 USER_NOT_ACTIVE to AccountNotActiveError', () => {
+    const error = toParkioError(403, { ...body, code: 'USER_NOT_ACTIVE' });
+    expect(error).toBeInstanceOf(AccountNotActiveError);
+    expect(error).not.toBeInstanceOf(ForbiddenError);
+  });
+
   it('maps other 403s to ForbiddenError', () => {
     const error = toParkioError(403, { ...body, code: 'FORBIDDEN' });
     expect(error).toBeInstanceOf(ForbiddenError);
