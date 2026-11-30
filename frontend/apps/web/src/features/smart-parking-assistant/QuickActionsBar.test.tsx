@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Destination } from '@parkio/types';
 import type { ReactNode } from 'react';
@@ -45,8 +45,42 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
   }),
 }));
 
+const mockUpsertWork = vi.hoisted(() => vi.fn());
+
 vi.mock('@/app/AppRuntimeContext', () => ({
-  useParkioSdk: () => ({ parkingApi: {} }),
+  useParkioSdk: () => ({ parkingApi: {}, placesApi: { upsertWork: mockUpsertWork } }),
+}));
+
+// #684: picking a place to save; the real panel is covered by its own tests.
+vi.mock('./DestinationSearchPanel', () => ({
+  DestinationSearchPanel: ({
+    purpose,
+    onSelect,
+  }: {
+    purpose?: string;
+    onSelect: (item: { destination: Destination }) => void;
+  }) => (
+    <div data-testid="save-place-picker">
+      <p>{purpose}</p>
+      <button
+        type="button"
+        onClick={() =>
+          onSelect({
+            destination: {
+              label: 'Ofis',
+              latitude: 38.44,
+              longitude: 27.15,
+              source: 'GEOCODING',
+              placeIdentity: null,
+              subtitle: null,
+            },
+          })
+        }
+      >
+        pick place
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -71,7 +105,6 @@ describe('QuickActionsBar', () => {
         enabled={false}
         authenticated
         onSelectDestination={vi.fn()}
-        onOpenSearch={vi.fn()}
         onParkedCar={vi.fn()}
         onSelectFavouriteParking={vi.fn()}
       />,
@@ -86,7 +119,6 @@ describe('QuickActionsBar', () => {
         enabled
         authenticated
         onSelectDestination={onSelectDestination}
-        onOpenSearch={vi.fn()}
         onParkedCar={vi.fn()}
         onSelectFavouriteParking={vi.fn()}
       />,
@@ -98,19 +130,36 @@ describe('QuickActionsBar', () => {
     expect(origin).toBe('HOME_QUICK_ACTION');
   });
 
-  it('opens search for unconfigured WORK', () => {
-    const onOpenSearch = vi.fn();
+  // #684: "İş ekle" used to open a plain search and save nothing.
+  it('picks a place for unconfigured WORK and saves it as work', async () => {
+    mockUpsertWork.mockResolvedValue({ id: 'w1', kind: 'WORK', label: 'Ofis' });
+    const onSelectDestination = vi.fn();
     wrap(
       <QuickActionsBar
         enabled
         authenticated
-        onSelectDestination={vi.fn()}
-        onOpenSearch={onOpenSearch}
+        onSelectDestination={onSelectDestination}
         onParkedCar={vi.fn()}
         onSelectFavouriteParking={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByTestId('qa-work'));
-    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('assistant.quickActions.pickWork')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'pick place' }));
+
+    await waitFor(() =>
+      expect(mockUpsertWork).toHaveBeenCalledWith({
+        label: 'Ofis',
+        latitude: 38.44,
+        longitude: 27.15,
+        source: 'GEOCODING',
+        placeIdentity: null,
+        subtitle: null,
+      }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('assistant.quickActions.workSaved');
+    expect(screen.queryByTestId('save-place-picker')).not.toBeInTheDocument();
+    // Saving is not choosing a destination.
+    expect(onSelectDestination).not.toHaveBeenCalled();
   });
 });

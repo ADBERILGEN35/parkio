@@ -151,7 +151,9 @@ function laterTodayReturnTime(): string {
   return `${String(later.getHours()).padStart(2, '0')}:${String(later.getMinutes()).padStart(2, '0')}`;
 }
 
-function renderProfile(props: { smartReturnEnabled?: boolean; initialEntries?: string[] } = {}) {
+function renderProfile(
+  props: { smartReturnEnabled?: boolean; savedPlacesEnabled?: boolean; initialEntries?: string[] } = {},
+) {
   return renderWithProviders(
     <Routes>
       <Route path="/profile" element={<ProfilePage {...props} />} />
@@ -293,6 +295,28 @@ describe('ProfilePage', () => {
     expect(await screen.findByRole('heading', { name: 'Parking History' })).toBeInTheDocument();
     expect(screen.getByText('No parking history yet')).toBeInTheDocument();
     expect(screen.queryByText('Are you driving today?')).not.toBeInTheDocument();
+  });
+
+  // #684: saved places belong to the Smart Parking Assistant.
+  it('lists Saved places only with the assistant, and opens it via section query', async () => {
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/places/saved`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/favourites/destinations`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/favourites/parking`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/recents/destinations`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/recents/parking`, () => HttpResponse.json({ items: [] })),
+    );
+    const view = renderProfile({ savedPlacesEnabled: true, initialEntries: ['/profile?section=saved-places'] });
+
+    expect(await screen.findByRole('tab', { name: 'Saved places' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Saved places' })).toBeInTheDocument();
+    expect(await screen.findAllByText('Not set yet')).toHaveLength(2);
+
+    view.unmount();
+    renderProfile({ savedPlacesEnabled: false });
+    await screen.findByLabelText('Display name');
+    expect(screen.queryByRole('tab', { name: 'Saved places' })).not.toBeInTheDocument();
   });
 
   it('keeps Smart Return section available alongside Parking History', async () => {
