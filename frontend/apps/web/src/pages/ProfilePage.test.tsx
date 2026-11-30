@@ -645,11 +645,11 @@ describe('ProfilePage', () => {
       const user = userEvent.setup();
 
       await user.click(screen.getByRole('tab', { name: 'Akıllı Dönüş' }));
-      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüşü etkinleştir/ }));
+      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüş'ü etkinleştir/ }));
       await user.clear(screen.getByLabelText(/^Genelde eve ne zaman dönersiniz\?/));
-      await user.click(screen.getByRole('button', { name: 'Akıllı Dönüşü aç' }));
+      await user.click(screen.getByRole('button', { name: "Akıllı Dönüş'ü aç" }));
 
-      expect(await screen.findByText('Akıllı Dönüşü açmadan önce kayıtlı bir ev alanı seçin')).toBeInTheDocument();
+      expect(await screen.findByText("Akıllı Dönüş'ü açmadan önce kayıtlı bir ev alanı seçin")).toBeInTheDocument();
       expect(screen.getByText('Saati SS:dd biçiminde girin (ör. 18:30)')).toBeInTheDocument();
       expect(screen.queryByText(/Use HH:mm time|Choose a saved home area/)).not.toBeInTheDocument();
     });

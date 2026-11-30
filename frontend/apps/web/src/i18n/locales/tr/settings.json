@@ -120,13 +120,13 @@
       "headsUp": "Yalnızca evinize yakın bir yer açıldığında uyarı.",
       "private": "Gizlilik öncelikli — canlı konum takibi yok."
     },
-    "enable": "Akıllı Dönüşü etkinleştir",
-    "turnOn": "Akıllı Dönüşü aç",
+    "enable": "Akıllı Dönüş'ü etkinleştir",
+    "turnOn": "Akıllı Dönüş'ü aç",
     "privateByDesign": "Gizlilik öncelikli",
     "privacyBody": "Kayıtlı ev alanınız yalnızca siz onayladıktan sonra saklanır. Akıllı Dönüş kontrollerini çalıştırır, başkalarına gösterilmez, analitiğe girmez ve canlı konumunuz asla izlenmez.",
-    "todayAria": "Bugünün Akıllı Dönüşü",
+    "todayAria": "Bugünün Akıllı Dönüş'ü",
     "today": "Bugün",
-    "planSetToast": "Bugünün Akıllı Dönüşü ayarlandı.",
+    "planSetToast": "Bugünün Akıllı Dönüş'ü ayarlandı.",
     "planSaveError": "Planınız kaydedilemedi. Lütfen tekrar deneyin.",
     "noPlanToast": "Bugün Akıllı Dönüş yok.",
     "planUpdateError": "Bugünün planı güncellenemedi. Lütfen tekrar deneyin.",
@@ -142,7 +142,7 @@
     "saving": "Kaydediliyor…",
     "saveTodayPlan": "Bugünkü planı kaydet",
     "cancel": "İptal",
-    "activeHeadline": "Bugünün Akıllı Dönüşü aktif",
+    "activeHeadline": "Bugünün Akıllı Dönüş'ü aktif",
     "returningAround": "Dönüş saati",
     "wellCheckAround": "Kontrol saati",
     "edit": "Düzenle",
@@ -162,7 +162,7 @@
     "usualHomeTime": "Genelde eve ne zaman dönersiniz?",
     "advanced": "Gelişmiş",
     "leadMinutes": "Ne kadar erken kontrol edelim? (dakika)",
-    "turnOff": "Akıllı Dönüşü kapat",
+    "turnOff": "Akıllı Dönüş'ü kapat",
     "homeArea": "Ev alanı",
     "savedArea": "Kayıtlı alan",
     "saved": "Kaydedildi",
@@ -183,7 +183,7 @@
       "leadMinutesInteger": "Kontrol süresi tam dakika olmalı",
       "leadMinutesMin": "Kontrol süresi en az {{min}} dakika olmalı",
       "leadMinutesMax": "Kontrol süresi en fazla {{max}} dakika olabilir",
-      "homeRequired": "Akıllı Dönüşü açmadan önce kayıtlı bir ev alanı seçin"
+      "homeRequired": "Akıllı Dönüş'ü açmadan önce kayıtlı bir ev alanı seçin"
     }
   },
   "parkingHistory": {

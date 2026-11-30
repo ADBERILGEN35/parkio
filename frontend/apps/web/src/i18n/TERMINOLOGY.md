@@ -58,7 +58,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Profile | Profil | Profile | |
 | Settings (eyebrow) | Ayarlar | Settings | |
 | Account & preferences | Hesap ve tercihler | Account & preferences | |
-| Smart Return | Akıllı Dönüş | Smart Return | Feature name, always capitalised. |
+| Smart Return | Akıllı Dönüş | Smart Return | Feature name, always capitalised. A suffix takes an apostrophe, as on any name: "Akıllı Dönüş'ü", "Parkio'ya". |
 | Parking history | Park geçmişi | Parking history | |
 | Saved places | Kayıtlı yerler | Saved places | |
 | Moderation | Moderasyon | Moderation | The list of open cases is "Moderasyon kuyruğu". |

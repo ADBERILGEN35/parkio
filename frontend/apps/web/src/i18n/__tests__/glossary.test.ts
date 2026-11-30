@@ -99,7 +99,7 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
   });
 

@@ -123,7 +123,7 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Katkıların(?!\p{L})|Platform özeti|park noktas|Güven skor|(?<!\p{L})Yer paylaş|Doluldu|Doğrulama bekliyor|İlk katkıçı/u;
+      /Bildirimlerim|Liderlik|Katkıların(?!\p{L})|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|(?<!\p{L})Yer paylaş|Doluldu|Doğrulama bekliyor|İlk katkıçı/u;
     expect(Object.entries(tr).filter(([, value]) => retired.test(value))).toEqual([]);
   });
 });
