@@ -440,6 +440,40 @@ class WaitlistAdminAccessControlIntegrationTest {
         assertNoAdminRepositoryCalls();
     }
 
+    /**
+     * #726 review: the gateway's own 400 and 405 keep the CORS headers CorsWebFilter set, so a
+     * browser lets the client read them, and their correlation id.
+     */
+    @Test
+    void crossOriginInputAndMethodErrorsKeepTheirCorsHeaders() {
+        String token = token("ADMIN", 0L);
+        webTestClient.get().uri(GATEWAY_BASE + "/api/v1/waitlist/admin?status=BOGUS")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("BAD_REQUEST")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-input");
+        webTestClient.post().uri(GATEWAY_BASE + "/api/v1/waitlist/admin")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("METHOD_NOT_ALLOWED")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-method");
+        assertNoAdminRepositoryCalls();
+    }
+
     @Test
     void publicWaitlistFlowsStayAnonymous() {
         webTestClient.post().uri("/api/v1/waitlist/confirm")
