@@ -132,9 +132,10 @@ The test profile disables this scheduler unless a test explicitly enables it.
 `max-result-limit`); values `<= 0` or above the cap are rejected with `400`.
 
 Each search writes a `parking_spot_search_logs` row, except a repeat: when the same user searched
-within 100 m of the same center in the last 5 minutes, the search is answered but not logged again
-(#669). A map left open refetches every 30 s, so it adds at most one row per area every 5 minutes;
-a new area is always logged. The server decides; no client parameter turns the log off.
+within 100 m of the same center, with at least the same radius, in the last 5 minutes, the search is
+answered but not logged again (#669). A map left open refetches every 30 s, so it adds at most one
+row per area every 5 minutes; a new area or a larger radius is always logged. The server decides; no
+client parameter turns the log off.
 
 ## Public vs. owner views
 

@@ -71,9 +71,10 @@ public class ParkingApplicationService {
 
     /**
      * A nearby search is not logged again when the same user searched within
-     * {@link #REPEAT_SEARCH_DISTANCE_METERS} of its center during this window (#669). A map left open
-     * refetches every 30 s, and would otherwise store the user's location twice a minute; a new
-     * search area, or the same area after the window, is still logged.
+     * {@link #REPEAT_SEARCH_DISTANCE_METERS} of its center, with at least its radius, during this
+     * window (#669). A map left open refetches every 30 s, and would otherwise store the user's
+     * location twice a minute; a new search area, a larger radius, or the same search after the
+     * window, is still logged.
      */
     static final Duration REPEAT_SEARCH_WINDOW = Duration.ofMinutes(5);
 
@@ -661,7 +662,7 @@ public class ParkingApplicationService {
                 .toList();
 
         UUID searcher = query.searcherUserId();
-        if (!isRepeatSearch(searcher, query.latitude(), query.longitude(), now)
+        if (!isRepeatSearch(searcher, query.latitude(), query.longitude(), radius, now)
                 && (searcher == null || ownerFence.admitWrite(searcher))) {
             searchLogs.save(ParkingSpotSearchLog.record(
                     searcher, query.latitude(), query.longitude(), radius, visible.size(), now));
@@ -678,14 +679,19 @@ public class ParkingApplicationService {
         return visible;
     }
 
-    /** Whether the user already searched near this center within {@link #REPEAT_SEARCH_WINDOW} (#669). */
-    private boolean isRepeatSearch(UUID searcher, double latitude, double longitude, Instant now) {
+    /**
+     * Whether a search the user logged within {@link #REPEAT_SEARCH_WINDOW} already covers this one
+     * (#669): a center this close, and a radius at least this large.
+     */
+    private boolean isRepeatSearch(UUID searcher, double latitude, double longitude, double radius,
+                                   Instant now) {
         if (searcher == null) {
             return false;
         }
         return searchLogs.findBySearcherSince(searcher, now.minus(REPEAT_SEARCH_WINDOW)).stream()
-                .anyMatch(previous -> GeographyDistanceMeters.haversineMeters(
-                        previous.latitude(), previous.longitude(), latitude, longitude)
+                .anyMatch(previous -> previous.radiusMeters() >= radius
+                        && GeographyDistanceMeters.haversineMeters(
+                                previous.latitude(), previous.longitude(), latitude, longitude)
                         <= REPEAT_SEARCH_DISTANCE_METERS);
     }
 
