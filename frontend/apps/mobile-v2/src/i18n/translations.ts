@@ -762,6 +762,11 @@ export const tr = {
   'profile.about.stage': 'Kapalı beta',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
+  // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
+  'legal.terms': 'Kullanım Koşulları',
+  'legal.privacy': 'Gizlilik Politikası',
+  'legal.opensInBrowser': 'Tarayıcıda açılır.',
+  'legal.openFailed': 'Bağlantı açılamadı. Lütfen daha sonra yeniden deneyin.',
   'profile.trust.title': 'Güven & ilerleme',
   'profile.trust.explain':
     'Güven puanı 100 ile başlar; doğrulanan katkılarla artar, moderasyon kararlarıyla azalır.',
@@ -911,6 +916,12 @@ export const tr = {
   'parkingSession.start.permissionSettingsBody': 'Park oturumu için konum iznini Ayarlardan aç.',
   'parkingSession.start.locationFailedTitle': 'Konum alınamadı',
   'parkingSession.start.locationFailedBody': 'Konum servisi yanıt vermedi. Tekrar dene.',
+  'parkingSession.start.locationTimeoutTitle': 'Konum zaman aşımına uğradı',
+  'parkingSession.start.locationTimeoutBody': 'Güncel konumunuz alınamadı. Park kaydedilmedi; tekrar deneyin.',
+  'parkingSession.start.locationInaccurateTitle': 'Konum yeterince kesin değil',
+  'parkingSession.start.locationInaccurateBody': 'Daha kesin bir konum gerekiyor. Açık bir alanda tekrar deneyin.',
+  'parkingSession.start.preciseOffTitle': 'Hassas konum kapalı',
+  'parkingSession.start.preciseOffBody': 'Park konumunuzu kaydetmek için Ayarlardan hassas konumu açın.',
   'parkingSession.start.offlineTitle': 'Çevrimdışı',
   'parkingSession.start.offlineBody': 'Park oturumu başlatmak için internet gerekli.',
   'parkingSession.start.ambiguousTitle': 'Bağlantı kesildi',
@@ -1719,6 +1730,10 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.stage': 'Closed beta',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
+  'legal.terms': 'Terms of Service',
+  'legal.privacy': 'Privacy Policy',
+  'legal.opensInBrowser': 'Opens in your browser.',
+  'legal.openFailed': 'The link could not be opened. Please try again later.',
   'profile.trust.title': 'Trust & progress',
   'profile.trust.explain':
     'Trust starts at 100; it grows with verified contributions and drops with moderation decisions.',
@@ -1867,6 +1882,12 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.start.permissionSettingsBody': 'Open Settings to allow location for parking sessions.',
   'parkingSession.start.locationFailedTitle': 'Could not get location',
   'parkingSession.start.locationFailedBody': 'Location services did not respond. Try again.',
+  'parkingSession.start.locationTimeoutTitle': 'Location timed out',
+  'parkingSession.start.locationTimeoutBody': 'Your current location was not available. Nothing was saved; try again.',
+  'parkingSession.start.locationInaccurateTitle': 'Location not precise enough',
+  'parkingSession.start.locationInaccurateBody': 'A more precise location is needed. Try again in an open area.',
+  'parkingSession.start.preciseOffTitle': 'Precise location is off',
+  'parkingSession.start.preciseOffBody': 'Turn on precise location in Settings to save where you parked.',
   'parkingSession.start.offlineTitle': 'You are offline',
   'parkingSession.start.offlineBody': 'Connect to the internet to start a parking session.',
   'parkingSession.start.ambiguousTitle': 'Connection interrupted',

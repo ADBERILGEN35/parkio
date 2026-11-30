@@ -2,6 +2,7 @@ import { refreshSession } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
 import { runRegisteredSessionQueryCleanup } from '@/data/sessionQueryCleanup';
 import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
+import { claimPerUserState, clearPerUserState } from '@/features/auth/perUserState';
 import { useAuthStore } from '@/state/authStore';
 import { authApi } from './api';
 import {
@@ -53,6 +54,8 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
       new PersistenceError('corrupt_record', 'login_tokens_missing'),
     );
   }
+  // Before the session is stored: another account's local state never meets this one (#685).
+  await claimPerUserState(response.user.id);
   const expectedGeneration = getSecureStoreGeneration();
   const persisted = await tokenStorage.persistSession({
     accessToken: response.accessToken,
@@ -97,6 +100,8 @@ export async function signOut(options?: { allDevices?: boolean }): Promise<SignO
   const durable = tokenStorage.clearDurable();
   await runRegisteredSessionQueryCleanup();
   await resetProductAnalyticsIdentity();
+  // Share draft, recent searches, assistant destination: never left for the next account (#685).
+  await clearPerUserState();
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 
