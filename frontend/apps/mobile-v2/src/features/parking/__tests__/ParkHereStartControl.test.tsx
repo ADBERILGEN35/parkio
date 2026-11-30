@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { createElement } from 'react';
@@ -24,6 +24,18 @@ jest.mock('@/services/api', () => ({
 jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: jest.fn(() => true),
 }));
+
+jest.mock('expo-location', () => ({
+  Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
+  getLastKnownPositionAsync: jest.fn(),
+  getCurrentPositionAsync: jest.fn(),
+  getForegroundPermissionsAsync: jest.fn(),
+}));
+
+const Location = jest.requireMock('expo-location') as {
+  getLastKnownPositionAsync: jest.Mock;
+  getCurrentPositionAsync: jest.Mock;
+};
 
 const sessionFixture = {
   id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
@@ -93,6 +105,11 @@ describe('ParkHereStartControl', () => {
       sessionEpoch: 1,
     });
     (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(null);
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockResolvedValue({
+      coords: { latitude: 41.0082, longitude: 28.9784, accuracy: 10 },
+      timestamp: Date.now(),
+    });
   });
 
   it('renders start CTA when authenticated and no active session', async () => {
@@ -148,6 +165,48 @@ describe('ParkHereStartControl', () => {
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();
     expect(screen.queryByText(/secret-stack/)).toBeNull();
     expect(screen.queryByText(/ACTIVE_PARKING/)).toBeNull();
+  });
+
+  it('a location timeout shows Turkish copy and starts no session at the old position (#668)', async () => {
+    jest.useFakeTimers();
+    try {
+      Location.getCurrentPositionAsync.mockReturnValue(new Promise(() => {}));
+      renderControl(createLocation({ position: { lat: 40.99, lng: 29.02 } }));
+
+      await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+      fireEvent.press(screen.getByRole('button', { name: 'Park ettim' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+
+      expect(screen.getByText('Konum zaman aşımına uğradı')).toBeTruthy();
+      expect(
+        screen.getByText('Güncel konumunuz alınamadı. Park kaydedilmedi; tekrar deneyin.'),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeTruthy();
+      expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('an inaccurate fix shows Turkish copy and starts no session', async () => {
+    Location.getCurrentPositionAsync.mockResolvedValue({
+      coords: { latitude: 41.0082, longitude: 28.9784, accuracy: 900 },
+      timestamp: Date.now(),
+    });
+    renderControl();
+
+    await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'Park ettim' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Konum yeterince kesin değil')).toBeTruthy();
+    });
+    expect(
+      screen.getByText('Daha kesin bir konum gerekiyor. Açık bir alanda tekrar deneyin.'),
+    ).toBeTruthy();
+    expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
   });
 
   it('denied-cannot-ask-again offers open settings', async () => {

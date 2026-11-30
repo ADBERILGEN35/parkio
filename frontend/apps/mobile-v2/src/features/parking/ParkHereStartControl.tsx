@@ -181,6 +181,18 @@ function failureCopy(
         body: t('parkingSession.start.locationFailedBody'),
         icon: 'crosshairs-gps',
       };
+    case 'locationTimeout':
+      return {
+        title: t('parkingSession.start.locationTimeoutTitle'),
+        body: t('parkingSession.start.locationTimeoutBody'),
+        icon: 'timer-sand',
+      };
+    case 'locationInaccurate':
+      return {
+        title: t('parkingSession.start.locationInaccurateTitle'),
+        body: t('parkingSession.start.locationInaccurateBody'),
+        icon: 'crosshairs-question',
+      };
     case 'offline':
       return {
         title: t('parkingSession.start.offlineTitle'),

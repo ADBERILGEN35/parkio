@@ -17,6 +17,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { parkingApi } from '@/services/api';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
+import { acquireParkingPosition } from './acquireParkingPosition';
 
 /** Stable domain conflict when the user already has an ACTIVE session. */
 export const ACTIVE_PARKING_SESSION_EXISTS = 'ACTIVE_PARKING_SESSION_EXISTS';
@@ -30,6 +31,8 @@ export type StartParkingPhase =
   | 'permissionDeniedAsk'
   | 'permissionDeniedSettings'
   | 'locationFailed'
+  | 'locationTimeout'
+  | 'locationInaccurate'
   | 'offline'
   | 'ambiguous'
   | 'reconcileFailed'
@@ -77,6 +80,8 @@ function isConclusivePreCommitRejection(error: unknown): boolean {
  * Manual ParkingSession start (S1-P0-03).
  * One caller-owned idempotency key per submitted attempt; reused on ambiguous transport.
  * ACTIVE_PARKING_SESSION_EXISTS reconciles via active-session refetch.
+ * Each attempt takes a fresh, accurate fix (#668); a retry under the same key resends that
+ * attempt's body unchanged, because the server rejects a reused key with a different body.
  */
 export function useStartParkingSession(location: LocationState): StartParkingSessionControls {
   const queryClient = useQueryClient();
@@ -89,6 +94,8 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
   const [boundIdentity, setBoundIdentity] = useState(`${userId ?? 'anon'}:${sessionEpoch}`);
 
   const keyRef = useRef<string | null>(null);
+  const submittedRef = useRef<{ key: string; body: StartParkingSessionRequest } | null>(null);
+  const recheckPermissionRef = useRef(false);
   const inFlightRef = useRef(false);
 
   const identityKey = `${userId ?? 'anon'}:${sessionEpoch}`;
@@ -153,7 +160,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
         return;
       }
 
-      if (location.status !== 'granted') {
+      if (location.status !== 'granted' || recheckPermissionRef.current) {
         if (location.status === 'denied' && !location.canAskAgain) {
           setPhase('permissionDeniedSettings');
           return;
@@ -167,24 +174,41 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
           setPhase(location.getCanAskAgain() ? 'permissionDeniedAsk' : 'permissionDeniedSettings');
           return;
         }
+        recheckPermissionRef.current = false;
       }
 
-      setPhase('acquiringLocation');
-      const position = location.position ?? (await location.refresh());
-      if (!stillSameUser(startedUserId, startedEpoch)) {
-        return;
+      const submitted = submittedRef.current;
+      let body: StartParkingSessionRequest;
+      if (submitted && submitted.key === keyRef.current) {
+        body = submitted.body;
+      } else {
+        setPhase('acquiringLocation');
+        const fix = await acquireParkingPosition();
+        if (!stillSameUser(startedUserId, startedEpoch)) {
+          return;
+        }
+        if (!fix.ok) {
+          if (fix.reason === 'denied') {
+            recheckPermissionRef.current = true;
+            setPhase(fix.canAskAgain ? 'permissionDeniedAsk' : 'permissionDeniedSettings');
+          } else if (fix.reason === 'timeout') {
+            setPhase('locationTimeout');
+          } else if (fix.reason === 'inaccurate') {
+            setPhase('locationInaccurate');
+          } else {
+            setPhase('locationFailed');
+          }
+          return;
+        }
+        if (!isValidCoordinate(fix.latitude, fix.longitude)) {
+          setPhase('locationFailed');
+          return;
+        }
+        body = { latitude: fix.latitude, longitude: fix.longitude };
       }
-      if (!position || !isValidCoordinate(position.lat, position.lng)) {
-        setPhase('locationFailed');
-        return;
-      }
-
-      const body: StartParkingSessionRequest = {
-        latitude: position.lat,
-        longitude: position.lng,
-      };
 
       const idempotencyKey = (keyRef.current ??= createIdempotencyKey());
+      submittedRef.current = { key: idempotencyKey, body };
       setAttemptKey(idempotencyKey);
 
       setPhase('submitting');
@@ -291,6 +315,8 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
       phase === 'permissionDeniedAsk' ||
       phase === 'permissionDeniedSettings' ||
       phase === 'locationFailed' ||
+      phase === 'locationTimeout' ||
+      phase === 'locationInaccurate' ||
       phase === 'offline' ||
       phase === 'rejected'
     ) {

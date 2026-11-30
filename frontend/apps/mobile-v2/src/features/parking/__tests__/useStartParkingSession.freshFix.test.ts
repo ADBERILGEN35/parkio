@@ -1,0 +1,183 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactNode } from 'react';
+import { NetworkError } from '@parkio/api-client';
+import type { LocationState } from '@/features/map/hooks';
+import { useAuthStore } from '@/state/authStore';
+import { useStartParkingSession } from '../useStartParkingSession';
+import * as api from '@/services/api';
+
+jest.mock('expo-location', () => ({
+  Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
+  getLastKnownPositionAsync: jest.fn(),
+  getCurrentPositionAsync: jest.fn(),
+  getForegroundPermissionsAsync: jest.fn(),
+}));
+
+jest.mock('@/services/api', () => ({
+  parkingApi: {
+    startParkingSession: jest.fn(),
+    getActiveParkingSession: jest.fn(),
+  },
+}));
+
+jest.mock('@/hooks/useOnlineStatus', () => ({
+  useOnlineStatus: jest.fn(() => true),
+}));
+
+const Location = jest.requireMock('expo-location') as {
+  getLastKnownPositionAsync: jest.Mock;
+  getCurrentPositionAsync: jest.Mock;
+  getForegroundPermissionsAsync: jest.Mock;
+};
+
+const NOW = Date.parse('2026-11-30T09:00:00Z');
+// Read once when the map mounted: the user's home, before they drove away.
+const HOME = { lat: 41.01, lng: 29.01 };
+// Where the car actually is.
+const CAR = { latitude: 41.05, longitude: 29.05 };
+
+const sessionFixture = {
+  id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
+  status: 'ACTIVE' as const,
+  parkingSource: 'MANUAL' as const,
+  startedAt: '2026-11-30T09:00:00Z',
+  endedAt: null,
+  latitude: CAR.latitude,
+  longitude: CAR.longitude,
+  estimatedFee: null,
+  lastConfirmedAt: '2026-11-30T09:00:00Z',
+  completionType: null,
+};
+
+function fix(coords: { latitude: number; longitude: number }, accuracy: number, ageMs: number) {
+  return { coords: { ...coords, accuracy }, timestamp: NOW - ageMs };
+}
+
+function staleMapLocation(overrides: Partial<LocationState> = {}): LocationState {
+  return {
+    status: 'granted',
+    canAskAgain: true,
+    getCanAskAgain: () => true,
+    position: HOME,
+    accuracy: 30,
+    request: jest.fn(async () => ({ lat: CAR.latitude, lng: CAR.longitude })),
+    refresh: jest.fn(async () => HOME),
+    ...overrides,
+  };
+}
+
+function renderStart(location: LocationState) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client }, children);
+  return renderHook(() => useStartParkingSession(location), { wrapper });
+}
+
+const startMock = api.parkingApi.startParkingSession as jest.Mock;
+
+describe('useStartParkingSession never submits a stale location (#668)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: NOW });
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: { id: 'user-1', email: 'a@b.c', displayName: 'A', roles: ['USER'] } as never,
+      sessionEpoch: 1,
+    });
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(null);
+    Location.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('takes a new high-accuracy fix instead of the position read when the map mounted', async () => {
+    // The OS cache only holds the home fix from ten minutes ago.
+    Location.getLastKnownPositionAsync.mockResolvedValue(fix({ latitude: HOME.lat, longitude: HOME.lng }, 30, 600_000));
+    Location.getCurrentPositionAsync.mockResolvedValue(fix(CAR, 8, 0));
+    startMock.mockResolvedValueOnce(sessionFixture);
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(startMock).toHaveBeenCalledTimes(1);
+    expect(startMock.mock.calls[0][0]).toEqual(CAR);
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ accuracy: 4 }),
+    );
+    expect(result.current.phase).toBe('idle');
+  });
+
+  it('a timeout fails the start and never falls back to the old position', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockReturnValue(new Promise(() => {}));
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      const pending = result.current.start();
+      await jest.advanceTimersByTimeAsync(15_000);
+      await pending;
+    });
+
+    expect(result.current.phase).toBe('locationTimeout');
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it('a permission error at fix time stops the start and the retry asks for permission again', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockRejectedValueOnce(
+      Object.assign(new Error('Location permission is required to do this operation'), {
+        code: 'ERR_DENIED_FOREGROUND_LOCATION_PERMISSION',
+      }),
+    );
+    Location.getForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+    const location = staleMapLocation();
+    const { result } = renderStart(location);
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(result.current.phase).toBe('permissionDeniedAsk');
+    expect(startMock).not.toHaveBeenCalled();
+
+    Location.getCurrentPositionAsync.mockResolvedValue(fix(CAR, 8, 0));
+    startMock.mockResolvedValueOnce(sessionFixture);
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(location.request).toHaveBeenCalledTimes(1);
+    expect(startMock).toHaveBeenCalledTimes(1);
+    expect(startMock.mock.calls[0][0]).toEqual(CAR);
+  });
+
+  it('an ambiguous retry resends the first fix under the same key without a new fix', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync
+      .mockResolvedValueOnce(fix(CAR, 8, 0))
+      .mockResolvedValue(fix({ latitude: 41.09, longitude: 29.09 }, 8, 0));
+    startMock.mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValueOnce(sessionFixture);
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.phase).toBe('ambiguous');
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(startMock).toHaveBeenCalledTimes(2);
+    const [[firstBody, firstKey], [secondBody, secondKey]] = startMock.mock.calls;
+    expect(firstBody).toEqual(CAR);
+    expect(secondBody).toEqual(CAR);
+    expect(secondKey).toBe(firstKey);
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+  });
+});
