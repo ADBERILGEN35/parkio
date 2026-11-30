@@ -40,4 +40,36 @@ describe('MunicipalFacilityMarker', () => {
     rerender(<MunicipalFacilityMarker facility={makeMunicipalFacility()} selected onSelect={() => undefined} />);
     expect(screen.getByTestId('municipal-facility-marker-halo')).not.toHaveClass('pointer-events-none');
   });
+  it('stops styling a marker as live once its observation is older than the bound (#669)', () => {
+    const observedAt = '2026-11-30T10:00:00Z';
+    const facility = makeMunicipalFacility({
+      availableSpaces: 45,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderWithProviders(
+      <>
+        <MunicipalFacilityMarker
+          facility={{ ...facility, id: 'fresh' }}
+          selected={false}
+          onSelect={() => undefined}
+          nowMs={Date.parse(observedAt) + 60_000}
+        />
+        <MunicipalFacilityMarker
+          facility={{ ...facility, id: 'aged' }}
+          selected={false}
+          onSelect={() => undefined}
+          nowMs={Date.parse(observedAt) + 16 * 60_000}
+        />
+      </>,
+    );
+    const [fresh, aged] = screen.getAllByTestId('municipal-facility-marker');
+    expect(fresh).toHaveAttribute('data-occupancy', 'live');
+    expect(fresh).toHaveClass('ring-secondary/40');
+    expect(aged).toHaveAttribute('data-occupancy', 'stale_live');
+    expect(aged).not.toHaveClass('ring-secondary/40');
+    expect(aged).toHaveClass('opacity-75');
+  });
 });

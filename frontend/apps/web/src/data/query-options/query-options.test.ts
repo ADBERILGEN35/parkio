@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
 import { myProfileQueryOptions, mySmartReturnQueryOptions } from './me';
-import { mySpotsQueryOptions, nearbySpotsQueryOptions, spotDetailQueryOptions } from './parking';
+import {
+  DISCOVERY_REFETCH_INTERVAL_MS,
+  mySpotsQueryOptions,
+  nearbyMunicipalFacilitiesQueryOptions,
+  nearbySpotsQueryOptions,
+  spotDetailQueryOptions,
+} from './parking';
 import { myReportsQueryOptions } from './reports';
 
 function createSdkMock(): ParkioSdk {
@@ -53,6 +59,16 @@ describe('me and parking query options', () => {
       { lat: 41, lng: 29, radius: 1000 },
       signal,
     );
+  });
+
+  it('polls nearby community spots and municipal facilities like mobile (#669)', () => {
+    const sdk = createSdkMock();
+    expect(DISCOVERY_REFETCH_INTERVAL_MS).toBe(30_000);
+    expect(nearbySpotsQueryOptions(sdk, { lat: 41, lng: 29 }).refetchInterval).toBe(30_000);
+    expect(
+      nearbyMunicipalFacilitiesQueryOptions(sdk, { lat: 41, lng: 29, radiusMeters: 5000 })
+        .refetchInterval,
+    ).toBe(30_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

@@ -103,6 +103,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('loads facility detail from GET /parking/facilities/{id}', async () => {
@@ -146,6 +147,8 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       availabilityObservationTimestamp: '2026-08-05T12:00:00Z',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
     });
+    // The page ages live occupancy against the clock (#669): the observation is 3 minutes old.
+    vi.setSystemTime(new Date('2026-08-05T12:03:00Z'));
 
     renderDetail(`/facilities/${FACILITY_ID}`);
 
@@ -158,6 +161,37 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('Live occupancy is not shared')).not.toBeInTheDocument();
     expect(screen.queryByText('—')).not.toBeInTheDocument();
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
+  });
+
+  it('downgrades live occupancy older than the freshness bound and shows its age (#669)', async () => {
+    stubFacility({
+      contributingSourceKeys: ['istanbul-ispark-parks'],
+      availabilitySource: 'istanbul-ispark-parks',
+      availabilityFreshness: 'LIVE',
+      freshness: 'LIVE',
+      availableSpaces: 45,
+      occupiedSpaces: 55,
+      capacityTotal: 100,
+      lastUpdatedAt: '2026-11-30T10:00:00Z',
+      availabilityObservationTimestamp: '2026-11-30T10:00:00Z',
+      sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    });
+    vi.setSystemTime(new Date('2026-11-30T10:20:00Z'));
+
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-facility-occupancy')).toBeInTheDocument();
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live data temporarily out of date',
+    );
+    expect(screen.queryByTestId('municipal-occupancy-available')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
+      'Live data is temporarily out of date',
+    );
+    expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 20m ago');
+    expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
+      'Live data temporarily out of date',
+    );
   });
 
   it('renders OSM static occupancy copy without inventing free spaces', async () => {

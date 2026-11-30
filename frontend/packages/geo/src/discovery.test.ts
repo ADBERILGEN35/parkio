@@ -9,6 +9,7 @@ import {
   hasActiveFilters,
   sortSpots,
   withDistance,
+  withoutExpiredSpots,
 } from './discovery';
 
 function spot(overrides: Partial<PublicSpot> = {}): PublicSpot {
@@ -103,5 +104,30 @@ describe('availableStatuses', () => {
   it('returns present statuses in canonical order', () => {
     const spots = [spot({ status: 'FILLED' }), spot({ status: 'ACTIVE' }), spot({ status: 'VERIFIED' })];
     expect(availableStatuses(spots)).toEqual<ParkingStatus[]>(['ACTIVE', 'VERIFIED', 'FILLED']);
+  });
+});
+
+describe('withoutExpiredSpots (#669)', () => {
+  const NOW_MS = Date.parse('2026-11-30T10:00:00Z');
+  const spotExpiringAt = (id: string, expiresAt: string | null) =>
+    ({ id, expiresAt }) as { id: string; expiresAt: string | null };
+
+  it('drops spots whose expiresAt is at or before the clock', () => {
+    const spots = [
+      spotExpiringAt('past', '2026-11-30T09:59:00Z'),
+      spotExpiringAt('now', '2026-11-30T10:00:00Z'),
+      spotExpiringAt('future', '2026-11-30T10:04:00Z'),
+    ];
+    expect(withoutExpiredSpots(spots, NOW_MS).map((spot) => spot.id)).toEqual(['future']);
+  });
+
+  it('keeps spots without a usable expiry', () => {
+    const spots = [spotExpiringAt('none', null), spotExpiringAt('garbled', 'soon')];
+    expect(withoutExpiredSpots(spots, NOW_MS)).toBe(spots);
+  });
+
+  it('returns the same array when nothing expired', () => {
+    const spots = [spotExpiringAt('future', '2026-11-30T10:04:00Z')];
+    expect(withoutExpiredSpots(spots, NOW_MS)).toBe(spots);
   });
 });

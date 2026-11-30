@@ -203,7 +203,8 @@ const spot: PublicSpot = {
   legalStatus: 'LEGAL',
   violationReasons: [],
   status: 'ACTIVE',
-  expiresAt: '2026-06-11T12:00:00Z',
+  // Still listed at TEST_NOW: the map drops spots past expiresAt (#669).
+  expiresAt: '2999-01-01T00:00:00Z',
   createdAt: '2026-06-11T09:00:00Z',
   updatedAt: '2026-06-11T09:00:00Z',
 };
@@ -2247,5 +2248,126 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
     expect(screen.queryByTestId('map-layer-visibility-controls')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-filters')).not.toBeInTheDocument();
+  });
+});
+
+describe('MapPage keeps discovery results current (#669)', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+    );
+    // Frozen clock that the test advances; real time still flows so msw and user-event settle.
+    // The file-level beforeEach mocked Date only, so reset it before installing fake timers.
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(TEST_NOW);
+  });
+
+  async function searchAt(user: ReturnType<typeof userEvent.setup>) {
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.5');
+    await user.type(screen.getByLabelText('Longitude'), '29.5');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+  }
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it('refetches nearby spots on an interval, ticks the countdown and drops an expired spot', async () => {
+    const expiring: PublicSpot = {
+      ...spot,
+      addressText: 'Expiring Lane',
+      createdAt: new Date(TEST_NOW.getTime() - 60_000).toISOString(),
+      updatedAt: new Date(TEST_NOW.getTime() - 60_000).toISOString(),
+      expiresAt: new Date(TEST_NOW.getTime() + 5 * 60_000 + 30_000).toISOString(),
+    };
+    let spotRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => {
+        spotRequests += 1;
+        return HttpResponse.json([expiring]);
+      }),
+    );
+
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+
+    expect(await screen.findByText('Expiring Lane')).toBeInTheDocument();
+    expect(screen.getByText(/5m left/)).toBeInTheDocument();
+    const requestsAfterSearch = spotRequests;
+
+    await advance(30_000);
+    await waitFor(() => expect(spotRequests).toBeGreaterThan(requestsAfterSearch));
+
+    await advance(90_000);
+    expect(screen.getByText(/3m left/)).toBeInTheDocument();
+
+    // The server keeps returning the spot; the client still drops it once expiresAt passes.
+    await advance(4 * 60_000);
+    await waitFor(() => expect(screen.queryByText('Expiring Lane')).not.toBeInTheDocument());
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
+  });
+
+  it('keeps cached municipal results when a refetch fails, says so, and stops calling them live', async () => {
+    const observedAt = new Date(TEST_NOW.getTime() - 60_000).toISOString();
+    const facility = makeMunicipalFacility({
+      id: 'fac-aging',
+      displayName: 'Aging Municipal Lot',
+      latitude: 41.5,
+      longitude: 29.5,
+      availableSpaces: 45,
+      capacityTotal: 100,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      availabilitySource: 'istanbul-ispark-parks',
+      contributingSourceKeys: ['istanbul-ispark-parks'],
+      sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    let facilityRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => {
+        facilityRequests += 1;
+        return facilityRequests === 1
+          ? HttpResponse.json([facility])
+          : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Aging Municipal Lot', '1');
+    await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live occupancy · 1m ago',
+    );
+
+    await advance(30_000);
+    expect(await screen.findByTestId('municipal-refresh-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('municipal-facility-list')).toHaveTextContent('Aging Municipal Lot');
+    expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1');
+
+    await advance(14 * 60_000);
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live data temporarily out of date · 15m ago',
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).not.toHaveTextContent('45 open');
   });
 });

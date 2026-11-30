@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import type { MunicipalFacility, MunicipalFacilityNearbyParams } from '@parkio/types';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
 import { describe, expect, it, vi } from 'vitest';
@@ -285,5 +285,52 @@ describe('MunicipalFacilityResults', () => {
       target: { value: '2000' },
     });
     expect(onRadius).toHaveBeenCalledWith(2000);
+  });
+  it('keeps cached facilities and says the refresh failed when a refetch fails (#669)', () => {
+    const refetch = vi.fn();
+    const facility = makeMunicipalFacility({ id: 'fac-9', latitude: 38.42, longitude: 27.14 });
+    renderResults({
+      search: queryResult({
+        isError: true,
+        status: 'error',
+        error: new Error('boom'),
+        data: [facility],
+        refetch,
+      }),
+      facilities: [facility],
+      totalCount: 1,
+    });
+    expect(screen.getByTestId('municipal-facility-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('municipal-facility-error')).not.toBeInTheDocument();
+    const notice = screen.getByTestId('municipal-refresh-failed');
+    expect(notice).toHaveTextContent(
+      "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
+    );
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts aged live facilities as out of date in the summary (#669)', () => {
+    const observedAt = '2026-11-30T10:00:00Z';
+    const osm = makeMunicipalFacility({ id: 'fac-osm' });
+    const izum = makeMunicipalFacility({
+      id: 'fac-izum',
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      availableSpaces: 5,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+      sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
+    });
+    renderResults({
+      search: queryResult({ isSuccess: true, status: 'success', data: [osm, izum] }),
+      facilities: [osm, izum],
+      totalCount: 2,
+      nowMs: Date.parse(observedAt) + 16 * 60_000,
+    });
+    expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
+      '2 facilities · 0 live occupancy · 1 static info only · 1 live data out of date',
+    );
   });
 });

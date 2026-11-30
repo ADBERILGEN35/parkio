@@ -127,4 +127,51 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
     expect(screen.queryByText('Static facility information')).not.toBeInTheDocument();
   });
+  describe('aged live occupancy (#669)', () => {
+    const observedAt = '2026-11-30T10:00:00Z';
+    const observedMs = Date.parse(observedAt);
+    const liveIzum = makeMunicipalFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
+      availableSpaces: 42,
+      capacityTotal: 100,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      availabilitySource: 'izmir-izum-otoparklar',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+
+    it('shows how old the live observation is', () => {
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={liveIzum}
+          nowMs={observedMs + 2 * 60_000}
+          onClose={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+        'Live occupancy · 2m ago',
+      );
+      expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
+        '42 open / 100 spaces',
+      );
+    });
+
+    it('stops presenting live numbers once the observation is older than the bound', () => {
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={liveIzum}
+          nowMs={observedMs + 16 * 60_000}
+          onClose={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+        'Live data temporarily out of date · 16m ago',
+      );
+      const copy = screen.getByTestId('municipal-availability-copy');
+      expect(copy).toHaveTextContent('Live data is temporarily out of date');
+      expect(copy).not.toHaveTextContent('42 open');
+    });
+  });
 });

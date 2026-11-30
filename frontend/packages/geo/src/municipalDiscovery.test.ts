@@ -262,3 +262,29 @@ describe('filterMunicipalFacilities', () => {
     ).toEqual(['avail-izum']);
   });
 });
+
+describe('availability buckets follow the aged presentation (#669)', () => {
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = facility({
+    id: 'live-1',
+    availableSpaces: 45,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  it('moves an aged live facility from available to unknown', () => {
+    expect(municipalAvailabilityBucket(live, OBSERVED_MS + 60_000)).toBe('available');
+    expect(municipalAvailabilityBucket(live, OBSERVED_MS + 15 * 60_000)).toBe('unknown');
+  });
+
+  it('filters by the aged bucket when a clock is passed', () => {
+    const available = { ...EMPTY_MUNICIPAL_FILTERS, availability: 'available' as const };
+    expect(filterMunicipalFacilities([live], available, OBSERVED_MS + 60_000)).toEqual([live]);
+    expect(filterMunicipalFacilities([live], available, OBSERVED_MS + 15 * 60_000)).toEqual([]);
+    const unknown = { ...EMPTY_MUNICIPAL_FILTERS, availability: 'unknown' as const };
+    expect(filterMunicipalFacilities([live], unknown, OBSERVED_MS + 15 * 60_000)).toEqual([live]);
+  });
+});
