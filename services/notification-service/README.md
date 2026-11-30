@@ -106,6 +106,22 @@ with no Firebase/APNS/SMTP credentials.
     token, nothing is recorded.
 - **Email**: intentionally **not** implemented (see backlog).
 
+### Recipient locale
+
+Each notification is rendered in the recipient's `preferredLocale`, which this service reads from
+user-service (`GET /internal/users/{userId}/preferred-locale`) while it creates the notification.
+That happens mostly in the Kafka listener's transaction, so the lookup is bounded (#721): a
+user-service that does not connect or answer in time must not hold the listener and its
+partition. Any failure, a timeout included, renders the notification in `tr`. `messageKey` is
+stored with it, so the apps can render it again in their own language.
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.notification.user-service.connect-timeout` | `PARKIO_USER_LOCALE_CONNECT_TIMEOUT` | `1s` | Bound on opening the connection; at most `2s` |
+| `parkio.notification.user-service.read-timeout` | `PARKIO_USER_LOCALE_READ_TIMEOUT` | `2s` | Bound on the whole lookup; at most `2s`, so a poll of 100 records stays under the listener's 300s poll interval |
+
+The service refuses to start with a timeout that is not greater than 0 or is longer than `2s`.
+
 ### The notifications switch (#666)
 
 The apps' "Bildirimler" switch is user-service's `notificationsEnabled`
