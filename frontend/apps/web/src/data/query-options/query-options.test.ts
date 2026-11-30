@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
 import { myProfileQueryOptions, mySmartReturnQueryOptions } from './me';
-import { mySpotsQueryOptions, nearbySpotsQueryOptions, spotDetailQueryOptions } from './parking';
+import {
+  DISCOVERY_REFETCH_INTERVAL_MS,
+  mySpotsQueryOptions,
+  nearbyMunicipalFacilitiesQueryOptions,
+  nearbySpotsQueryOptions,
+  spotDetailQueryOptions,
+} from './parking';
 import { myReportsQueryOptions } from './reports';
 
 function createSdkMock(): ParkioSdk {
@@ -53,6 +59,22 @@ describe('me and parking query options', () => {
       { lat: 41, lng: 29, radius: 1000 },
       signal,
     );
+  });
+
+  it('polls nearby community spots and municipal facilities like mobile (#669)', () => {
+    const sdk = createSdkMock();
+    expect(DISCOVERY_REFETCH_INTERVAL_MS).toBe(30_000);
+    const spots = nearbySpotsQueryOptions(sdk, { lat: 41, lng: 29 });
+    const facilities = nearbyMunicipalFacilitiesQueryOptions(sdk, {
+      lat: 41,
+      lng: 29,
+      radiusMeters: 5000,
+    });
+    expect(spots.refetchInterval).toBe(30_000);
+    expect(facilities.refetchInterval).toBe(30_000);
+    // Polling pauses in a hidden tab (TanStack's default); refetchOnWindowFocus catches up.
+    expect(spots.refetchIntervalInBackground).not.toBe(true);
+    expect(facilities.refetchIntervalInBackground).not.toBe(true);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {
