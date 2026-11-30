@@ -45,12 +45,23 @@ export function useMyPreferencesLocaleBootstrapQuery(options?: { enabled?: boole
   });
 }
 
-/**
- * Smart Return settings, with today's state as of the device-local day: an answer or plan of an
- * earlier day reads as not answered, also from a cached response and on a page left open past
- * midnight (#717).
- */
 export function useMySmartReturnQuery(options?: { enabled?: boolean; staleTime?: number }) {
+  const sdk = useParkioSdk();
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  return useQuery({
+    ...mySmartReturnQueryOptions(sdk),
+    enabled: (options?.enabled ?? true) && isAuthenticated,
+    ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
+  });
+}
+
+/**
+ * Smart Return settings with today's state as of the device-local day, for the today card: an
+ * answer or plan of an earlier day reads as not answered, also from a cached response and on a
+ * page left open past midnight (#717). The map reads only the home area and keeps
+ * {@link useMySmartReturnQuery}, so the rollover never moves it.
+ */
+export function useMySmartReturnTodayQuery() {
   const sdk = useParkioSdk();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const today = useLocalDayKey();
@@ -58,12 +69,7 @@ export function useMySmartReturnQuery(options?: { enabled?: boolean; staleTime?:
     (settings: SmartReturnSettings) => smartReturnSettingsOnDay(settings, today),
     [today],
   );
-  return useQuery({
-    ...mySmartReturnQueryOptions(sdk),
-    enabled: (options?.enabled ?? true) && isAuthenticated,
-    ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
-    select,
-  });
+  return useQuery({ ...mySmartReturnQueryOptions(sdk), enabled: isAuthenticated, select });
 }
 
 /** The device-local day ("YYYY-MM-DD"), read again at each local midnight. */
