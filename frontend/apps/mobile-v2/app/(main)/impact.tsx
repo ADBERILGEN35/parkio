@@ -21,7 +21,7 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRadius, formatRelative } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** "Katkılarınız" (pen `tJsqx`): level hero, radius diagram, benefits, ledger, roadmap. */
+/** "Katkılarım" (pen `tJsqx`): level hero, radius diagram, benefits, ledger, roadmap. */
 export default function ImpactScreen() {
   const theme = useTheme();
   const t = useT();

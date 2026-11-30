@@ -76,7 +76,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['parking:leaderboard.title', 'Sıralama'],
     ['parking:gamification.you', 'Siz'],
     ['navigation:secondary.impact', 'Katkılarım'],
-    ['parking:gamification.title', 'Katkılarınız'],
+    ['parking:gamification.title', 'Katkılarım'],
     ['navigation:shareSpot', 'Park yeri paylaş'],
     ['media:upload.title', 'Park yeri paylaş'],
     ['navigation:primary.mySpots', 'Yerlerim'],
@@ -88,6 +88,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['settings:trust.trustScore', 'Güven puanı'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
+    ['common:legalStatus.LEGAL', 'Yasal görünüyor'],
     ['common:legalStatus.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
   ])('names %s "%s"', (id, expected) => {
     expect(term(id)).toBe(expected);

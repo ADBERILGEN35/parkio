@@ -33,7 +33,7 @@ describe('SpotCard', () => {
     getByText('Doğrulandı'); // status label, TR default
     getByText('Sedan');
     getByText('Cadde parkı');
-    getByText('Yasal');
+    getByText('Yasal görünüyor');
     getByText(/3 dk önce paylaşıldı/);
     getByText(/350 m/);
   });

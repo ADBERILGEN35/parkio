@@ -99,7 +99,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['leaderboard.title', 'Sıralama'],
     ['leaderboard.you', 'Siz'],
     ['profile.menu.impact', 'Katkılarım'],
-    ['impact.title', 'Katkılarınız'],
+    ['impact.title', 'Katkılarım'],
     ['share.title', 'Park yeri paylaş'],
     ['map.empty.cta', 'Park yeri paylaş'],
     ['tabs.mySpots', 'Yerlerim'],
@@ -111,6 +111,8 @@ describe('Turkish voice and glossary (#680)', () => {
     ['mod.analytics.title', 'Analitik'],
     ['status.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['status.FILLED', 'Dolu'],
+    ['legal.LEGAL', 'Yasal görünüyor'],
+    ['share.details.legal.LEGAL', 'Yasal görünüyor'],
     ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
   ] as const)('names %s "%s"', (key, term) => {
     expect(tr[key]).toBe(term);

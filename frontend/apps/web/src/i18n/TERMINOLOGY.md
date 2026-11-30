@@ -51,8 +51,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Share (tab, nav) | Paylaş | Share | |
 | Share a spot (action, page title) | Park yeri paylaş | Share a spot | Not "Yer paylaş" or "Park yeri bildir". |
 | Leaderboard | Sıralama | Leaderboard | Not "Liderlik". A row's position is "Sıra". Mobile's English tab label is "Ranks", to fit the tab bar. |
-| Impact (nav, menu item) | Katkılarım | Impact | Not "Katkıların". |
-| Impact (page title) | Katkılarınız | Your Impact | Not "Etki". |
+| Impact (nav, menu item, page title) | Katkılarım | Impact | Not "Katkıların", "Katkılarınız" or "Etki". The English page title reads "Your Impact". |
 | Community (eyebrow) | Topluluk | Community | |
 | Notifications | Bildirimler | Notifications | No other area is named with "Bildirim". |
 | My reports (nav, menu item, page title) | Raporlarım | My reports | Not "Bildirimlerim", which reads like "Bildirimler". |
@@ -117,9 +116,11 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 
 ### Legal status
 
+A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedges.
+
 | Value | Turkish | English |
 |---|---|---|
-| `LEGAL` | Yasal | Legal |
+| `LEGAL` | Yasal görünüyor | Looks legal |
 | `UNCERTAIN` | Belirsiz | Uncertain |
 | `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
 

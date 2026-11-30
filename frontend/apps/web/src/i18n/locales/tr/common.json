@@ -93,7 +93,7 @@
     "profile": "Parkio — Ayarlar",
     "reports": "Parkio — Raporlarım",
     "notifications": "Parkio — Bildirimler",
-    "gamification": "Parkio — Katkılarınız",
+    "gamification": "Parkio — Katkılarım",
     "leaderboard": "Parkio — Sıralama",
     "moderation": "Parkio — Moderasyon",
     "analytics": "Parkio — Analitik",
@@ -149,7 +149,7 @@
     "UNKNOWN": "Bilinmiyor"
   },
   "legalStatus": {
-    "LEGAL": "Yasal",
+    "LEGAL": "Yasal görünüyor",
     "UNCERTAIN": "Belirsiz",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli"
   },

@@ -85,7 +85,7 @@ export const tr = {
   'context.UNKNOWN': 'Bilinmiyor',
 
   // ── Legal status (advisory, never a guarantee) ───────────────────────────
-  'legal.LEGAL': 'Yasal',
+  'legal.LEGAL': 'Yasal görünüyor',
   'legal.UNCERTAIN': 'Belirsiz',
   'legal.ILLEGAL_OR_RISKY': 'Yasadışı veya riskli',
   'legal.advisory': 'Topluluk bildirimi — garanti değildir.',
@@ -570,7 +570,7 @@ export const tr = {
   'share.details.vehicleFit': 'Araç uyumu',
   'share.details.context': 'Bağlam',
   'share.details.legal': 'Yasal durum',
-  'share.details.legal.LEGAL': 'Yasal',
+  'share.details.legal.LEGAL': 'Yasal görünüyor',
   'share.details.legal.UNCERTAIN': 'Belirsiz',
   'share.details.legal.ILLEGAL_OR_RISKY': 'Yasadışı veya riskli',
   'share.details.riskyBlock.title': 'Riskli yerler paylaşılamaz',
@@ -652,7 +652,7 @@ export const tr = {
   'leaderboard.contributeCta': 'Park yeri paylaş',
 
   // ── Impact (gamification) ────────────────────────────────────────────────
-  'impact.title': 'Katkılarınız',
+  'impact.title': 'Katkılarım',
   'impact.progressLabel': '{points} / {nextMin} puan',
   'impact.maxLevel': 'En üst seviyedesiniz',
   'impact.radiusCaption': 'Şu an {current} görüyorsunuz · Seviye {next} ile {nextRadius}',
@@ -1183,7 +1183,7 @@ export const en: Record<TranslationKey, string> = {
   'context.OFFICE_AREA': 'Office area',
   'context.UNKNOWN': 'Unknown',
 
-  'legal.LEGAL': 'Legal',
+  'legal.LEGAL': 'Looks legal',
   'legal.UNCERTAIN': 'Uncertain',
   'legal.ILLEGAL_OR_RISKY': 'Illegal or risky',
   'legal.advisory': 'Community-reported — not a guarantee.',
@@ -1655,7 +1655,7 @@ export const en: Record<TranslationKey, string> = {
   'share.details.vehicleFit': 'Vehicle fit',
   'share.details.context': 'Context',
   'share.details.legal': 'Legal status',
-  'share.details.legal.LEGAL': 'Legal',
+  'share.details.legal.LEGAL': 'Looks legal',
   'share.details.legal.UNCERTAIN': 'Uncertain',
   'share.details.legal.ILLEGAL_OR_RISKY': 'Illegal or risky',
   'share.details.riskyBlock.title': 'Risky spots cannot be shared',

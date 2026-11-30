@@ -149,7 +149,7 @@
     "UNKNOWN": "Unknown"
   },
   "legalStatus": {
-    "LEGAL": "Legal",
+    "LEGAL": "Looks legal",
     "UNCERTAIN": "Uncertain",
     "ILLEGAL_OR_RISKY": "Illegal or risky"
   },

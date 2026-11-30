@@ -344,7 +344,7 @@ test.describe('Locale flows', () => {
     await expect(page.locator('body')).not.toContainText('SETTINGS');
 
     await spaGoto(page, '/gamification');
-    await expect(page.getByRole('heading', { name: 'Katkılarınız' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Katkılarım' })).toBeVisible();
     await expect(page.getByText('Son etkinlikler')).toBeVisible();
     await expect(page.getByText('Mevcut avantajlarınız')).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Your Impact');
@@ -355,7 +355,7 @@ test.describe('Locale flows', () => {
     await spaGoto(page, '/gamification');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Your Impact' })).toBeVisible();
-    await expect(page.locator('body')).not.toContainText('Katkılarınız');
+    await expect(page.locator('body')).not.toContainText('Katkılarım');
   });
 
 });
