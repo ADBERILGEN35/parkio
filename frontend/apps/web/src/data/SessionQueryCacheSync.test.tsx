@@ -1,10 +1,18 @@
-import type { Profile } from '@parkio/types';
+import type { AppNotification, Profile } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
-import { createTestAppRuntime, createTestQueryClient } from '@/test/utils';
+import { AppShell } from '@/components/shell/AppShell';
+import i18n from '@/i18n';
+import { LocaleBootstrap } from '@/i18n/LocaleBootstrap';
+import { LoginPage } from '@/pages/LoginPage';
+import { API_BASE, server } from '@/test/server';
+import { createTestAppRuntime, createTestQueryClient, renderWithProviders } from '@/test/utils';
 import { meKeys } from './keys';
 import { SessionQueryCacheSync } from './SessionQueryCacheSync';
 
@@ -146,5 +154,91 @@ describe('SessionQueryCacheSync', () => {
     const outcome = await fetchPromise;
     expect(outcome).not.toBe('resolved');
     expect(queryClient.getQueryData(meKeys.profile())).toBeUndefined();
+  });
+});
+
+function notification(id: string, status: AppNotification['status']): AppNotification {
+  return {
+    id,
+    type: 'SYSTEM',
+    channel: 'IN_APP',
+    title: `Notification ${id}`,
+    body: 'Body',
+    metadata: {},
+    status,
+    createdAt: '2026-11-30T09:00:00Z',
+    readAt: status === 'READ' ? '2026-11-30T09:30:00Z' : null,
+  };
+}
+
+/**
+ * #673: the identity change at sign-in used to cancel and remove, a microtask later, the user
+ * queries the new session had just started, so the nav badge and the locale preference never
+ * loaded until a reload.
+ */
+describe('sign-in', () => {
+  it('loads the unread badge count and the locale preference without a reload', async () => {
+    const runtime = createTestAppRuntime();
+    const served = { notifications: 0, preferences: 0 };
+    server.use(
+      http.post(`${API_BASE}/auth/login`, () =>
+        HttpResponse.json({
+          accessToken: 'access-after-sign-in',
+          tokenType: 'Bearer',
+          accessTokenExpiresAt: '2026-11-30T11:00:00Z',
+          refreshTokenExpiresAt: '2026-12-30T10:00:00Z',
+          user: {
+            id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+            email: 'tester@parkio.dev',
+            status: 'ACTIVE',
+            roles: ['USER'],
+          },
+        }),
+      ),
+      http.get(`${API_BASE}/notifications/me`, () => {
+        served.notifications += 1;
+        return HttpResponse.json([
+          notification('n1', 'SENT'),
+          notification('n2', 'SENT'),
+          notification('n3', 'READ'),
+        ]);
+      }),
+      http.get(`${API_BASE}/users/me/preferences`, () => {
+        served.preferences += 1;
+        return HttpResponse.json({
+          preferredRadiusMeters: 1000,
+          notificationsEnabled: true,
+          preferredLocale: 'tr',
+        });
+      }),
+    );
+    renderWithProviders(
+      <>
+        <SessionQueryCacheSync />
+        <LocaleBootstrap />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<AppShell />}>
+            <Route path="/map" element={<div>Map page stub</div>} />
+          </Route>
+        </Routes>
+      </>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'tester@parkio.dev');
+    await user.type(screen.getByLabelText('Password'), 'Correct-horse-1');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+
+    // Two unread of three: the desktop nav's badge.
+    const header = document.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(await within(header as HTMLElement).findByText('2')).toBeInTheDocument();
+    // The server-side locale preference was read and applied.
+    await waitFor(() => expect(i18n.language).toBe('tr'));
+    expect(served).toEqual({ notifications: 1, preferences: 1 });
+    runtime.dispose();
   });
 });

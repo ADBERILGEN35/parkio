@@ -8,12 +8,26 @@ import { Chip } from '@/components/ui/Chip';
 import { ListRow } from '@/components/ui/ListRow';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { appConfig } from '@/config/env';
+import {
+  LEGAL_DOCUMENT_LABEL_KEYS,
+  useOpenLegalDocument,
+  type LegalDocument,
+} from '@/features/legal/legalDocuments';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+
+const LEGAL_ROWS = [
+  { document: 'terms', icon: 'file-document-outline' },
+  { document: 'privacy', icon: 'shield-lock-outline' },
+] as const satisfies readonly {
+  document: LegalDocument;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+}[];
 
 export default function AboutScreen() {
   const theme = useTheme();
   const t = useT();
+  const openDocument = useOpenLegalDocument();
   const insets = useSafeAreaInsets();
   const { colors } = theme;
   const version = Constants.expoConfig?.version ?? '0.1.0';
@@ -39,6 +53,20 @@ export default function AboutScreen() {
             }
             showChevron={false}
           />
+        </Card>
+
+        <Card style={styles.card}>
+          {LEGAL_ROWS.map((row) => (
+            <ListRow
+              key={row.document}
+              icon={row.icon}
+              label={t(LEGAL_DOCUMENT_LABEL_KEYS[row.document])}
+              accessibilityRole="link"
+              onPress={() => void openDocument(row.document)}
+              trailing={<MaterialCommunityIcons name="open-in-new" size={18} color={colors.outline} />}
+              showChevron={false}
+            />
+          ))}
         </Card>
 
         <Card tone={1} shadow={false} style={styles.privacyCard}>
