@@ -43,6 +43,18 @@
     "invalidFile": "Invalid file",
     "unsupportedType": "Only JPEG and PNG images are allowed",
     "fileTooLarge": "Photo must be at most 10MB",
+    "validation": {
+      "latitudeRequired": "Latitude is required",
+      "latitudeRange": "Latitude must be between -90 and 90",
+      "longitudeRequired": "Longitude is required",
+      "longitudeRange": "Longitude must be between -180 and 180",
+      "addressMax": "Address must be at most 512 characters",
+      "descriptionMax": "Description must be at most 1000 characters",
+      "vehicleTypesMin": "Select at least one vehicle type",
+      "parkingContextRequired": "Parking context is required",
+      "legalStatusRequired": "Legal status is required",
+      "illegalNotAllowed": "Spots marked illegal/risky cannot be created"
+    },
     "locationHint": "Search for an address or place, then fine-tune the pin by clicking the map. No reverse geocoding — clicking the map updates coordinates only.",
     "selectedLocation": "Selected location: {{label}}",
     "selectedMapPoint": "Selected map point",

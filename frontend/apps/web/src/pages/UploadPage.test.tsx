@@ -593,4 +593,33 @@ describe('UploadPage', () => {
     });
   });
 
+  it('shows the create-spot validation messages in Turkish (#676 SHARE-14)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('Enlem gerekli')).toBeInTheDocument();
+    expect(screen.getByText('Boylam gerekli')).toBeInTheDocument();
+
+    // The field's error renders inside its label, so match the label by its start.
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText(/^Enlem/), '91');
+    await user.type(screen.getByLabelText(/^Boylam/), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(await screen.findByText('Enlem -90 ile 90 arasında olmalı')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Enlem/));
+    await user.type(screen.getByLabelText(/^Enlem/), '41.01');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('En az bir araç türü seçin')).toBeInTheDocument();
+    expect(screen.getByText('Park bağlamını seçin')).toBeInTheDocument();
+    expect(screen.getByText('Yasal durumu seçin')).toBeInTheDocument();
+    expect(screen.queryByText(/is required|Select at least/)).not.toBeInTheDocument();
+  });
 });

@@ -22,11 +22,7 @@ import {
   cn,
   type BadgeTone,
 } from '@parkio/ui';
-import {
-  ALLOWED_IMAGE_TYPES,
-  createSpotFormSchema,
-  type CreateSpotFormValues,
-} from '@parkio/validation';
+import { ALLOWED_IMAGE_TYPES, type CreateSpotFormValues } from '@parkio/validation';
 import {
   useEffect,
   useMemo,
@@ -51,7 +47,7 @@ import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
 import { showError, showSuccess } from '@/lib/toast';
-import { createMediaUploadSchema } from '@/lib/validation/localized-schemas';
+import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
 
@@ -140,6 +136,7 @@ export function UploadPage() {
   const createSpotMutation = useCreateSpotMutation();
   const { t } = useTranslation('media');
   const photoSchema = useMemo(() => createMediaUploadSchema(t), [t]);
+  const createSpotSchema = useMemo(() => createCreateSpotFormSchema(t), [t]);
   // One create key per draft: a retry of the same request reuses it, an edit replaces it (#676).
   const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
@@ -176,7 +173,7 @@ export function UploadPage() {
     setValue,
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
-    resolver: zodResolver(createSpotFormSchema),
+    resolver: zodResolver(createSpotSchema),
     defaultValues: FORM_DEFAULTS,
   });
 
