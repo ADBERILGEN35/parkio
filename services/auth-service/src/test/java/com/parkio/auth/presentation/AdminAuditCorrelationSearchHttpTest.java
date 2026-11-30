@@ -124,6 +124,24 @@ class AdminAuditCorrelationSearchHttpTest {
         assertThat(blank.path("totalElements").asLong()).isEqualTo(1);
     }
 
+    /**
+     * #722: the gateway forwards correlation ids of at most 64 characters
+     * ({@code CorrelationIdWebFilter}), the width of {@code admin_audit_events.correlation_id} and
+     * {@code trace_id} (V20). The longest id it forwards is audited and found.
+     */
+    @Test
+    void theLongestCorrelationIdTheGatewayForwardsIsAuditedAndFound() throws Exception {
+        UUID target = registeredUser();
+        String prefix = "corr-max-" + UUID.randomUUID();
+        String longest = prefix + "x".repeat(64 - prefix.length());
+        assertThat(longest).hasSize(64);
+        revokeSessions(target, longest);
+
+        JsonNode found = audit(get("/api/v1/admin/audit-events").param("correlationId", longest));
+        assertThat(found.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(found.path("content").get(0).path("correlationId").asText()).isEqualTo(longest);
+    }
+
     private void revokeSessions(UUID target, String correlationId) throws Exception {
         MockHttpServletResponse response = mockMvc.perform(admin(post("/api/v1/admin/users/{id}/revoke-sessions", target))
                         .header("X-Correlation-Id", correlationId)
