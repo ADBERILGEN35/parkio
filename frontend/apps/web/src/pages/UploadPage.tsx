@@ -4,6 +4,7 @@ import {
   LEGAL_STATUSES,
   SPOT_VEHICLE_TYPES,
   VIOLATION_REASONS,
+  type CreateSpotRequest,
   type LegalStatus,
   type Spot,
   type SpotVehicleType,
@@ -52,6 +53,7 @@ import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
 import { showError, showSuccess } from '@/lib/toast';
 import { createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
+import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -138,6 +140,8 @@ export function UploadPage() {
   const createSpotMutation = useCreateSpotMutation();
   const { t } = useTranslation('media');
   const photoSchema = useMemo(() => createMediaUploadSchema(t), [t]);
+  // One create key per draft: a retry of the same request reuses it, an edit replaces it (#676).
+  const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -355,7 +359,7 @@ export function UploadPage() {
       }
 
       setPhase('creating');
-      const spot = await createSpotMutation.mutateAsync({
+      const body: CreateSpotRequest = {
         mediaId: media.mediaId,
         latitude: formValues.latitude,
         longitude: formValues.longitude,
@@ -367,7 +371,12 @@ export function UploadPage() {
         legalStatus: formValues.legalStatus,
         violationReasons:
           formValues.violationReasons.length > 0 ? formValues.violationReasons : undefined,
+      };
+      const spot = await createSpotMutation.mutateAsync({
+        body,
+        idempotencyKey: createKey.keyFor(body),
       });
+      createKey.reset();
       setCreatedSpot(spot);
       showSuccess(t('upload.spotCreated'));
     } catch (error) {

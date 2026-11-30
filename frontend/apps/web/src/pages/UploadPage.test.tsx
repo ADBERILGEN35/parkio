@@ -524,4 +524,73 @@ describe('UploadPage', () => {
     await router.navigate('/map');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
+
+  describe('one idempotency key per draft (#676 SHARE-02)', () => {
+    /**
+     * A fake create endpoint that replays by Idempotency-Key, like parking-service. The first
+     * create commits but its response is lost, so the browser sees a network error.
+     */
+    function lostFirstResponse() {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          const spot: Spot = { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}${committed.size + 1}` };
+          committed.set(key, spot);
+          return keys.length === 1 ? HttpResponse.error() : HttpResponse.json(spot, { status: 201 });
+        }),
+      );
+      return { committed, keys };
+    }
+
+    beforeEach(() => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
+        mediaId: createdSpot.mediaId,
+        status: 'READY',
+        contentType: 'image/jpeg',
+        fileSize: 1024,
+      });
+    });
+
+    it('a retry after a lost response reuses the key, so no duplicate spot is created', async () => {
+      const { committed, keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
+    it('an edit after a failed create starts a new key', async () => {
+      const { keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+  });
+
 });
