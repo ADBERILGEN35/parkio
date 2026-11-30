@@ -203,6 +203,55 @@ describe('401 refresh behavior', () => {
       expect(refresh).not.toHaveBeenCalled();
     },
   );
+
+  // A token code: only the path rule can keep these from refreshing (INVALID_CREDENTIALS never refreshes).
+  it.each([
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh-token',
+    '/auth/logout',
+    '/auth/refresh-token?source=test',
+  ])('does not refresh a token 401 from exempt path %s', async (path) => {
+    server.use(
+      http.post(`${BASE}${path.split('?')[0]}`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 }),
+      ),
+    );
+
+    const { client, onAuthFailure } = makeClient();
+    const refresh = vi.fn(async () => 'fresh-token');
+    setRefreshHandler(refresh);
+
+    await expect(client.post(path, {})).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  // #665: '/auth/logout-all' contains '/auth/logout', but it is authorized by the access token.
+  it('refreshes a 401 from /auth/logout-all and retries it with the new token', async () => {
+    const authHeaders: Array<string | null> = [];
+    server.use(
+      http.post(`${BASE}/auth/logout-all`, ({ request }) => {
+        const auth = request.headers.get('authorization');
+        authHeaders.push(auth);
+        if (auth !== 'Bearer fresh-token') {
+          return HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 });
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { client, storage, onAuthFailure } = makeClient();
+    storage.setTokens({ accessToken: 'stale-token' });
+    const refresh = vi.fn(async () => 'fresh-token');
+    setRefreshHandler(refresh);
+
+    await createAuthApi(client).logoutAll();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(authHeaders).toEqual(['Bearer stale-token', 'Bearer fresh-token']);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
 });
 
 /**

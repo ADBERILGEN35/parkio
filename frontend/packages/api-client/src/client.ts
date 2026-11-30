@@ -101,18 +101,22 @@ export function isRefreshInFlight(): boolean {
  * 401 means bad credentials, and refresh-token/logout 401 means the refresh
  * token itself is invalid (retrying would loop — or deadlock on the shared
  * in-flight refresh promise).
+ *
+ * Paths match exactly (query and fragment aside): `/auth/logout-all` is not
+ * `/auth/logout`. It is authorized by the access token, so its 401 refreshes and
+ * retries like any other protected call.
  */
-const REFRESH_EXEMPT_PATHS = [
+const REFRESH_EXEMPT_PATHS = new Set([
   '/auth/login',
   '/auth/register',
   '/auth/refresh-token',
   '/auth/logout',
   // The CSRF token read is public at the gateway; a 401 from it must not wait on the refresh promise.
   '/auth/csrf',
-];
+]);
 
 function isRefreshExempt(url: string | undefined): boolean {
-  return Boolean(url && REFRESH_EXEMPT_PATHS.some((path) => url.includes(path)));
+  return Boolean(url && REFRESH_EXEMPT_PATHS.has(url.split(/[?#]/, 1)[0]));
 }
 
 /**

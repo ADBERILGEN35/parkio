@@ -715,6 +715,8 @@ export const tr = {
   'profile.signOut': 'Çıkış yap',
   'profile.signOutAll': 'Tüm cihazlardan çıkış yap',
   'profile.signOutAllConfirm': 'Tüm cihazlardaki oturumların kapatılacak.',
+  'profile.signOutAllFailed':
+    'Diğer cihazlardaki oturumlar kapatılamadı, ancak bu cihazdan çıkış yapıldı. Tekrar giriş yapıp yeniden deneyin.',
   'profile.account.displayName': 'Görünen ad',
   'profile.account.displayNamePlaceholder': 'Örn. Mert K.',
   'profile.account.phone': 'Telefon (isteğe bağlı)',
@@ -1658,6 +1660,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.signOut': 'Sign out',
   'profile.signOutAll': 'Sign out on all devices',
   'profile.signOutAllConfirm': 'Your sessions on all devices will be closed.',
+  'profile.signOutAllFailed':
+    'Could not sign out your other devices, but this device was signed out. Sign in and try again.',
   'profile.account.displayName': 'Display name',
   'profile.account.displayNamePlaceholder': 'e.g. Mert K.',
   'profile.account.phone': 'Phone (optional)',
