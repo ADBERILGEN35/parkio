@@ -4,6 +4,7 @@ import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.domain.Appeal;
 import com.parkio.moderation.infrastructure.persistence.jpa.AppealJpaRepository;
 import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersistenceMapper;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,13 @@ public class AppealRepositoryAdapter implements AppealRepository {
     @Override
     public List<Appeal> findRecent() {
         return jpa.findTop200ByOrderByCreatedAtDesc().stream()
+                .map(ModerationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, Collection<UUID> caseIds) {
+        return jpa.findByAppealUserIdAndCaseIdIn(appealUserId, caseIds).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }

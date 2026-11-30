@@ -152,6 +152,47 @@ describe('signOut({ allDevices: true }) through the real api client (#665)', () 
     expectSignedOutLocally();
   });
 
+  // From the independent review of #691: when logout-all needs a refresh and that refresh fails
+  // transiently, the refresh token must survive to revoke this device with the plain sign-out.
+  it('still sends the plain sign-out when the refresh after a logout-all 401 fails transiently', async () => {
+    const seen = gateway({
+      'POST /auth/logout-all': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+      'POST /auth/refresh-token': () => ({
+        status: 503,
+        data: gatewayErrorBody('SERVICE_UNAVAILABLE'),
+      }),
+      'POST /auth/logout': () => ({ status: 204 }),
+    });
+
+    const result = await signOut({ allDevices: true });
+
+    expect(result).toEqual({ allDevicesRevoked: false });
+    expect(seen.map(({ call }) => call)).toEqual([
+      'POST /auth/logout-all',
+      'POST /auth/refresh-token',
+      'POST /auth/logout',
+    ]);
+    expect(seen[2].body).toEqual({ refreshToken: 'refresh-live' });
+    expectSignedOutLocally();
+  });
+
+  it('skips the plain sign-out when the refresh after a logout-all 401 is refused (401)', async () => {
+    const seen = gateway({
+      'POST /auth/logout-all': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+      'POST /auth/refresh-token': () => ({
+        status: 401,
+        data: gatewayErrorBody('INVALID_REFRESH_TOKEN'),
+      }),
+    });
+
+    const result = await signOut({ allDevices: true });
+
+    // The server already refused this device's refresh token: there is nothing left to revoke.
+    expect(result).toEqual({ allDevicesRevoked: false });
+    expect(seen.map(({ call }) => call)).toEqual(['POST /auth/logout-all', 'POST /auth/refresh-token']);
+    expectSignedOutLocally();
+  });
+
   it('keeps the plain sign-out on the refresh token, after the local clear', async () => {
     const seen = gateway({ 'POST /auth/logout': () => ({ status: 204 }) });
 

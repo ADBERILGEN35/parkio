@@ -162,6 +162,27 @@ export function DiscoveryErrorCard({
   );
 }
 
+/**
+ * A background refetch failed (#669): the cached results stay on the map, and the user
+ * learns they may be out of date and can retry.
+ */
+export function MapRefreshFailedCard({ onRetry }: { onRetry: () => void }) {
+  const theme = useTheme();
+  const t = useT();
+  const { colors } = theme;
+  return (
+    <Glass radius={16} contentStyle={styles.noticeContent}>
+      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+        <MaterialCommunityIcons name="sync-alert" size={20} color={colors.tertiary} />
+        <AppText variant="bodySm" style={styles.noticeBody}>
+          {t('map.refreshFailed.body')}
+        </AppText>
+      </View>
+      <Button label={t('map.refreshFailed.retry')} size="sm" variant="tonal" onPress={onRetry} />
+    </Glass>
+  );
+}
+
 const styles = StyleSheet.create({
   cardContent: { padding: 18, gap: 8, alignItems: 'center' },
   noticeContent: { paddingVertical: 10, paddingHorizontal: 14, gap: 8 },

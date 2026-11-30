@@ -8,7 +8,6 @@ import { DETAIL_ZOOM } from '@parkio/geo';
 import type { PublicSpot, Spot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -245,12 +244,6 @@ export default function SpotDetailScreen() {
                 status={spot.status}
                 confidenceScore={ownSpot?.confidenceScore}
               />
-              <Button
-                label={t('spot.appeal')}
-                variant="tonal"
-                size="md"
-                onPress={() => router.push('/(main)/reports')}
-              />
             </View>
           )}
 
@@ -271,14 +264,6 @@ export default function SpotDetailScreen() {
                   </AppText>
                 </View>
               </View>
-              {spot.status === 'REJECTED' && (
-                <Button
-                  label={t('spot.appeal')}
-                  variant="tonal"
-                  size="md"
-                  onPress={() => router.push('/(main)/reports')}
-                />
-              )}
             </Card>
           )}
 

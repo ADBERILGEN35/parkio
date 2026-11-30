@@ -110,6 +110,11 @@ public final class ParkingPersistenceMapper {
                 s.radiusMeters(), s.resultCount(), s.createdAt());
     }
 
+    public static ParkingSpotSearchLog toDomain(ParkingSpotSearchLogEntity e) {
+        return new ParkingSpotSearchLog(e.getId(), e.getSearcherUserId(), e.getLatitude(), e.getLongitude(),
+                e.getRadiusMeters(), e.getResultCount(), e.getCreatedAt());
+    }
+
     private static <E extends Enum<E>> String joinEnums(Set<E> values) {
         return values.stream().map(Enum::name).collect(Collectors.joining(","));
     }

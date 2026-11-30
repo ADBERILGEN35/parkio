@@ -1,0 +1,44 @@
+import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
+import { useShareSessionStore } from '@/features/share/shareSessionStore';
+import { useShareSheetStore } from '@/features/share/shareSheetStore';
+import { clearRecentSearches } from '@/features/map/recentSearchesStorage';
+import { useAssistantDestinationStore } from '@/features/smart-parking-assistant/assistantStore';
+import { readJson, removeJson, writeJson } from '@/services/jsonStore';
+
+/**
+ * Local state one account leaves on the device, which the next account on a shared phone must
+ * never see (#685): the share draft (photo, location, text), recent searches, the assistant's
+ * destination, the Smart Return prompt marker, and the share flow's open sheet and session.
+ *
+ * Device preferences are not per user and stay: locale, appearance, onboarding and the
+ * municipal map filters. The pending registration profile is already matched by email.
+ */
+const OWNER_KEY = 'per-user-owner';
+/** Written by the map screen when today's Smart Return prompt was shown. */
+const SMART_RETURN_PROMPT_SHOWN_KEY = 'sr-prompt-shown';
+
+/** Clears every per-user store, in memory and on disk. */
+export async function clearPerUserState(): Promise<void> {
+  useShareSheetStore.getState().close();
+  useShareSessionStore.getState().end();
+  useAssistantDestinationStore.getState().clearDestination();
+  await Promise.all([
+    useShareDraftStore.getState().cancelAndClear(),
+    clearRecentSearches(),
+    removeJson(SMART_RETURN_PROMPT_SHOWN_KEY),
+    removeJson(OWNER_KEY),
+  ]);
+}
+
+/**
+ * Called before `userId`'s session is adopted. State another account left behind is cleared
+ * first, including state whose session ended without a sign-out (e.g. a revoked refresh token).
+ * The same account signing back in keeps its own draft.
+ */
+export async function claimPerUserState(userId: string): Promise<void> {
+  const owner = await readJson<{ userId?: unknown }>(OWNER_KEY);
+  if (owner?.userId !== userId) {
+    await clearPerUserState();
+  }
+  await writeJson(OWNER_KEY, { userId });
+}

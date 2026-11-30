@@ -10,20 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
-class CorrelationIdGlobalFilterTest {
+class CorrelationIdWebFilterTest {
 
     /** The documented bound on accepted client correlation ids. */
     private static final int MAX_LENGTH = 128;
     private static final String UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
-    private final CorrelationIdGlobalFilter filter = new CorrelationIdGlobalFilter();
+    private final CorrelationIdWebFilter filter = new CorrelationIdWebFilter();
 
     @Test
     void generatesCorrelationIdWhenAbsent() {
@@ -141,7 +141,7 @@ class CorrelationIdGlobalFilterTest {
     private record Outcome(List<String> forwarded, String echoed, String attribute) {
     }
 
-    private static final class CapturingChain implements GatewayFilterChain {
+    private static final class CapturingChain implements WebFilterChain {
 
         private ServerWebExchange captured;
 

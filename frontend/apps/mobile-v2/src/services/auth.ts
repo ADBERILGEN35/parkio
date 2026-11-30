@@ -2,6 +2,7 @@ import { refreshSession } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
 import { runRegisteredSessionQueryCleanup } from '@/data/sessionQueryCleanup';
 import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
+import { claimPerUserState, clearPerUserState } from '@/features/auth/perUserState';
 import { useAuthStore } from '@/state/authStore';
 import { authApi } from './api';
 import {
@@ -28,6 +29,11 @@ export class SessionPersistenceFailure extends Error {
 /**
  * Cold-start session restore. Hydrates the keystore tokens into memory, then
  * rotates the refresh token via the shared single-flight coordinator.
+ *
+ * A transient failure (offline, timeout, 5xx, 429) keeps the stored session and
+ * leaves the app in `restorePending` instead of looking signed out, where a new
+ * sign-in would make a second session (#672). {@link retrySessionRestore} then
+ * runs on reconnect, on return to the foreground, or on request.
  */
 export async function bootstrapSession(): Promise<void> {
   try {
@@ -38,9 +44,39 @@ export async function bootstrapSession(): Promise<void> {
     await refreshSession();
   } catch (error) {
     console.warn('[auth] bootstrap failed', error instanceof Error ? error.name : 'error');
+    if (tokenStorage.getRefreshToken()) {
+      useAuthStore.getState().markRestorePending();
+    }
   } finally {
     useAuthStore.getState().finishBootstrap();
   }
+}
+
+let restoreAttempt: Promise<void> | null = null;
+
+/**
+ * Retries a pending cold-start restore. On success the refresh handler adopts the session; a
+ * definite 401 signs out; another transient failure leaves the restore pending. Overlapping calls
+ * share one attempt, and it does nothing unless a restore is pending.
+ */
+export function retrySessionRestore(): Promise<void> {
+  if (useAuthStore.getState().status !== 'restorePending') {
+    return Promise.resolve();
+  }
+  restoreAttempt ??= (async () => {
+    try {
+      const accessToken = await refreshSession();
+      if (!accessToken && useAuthStore.getState().status === 'restorePending') {
+        // Nothing left to restore (e.g. the stored token is gone): show the signed-out app.
+        useAuthStore.getState().clearSession();
+      }
+    } catch (error) {
+      console.warn('[auth] session restore retry failed', error instanceof Error ? error.name : 'error');
+    }
+  })().finally(() => {
+    restoreAttempt = null;
+  });
+  return restoreAttempt;
 }
 
 /**
@@ -53,6 +89,8 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
       new PersistenceError('corrupt_record', 'login_tokens_missing'),
     );
   }
+  // Before the session is stored: another account's local state never meets this one (#685).
+  await claimPerUserState(response.user.id);
   const expectedGeneration = getSecureStoreGeneration();
   const persisted = await tokenStorage.persistSession({
     accessToken: response.accessToken,
@@ -97,6 +135,8 @@ export async function signOut(options?: { allDevices?: boolean }): Promise<SignO
   const durable = tokenStorage.clearDurable();
   await runRegisteredSessionQueryCleanup();
   await resetProductAnalyticsIdentity();
+  // Share draft, recent searches, assistant destination: never left for the next account (#685).
+  await clearPerUserState();
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 

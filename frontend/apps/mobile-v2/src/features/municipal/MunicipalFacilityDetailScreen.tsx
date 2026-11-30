@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { NotFoundError, isParkioApiError } from '@parkio/api-client';
+import { municipalObservationAgeMs } from '@parkio/geo';
 import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -20,11 +21,12 @@ import {
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatDistance, formatShortDuration } from '@/lib/time';
+import { formatDistance } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
@@ -79,13 +81,20 @@ export function MunicipalFacilityDetailScreen() {
     router.replace('/(main)/(tabs)/map');
   }, [router]);
 
+  // The screen clock, anchored on when the detail arrived, ages a cached live answer (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs: now, receivedAtMs: detailQuery.dataUpdatedAt }),
+    [now, detailQuery.dataUpdatedAt],
+  );
+
   const fields = useMemo(() => {
     if (!detailQuery.data) return null;
     return buildMunicipalFacilityDetailFields(detailQuery.data, {
       unnamedLabel: t('map.municipal.unnamed'),
       distanceMeters,
+      clock: freshnessClock,
     });
-  }, [detailQuery.data, distanceMeters, t]);
+  }, [detailQuery.data, distanceMeters, freshnessClock, t]);
 
   if (authStatus === 'anonymous') {
     return <Redirect href="/(public)/explore" />;
@@ -132,12 +141,13 @@ export function MunicipalFacilityDetailScreen() {
     ? occupancyStatusLabel(fields.occupancyKind, t)
     : t('map.municipal.occupancy.static');
 
+  const readingAgeMs = detailQuery.data
+    ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
+    : null;
   const updatedLabel =
-    fields?.lastUpdatedAt && fields.showLiveMetrics
-      ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-      : fields?.lastUpdatedAt && fields.occupancyKind === 'stale_live'
-        ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-        : null;
+    readingAgeMs != null && fields && (fields.showLiveMetrics || fields.occupancyKind === 'stale_live')
+      ? formatMunicipalUpdatedAgo(readingAgeMs, locale, t)
+      : null;
 
   const a11yOccupancySummary = fields
     ? [
@@ -363,23 +373,6 @@ export function MunicipalFacilityDetailScreen() {
       ) : null}
     </SafeAreaView>
   );
-}
-
-function formatUpdatedAgo(
-  iso: string,
-  now: number,
-  locale: 'tr' | 'en',
-  t: ReturnType<typeof useT>,
-): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return '';
-  const elapsed = Math.max(0, now - then);
-  if (elapsed < 60_000) {
-    return t('map.municipal.detail.updatedJustNow');
-  }
-  return t('map.municipal.detail.updatedAgo', {
-    time: formatShortDuration(elapsed, locale),
-  });
 }
 
 function occupancyStatusLabel(

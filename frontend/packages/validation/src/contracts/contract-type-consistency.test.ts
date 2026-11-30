@@ -18,6 +18,7 @@ import type {
   ApiError,
   AppNotification,
   AuthResponse,
+  CaseAboutMe,
   ChangePasswordRequest,
   ClaimedRegion,
   CommunityClaimResponse,
@@ -193,6 +194,7 @@ import {
   uploadMediaResponseSchema,
 } from './media';
 import {
+  caseAboutMeResponseSchema,
   createAppealRequestSchema,
   createReportRequestSchema,
   moderationAppealResponseSchema,
@@ -302,6 +304,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof moderationReportResponseSchema, ModerationReport>>,
   Assert<SchemaMatches<typeof moderationAppealResponseSchema, ModerationAppeal>>,
   Assert<SchemaMatches<typeof moderationCaseResponseSchema, ModerationCase>>,
+  Assert<SchemaMatches<typeof caseAboutMeResponseSchema, CaseAboutMe>>,
   Assert<SchemaMatches<typeof analyticsOverviewResponseSchema, AnalyticsOverview>>,
   Assert<SchemaMatches<typeof dailyAnalyticsResponseSchema, DailyAnalytics>>,
   Assert<SchemaMatches<typeof userAnalyticsResponseSchema, UserAnalytics>>,

@@ -1,4 +1,8 @@
-import { isValidLatLng, type MunicipalOccupancyPresentationKind } from '@parkio/geo';
+import {
+  isValidLatLng,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from '@parkio/geo';
 import type { MunicipalAccessClassification, MunicipalFacility } from '@parkio/types';
 import type { TranslationKey } from '@/i18n/translations';
 import {
@@ -27,6 +31,8 @@ export interface MunicipalMarkerBuildOptions {
   occupancyLabels: Record<MunicipalOccupancyPresentationKind, string>;
   /** Localized access restrictions (#683); the label names it when the payload has one. */
   accessLabels?: Record<MunicipalAccessClassification, string>;
+  /** Screen clock + receive time (#669): aged cached occupancy stops looking live. */
+  clock?: MunicipalFreshnessClock;
 }
 
 /** Localized access restrictions for {@link MunicipalMarkerBuildOptions.accessLabels}. */
@@ -72,7 +78,7 @@ export function toMapMunicipalMarker(
   if (!isValidLatLng(facility.latitude, facility.longitude)) {
     return null;
   }
-  const presented = presentMunicipalFacility(facility);
+  const presented = presentMunicipalFacility(facility, options.clock);
   return {
     id: facility.id,
     lat: facility.latitude,

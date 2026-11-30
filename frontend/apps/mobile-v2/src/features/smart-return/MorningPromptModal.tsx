@@ -6,23 +6,34 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { useT } from '@/i18n/LocaleProvider';
-import { parseTimeOfDay } from '@/lib/time';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import {
+  answerErrorKey,
+  formatReturnMinutes,
+  initialReturnMinutes,
+  isSelectableReturnMinutes,
+  stepReturnMinutes,
+} from './returnTime';
 
 export interface MorningPromptModalProps {
   visible: boolean;
-  /** "HH:mm" default from settings (or 18:00). */
+  /** Saved default return time from settings, "HH:mm" or user-service's "HH:mm:ss" (or 18:00). */
   defaultTime: string;
   submitting?: boolean;
-  onYes: (hours: number, minutes: number) => void;
-  onNo: () => void;
+  /** Resolves once the answer is saved. A rejection keeps the prompt open with a Turkish error. */
+  onYes: (hours: number, minutes: number) => Promise<unknown> | void;
+  onNo: () => Promise<unknown> | void;
   onDismiss: () => void;
 }
 
 /**
  * Morning prompt (pen `zQkiP`): "Bugün arabayla mı çıktın?" with an editable
  * expected-return time (15-minute stepper — no native picker dependency).
+ *
+ * The time follows the saved default until the user changes it, because the map mounts this
+ * modal before the settings load (#682). It offers only later-today times, as user-service
+ * accepts no other, and a failed answer stays on screen with a Turkish error.
  */
 export function MorningPromptModal({
   visible,
@@ -35,19 +46,48 @@ export function MorningPromptModal({
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
-  const parsed = parseTimeOfDay(defaultTime) ?? { hours: 18, minutes: 0 };
-  const [minutesTotal, setMinutesTotal] = useState(parsed.hours * 60 + parsed.minutes);
+  // null = untouched: follow the saved default and the clock.
+  const [picked, setPicked] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A closed prompt forgets its edit and error, so the next one starts fresh.
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (wasVisible !== visible) {
+    setWasVisible(visible);
+    if (!visible) {
+      setPicked(null);
+      setEditing(false);
+      setError(null);
+    }
+  }
 
-  const hh = Math.floor(minutesTotal / 60) % 24;
-  const mm = minutesTotal % 60;
-  const timeLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const minutesTotal = picked ?? initialReturnMinutes(defaultTime, new Date());
+  const timeLabel = minutesTotal === null ? '--:--' : formatReturnMinutes(minutesTotal);
 
   const step = (delta: number) => {
-    setMinutesTotal((value) => {
-      const next = value + delta;
-      return Math.min(23 * 60 + 45, Math.max(0, next));
-    });
+    if (minutesTotal !== null) {
+      setPicked(stepReturnMinutes(minutesTotal, delta, new Date()));
+    }
+  };
+
+  const answer = async (send: () => Promise<unknown> | void) => {
+    setError(null);
+    try {
+      await send();
+    } catch (failure) {
+      setError(t(answerErrorKey(failure)));
+    }
+  };
+
+  const answerYes = () => {
+    const now = new Date();
+    if (minutesTotal === null || !isSelectableReturnMinutes(minutesTotal, now)) {
+      // The time passed while the prompt was open: move on to the next one ahead.
+      setPicked(initialReturnMinutes(null, now));
+      setError(t('smartReturn.answer.pastTime'));
+      return;
+    }
+    void answer(() => onYes(Math.floor(minutesTotal / 60), minutesTotal % 60));
   };
 
   return (
@@ -114,13 +154,30 @@ export function MorningPromptModal({
             </View>
           )}
 
+          {minutesTotal === null ? (
+            <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
+              {t('smartReturn.answer.noTimeLeft')}
+            </AppText>
+          ) : null}
+          {error ? (
+            <AppText variant="bodySm" align="center" color={colors.error} accessibilityRole="alert">
+              {error}
+            </AppText>
+          ) : null}
+
           <View style={styles.actions}>
             <Button
               label={t('smartReturn.morning.yes')}
-              onPress={() => onYes(hh, mm)}
+              onPress={answerYes}
               loading={submitting}
+              disabled={minutesTotal === null}
             />
-            <Button label={t('smartReturn.morning.no')} variant="ghost" onPress={onNo} disabled={submitting} />
+            <Button
+              label={t('smartReturn.morning.no')}
+              variant="ghost"
+              onPress={() => void answer(onNo)}
+              disabled={submitting}
+            />
           </View>
           <AppText variant="labelSm" align="center" color={colors.onSurfaceVariant}>
             {t('smartReturn.morning.privacy')}

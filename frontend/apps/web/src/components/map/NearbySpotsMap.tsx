@@ -1,4 +1,5 @@
 import './maplibreSetup';
+import type { MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -90,6 +91,8 @@ export interface NearbySpotsMapProps {
   fanOutMunicipalMarkers?: boolean;
   /** Controls drawn over the top of the map: framing and fanned markers stay below them. */
   topOverlayRef?: MapTopOverlayRef;
+  /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
+  municipalFreshnessClock?: MunicipalFreshnessClock;
 }
 
 type PixelOffset = [number, number];
@@ -265,6 +268,7 @@ export function NearbySpotsMap({
   onStyleUnavailable,
   fanOutMunicipalMarkers = false,
   topOverlayRef,
+  municipalFreshnessClock,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
   const styleReadyRef = useRef(false);
@@ -342,11 +346,12 @@ export function NearbySpotsMap({
               recommended={recommendedRefIds?.has(facility.id) ?? false}
               onSelect={handleSelectMunicipal}
               inertHalo={fanOutMunicipalMarkers}
+              freshnessClock={municipalFreshnessClock}
             />
           </Marker>
         );
       }),
-    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets],
+    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, municipalFreshnessClock],
   );
 
   const fanConnectors = useMemo(

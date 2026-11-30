@@ -148,3 +148,33 @@ describe('municipal marker labels name the access restriction (#683, MAP-06)', (
     expect(marker?.accessibilityLabel).not.toContain('undefined');
   });
 });
+
+describe('toMapMunicipalMarkers ages cached live occupancy (#669)', () => {
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = makeFacility({
+    availableSpaces: 45,
+    occupiedSpaces: 55,
+    capacityTotal: 100,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    availabilitySource: 'istanbul-ispark-parks',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  const at = (elapsedMs: number) => ({ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS });
+
+  it('paints an aged reading as stale and says so to screen readers', () => {
+    const [fresh] = toMapMunicipalMarkers([live], { ...labelOptions, clock: at(60_000) });
+    expect(fresh?.occupancyKind).toBe('live');
+    const [aged] = toMapMunicipalMarkers([live], {
+      ...labelOptions,
+      clock: at(16 * 60_000),
+    });
+    expect(aged?.occupancyKind).toBe('stale_live');
+    expect(aged?.accessibilityLabel).toContain('Out of date');
+  });
+});

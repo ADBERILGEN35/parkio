@@ -27,14 +27,4 @@ describe('share photo continue gating', () => {
     store.setPhoto({ uri: 'file://b.jpg', width: 100, height: 100 });
     expect(useShareDraftStore.getState().photo?.claimedRegion ?? null).toBeNull();
   });
-
-  it('continue requires photo and not failed upload (region optional)', () => {
-    const canContinue = (photo: { uri?: string } | null, uploadPhase: string) =>
-      photo !== null && uploadPhase !== 'failed';
-
-    expect(canContinue(null, 'idle')).toBe(false);
-    expect(canContinue({ uri: 'file://a.jpg' }, 'failed')).toBe(false);
-    expect(canContinue({ uri: 'file://a.jpg' }, 'idle')).toBe(true);
-    expect(canContinue({ uri: 'file://a.jpg' }, 'uploading')).toBe(true);
-  });
 });
