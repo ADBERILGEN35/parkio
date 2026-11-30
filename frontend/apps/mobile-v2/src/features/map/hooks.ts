@@ -11,6 +11,7 @@ import {
   nearbySpotsQueryOptions,
 } from '@/data/query-options/parking';
 import { readJson, writeJson } from '@/services/jsonStore';
+import { RECENT_SEARCHES_KEY } from './recentSearchesStorage';
 
 /** Foreground location permission + one-shot position. */
 export interface LocationState {
@@ -151,7 +152,7 @@ export function useRecentSearches() {
   const loaded = useRef(false);
 
   useEffect(() => {
-    void readJson<GeocodeResult[]>('recent-searches').then((stored) => {
+    void readJson<GeocodeResult[]>(RECENT_SEARCHES_KEY).then((stored) => {
       loaded.current = true;
       if (Array.isArray(stored)) {
         setRecent(stored);
@@ -162,7 +163,7 @@ export function useRecentSearches() {
   const push = useCallback((result: GeocodeResult) => {
     setRecent((current) => {
       const next = [result, ...current.filter((item) => item.id !== result.id)].slice(0, 6);
-      void writeJson('recent-searches', next);
+      void writeJson(RECENT_SEARCHES_KEY, next);
       return next;
     });
   }, []);
