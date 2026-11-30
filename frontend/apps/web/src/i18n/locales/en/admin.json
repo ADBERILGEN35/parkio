@@ -172,7 +172,7 @@
     "resultSuccess": "Success",
     "resultFailure": "Failure",
     "correlationLabel": "Correlation id",
-    "correlationPlaceholder": "Enter the full id, such as an error's diagnostic id",
+    "correlationPlaceholder": "Enter the full correlation id (X-Correlation-Id)",
     "events": "Events",
     "emptyTitle": "No audit events",
     "emptyDescription": "Administrative actions will appear here.",

@@ -172,7 +172,7 @@
     "resultSuccess": "Başarılı",
     "resultFailure": "Başarısız",
     "correlationLabel": "Korelasyon kimliği",
-    "correlationPlaceholder": "Kimliğin tamamını girin, ör. bir hatanın tanılama kimliği",
+    "correlationPlaceholder": "Korelasyon kimliğinin tamamını girin (X-Correlation-Id)",
     "events": "Olaylar",
     "emptyTitle": "Denetim olayı yok",
     "emptyDescription": "Yönetim işlemleri burada görünecek.",
