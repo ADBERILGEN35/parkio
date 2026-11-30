@@ -1,0 +1,117 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ConflictError, NetworkError } from '@parkio/api-client';
+import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { ToastProvider } from '@/providers/ToastProvider';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { useAuthStore } from '@/state/authStore';
+import * as api from '@/services/api';
+import { ActiveParkingSessionBanner } from '../ActiveParkingSessionBanner';
+import { PARKING_SESSION_NOT_ACTIVE } from '../useTerminalParkingSession';
+
+jest.mock('@/services/api', () => ({
+  parkingApi: {
+    getActiveParkingSession: jest.fn(),
+    getParkingSessionLifecycleConfig: jest.fn(async () => ({
+      confirmAfterMs: 86_400_000,
+      reminder2AfterMs: 172_800_000,
+      autoCompleteAfterMs: 259_200_000,
+      confirmAfter: 'PT24H',
+      reminder2After: 'PT48H',
+      autoCompleteAfter: 'PT72H',
+      remindersEnabled: true,
+      autoCompleteEnabled: true,
+    })),
+    confirmActiveParkingSession: jest.fn(),
+    completeParkingSession: jest.fn(),
+    cancelParkingSession: jest.fn(),
+  },
+}));
+
+const CONFIRM_ERROR = 'Hâlâ parkta olduğunuz onaylanamadı. Lütfen tekrar deneyin.';
+
+/** An ACTIVE session last confirmed 25 hours ago: past the 24-hour confirm-after window. */
+function staleSession() {
+  const confirmedAt = new Date(Date.now() - 25 * 3_600_000).toISOString();
+  return {
+    id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
+    status: 'ACTIVE' as const,
+    parkingSource: 'MANUAL' as const,
+    startedAt: confirmedAt,
+    endedAt: null,
+    latitude: 41.0082,
+    longitude: 28.9784,
+    estimatedFee: '125.50',
+    lastConfirmedAt: confirmedAt,
+    completionType: null,
+  };
+}
+
+function renderBanner() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 393, height: 852 },
+        insets: { top: 47, left: 0, right: 0, bottom: 34 },
+      }}
+    >
+      <ThemeProvider>
+        <LocaleProvider>
+          <ToastProvider>
+            <QueryClientProvider client={client}>{children}</QueryClientProvider>
+          </ToastProvider>
+        </LocaleProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+  return render(<ActiveParkingSessionBanner />, { wrapper });
+}
+
+/** "Hâlâ parkta" must not swallow a failed confirmation (#677). */
+describe('ActiveParkingSessionBanner still parked', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: { id: 'user-1', email: 'a@b.c', displayName: 'A', roles: ['USER'] } as never,
+      sessionEpoch: 1,
+    });
+  });
+
+  it('says so when the confirmation fails, and keeps the prompt for another try', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(staleSession());
+    (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockRejectedValueOnce(
+      new NetworkError('offline'),
+    );
+    renderBanner();
+
+    fireEvent.press(await screen.findByTestId('active-parking-still-parked'));
+
+    expect(await screen.findByText(CONFIRM_ERROR)).toBeTruthy();
+    expect(screen.getByTestId('active-parking-stale-confirm')).toBeTruthy();
+    expect(screen.getByText('Hâlâ parkta')).toBeTruthy();
+  });
+
+  it('clears a session that already ended without an error', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock)
+      .mockResolvedValueOnce(staleSession())
+      .mockResolvedValue(null);
+    (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockRejectedValueOnce(
+      new ConflictError({
+        code: PARKING_SESSION_NOT_ACTIVE,
+        message: 'not active',
+        traceId: 't1',
+        timestamp: '2026-07-21T09:00:00Z',
+      }),
+    );
+    renderBanner();
+
+    fireEvent.press(await screen.findByTestId('active-parking-still-parked'));
+
+    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
+    expect(screen.queryByText(CONFIRM_ERROR)).toBeNull();
+  });
+});

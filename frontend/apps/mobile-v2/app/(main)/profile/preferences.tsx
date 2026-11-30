@@ -3,6 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { UserPreference } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -41,6 +42,7 @@ export default function PreferencesScreen() {
   );
 
   const prefs = useQuery(myPreferencesQueryOptions());
+  const prefsState = queryScreenState(prefs);
   const policy = useAccessPolicy();
 
   const update = useMutation({
@@ -62,7 +64,14 @@ export default function PreferencesScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.prefs.title')} />
-      {prefs.isLoading || !prefs.data ? (
+      {prefsState === 'offline' || prefsState === 'error' ? (
+        <QueryFailureState
+          state={prefsState}
+          error={prefs.error}
+          title={t('profile.prefs.loadError')}
+          onRetry={() => void prefs.refetch()}
+        />
+      ) : prefsState === 'loading' || !prefs.data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />
           <Skeleton height={110} radius={16} />

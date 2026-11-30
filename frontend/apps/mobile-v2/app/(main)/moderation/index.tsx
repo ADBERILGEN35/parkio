@@ -12,6 +12,7 @@ import {
   type ModerationSeverity,
   type ModerationStatus,
 } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -84,6 +85,8 @@ export default function ModerationQueueScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
+  const casesState = queryScreenState(cases);
+  const appealsState = queryScreenState(appeals);
   const statusFilters: ModerationStatus[] = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'];
   const openAppeals = (appeals.data ?? []).filter((appeal) => appeal.status === 'OPEN');
 
@@ -114,11 +117,18 @@ export default function ModerationQueueScreen() {
               />
             ))}
           </View>
-          {cases.isLoading ? (
+          {casesState === 'loading' ? (
             <View style={styles.loading}>
               <Skeleton height={84} radius={16} />
               <Skeleton height={84} radius={16} />
             </View>
+          ) : casesState !== 'ready' ? (
+            <QueryFailureState
+              state={casesState}
+              error={cases.error}
+              title={t('mod.loadError')}
+              onRetry={() => void cases.refetch()}
+            />
           ) : (cases.data ?? []).length === 0 ? (
             <EmptyState title={t('mod.empty')} />
           ) : (
@@ -141,10 +151,17 @@ export default function ModerationQueueScreen() {
             />
           )}
         </>
-      ) : appeals.isLoading ? (
+      ) : appealsState === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={84} radius={16} />
         </View>
+      ) : appealsState !== 'ready' ? (
+        <QueryFailureState
+          state={appealsState}
+          error={appeals.error}
+          title={t('mod.appeals.loadError')}
+          onRetry={() => void appeals.refetch()}
+        />
       ) : openAppeals.length === 0 ? (
         <EmptyState title={t('mod.appeals.empty')} />
       ) : (

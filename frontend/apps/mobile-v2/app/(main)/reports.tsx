@@ -4,6 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { AppNotification } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -51,6 +52,8 @@ export default function ReportsScreen() {
 
   const reports = useQuery(myReportsQueryOptions());
   const notifications = useQuery(myNotificationsQueryOptions());
+  const reportsState = queryScreenState(reports);
+  const notificationsState = queryScreenState(notifications);
 
   const penaltyNotifications = useMemo(
     () =>
@@ -102,11 +105,18 @@ export default function ReportsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {tab === 'sent' ? (
-          reports.isLoading ? (
+          reportsState === 'loading' ? (
             <View style={styles.loading}>
               <Skeleton height={84} radius={16} />
               <Skeleton height={84} radius={16} />
             </View>
+          ) : reportsState !== 'ready' ? (
+            <QueryFailureState
+              state={reportsState}
+              error={reports.error}
+              title={t('reports.sent.loadError')}
+              onRetry={() => void reports.refetch()}
+            />
           ) : (reports.data ?? []).length === 0 ? (
             <EmptyState title={t('reports.sent.empty')} />
           ) : (
@@ -141,10 +151,17 @@ export default function ReportsScreen() {
               </Card>
             ))
           )
-        ) : notifications.isLoading ? (
+        ) : notificationsState === 'loading' ? (
           <View style={styles.loading}>
             <Skeleton height={84} radius={16} />
           </View>
+        ) : notificationsState !== 'ready' ? (
+          <QueryFailureState
+            state={notificationsState}
+            error={notifications.error}
+            title={t('notifications.loadError')}
+            onRetry={() => void notifications.refetch()}
+          />
         ) : penaltyNotifications.length === 0 ? (
           <EmptyState title={t('reports.penalties.empty')} />
         ) : (

@@ -10,6 +10,7 @@ import {
   hasPrivilegedRole,
   type ModerationAction,
 } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -76,6 +77,7 @@ export default function ModerationCaseScreen() {
     enabled: staff && caseId.length > 0,
   });
   const moderationCase = caseQuery.data ?? null;
+  const caseState = queryScreenState(caseQuery);
 
   const isSpotTarget = moderationCase?.targetType === 'PARKING_SPOT';
   const spotQuery = useQuery({
@@ -125,7 +127,14 @@ export default function ModerationCaseScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('mod.case.title')} />
-      {caseQuery.isLoading || !moderationCase ? (
+      {caseState === 'offline' || caseState === 'error' ? (
+        <QueryFailureState
+          state={caseState}
+          error={caseQuery.error}
+          title={t('mod.case.loadError')}
+          onRetry={() => void caseQuery.refetch()}
+        />
+      ) : caseState === 'loading' || !moderationCase ? (
         <View style={styles.loading}>
           <Skeleton height={100} radius={16} />
           <Skeleton height={180} radius={16} />
