@@ -30,12 +30,14 @@ export function describeAuthError(
     return { message: fallback };
   }
   const traceId = error.traceId || undefined;
-  // The service could not answer: its code gives the user nothing to act on.
-  if (error.status >= 500) {
-    return { message: t('errors:auth.serviceUnavailable'), traceId };
-  }
+  // A catalogued code first, whatever the status, as in describeLocalizedApiError and mobile
+  // describeApiError: the catalogue's 5xx messages say what failed ("E-posta şu anda gönderilemiyor").
   if (isCataloguedErrorCode(error.code)) {
     return { message: t(`errors:code.${error.code}`), traceId, fieldErrors: error.fieldErrors };
+  }
+  // A 5xx without a catalogued code (a proxy's 502, say) gives the user nothing to act on.
+  if (error.status >= 500) {
+    return { message: t('errors:auth.serviceUnavailable'), traceId };
   }
   // The gateway's rate limiter answers most routes with an empty 429, which arrives without a code.
   if (error instanceof RateLimitError) {

@@ -11,6 +11,10 @@ export function mapApiErrorCode(error: ParkioApiError, t: TFunction): string | n
   return isCataloguedErrorCode(error.code) ? t(`errors:code.${error.code}`) : null;
 }
 
+/**
+ * A catalogued code first, whatever the status, then the status fallbacks: the same order as
+ * describeAuthError and mobile describeApiError. A backend's English `message` is never shown.
+ */
 export function describeLocalizedApiError(
   error: unknown,
   t: TFunction,

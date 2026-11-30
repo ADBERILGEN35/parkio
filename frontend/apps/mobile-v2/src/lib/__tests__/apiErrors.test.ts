@@ -120,4 +120,16 @@ describe('describeApiError with the shared error catalogue', () => {
     expect(described.message).toBe(API_ERROR_CATALOGUE.INVALID_TOKEN.tr);
     expect(described.message).not.toBe(API_ERROR_CATALOGUE.INVALID_RESET_TOKEN.tr);
   });
+
+  // The order every renderer uses: a catalogued code first, whatever the status, then the fallback.
+  it('describes a catalogued 5xx code from the catalogue', () => {
+    const described = describeApiError(apiError(503, 'MEDIA_SCAN_UNAVAILABLE', 'Scanner down.'), t);
+    expect(described.message).toBe(API_ERROR_CATALOGUE.MEDIA_SCAN_UNAVAILABLE.tr);
+    expect(described.traceId).toBe('trc_123');
+  });
+
+  it('describes a 5xx with a code outside the catalogue with the generic line', () => {
+    const described = describeApiError(apiError(500, 'NOT_A_CATALOGUED_CODE', 'Backend English text.'), t);
+    expect(described.message).toBe(tr['common.error.generic']);
+  });
 });

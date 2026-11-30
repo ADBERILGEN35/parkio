@@ -1,4 +1,4 @@
-import { ParkioApiError } from '@parkio/api-client';
+import { ParkioApiError, toParkioError } from '@parkio/api-client';
 import { API_ERROR_CATALOGUE, type CataloguedErrorCode } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
@@ -49,6 +49,38 @@ describe('describeLocalizedApiError with the shared error catalogue', () => {
 
     expect(described.message).toBe(API_ERROR_CATALOGUE[code].tr);
     expect(described.message).not.toBe(BACKEND_TEXT);
+  });
+
+  // A code outside the catalogue falls back by status; a catalogued code wins whatever the status,
+  // in the same order as describeAuthError and mobile describeApiError.
+  it.each([
+    [401, 'errors:common.sessionExpired'],
+    [403, 'errors:common.forbidden'],
+    [404, 'errors:common.notFound'],
+    [429, 'errors:common.rateLimited'],
+    [500, 'errors:common.serviceUnavailable'],
+    [503, 'errors:common.serviceUnavailable'],
+  ] as const)('describes %i with a code outside the catalogue by its status', (status, key) => {
+    const t = i18n.getFixedT('tr');
+    const described = describeLocalizedApiError(apiError(status, 'NOT_A_CATALOGUED_CODE'), t);
+
+    expect(described.message).toBe(t(key));
+    expect(described.message).not.toBe(BACKEND_TEXT);
+  });
+
+  it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
+    // RequestRateLimiter answers with no body, so the error has no code (#688).
+    const t = i18n.getFixedT('tr');
+
+    expect(describeLocalizedApiError(toParkioError(429, ''), t).message).toBe(t('errors:common.rateLimited'));
+  });
+
+  it('describes a catalogued 5xx code from the catalogue, not as an unavailable service', () => {
+    const t = i18n.getFixedT('tr');
+    const described = describeLocalizedApiError(apiError(503, 'MEDIA_SCAN_UNAVAILABLE'), t);
+
+    expect(described.message).toBe(API_ERROR_CATALOGUE.MEDIA_SCAN_UNAVAILABLE.tr);
+    expect(described.message).not.toBe(t('errors:common.serviceUnavailable'));
   });
 
   it('shows the Turkish generic message, not the backend text, for a code outside the catalogue', () => {

@@ -53,7 +53,19 @@ const cases: [label: string, error: unknown, english: string, turkish: string][]
     SERVICE_UNAVAILABLE.en,
     SERVICE_UNAVAILABLE.tr,
   ],
-  ['a server error', new ServerError(500, body('INTERNAL_ERROR')), SERVICE_UNAVAILABLE.en, SERVICE_UNAVAILABLE.tr],
+  [
+    'a server error with a code outside the catalogue',
+    new ServerError(502, body('NOT_A_CATALOGUED_CODE')),
+    SERVICE_UNAVAILABLE.en,
+    SERVICE_UNAVAILABLE.tr,
+  ],
+  // #674: a catalogued code takes its catalogue message whatever the status, as in every renderer.
+  [
+    'a server error with a catalogued code',
+    new ServerError(500, body('INTERNAL_ERROR')),
+    API_ERROR_CATALOGUE.INTERNAL_ERROR.en,
+    API_ERROR_CATALOGUE.INTERNAL_ERROR.tr,
+  ],
 ];
 
 describe('describeAuthError', () => {
@@ -101,6 +113,27 @@ describe('describeAuthError', () => {
   it('returns the caller fallback for an error without an API response', () => {
     expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
       message: 'Fallback.',
+    });
+  });
+
+  // #674: the same order as describeLocalizedApiError and mobile describeApiError: a catalogued
+  // code first, then the status. The catalogue's 5xx messages say what failed.
+  it('describes a catalogued 5xx code from the catalogue, not as an unavailable service', () => {
+    const described = describeAuthError(
+      toParkioError(503, body('EMAIL_DELIVERY_UNAVAILABLE')),
+      'Fallback.',
+      i18n.getFixedT('tr'),
+    );
+
+    expect(described.message).toBe(API_ERROR_CATALOGUE.EMAIL_DELIVERY_UNAVAILABLE.tr);
+    expect(described.message).not.toBe(SERVICE_UNAVAILABLE.tr);
+  });
+
+  it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
+    // RequestRateLimiter answers with no body, so the error has no code (#688).
+    expect(describeAuthError(toParkioError(429, ''), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
+      message: 'Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.',
+      traceId: undefined,
     });
   });
 });

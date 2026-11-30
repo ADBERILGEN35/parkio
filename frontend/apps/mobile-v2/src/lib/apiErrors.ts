@@ -15,9 +15,10 @@ export interface FriendlyApiError {
 
 /**
  * API error → human copy. A backend code takes its message from the shared error catalogue
- * (`apiError.<CODE>`, #674), which maps every code the services and the gateway emit; anything
- * else falls back to a generic line plus the trace id (the support handle). A backend's own
- * `message` is English, so it is never shown.
+ * (`apiError.<CODE>`, #674), which maps every code the services and the gateway emit, whatever the
+ * status: the same order as web's describeAuthError and describeLocalizedApiError. Anything else
+ * falls back to a generic line plus the trace id (the support handle). A backend's own `message`
+ * is English, so it is never shown.
  */
 export function describeApiError(error: unknown, t: Translator): FriendlyApiError {
   if (error instanceof CancellationError) {
