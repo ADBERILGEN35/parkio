@@ -193,7 +193,7 @@
     "caseOpened": "Case opened",
     "recorded": "Recorded",
     "caseLabel": "Case:",
-    "appealHelp": "If a case against your account was resolved and you disagree, you can appeal it once. Enter the case id from the warning you received — there is no way to list cases against your account here yet.",
+    "appealHelp": "If you disagree with a decision about your account, you can appeal it once.",
     "caseId": "Case id",
     "noteLabel": "Why should this decision be reconsidered? (optional)",
     "submitting": "Submitting…",
@@ -201,7 +201,27 @@
     "appealSubmittedPrefix": "Appeal submitted —",
     "caseNotFound": "Case not found — appeals are only possible for cases opened against your own account.",
     "duplicateAppeal": "You have already appealed this case.",
-    "caseNotResolved": "This case has not been resolved yet — only a resolved case can be appealed."
+    "caseNotResolved": "This case has not been resolved yet — only a resolved case can be appealed.",
+    "casesTitle": "Decisions about you",
+    "casesEmptyTitle": "No decisions about you",
+    "casesEmptyDescription": "If a moderation decision is made about your account, it appears here and you can appeal it from here.",
+    "decision": {
+      "APPROVE": "Closed, no violation found",
+      "REJECT": "The report about you was upheld",
+      "MARK_FILLED": "Marked as filled",
+      "MARK_RISKY": "Marked as risky",
+      "REDUCE_TRUST": "Your trust score was reduced",
+      "DEDUCT_POINTS": "Points were deducted",
+      "SUSPEND_USER": "Your account was suspended",
+      "RESTORE_USER": "Your account was restored"
+    },
+    "appealThisDecision": "Appeal this decision",
+    "appealState": {
+      "OPEN": "Your appeal is being reviewed",
+      "ACCEPTED": "Your appeal was accepted",
+      "REJECTED": "Your appeal was rejected"
+    },
+    "appealPickCase": "To appeal, choose a decision from “Decisions about you”."
   },
   "gamification": {
     "title": "Your Impact",
@@ -354,7 +374,8 @@
           "body": "A moderation case about your account was resolved."
         }
       }
-    }
+    },
+    "viewDecision": "View the decision"
   },
   "enums": {
     "AVAILABLE": "Available",

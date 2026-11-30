@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
+import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
@@ -352,6 +353,36 @@ class NotificationApplicationServiceTest {
                     assertThat(n.metadata()).containsEntry("deeplink", "/spots/" + spotId)
                             .containsEntry("messageKey", "spotRejectedByModerator");
                 });
+    }
+
+    /** #667: the decision about the user names its case, which is what the appeal form needs. */
+    @Test
+    void upheldCaseAboutTheUserCarriesTheCaseIdForAnAppeal() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", user, "DEDUCT_POINTS", UUID.randomUUID(), NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata())
+                        .containsEntry("messageKey", "moderationCaseResolved")
+                        .containsEntry("caseId", caseId.toString())
+                        .containsEntry("deeplink", "/reports"));
+    }
+
+    /** A dismissed case (APPROVE) decided nothing against the user, so there is nothing to appeal. */
+    @Test
+    void dismissedCaseAboutTheUserCarriesNoCaseId() {
+        UUID user = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", user, "APPROVE", UUID.randomUUID(), NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata())
+                        .containsEntry("messageKey", "moderationCaseResolved")
+                        .doesNotContainKey("caseId"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.parkio.moderation.presentation;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
@@ -11,10 +12,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
+import com.parkio.moderation.domain.ModerationReason;
+import com.parkio.moderation.domain.ModerationSeverity;
+import com.parkio.moderation.domain.ModerationStatus;
+import com.parkio.moderation.domain.ModerationTargetType;
 import org.springframework.http.MediaType;
 import java.time.Clock;
 import java.time.Instant;
@@ -70,6 +77,41 @@ class ModerationControllerTest {
                         .header("X-User-Id", UUID.randomUUID().toString())
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isOk());
+    }
+
+    // --- #667: the decisions about the caller are user-facing ---
+
+    @Test
+    void userListsTheCasesAboutThemWithoutAModeratorRole() throws Exception {
+        UUID user = UUID.randomUUID();
+        Instant resolvedAt = CLOCK.instant();
+        ModerationCase resolved = new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, user, null,
+                ModerationReason.SPAM_BEHAVIOR, ModerationSeverity.MEDIUM, ModerationStatus.RESOLVED,
+                UUID.randomUUID(), 1, ModerationAction.DEDUCT_POINTS, "internal note", resolvedAt, resolvedAt,
+                resolvedAt, 0L);
+        when(service.getCasesAboutUser(user)).thenReturn(List.of(new CaseAboutUser(resolved, null)));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/me")
+                        .header("X-User-Id", user.toString())
+                        .header("X-User-Roles", "USER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(resolved.id().toString()))
+                .andExpect(jsonPath("$[0].reason").value("SPAM_BEHAVIOR"))
+                .andExpect(jsonPath("$[0].resolutionAction").value("DEDUCT_POINTS"))
+                .andExpect(jsonPath("$[0].resolvedAt").exists())
+                .andExpect(jsonPath("$[0].appealable").value(true))
+                .andExpect(jsonPath("$[0].appealStatus").value(nullValue()))
+                // The moderator's identity and note stay internal.
+                .andExpect(jsonPath("$[0].assignedModeratorId").doesNotExist())
+                .andExpect(jsonPath("$[0].resolutionNote").doesNotExist());
+    }
+
+    @Test
+    void casesAboutMeWithoutUserIdReturns401() throws Exception {
+        mockMvc.perform(get("/api/v1/moderation/cases/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("MISSING_USER_ID"));
+        verify(service, never()).getCasesAboutUser(any());
     }
 
     // --- RBAC: account-level actions are ADMIN-only ---

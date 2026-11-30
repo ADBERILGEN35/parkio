@@ -1269,6 +1269,7 @@ own section below):
 |--------|----------|-------|
 | Report a target | `POST /moderation/reports` | `{ targetType, targetId, reason, description? }` |
 | List my reports | `GET /moderation/reports/me` | Query key `['reports']` |
+| List the decisions about me | `GET /moderation/cases/me` | Query key `['reports', 'cases-about-me']`; `appealable` says whether an appeal is still possible |
 | Appeal a case | `POST /moderation/appeals` | `{ caseId, note? }` |
 
 ### Report flow

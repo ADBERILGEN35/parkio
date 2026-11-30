@@ -53,4 +53,12 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }
+
+    @Override
+    public List<ModerationCase> findResolvedTargetingUser(UUID userId) {
+        return jpa.findByTargetTypeAndTargetIdAndStatusOrderByResolvedAtDesc(
+                        ModerationTargetType.USER, userId, ModerationStatus.RESOLVED).stream()
+                .map(ModerationPersistenceMapper::toDomain)
+                .toList();
+    }
 }

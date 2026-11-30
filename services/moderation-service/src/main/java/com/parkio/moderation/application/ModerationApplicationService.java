@@ -37,9 +37,12 @@ import com.parkio.moderation.domain.exception.ModerationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -155,6 +158,20 @@ public class ModerationApplicationService {
         Appeal appeal = appeals.save(Appeal.create(appealUserId, caseId, note, now));
         outbox.append(AppealCreatedEvent.of(appeal, now));
         return appeal;
+    }
+
+    /**
+     * The decisions about the user: the cases {@link #createAppeal} accepts an appeal for
+     * (RESOLVED, targeting them), each with the appeal the user already filed, if any.
+     */
+    @Transactional(readOnly = true)
+    public List<CaseAboutUser> getCasesAboutUser(UUID userId) {
+        Map<UUID, Appeal> appealByCase = appeals.findByAppealUserId(userId).stream()
+                .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
+        return cases.findResolvedTargetingUser(userId).stream()
+                .filter(c -> c.targetsUser(userId) && c.isResolved())
+                .map(c -> new CaseAboutUser(c, appealByCase.get(c.id())))
+                .toList();
     }
 
     // --- Moderator/admin use cases ---

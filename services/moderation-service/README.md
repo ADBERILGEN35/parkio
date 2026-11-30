@@ -44,6 +44,7 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA) |
 | `GET /reports/me` | The caller's own reports |
+| `GET /cases/me` | The RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
 | `POST /appeals` | Appeal a resolved case that targeted the caller |
 
 ### Moderator (`MODERATOR` or `ADMIN`)

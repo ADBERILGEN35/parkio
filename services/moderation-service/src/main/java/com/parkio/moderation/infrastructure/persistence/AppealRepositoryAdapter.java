@@ -40,4 +40,11 @@ public class AppealRepositoryAdapter implements AppealRepository {
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }
+
+    @Override
+    public List<Appeal> findByAppealUserId(UUID appealUserId) {
+        return jpa.findByAppealUserId(appealUserId).stream()
+                .map(ModerationPersistenceMapper::toDomain)
+                .toList();
+    }
 }

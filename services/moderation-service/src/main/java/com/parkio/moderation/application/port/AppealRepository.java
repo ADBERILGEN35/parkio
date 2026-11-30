@@ -15,4 +15,7 @@ public interface AppealRepository {
     boolean existsByCaseIdAndAppealUserId(UUID caseId, UUID appealUserId);
 
     List<Appeal> findRecent();
+
+    /** Every appeal the user filed. */
+    List<Appeal> findByAppealUserId(UUID appealUserId);
 }

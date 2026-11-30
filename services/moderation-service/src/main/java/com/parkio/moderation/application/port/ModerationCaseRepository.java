@@ -20,4 +20,7 @@ public interface ModerationCaseRepository {
     List<ModerationCase> findRecent();
 
     List<ModerationCase> findByStatus(ModerationStatus status);
+
+    /** The RESOLVED cases that targeted the user's account, newest decision first. */
+    List<ModerationCase> findResolvedTargetingUser(UUID userId);
 }

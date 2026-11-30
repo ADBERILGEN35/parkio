@@ -10,4 +10,6 @@ public interface AppealJpaRepository extends JpaRepository<AppealEntity, UUID> {
     boolean existsByCaseIdAndAppealUserId(UUID caseId, UUID appealUserId);
 
     List<AppealEntity> findTop200ByOrderByCreatedAtDesc();
+
+    List<AppealEntity> findByAppealUserId(UUID appealUserId);
 }

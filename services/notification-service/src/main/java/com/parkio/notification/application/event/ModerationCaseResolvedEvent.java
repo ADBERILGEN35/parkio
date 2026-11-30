@@ -20,4 +20,6 @@ public record ModerationCaseResolvedEvent(
 
     public static final String TYPE = "ModerationCaseResolved";
     public static final String TARGET_TYPE_USER = "USER";
+    /** The action that dismisses a case (status REJECTED): nothing was decided against the target. */
+    public static final String ACTION_DISMISS = "APPROVE";
 }

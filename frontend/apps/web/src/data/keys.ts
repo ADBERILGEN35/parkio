@@ -96,6 +96,7 @@ export const notificationsKeys = {
 
 export const reportsKeys = {
   all: ['reports'] as const,
+  casesAboutMe: () => [...reportsKeys.all, 'cases-about-me'] as const,
 };
 
 export const gamificationKeys = {

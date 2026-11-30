@@ -9,6 +9,7 @@ import {
   MODERATION_TARGET_TYPES,
   REPORT_DESCRIPTION_MAX_LENGTH,
   RESOLUTION_NOTE_MAX_LENGTH,
+  type CaseAboutMe,
   type CreateAppealRequest,
   type CreateReportRequest,
   type ModerationAppeal,
@@ -94,5 +95,17 @@ export const moderationCaseResponseSchema = z
   })
   .strip() satisfies z.ZodType<ModerationCase>;
 
+export const caseAboutMeResponseSchema = z
+  .object({
+    id: uuidSchema,
+    reason: z.enum(MODERATION_REASONS),
+    resolutionAction: z.enum(MODERATION_ACTIONS),
+    resolvedAt: instantSchema,
+    appealable: z.boolean(),
+    appealStatus: z.enum(APPEAL_STATUSES).nullable(),
+  })
+  .strip() satisfies z.ZodType<CaseAboutMe>;
+
 export const moderationReportListResponseSchema = z.array(moderationReportResponseSchema);
 export const moderationAppealListResponseSchema = z.array(moderationAppealResponseSchema);
+export const caseAboutMeListResponseSchema = z.array(caseAboutMeResponseSchema);

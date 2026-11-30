@@ -193,7 +193,7 @@
     "caseOpened": "Vaka açıldı",
     "recorded": "Kaydedildi",
     "caseLabel": "Vaka:",
-    "appealHelp": "Hesabınıza açılan bir vaka çözüldüyse ve katılmıyorsanız bir kez itiraz edebilirsiniz. Uyarıda verilen vaka kimliğini girin — burada size açılan vakaları listelemenin bir yolu henüz yok.",
+    "appealHelp": "Hesabınız hakkındaki bir karara katılmıyorsanız ona bir kez itiraz edebilirsiniz.",
     "caseId": "Vaka kimliği",
     "noteLabel": "Bu karar neden yeniden değerlendirilmeli? (isteğe bağlı)",
     "submitting": "Gönderiliyor…",
@@ -201,7 +201,27 @@
     "appealSubmittedPrefix": "İtiraz gönderildi —",
     "caseNotFound": "Vaka bulunamadı — yalnızca kendi hesabınıza açılan vakalar için itiraz mümkün.",
     "duplicateAppeal": "Bu vakaya zaten itiraz ettiniz.",
-    "caseNotResolved": "Bu vaka henüz çözülmedi — yalnızca çözülmüş bir vakaya itiraz edilebilir."
+    "caseNotResolved": "Bu vaka henüz çözülmedi — yalnızca çözülmüş bir vakaya itiraz edilebilir.",
+    "casesTitle": "Hakkınızdaki kararlar",
+    "casesEmptyTitle": "Hakkınızda bir karar yok",
+    "casesEmptyDescription": "Hesabınızla ilgili bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz.",
+    "decision": {
+      "APPROVE": "Kapatıldı, ihlal bulunmadı",
+      "REJECT": "Hakkınızdaki bildirim haklı bulundu",
+      "MARK_FILLED": "Dolu olarak işaretlendi",
+      "MARK_RISKY": "Riskli olarak işaretlendi",
+      "REDUCE_TRUST": "Güven puanınız düşürüldü",
+      "DEDUCT_POINTS": "Puanınızdan düşüldü",
+      "SUSPEND_USER": "Hesabınız askıya alındı",
+      "RESTORE_USER": "Hesabınız yeniden açıldı"
+    },
+    "appealThisDecision": "Bu karara itiraz et",
+    "appealState": {
+      "OPEN": "İtirazınız inceleniyor",
+      "ACCEPTED": "İtirazınız kabul edildi",
+      "REJECTED": "İtirazınız reddedildi"
+    },
+    "appealPickCase": "İtiraz etmek için “Hakkınızdaki kararlar” listesinden bir karar seçin."
   },
   "gamification": {
     "title": "Katkılarınız",
@@ -354,7 +374,8 @@
           "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
         }
       }
-    }
+    },
+    "viewDecision": "Kararı görüntüle"
   },
   "enums": {
     "AVAILABLE": "Müsait",

@@ -212,15 +212,23 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/reports"));
     }
 
-    /** Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op. */
+    /**
+     * Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op.
+     * An upheld decision carries its {@code caseId}, so the apps can open the appeal for that
+     * case; a dismissed one ({@code APPROVE}) decided nothing against the user and carries none.
+     */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
             return;
         }
         if (ModerationCaseResolvedEvent.TARGET_TYPE_USER.equals(event.targetType()) && event.targetId() != null) {
+            Map<String, String> metadata = event.caseId() == null
+                    || ModerationCaseResolvedEvent.ACTION_DISMISS.equals(event.action())
+                    ? Map.of("deeplink", "/reports")
+                    : Map.of("deeplink", "/reports", "caseId", event.caseId().toString());
             createInAppNotification(event.targetId(), NotificationType.SYSTEM,
                     Map.of("messageKey", "moderationCaseResolved"),
-                    Map.of("deeplink", "/reports"));
+                    metadata);
         }
     }
 

@@ -56,7 +56,7 @@ Everything else requires a valid Bearer token.
 
 | Path | Access |
 |---|---|
-| `POST /moderation/reports`, `GET /moderation/reports/me`, `POST /moderation/appeals` | any authenticated user |
+| `POST /moderation/reports`, `GET /moderation/reports/me`, `GET /moderation/cases/me`, `POST /moderation/appeals` | any authenticated user |
 | `/moderation/**` (queue, cases, resolution) | MODERATOR / ADMIN / SUPER_ADMIN |
 | `GET /analytics/users/**` (own stats; ownership enforced downstream) | any authenticated user |
 | `/analytics/**` (platform) | ADMIN / SUPER_ADMIN |
@@ -168,6 +168,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 |---|---|
 | Report | `POST /moderation/reports` `{targetType: 'PARKING_SPOT'\|'USER'\|'MEDIA', targetId, reason, description?}` (409 `DUPLICATE_REPORT`) |
 | My reports | `GET /moderation/reports/me` |
+| Decisions about me | `GET /moderation/cases/me` → `[{id, reason, resolutionAction, resolvedAt, appealable, appealStatus}]` |
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
 ### Moderation (MODERATOR/ADMIN)
