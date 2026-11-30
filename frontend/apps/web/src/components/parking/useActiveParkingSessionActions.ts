@@ -16,6 +16,7 @@ import {
   isStaleParkingSessionConflict,
 } from '@/data/parking/sessionErrors';
 import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
@@ -321,9 +322,10 @@ export function useActiveParkingSessionActions(options: {
           return;
         }
 
+        // The shared catalogue's message for the code (#674), never the backend's English text.
         showError(
           isParkioApiError(error)
-            ? error.message
+            ? describeLocalizedApiError(error, t).message
             : t('parkingSession.terminal.networkError'),
         );
         setPhase('idle');
@@ -398,7 +400,9 @@ export function useActiveParkingSessionActions(options: {
       }
 
       showError(
-        isParkioApiError(error) ? error.message : t('parkingSession.terminal.networkError'),
+        isParkioApiError(error)
+          ? describeLocalizedApiError(error, t).message
+          : t('parkingSession.terminal.networkError'),
       );
       setPhase('idle');
     } finally {

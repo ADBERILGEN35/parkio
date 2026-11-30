@@ -7,7 +7,7 @@ export type { CardProps } from './components/Card';
 export { PageShell } from './components/PageShell';
 export type { PageShellProps } from './components/PageShell';
 export { ErrorMessage } from './components/ErrorMessage';
-export type { ErrorMessageProps } from './components/ErrorMessage';
+export type { ErrorMessageLabels, ErrorMessageProps } from './components/ErrorMessage';
 export { LoadingState } from './components/LoadingState';
 export type { LoadingStateProps } from './components/LoadingState';
 export {

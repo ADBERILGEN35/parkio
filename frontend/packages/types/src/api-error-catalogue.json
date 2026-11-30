@@ -1,0 +1,506 @@
+{
+  "ACCOUNT_ERASED": {
+    "tr": "Bu hesap silindi.",
+    "en": "This account was deleted."
+  },
+  "ACCOUNT_ERASURE_DISABLED": {
+    "tr": "Hesap silme şu anda kullanılamıyor.",
+    "en": "Account deletion is not available right now."
+  },
+  "ACCOUNT_ERASURE_IN_PROGRESS": {
+    "tr": "Hesabınızın silinmesi zaten sürüyor.",
+    "en": "Your account deletion is already in progress."
+  },
+  "ACCOUNT_NOT_ACTIVE": {
+    "tr": "Hesabınız askıya alındı.",
+    "en": "Your account is suspended."
+  },
+  "ACCOUNT_NOT_VERIFIED": {
+    "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
+    "en": "Please verify your email before signing in."
+  },
+  "ACTIVE_PARKING_SESSION_EXISTS": {
+    "tr": "Zaten etkin bir park oturumunuz var.",
+    "en": "You already have an active parking session."
+  },
+  "ALREADY_VERIFIED": {
+    "tr": "Bu yeri zaten doğruladınız.",
+    "en": "You already verified this spot."
+  },
+  "APPEAL_NOT_FOUND": {
+    "tr": "İtiraz bulunamadı.",
+    "en": "Appeal not found."
+  },
+  "BAD_REQUEST": {
+    "tr": "İstek geçersiz. Lütfen bilgileri kontrol edip yeniden deneyin.",
+    "en": "The request is invalid. Please check the details and try again."
+  },
+  "BOOTSTRAP_DISABLED": {
+    "tr": "Yönetici kurulumu devre dışı.",
+    "en": "Admin setup is disabled."
+  },
+  "CASE_NOT_APPEALABLE": {
+    "tr": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez.",
+    "en": "This decision is not against you, so it cannot be appealed."
+  },
+  "CASE_NOT_FOUND": {
+    "tr": "Moderasyon kaydı bulunamadı.",
+    "en": "Moderation case not found."
+  },
+  "CASE_NOT_RESOLVED": {
+    "tr": "Bu vaka henüz sonuçlanmadı; itiraz için kararı bekleyin.",
+    "en": "This case is not resolved yet; wait for the decision before appealing."
+  },
+  "CONFLICT": {
+    "tr": "Bu işlem kaydın güncel durumuyla çakışıyor. Sayfayı yenileyip yeniden deneyin.",
+    "en": "This conflicts with the current state. Refresh and try again."
+  },
+  "CSRF_TOKEN_REQUIRED": {
+    "tr": "Güvenlik doğrulaması başarısız oldu. Sayfayı yenileyip yeniden deneyin.",
+    "en": "The security check failed. Refresh the page and try again."
+  },
+  "DEVICE_TOKEN_NOT_FOUND": {
+    "tr": "Bu cihaz bildirimler için kayıtlı değil.",
+    "en": "This device is not registered for notifications."
+  },
+  "DUPLICATE_APPEAL": {
+    "tr": "Bu vaka için zaten itiraz ettiniz.",
+    "en": "You already appealed this case."
+  },
+  "DUPLICATE_MEDIA": {
+    "tr": "Bu fotoğraf zaten yüklendi.",
+    "en": "This photo was already uploaded."
+  },
+  "DUPLICATE_REPORT": {
+    "tr": "Bu yeri aynı nedenle zaten bildirdiniz.",
+    "en": "You already reported this spot for the same reason."
+  },
+  "DURABLE_RECORDING_UNAVAILABLE": {
+    "tr": "İsteğiniz şu anda güvenle kaydedilemiyor. Lütfen daha sonra yeniden deneyin.",
+    "en": "Your request cannot be recorded safely right now. Please try again later."
+  },
+  "EMAIL_ALREADY_EXISTS": {
+    "tr": "Bu e-posta adresi zaten kayıtlı.",
+    "en": "This email address is already registered."
+  },
+  "EMAIL_DELIVERY_UNAVAILABLE": {
+    "tr": "E-posta şu anda gönderilemiyor. Lütfen daha sonra yeniden deneyin.",
+    "en": "Email cannot be sent right now. Please try again later."
+  },
+  "EMPTY_FILE": {
+    "tr": "Dosya boş. Lütfen başka bir fotoğraf seçin.",
+    "en": "The file is empty. Please choose another photo."
+  },
+  "FAVOURITES_DISABLED": {
+    "tr": "Favoriler şu anda kullanılamıyor.",
+    "en": "Favourites are not available right now."
+  },
+  "FAVOURITE_CONFLICT": {
+    "tr": "Bu öğe zaten favorilerinizde.",
+    "en": "This is already in your favourites."
+  },
+  "FAVOURITE_DESTINATION_NOT_FOUND": {
+    "tr": "Favori yer bulunamadı.",
+    "en": "Favourite destination not found."
+  },
+  "FAVOURITE_LIMIT_EXCEEDED": {
+    "tr": "Favori sınırına ulaştınız.",
+    "en": "You have reached the favourites limit."
+  },
+  "FAVOURITE_PARKING_NOT_FOUND": {
+    "tr": "Favori otopark bulunamadı.",
+    "en": "Favourite parking not found."
+  },
+  "FILE_TOO_LARGE": {
+    "tr": "Dosya çok büyük. Lütfen daha küçük bir fotoğraf seçin.",
+    "en": "The file is too large. Please choose a smaller photo."
+  },
+  "FORBIDDEN": {
+    "tr": "Bu işlemi gerçekleştirmek için yetkiniz yok.",
+    "en": "You do not have permission to perform this action."
+  },
+  "GATEWAY_AUTH_REQUIRED": {
+    "tr": "İstek doğrulanamadı. Lütfen yeniden deneyin.",
+    "en": "The request could not be verified. Please try again."
+  },
+  "IDEMPOTENCY_KEY_CONFLICT": {
+    "tr": "Bu istek daha önce farklı bilgilerle gönderildi. Sayfayı yenileyip yeniden deneyin.",
+    "en": "This request was already sent with different details. Refresh and try again."
+  },
+  "IDEMPOTENCY_KEY_INVALID": {
+    "tr": "İstek eksik gönderildi. Lütfen yeniden deneyin.",
+    "en": "The request was incomplete. Please try again."
+  },
+  "IDEMPOTENCY_KEY_REQUIRED": {
+    "tr": "İstek eksik gönderildi. Lütfen yeniden deneyin.",
+    "en": "The request was incomplete. Please try again."
+  },
+  "IDEMPOTENCY_REQUEST_IN_PROGRESS": {
+    "tr": "İsteğiniz hâlâ işleniyor. Lütfen biraz bekleyin.",
+    "en": "Your request is still being processed. Please wait a moment."
+  },
+  "ILLEGAL_SPOT_REJECTED": {
+    "tr": "Riskli olarak işaretlenen yerler paylaşılamaz.",
+    "en": "Spots marked risky cannot be shared."
+  },
+  "INTERNAL_ERROR": {
+    "tr": "Beklenmeyen bir hata oluştu. Lütfen yeniden deneyin.",
+    "en": "An unexpected error occurred. Please try again."
+  },
+  "INVALID_ADMIN_ACTION": {
+    "tr": "Bu yönetim işlemi geçersiz.",
+    "en": "This administrative action is invalid."
+  },
+  "INVALID_APPEAL_STATE": {
+    "tr": "Bu itiraz şu anki durumunda bu işleme izin vermiyor.",
+    "en": "This appeal does not allow this action in its current state."
+  },
+  "INVALID_CASE_STATE": {
+    "tr": "Bu vaka şu anki durumunda bu işleme izin vermiyor.",
+    "en": "This case does not allow this action in its current state."
+  },
+  "INVALID_CLAIMED_REGION": {
+    "tr": "Fotoğrafta işaretlenen alan geçersiz.",
+    "en": "The area marked on the photo is invalid."
+  },
+  "INVALID_CREDENTIALS": {
+    "tr": "E-posta veya şifre hatalı.",
+    "en": "Invalid email or password."
+  },
+  "INVALID_DESTINATION": {
+    "tr": "Seçilen yer geçersiz. Lütfen başka bir yer seçin.",
+    "en": "The selected destination is invalid. Please choose another one."
+  },
+  "INVALID_IMAGE": {
+    "tr": "Fotoğraf okunamadı. Lütfen başka bir fotoğraf seçin.",
+    "en": "The photo could not be read. Please choose another photo."
+  },
+  "INVALID_PARKING_SESSION_CURSOR": {
+    "tr": "Park geçmişi yüklenemedi. Lütfen yeniden deneyin.",
+    "en": "Parking history could not be loaded. Please try again."
+  },
+  "INVALID_RANKING_EVALUATION_OUTCOME": {
+    "tr": "Öneri sonucu geçersiz.",
+    "en": "The recommendation outcome is invalid."
+  },
+  "INVALID_RECENT_DESTINATION": {
+    "tr": "Bu yer son gidilenlere eklenemez.",
+    "en": "This destination cannot be added to recents."
+  },
+  "INVALID_RECENT_PARKING_TARGET": {
+    "tr": "Bu park yeri son kullanılanlara eklenemez.",
+    "en": "This parking cannot be added to recents."
+  },
+  "INVALID_RECOMMENDATION_LIMIT": {
+    "tr": "İstenen öneri sayısı geçersiz.",
+    "en": "The number of recommendations requested is invalid."
+  },
+  "INVALID_RECOMMENDATION_RADIUS": {
+    "tr": "Arama yarıçapı geçersiz.",
+    "en": "The search radius is invalid."
+  },
+  "INVALID_REFRESH_TOKEN": {
+    "tr": "Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.",
+    "en": "Your session has expired. Please sign in again."
+  },
+  "INVALID_REQUEST": {
+    "tr": "İstek geçersiz. Lütfen bilgileri kontrol edip yeniden deneyin.",
+    "en": "The request is invalid. Please check the details and try again."
+  },
+  "INVALID_REQUEST_PATH": {
+    "tr": "İstenen adres geçersiz.",
+    "en": "The requested address is invalid."
+  },
+  "INVALID_RESET_TOKEN": {
+    "tr": "Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Lütfen yeni bir bağlantı isteyin.",
+    "en": "The password reset link is invalid or has expired. Please request a new link."
+  },
+  "INVALID_SCORE": {
+    "tr": "Doğrulama puanı geçersiz.",
+    "en": "The validation score is invalid."
+  },
+  "INVALID_TOKEN": {
+    "tr": "Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.",
+    "en": "Your session has expired. Please sign in again."
+  },
+  "INVALID_VERIFICATION_TOKEN": {
+    "tr": "Bu doğrulama bağlantısı geçersiz, süresi dolmuş ya da daha önce kullanılmış. E-postanızı zaten doğruladıysanız giriş yapın; doğrulamadıysanız yeni bir bağlantı isteyin.",
+    "en": "This verification link is invalid, has expired or was already used. If you already verified your email, sign in. Otherwise, request a new link."
+  },
+  "INVENTORY_SELECTION_REQUIRED": {
+    "tr": "En az bir park kaynağı seçin.",
+    "en": "Choose at least one parking source."
+  },
+  "LAST_SUPER_ADMIN": {
+    "tr": "Son süper yönetici kaldırılamaz veya yetkisi düşürülemez.",
+    "en": "The last super admin cannot be removed or demoted."
+  },
+  "MALFORMED_REQUEST": {
+    "tr": "İstek okunamadı. Lütfen yeniden deneyin.",
+    "en": "The request could not be read. Please try again."
+  },
+  "MEDIA_ACCESS_UNAVAILABLE": {
+    "tr": "Fotoğraf şu anda kullanılamıyor. Lütfen yeniden deneyin.",
+    "en": "The photo is not available right now. Please try again."
+  },
+  "MEDIA_INFECTED": {
+    "tr": "Bu dosya güvenlik taramasından geçemedi ve yüklenmedi.",
+    "en": "This file failed the security scan and was not uploaded."
+  },
+  "MEDIA_NOT_FOUND": {
+    "tr": "Fotoğraf bulunamadı.",
+    "en": "Photo not found."
+  },
+  "MEDIA_NOT_READY": {
+    "tr": "Fotoğraf hâlâ güvenlik taramasında. Lütfen birkaç saniye sonra yeniden deneyin.",
+    "en": "The photo is still in the security scan. Please try again in a few seconds."
+  },
+  "MEDIA_SCAN_UNAVAILABLE": {
+    "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
+    "en": "The photo cannot be security-scanned right now. Please try again later."
+  },
+  "METHOD_NOT_ALLOWED": {
+    "tr": "Bu işlem desteklenmiyor.",
+    "en": "This action is not supported."
+  },
+  "MISSING_TOKEN": {
+    "tr": "Bu işlem için giriş yapmanız gerekiyor.",
+    "en": "You need to sign in to do this."
+  },
+  "MISSING_USER_ID": {
+    "tr": "Oturumunuz doğrulanamadı. Lütfen tekrar giriş yapın.",
+    "en": "Your session could not be verified. Please sign in again."
+  },
+  "NOTIFICATION_NOT_FOUND": {
+    "tr": "Bildirim bulunamadı.",
+    "en": "Notification not found."
+  },
+  "NOT_FOUND": {
+    "tr": "İstenen kaynak bulunamadı.",
+    "en": "We could not find that resource."
+  },
+  "OWNER_CANNOT_CLAIM": {
+    "tr": "Kendi paylaştığınız yeri alamazsınız.",
+    "en": "You cannot claim a spot you shared."
+  },
+  "OWNER_CANNOT_VERIFY": {
+    "tr": "Kendi paylaştığınız yeri doğrulayamazsınız.",
+    "en": "You cannot verify a spot you shared."
+  },
+  "PARKING_SESSION_NOT_ACTIVE": {
+    "tr": "Bu park oturumu artık etkin değil.",
+    "en": "This parking session is no longer active."
+  },
+  "PARKING_SESSION_NOT_FOUND": {
+    "tr": "Park oturumu bulunamadı.",
+    "en": "Parking session not found."
+  },
+  "PARKING_SESSION_NOT_TERMINAL": {
+    "tr": "Etkin bir park oturumu silinemez; önce oturumu bitirin.",
+    "en": "An active parking session cannot be deleted; end it first."
+  },
+  "PASSWORD_TOO_LONG": {
+    "tr": "Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.",
+    "en": "Password must be at most 72 bytes; letters such as ş, ğ or ü count as two."
+  },
+  "PRIVILEGE_ESCALATION": {
+    "tr": "Bu rol değişikliğine izin verilmiyor.",
+    "en": "This role change is not permitted."
+  },
+  "PROFILE_ALREADY_EXISTS": {
+    "tr": "Bu hesap için zaten bir profil var.",
+    "en": "A profile already exists for this account."
+  },
+  "PROFILE_BUSY": {
+    "tr": "Profiliniz şu anda güncelleniyor. Lütfen biraz sonra yeniden deneyin.",
+    "en": "Your profile is being updated. Please try again shortly."
+  },
+  "PROFILE_NOT_FOUND": {
+    "tr": "Profiliniz bulunamadı.",
+    "en": "Your profile was not found."
+  },
+  "PUSH_FOLLOWS_NOTIFICATIONS_SWITCH": {
+    "tr": "Anlık bildirimler, tercihlerinizdeki bildirim ayarına bağlıdır. Bildirimleri oradan açıp kapatın.",
+    "en": "Push notifications follow the notifications setting in your preferences. Turn notifications on or off there."
+  },
+  "RANKING_EVALUATION_EXPIRED": {
+    "tr": "Öneri kaydının süresi doldu.",
+    "en": "The recommendation record has expired."
+  },
+  "RANKING_EVALUATION_NOT_FOUND": {
+    "tr": "Öneri kaydı bulunamadı.",
+    "en": "The recommendation record was not found."
+  },
+  "RATE_LIMITED": {
+    "tr": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
+    "en": "Too many attempts. Please wait a moment and try again."
+  },
+  "RECENTS_DISABLED": {
+    "tr": "Son kullanılanlar şu anda kullanılamıyor.",
+    "en": "Recents are not available right now."
+  },
+  "RECENT_DESTINATION_NOT_FOUND": {
+    "tr": "Son gidilen yer bulunamadı.",
+    "en": "Recent destination not found."
+  },
+  "RECENT_PARKING_NOT_FOUND": {
+    "tr": "Son park kaydı bulunamadı.",
+    "en": "Recent parking not found."
+  },
+  "RECOMMENDATIONS_DISABLED": {
+    "tr": "Park önerileri şu anda kullanılamıyor.",
+    "en": "Parking recommendations are not available right now."
+  },
+  "RECOMMENDATION_INVENTORIES_UNAVAILABLE": {
+    "tr": "Park verileri şu anda alınamıyor. Lütfen yeniden deneyin.",
+    "en": "Parking data cannot be loaded right now. Please try again."
+  },
+  "REGISTRATION_CLOSED": {
+    "tr": "Kayıt şu anda kapalı.",
+    "en": "Registration is currently closed."
+  },
+  "REGISTRATION_INVITE_INVALID": {
+    "tr": "Davet bağlantısı geçersiz veya süresi dolmuş.",
+    "en": "The invitation link is invalid or has expired."
+  },
+  "REGISTRATION_INVITE_REQUIRED": {
+    "tr": "Kayıt için geçerli bir davet gerekiyor. Davet e-postanızdaki bağlantıyı kullanın.",
+    "en": "Registration needs a valid invitation. Use the link in your invitation email."
+  },
+  "REQUEST_REJECTED": {
+    "tr": "İstek reddedildi. Lütfen bilgileri kontrol edip yeniden deneyin.",
+    "en": "The request was rejected. Please check the details and try again."
+  },
+  "RULE_NOT_CONFIGURED": {
+    "tr": "Bu ödül kuralı tanımlı değil.",
+    "en": "This reward rule is not configured."
+  },
+  "SAVED_PLACES_DISABLED": {
+    "tr": "Kayıtlı yerler şu anda kullanılamıyor.",
+    "en": "Saved places are not available right now."
+  },
+  "SAVED_PLACE_CONFLICT": {
+    "tr": "Bu kayıtlı yer zaten var.",
+    "en": "This saved place already exists."
+  },
+  "SAVED_PLACE_LIMIT_EXCEEDED": {
+    "tr": "Kayıtlı yer sınırına ulaştınız.",
+    "en": "You have reached the saved places limit."
+  },
+  "SAVED_PLACE_NOT_FOUND": {
+    "tr": "Kayıtlı yer bulunamadı.",
+    "en": "Saved place not found."
+  },
+  "SESSION_EPOCH_UNAVAILABLE": {
+    "tr": "Oturumunuz şu anda doğrulanamıyor. Lütfen yeniden deneyin.",
+    "en": "Your session cannot be verified right now. Please try again."
+  },
+  "SESSION_NOT_FOUND": {
+    "tr": "Oturum bulunamadı.",
+    "en": "Session not found."
+  },
+  "SMART_RETURN_DISABLED": {
+    "tr": "Akıllı Dönüş şu anda kullanılamıyor.",
+    "en": "Smart Return is not available right now."
+  },
+  "SPOT_EXPIRED": {
+    "tr": "Bu paylaşımın süresi doldu.",
+    "en": "This listing has expired."
+  },
+  "SPOT_NOT_CLAIMABLE": {
+    "tr": "Bu yer artık alınamaz; dolmuş olabilir.",
+    "en": "This spot can no longer be claimed; it may be taken."
+  },
+  "SPOT_NOT_FOUND": {
+    "tr": "Bu yer artık mevcut değil.",
+    "en": "This spot no longer exists."
+  },
+  "SPOT_NOT_VERIFIABLE": {
+    "tr": "Bu yer artık doğrulanamaz.",
+    "en": "This spot can no longer be verified."
+  },
+  "TOKEN_REVOKED": {
+    "tr": "Oturumunuz sonlandırıldı. Lütfen tekrar giriş yapın.",
+    "en": "Your session was ended. Please sign in again."
+  },
+  "UNAUTHORIZED": {
+    "tr": "Oturumunuz sona erdi. Lütfen tekrar giriş yapın.",
+    "en": "Your session has expired. Please sign in again."
+  },
+  "UNSUPPORTED_FAVOURITE_TARGET": {
+    "tr": "Bu öğe favorilere eklenemez.",
+    "en": "This cannot be added to favourites."
+  },
+  "UNSUPPORTED_MEDIA_TYPE": {
+    "tr": "Bu dosya türü desteklenmiyor. Lütfen bir fotoğraf seçin.",
+    "en": "This file type is not supported. Please choose a photo."
+  },
+  "UNSUPPORTED_RECENT_PARKING_TARGET": {
+    "tr": "Bu park yeri son kullanılanlara eklenemez.",
+    "en": "This parking cannot be added to recents."
+  },
+  "USER_NOT_ACTIVE": {
+    "tr": "Hesabınız askıya alındı.",
+    "en": "Your account is suspended."
+  },
+  "USER_NOT_FOUND": {
+    "tr": "Kullanıcı bulunamadı.",
+    "en": "User not found."
+  },
+  "USER_STATUS_UNAVAILABLE": {
+    "tr": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
+    "en": "Service is temporarily unavailable. Please try again."
+  },
+  "VALIDATION_ERROR": {
+    "tr": "Girdiğiniz bilgileri kontrol edin.",
+    "en": "Please check the information you entered."
+  },
+  "VALIDATION_FAILED": {
+    "tr": "Girdiğiniz bilgileri kontrol edin.",
+    "en": "Please check the information you entered."
+  },
+  "VALIDATION_RESULT_NOT_FOUND": {
+    "tr": "Doğrulama sonucu bulunamadı.",
+    "en": "Validation result not found."
+  },
+  "WAITLIST_ADMISSIONS_DISABLED": {
+    "tr": "Bekleme listesine kayıt şu anda kapalı. Lütfen daha sonra yeniden deneyin.",
+    "en": "Waitlist registration is unavailable right now. Please try again later."
+  },
+  "WAITLIST_CONSENT_REQUIRED": {
+    "tr": "Devam etmek için onay vermeniz gerekiyor.",
+    "en": "You need to give your consent to continue."
+  },
+  "WAITLIST_CONSENT_TIMESTAMP_INVALID": {
+    "tr": "Onay zamanı geçersiz. Sayfayı yenileyip yeniden deneyin.",
+    "en": "The consent time is invalid. Refresh the page and try again."
+  },
+  "WAITLIST_CONSENT_VERSION_INVALID": {
+    "tr": "Onay metni güncellendi. Sayfayı yenileyip yeniden deneyin.",
+    "en": "The consent text has changed. Refresh the page and try again."
+  },
+  "WAITLIST_EMAIL_DELIVERY_FAILED": {
+    "tr": "E-posta gönderilemedi. Lütfen daha sonra yeniden deneyin.",
+    "en": "The email could not be sent. Please try again later."
+  },
+  "WAITLIST_EXPORT_FILTER_INVALID": {
+    "tr": "Dışa aktarma filtresi geçersiz.",
+    "en": "The export filter is invalid."
+  },
+  "WAITLIST_FULL_NAME_INVALID": {
+    "tr": "Ad soyad geçersiz.",
+    "en": "The full name is invalid."
+  },
+  "WAITLIST_FULL_NAME_REQUIRED": {
+    "tr": "Ad soyad gerekli.",
+    "en": "Full name is required."
+  },
+  "WAITLIST_TOKEN_INVALID": {
+    "tr": "Bu bağlantı geçersiz veya süresi dolmuş.",
+    "en": "This link is invalid or has expired."
+  },
+  "WEAK_PASSWORD": {
+    "tr": "Şifre güvenlik gereksinimlerini karşılamıyor.",
+    "en": "The password does not meet the security requirements."
+  }
+}

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button, ErrorMessage, LoadingState } from '@parkio/ui';
+import { Button, LoadingState } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import i18n from 'i18next';
 import type { AuthStore } from '@/auth/auth-store';
 import { frontendConfig } from '@/config/env';
