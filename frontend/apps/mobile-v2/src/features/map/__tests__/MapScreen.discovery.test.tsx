@@ -2,7 +2,7 @@ import { NetworkError, RateLimitError, ServerError } from '@parkio/api-client';
 import { DEFAULT_MAP_CENTER } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockMunicipalDiscovery = jest.fn(() => true);
@@ -460,6 +460,28 @@ describe('MapScreen discovery (#683)', () => {
       });
       return view;
     }
+
+    // #669 with #683: the list ages a cached live reading, as the markers and the sheet do.
+    it('shows an aged live reading as out of date in the list', async () => {
+      const observedAtMs = Date.now() - 16 * 60_000;
+      const observedAt = new Date(observedAtMs).toISOString();
+      const liveFacility: MunicipalFacility = {
+        ...facility,
+        availableSpaces: 45,
+        occupiedSpaces: 55,
+        freshness: 'LIVE',
+        availabilityFreshness: 'LIVE',
+        availabilitySource: 'istanbul-ispark-parks',
+        lastUpdatedAt: observedAt,
+        availabilityObservationTimestamp: observedAt,
+      };
+      // The answer arrived as the reading was observed, and no refetch has succeeded since.
+      mockNearbyMunicipal.mockReturnValue({ ...healthy([liveFacility]), dataUpdatedAt: observedAtMs });
+      const { getByTestId } = await showList();
+      const list = within(getByTestId('map-list-fallback'));
+      expect(list.getByText(/Güncel değil/)).toBeTruthy();
+      expect(list.queryByText(/Canlı/)).toBeNull();
+    });
 
     // #683 review: "Bu bölgede gösterilecek sonuç yok." only after a search answered with nothing.
     it('says results are loading, not that there are none', async () => {
