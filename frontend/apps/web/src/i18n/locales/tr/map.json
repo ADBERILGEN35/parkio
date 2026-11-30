@@ -423,6 +423,7 @@
   "favouriteParking": {
     "add": "Favorilere ekleyin",
     "remove": "Favorilerden çıkarın",
-    "failed": "Favoriler güncellenemedi. Lütfen tekrar deneyin."
+    "failed": "Favoriler güncellenemedi. Lütfen tekrar deneyin.",
+    "limit": "Favori sınırına ulaştınız. Yeni bir yer eklemek için önce birini kaldırın."
   }
 }

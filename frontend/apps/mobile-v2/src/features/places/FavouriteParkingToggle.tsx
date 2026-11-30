@@ -7,6 +7,7 @@ import { placesKeys } from '@/data/keys';
 import { useT } from '@/i18n/LocaleProvider';
 import { placesApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
+import { savedPlaceFailure } from './savedPlaceFailure';
 import { useSavedPlaceActions } from './useSavedPlaceActions';
 
 /**
@@ -33,7 +34,10 @@ export function FavouriteParkingToggle({
 
   const favourited = status.data?.favouritedTargetIds.includes(facilityId) ?? false;
   const mutation = favourited ? actions.removeFavouriteParking : actions.addFavouriteParking;
-  const failed = actions.addFavouriteParking.isError || actions.removeFavouriteParking.isError;
+  const error = actions.addFavouriteParking.error ?? actions.removeFavouriteParking.error;
+  // The limit cannot be retried away (#684 review). A favourite already gone refreshes the status,
+  // which then reads "Favorilere ekleyin", so it needs no message.
+  const failure = error ? savedPlaceFailure(error) : null;
   return (
     <View>
       <Button
@@ -45,9 +49,9 @@ export function FavouriteParkingToggle({
         testID="favourite-parking-toggle"
         onPress={() => mutation.mutate(facilityId)}
       />
-      {failed ? (
+      {failure === 'favouriteLimit' || failure === 'failed' ? (
         <AppText variant="bodySm" color={colors.error} accessibilityRole="alert">
-          {t('favouriteParking.failed')}
+          {t(failure === 'favouriteLimit' ? 'favouriteParking.limit' : 'favouriteParking.failed')}
         </AppText>
       ) : null}
     </View>

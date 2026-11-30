@@ -267,10 +267,22 @@
     "favouriteParkingHint": "Add municipal parking to favourites from its detail page.",
     "parkingFallback": "Parking",
     "recents": "Recent places",
-    "clearRecentDestinations": "Clear recent searches ({{count}})",
+    "clearRecentDestinations": "Clear recent destinations ({{count}})",
     "clearRecentParking": "Clear recent parking ({{count}})",
-    "recentDestinationsCleared": "Recent searches cleared.",
+    "recentDestinationsCleared": "Recent destinations cleared.",
     "recentParkingCleared": "Recent parking cleared.",
-    "failed": "Couldn't finish that. Please try again."
+    "failed": "Couldn't finish that. Please try again.",
+    "loading": "Loading…",
+    "loadFailed": "Couldn't load your saved places.",
+    "retry": "Try again",
+    "clear": "Clear",
+    "cancel": "Cancel",
+    "confirmRemoveHome": "Remove your home address?",
+    "confirmRemoveHomeSmartReturn": "Removing your home address also turns Smart Return off.",
+    "confirmRemoveWork": "Remove your work address?",
+    "confirmClearRecentDestinations": "Clear your recent destinations?",
+    "confirmClearRecentParking": "Clear your recent parking?",
+    "favouriteLimit": "You've reached the favourites limit. Remove one to add another.",
+    "alreadyGone": "That was already removed; the list is refreshed."
   }
 }

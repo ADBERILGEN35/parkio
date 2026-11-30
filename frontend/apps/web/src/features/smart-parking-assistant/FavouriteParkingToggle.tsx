@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { frontendConfig } from '@/config/env';
+import { savedPlaceFailure } from '@/data/hooks/savedPlaceFailure';
 import { useSavedPlaceActions } from '@/data/hooks/useSavedPlaceActions';
 import { placesKeys } from '@/data/keys';
 
@@ -30,7 +31,10 @@ export function FavouriteParkingToggle({
 
   const favourited = status.data?.favouritedTargetIds.includes(facilityId) ?? false;
   const mutation = favourited ? actions.removeFavouriteParking : actions.addFavouriteParking;
-  const failed = actions.addFavouriteParking.isError || actions.removeFavouriteParking.isError;
+  const error = actions.addFavouriteParking.error ?? actions.removeFavouriteParking.error;
+  // The limit cannot be retried away (#684 review). A favourite already gone refreshes the status,
+  // which then reads "Add to favourites", so it needs no message.
+  const failure = error ? savedPlaceFailure(error) : null;
   return (
     <div className="flex flex-col items-start gap-xs">
       <Button
@@ -44,9 +48,9 @@ export function FavouriteParkingToggle({
         <Icon name="star" className="text-[18px] leading-none text-primary" />
         {t(favourited ? 'favouriteParking.remove' : 'favouriteParking.add')}
       </Button>
-      {failed ? (
+      {failure === 'favouriteLimit' || failure === 'failed' ? (
         <p role="alert" className="m-0 text-label-sm text-error">
-          {t('favouriteParking.failed')}
+          {t(failure === 'favouriteLimit' ? 'favouriteParking.limit' : 'favouriteParking.failed')}
         </p>
       ) : null}
     </div>

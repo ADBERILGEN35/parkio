@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type UseMutationResult } from '@tanstack/react-query';
 import type { SavedPlace } from '@parkio/types';
 import { resolveHomePlace, resolveWorkPlace } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { appConfig } from '@/config/env';
 import { municipalFacilityDetailQueryOptions } from '@/data/query-options/parking';
 import {
   favouriteDestinationsQueryOptions,
@@ -21,9 +23,18 @@ import { DestinationSearchSheet } from '@/features/smart-parking-assistant/Desti
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { useTheme } from '@/theme/ThemeProvider';
+import { savedPlaceFailure, type SavedPlaceFailure } from './savedPlaceFailure';
 import { useSavedPlaceActions } from './useSavedPlaceActions';
 
 type Picker = 'HOME' | 'WORK' | 'FAVOURITE' | null;
+type Confirm =
+  | { kind: 'removeHome' | 'removeWork'; place: SavedPlace }
+  | { kind: 'clearRecentDestinations' | 'clearRecentParking' }
+  | null;
+type Notice = { tone: 'success' | 'error'; message: string } | null;
+
+/** Facility detail reads in flight at once: the gateway allows bursts of 20 (#684 review). */
+export const FACILITY_LOOKUPS_AT_ONCE = 4;
 
 const PICKER_TITLE: Record<Exclude<Picker, null>, TranslationKey> = {
   HOME: 'savedPlaces.pickHome',
@@ -34,6 +45,17 @@ const PICKER_DONE: Record<Exclude<Picker, null>, TranslationKey> = {
   HOME: 'savedPlaces.homeSaved',
   WORK: 'savedPlaces.workSaved',
   FAVOURITE: 'savedPlaces.favouriteAdded',
+};
+const CONFIRM_TITLE: Record<NonNullable<Confirm>['kind'], TranslationKey> = {
+  removeHome: 'savedPlaces.confirmRemoveHome',
+  removeWork: 'savedPlaces.confirmRemoveWork',
+  clearRecentDestinations: 'savedPlaces.confirmClearRecentDestinations',
+  clearRecentParking: 'savedPlaces.confirmClearRecentParking',
+};
+const FAILURE_COPY: Record<SavedPlaceFailure, TranslationKey> = {
+  favouriteLimit: 'savedPlaces.favouriteLimit',
+  alreadyGone: 'savedPlaces.alreadyGone',
+  failed: 'savedPlaces.failed',
 };
 
 function Row({ title, subtitle, children }: { title: string; subtitle?: string | null; children: ReactNode }) {
@@ -55,9 +77,14 @@ function Row({ title, subtitle, children }: { title: string; subtitle?: string |
 
 /**
  * Saved places (#684): set or remove home and work, add and remove favourite places, remove
- * favourite parking, and clear recent places, on the endpoints the assistant reads.
+ * favourite parking, and clear recent places, on the endpoints the assistant reads. Removing home
+ * or work and clearing recents ask first, as parking history does.
  */
-export function SavedPlacesScreen() {
+export function SavedPlacesScreen({
+  smartReturnEnabled = appConfig.features.smartReturn,
+}: {
+  smartReturnEnabled?: boolean;
+} = {}) {
   const t = useT();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -67,58 +94,127 @@ export function SavedPlacesScreen() {
   const favouriteParking = useQuery(favouriteParkingQueryOptions());
   const recentDestinations = useQuery(recentDestinationsQueryOptions());
   const recentParking = useQuery(recentParkingQueryOptions());
+  // Only the reads within FACILITY_LOOKUPS_AT_ONCE of the first unfinished one run, so at most
+  // that many are in flight. A favourite is the user's own, so it is named even with municipal
+  // discovery off, as in the quick actions.
+  const [firstUnfinished, setFirstUnfinished] = useState(0);
   const facilities = useQueries({
-    queries: (favouriteParking.data ?? []).map((favourite) => ({
+    queries: (favouriteParking.data ?? []).map((favourite, index) => ({
       ...municipalFacilityDetailQueryOptions(favourite.targetId),
-      // As in the quick actions: a favourite is the user's own, so name it even with
-      // municipal discovery off.
-      enabled: favourite.targetId.length > 0,
+      enabled: index < firstUnfinished + FACILITY_LOOKUPS_AT_ONCE,
       retry: false,
     })),
   });
+  const pendingAt = facilities.findIndex((query) => query.isPending);
+  const nextFirstUnfinished = pendingAt === -1 ? facilities.length : pendingAt;
+  // Moves the window as reads finish; React re-renders before committing (no effect needed).
+  if (nextFirstUnfinished !== firstUnfinished) setFirstUnfinished(nextFirstUnfinished);
   const [picker, setPicker] = useState<Picker>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm>(null);
+  // One message at a time, above the list so it stays in view.
+  const [notice, setNotice] = useState<Notice>(null);
 
-  const report = (message: TranslationKey) => ({
-    onSuccess: () => setNotice(t(message)),
-    onError: () => setNotice(t('savedPlaces.failed')),
-  });
+  const show = (next: NonNullable<Notice>) => {
+    setNotice(next);
+    // Android reads the live region below. iOS has no live regions, so announce it there.
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(next.message);
+  };
+
+  function run<TVariables>(
+    mutation: UseMutationResult<unknown, unknown, TVariables>,
+    variables: TVariables,
+    successKey: TranslationKey,
+  ) {
+    setNotice(null);
+    mutation.mutate(variables, {
+      onSuccess: () => show({ tone: 'success', message: t(successKey) }),
+      onError: (error) => show({ tone: 'error', message: t(FAILURE_COPY[savedPlaceFailure(error)]) }),
+    });
+  }
+
+  const onConfirm = (current: NonNullable<Confirm>) => {
+    setConfirm(null);
+    if (current.kind === 'removeHome' || current.kind === 'removeWork') {
+      run(
+        actions.removeSavedPlace,
+        current.place.id,
+        current.kind === 'removeHome' ? 'savedPlaces.homeRemoved' : 'savedPlaces.workRemoved',
+      );
+    } else if (current.kind === 'clearRecentDestinations') {
+      run(actions.clearRecentDestinations, undefined, 'savedPlaces.recentDestinationsCleared');
+    } else {
+      run(actions.clearRecentParking, undefined, 'savedPlaces.recentParkingCleared');
+    }
+  };
+
   const home = resolveHomePlace(saved.data);
   const work = resolveWorkPlace(saved.data);
 
   const savedPlaceRow = (kind: 'HOME' | 'WORK', place: SavedPlace | null) => (
     <Row
       title={t(kind === 'HOME' ? 'savedPlaces.home' : 'savedPlaces.work')}
-      subtitle={place ? place.label : t('savedPlaces.notSet')}
+      subtitle={
+        saved.isPending
+          ? t('savedPlaces.loading')
+          : saved.isError
+            ? t('savedPlaces.loadFailed')
+            : place
+              ? place.label
+              : t('savedPlaces.notSet')
+      }
     >
-      <Button
-        label={t(place ? 'savedPlaces.change' : 'savedPlaces.set')}
-        size="sm"
-        variant="tonal"
-        testID={`saved-places-set-${kind.toLowerCase()}`}
-        onPress={() => setPicker(kind)}
-      />
-      {place ? (
-        <IconButton
-          icon="trash-can-outline"
-          size={40}
-          variant="glassless"
-          accessibilityLabel={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
-          disabled={actions.removeSavedPlace.isPending}
-          onPress={() =>
-            actions.removeSavedPlace.mutate(
-              place.id,
-              report(kind === 'HOME' ? 'savedPlaces.homeRemoved' : 'savedPlaces.workRemoved'),
-            )
-          }
+      {saved.isError ? (
+        <Button
+          label={t('savedPlaces.retry')}
+          size="sm"
+          variant="tonal"
+          onPress={() => void saved.refetch()}
         />
-      ) : null}
+      ) : (
+        <>
+          <Button
+            label={t(place ? 'savedPlaces.change' : 'savedPlaces.set')}
+            size="sm"
+            variant="tonal"
+            disabled={!saved.isSuccess}
+            testID={`saved-places-set-${kind.toLowerCase()}`}
+            onPress={() => setPicker(kind)}
+          />
+          {place ? (
+            <IconButton
+              icon="trash-can-outline"
+              size={40}
+              variant="glassless"
+              accessibilityLabel={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
+              disabled={actions.removeSavedPlace.isPending}
+              onPress={() => setConfirm({ kind: kind === 'HOME' ? 'removeHome' : 'removeWork', place })}
+            />
+          ) : null}
+        </>
+      )}
     </Row>
   );
+
+  const clearing = confirm?.kind === 'clearRecentDestinations' || confirm?.kind === 'clearRecentParking';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('savedPlaces.title')} />
+      <View
+        accessibilityLiveRegion="polite"
+        testID="saved-places-notice-region"
+        style={notice ? styles.notice : undefined}
+      >
+        {notice ? (
+          <AppText
+            variant="bodySm"
+            color={notice.tone === 'error' ? colors.error : colors.onSurface}
+            testID="saved-places-notice"
+          >
+            {notice.message}
+          </AppText>
+        ) : null}
+      </View>
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}>
         <AppText variant="bodySm" color={colors.onSurfaceVariant}>
           {t('savedPlaces.description')}
@@ -142,10 +238,7 @@ export function SavedPlacesScreen() {
                 accessibilityLabel={t('savedPlaces.removeFavourite', { label: favourite.label })}
                 disabled={actions.removeFavouriteDestination.isPending}
                 onPress={() =>
-                  actions.removeFavouriteDestination.mutate(
-                    favourite.id,
-                    report('savedPlaces.favouriteRemoved'),
-                  )
+                  run(actions.removeFavouriteDestination, favourite.id, 'savedPlaces.favouriteRemoved')
                 }
               />
             </Row>
@@ -179,10 +272,7 @@ export function SavedPlacesScreen() {
                   accessibilityLabel={t('savedPlaces.removeFavourite', { label: name })}
                   disabled={actions.removeFavouriteParking.isPending}
                   onPress={() =>
-                    actions.removeFavouriteParking.mutate(
-                      favourite.targetId,
-                      report('savedPlaces.favouriteRemoved'),
-                    )
+                    run(actions.removeFavouriteParking, favourite.targetId, 'savedPlaces.favouriteRemoved')
                   }
                 />
               </Row>
@@ -202,26 +292,16 @@ export function SavedPlacesScreen() {
             size="sm"
             variant="tonal"
             disabled={!recentDestinations.data?.length || actions.clearRecentDestinations.isPending}
-            onPress={() =>
-              actions.clearRecentDestinations.mutate(undefined, report('savedPlaces.recentDestinationsCleared'))
-            }
+            onPress={() => setConfirm({ kind: 'clearRecentDestinations' })}
           />
           <Button
             label={t('savedPlaces.clearRecentParking', { count: recentParking.data?.length ?? 0 })}
             size="sm"
             variant="tonal"
             disabled={!recentParking.data?.length || actions.clearRecentParking.isPending}
-            onPress={() =>
-              actions.clearRecentParking.mutate(undefined, report('savedPlaces.recentParkingCleared'))
-            }
+            onPress={() => setConfirm({ kind: 'clearRecentParking' })}
           />
         </Card>
-
-        {notice ? (
-          <AppText variant="bodySm" accessibilityLiveRegion="polite" testID="saved-places-notice">
-            {notice}
-          </AppText>
-        ) : null}
       </ScrollView>
 
       <DestinationSearchSheet
@@ -233,10 +313,27 @@ export function SavedPlacesScreen() {
           const kind = picker;
           const mutation =
             kind === 'HOME' ? actions.setHome : kind === 'WORK' ? actions.setWork : actions.addFavouriteDestination;
-          // The sheet closes either way, so the result below it is seen.
+          // The sheet closes either way, so the result above the list is seen.
           setPicker(null);
-          mutation.mutate(item.destination, report(PICKER_DONE[kind]));
+          run(mutation, item.destination, PICKER_DONE[kind]);
         }}
+      />
+
+      <ConfirmModal
+        visible={confirm !== null}
+        title={confirm ? t(CONFIRM_TITLE[confirm.kind]) : ''}
+        body={
+          confirm?.kind === 'removeHome' && smartReturnEnabled
+            ? t('savedPlaces.confirmRemoveHomeSmartReturn')
+            : undefined
+        }
+        confirmLabel={t(clearing ? 'savedPlaces.clear' : 'savedPlaces.remove')}
+        cancelLabel={t('savedPlaces.cancel')}
+        confirmVariant="destructive"
+        onConfirm={() => {
+          if (confirm) onConfirm(confirm);
+        }}
+        onCancel={() => setConfirm(null)}
       />
     </SafeAreaView>
   );
@@ -244,6 +341,7 @@ export function SavedPlacesScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  notice: { paddingHorizontal: 16, paddingTop: 8 },
   scroll: { padding: 16, gap: 16 },
   card: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },

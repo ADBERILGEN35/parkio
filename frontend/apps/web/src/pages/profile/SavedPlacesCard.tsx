@@ -1,11 +1,14 @@
 import type { SavedPlace } from '@parkio/types';
 import { Button } from '@parkio/ui';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type UseMutationResult } from '@tanstack/react-query';
 import { resolveHomePlace, resolveWorkPlace } from '@parkio/validation';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { frontendConfig } from '@/config/env';
+import { savedPlaceFailure } from '@/data/hooks/savedPlaceFailure';
 import { useSavedPlaceActions } from '@/data/hooks/useSavedPlaceActions';
 import { municipalFacilityDetailQueryOptions } from '@/data/query-options/parking';
 import {
@@ -18,6 +21,22 @@ import {
 import { DestinationSearchPanel } from '@/features/smart-parking-assistant/DestinationSearchPanel';
 
 type Picker = 'HOME' | 'WORK' | 'FAVOURITE' | null;
+type Confirm =
+  | { kind: 'removeHome'; place: SavedPlace }
+  | { kind: 'removeWork'; place: SavedPlace }
+  | { kind: 'clearRecentDestinations' }
+  | { kind: 'clearRecentParking' }
+  | null;
+type Feedback = { tone: 'success' | 'error'; message: string } | null;
+
+/** Facility detail reads in flight at once: the gateway allows bursts of 20 (#684 review). */
+export const FACILITY_LOOKUPS_AT_ONCE = 4;
+
+const FAILURE_COPY = {
+  favouriteLimit: 'savedPlaces.favouriteLimit',
+  alreadyGone: 'savedPlaces.alreadyGone',
+  failed: 'savedPlaces.failed',
+} as const;
 
 function Row({ title, subtitle, actions }: { title: string; subtitle?: string | null; actions: ReactNode }) {
   return (
@@ -37,9 +56,14 @@ function Heading({ children }: { children: ReactNode }) {
 
 /**
  * Saved places (#684): set or remove home and work, add and remove favourite places, remove
- * favourite parking, and clear recent places, on the endpoints the assistant reads.
+ * favourite parking, and clear recent places, on the endpoints the assistant reads. Removals and
+ * clearing ask first, as parking history does.
  */
-export function SavedPlacesCard() {
+export function SavedPlacesCard({
+  smartReturnEnabled = frontendConfig.features.smartReturn,
+}: {
+  smartReturnEnabled?: boolean;
+}) {
   const { t } = useTranslation('settings');
   const sdk = useParkioSdk();
   const actions = useSavedPlaceActions();
@@ -48,53 +72,120 @@ export function SavedPlacesCard() {
   const favouriteParking = useQuery(favouriteParkingQueryOptions(sdk.placesApi));
   const recentDestinations = useQuery(recentDestinationsQueryOptions(sdk.placesApi));
   const recentParking = useQuery(recentParkingQueryOptions(sdk.placesApi));
+  // Only the reads within FACILITY_LOOKUPS_AT_ONCE of the first unfinished one run, so at most
+  // that many are in flight.
+  const [firstUnfinished, setFirstUnfinished] = useState(0);
   const facilities = useQueries({
-    queries: (favouriteParking.data ?? []).map((favourite) => ({
+    queries: (favouriteParking.data ?? []).map((favourite, index) => ({
       ...municipalFacilityDetailQueryOptions(sdk, favourite.targetId),
       retry: false,
+      enabled: index < firstUnfinished + FACILITY_LOOKUPS_AT_ONCE,
     })),
   });
+  const pendingAt = facilities.findIndex((query) => query.isPending);
+  const nextFirstUnfinished = pendingAt === -1 ? facilities.length : pendingAt;
+  // Moves the window as reads finish; React re-renders before committing (no effect needed).
+  if (nextFirstUnfinished !== firstUnfinished) setFirstUnfinished(nextFirstUnfinished);
   const [picker, setPicker] = useState<Picker>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm>(null);
+  // One message at a time: a new action clears the last one, success and failure never show together.
+  const [feedback, setFeedback] = useState<Feedback>(null);
 
-  const anyFailed = Object.values(actions).some((mutation) => mutation.isError);
-  const done = (message: string) => () => setNotice(message);
+  function run<TVariables>(
+    mutation: UseMutationResult<unknown, unknown, TVariables>,
+    variables: TVariables,
+    successKey: string,
+  ) {
+    setFeedback(null);
+    mutation.mutate(variables, {
+      onSuccess: () => setFeedback({ tone: 'success', message: t(successKey) }),
+      onError: (error) => setFeedback({ tone: 'error', message: t(FAILURE_COPY[savedPlaceFailure(error)]) }),
+    });
+  }
+
   const home = resolveHomePlace(saved.data);
   const work = resolveWorkPlace(saved.data);
 
   const savedPlaceRow = (kind: 'HOME' | 'WORK', place: SavedPlace | null) => (
     <Row
       title={t(kind === 'HOME' ? 'savedPlaces.home' : 'savedPlaces.work')}
-      subtitle={place ? (place.subtitle ? `${place.label} · ${place.subtitle}` : place.label) : t('savedPlaces.notSet')}
+      subtitle={
+        saved.isPending
+          ? t('savedPlaces.loading')
+          : saved.isError
+            ? t('savedPlaces.loadFailed')
+            : place
+              ? place.subtitle
+                ? `${place.label} · ${place.subtitle}`
+                : place.label
+              : t('savedPlaces.notSet')
+      }
       actions={
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setPicker(kind)}
-            data-testid={`saved-places-set-${kind.toLowerCase()}`}
-          >
-            {t(place ? 'savedPlaces.change' : 'savedPlaces.set')}
+        saved.isError ? (
+          <Button type="button" variant="outline" onClick={() => void saved.refetch()}>
+            {t('savedPlaces.retry')}
           </Button>
-          {place ? (
+        ) : (
+          <>
             <Button
               type="button"
-              variant="ghost"
-              disabled={actions.removeSavedPlace.isPending}
-              aria-label={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
-              onClick={() =>
-                actions.removeSavedPlace.mutate(place.id, {
-                  onSuccess: done(t(kind === 'HOME' ? 'savedPlaces.homeRemoved' : 'savedPlaces.workRemoved')),
-                })
-              }
+              variant="outline"
+              disabled={!saved.isSuccess}
+              onClick={() => setPicker(kind)}
+              data-testid={`saved-places-set-${kind.toLowerCase()}`}
             >
-              {t('savedPlaces.remove')}
+              {t(place ? 'savedPlaces.change' : 'savedPlaces.set')}
             </Button>
-          ) : null}
-        </>
+            {place ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={actions.removeSavedPlace.isPending}
+                aria-label={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
+                onClick={() => setConfirm({ kind: kind === 'HOME' ? 'removeHome' : 'removeWork', place })}
+              >
+                {t('savedPlaces.remove')}
+              </Button>
+            ) : null}
+          </>
+        )
       }
     />
   );
+
+  const confirmCopy = (current: NonNullable<Confirm>) => {
+    switch (current.kind) {
+      case 'removeHome':
+        return {
+          title: t('savedPlaces.confirmRemoveHome'),
+          body: smartReturnEnabled ? t('savedPlaces.confirmRemoveHomeSmartReturn') : null,
+          action: t('savedPlaces.remove'),
+        };
+      case 'removeWork':
+        return { title: t('savedPlaces.confirmRemoveWork'), body: null, action: t('savedPlaces.remove') };
+      case 'clearRecentDestinations':
+        return { title: t('savedPlaces.confirmClearRecentDestinations'), body: null, action: t('savedPlaces.clear') };
+      case 'clearRecentParking':
+        return { title: t('savedPlaces.confirmClearRecentParking'), body: null, action: t('savedPlaces.clear') };
+    }
+  };
+
+  const onConfirm = (current: NonNullable<Confirm>) => {
+    setConfirm(null);
+    if (current.kind === 'removeHome' || current.kind === 'removeWork') {
+      run(
+        actions.removeSavedPlace,
+        current.place.id,
+        current.kind === 'removeHome' ? 'savedPlaces.homeRemoved' : 'savedPlaces.workRemoved',
+      );
+    } else if (current.kind === 'clearRecentDestinations') {
+      run(actions.clearRecentDestinations, undefined, 'savedPlaces.recentDestinationsCleared');
+    } else {
+      run(actions.clearRecentParking, undefined, 'savedPlaces.recentParkingCleared');
+    }
+  };
+
+  const confirmView = confirm ? confirmCopy(confirm) : null;
 
   return (
     <SettingsSectionCard title={t('savedPlaces.title')} icon="bookmark" description={t('savedPlaces.description')}>
@@ -116,25 +207,26 @@ export function SavedPlacesCard() {
           onClose={() => setPicker(null)}
           onSelect={(item) => {
             const kind = picker;
-            const mutation =
-              kind === 'HOME' ? actions.setHome : kind === 'WORK' ? actions.setWork : actions.addFavouriteDestination;
-            mutation.mutate(item.destination, {
-              onSuccess: () => {
-                setPicker(null);
-                setNotice(
-                  t(
-                    kind === 'HOME'
-                      ? 'savedPlaces.homeSaved'
-                      : kind === 'WORK'
-                        ? 'savedPlaces.workSaved'
-                        : 'savedPlaces.favouriteAdded',
-                  ),
-                );
-              },
-            });
+            setPicker(null);
+            if (kind === 'HOME') run(actions.setHome, item.destination, 'savedPlaces.homeSaved');
+            else if (kind === 'WORK') run(actions.setWork, item.destination, 'savedPlaces.workSaved');
+            else run(actions.addFavouriteDestination, item.destination, 'savedPlaces.favouriteAdded');
           }}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirmView?.title ?? ''}
+        description={confirmView?.body ?? null}
+        cancelLabel={t('savedPlaces.cancel')}
+        confirmLabel={confirmView?.action ?? ''}
+        confirmVariant="destructive"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          if (confirm) onConfirm(confirm);
+        }}
+      />
 
       <Heading>{t('savedPlaces.favourites')}</Heading>
       <ul className="m-0 list-none divide-y divide-outline-variant/20 p-0" data-testid="saved-places-favourites">
@@ -149,11 +241,7 @@ export function SavedPlacesCard() {
                 variant="ghost"
                 aria-label={t('savedPlaces.removeFavourite', { label: favourite.label })}
                 disabled={actions.removeFavouriteDestination.isPending}
-                onClick={() =>
-                  actions.removeFavouriteDestination.mutate(favourite.id, {
-                    onSuccess: done(t('savedPlaces.favouriteRemoved')),
-                  })
-                }
+                onClick={() => run(actions.removeFavouriteDestination, favourite.id, 'savedPlaces.favouriteRemoved')}
               >
                 {t('savedPlaces.remove')}
               </Button>
@@ -186,11 +274,7 @@ export function SavedPlacesCard() {
                   variant="ghost"
                   aria-label={t('savedPlaces.removeFavourite', { label: name })}
                   disabled={actions.removeFavouriteParking.isPending}
-                  onClick={() =>
-                    actions.removeFavouriteParking.mutate(favourite.targetId, {
-                      onSuccess: done(t('savedPlaces.favouriteRemoved')),
-                    })
-                  }
+                  onClick={() => run(actions.removeFavouriteParking, favourite.targetId, 'savedPlaces.favouriteRemoved')}
                 >
                   {t('savedPlaces.remove')}
                 </Button>
@@ -207,11 +291,7 @@ export function SavedPlacesCard() {
           type="button"
           variant="outline"
           disabled={!recentDestinations.data?.length || actions.clearRecentDestinations.isPending}
-          onClick={() =>
-            actions.clearRecentDestinations.mutate(undefined, {
-              onSuccess: done(t('savedPlaces.recentDestinationsCleared')),
-            })
-          }
+          onClick={() => setConfirm({ kind: 'clearRecentDestinations' })}
         >
           {t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data?.length ?? 0 })}
         </Button>
@@ -219,23 +299,19 @@ export function SavedPlacesCard() {
           type="button"
           variant="outline"
           disabled={!recentParking.data?.length || actions.clearRecentParking.isPending}
-          onClick={() =>
-            actions.clearRecentParking.mutate(undefined, {
-              onSuccess: done(t('savedPlaces.recentParkingCleared')),
-            })
-          }
+          onClick={() => setConfirm({ kind: 'clearRecentParking' })}
         >
           {t('savedPlaces.clearRecentParking', { count: recentParking.data?.length ?? 0 })}
         </Button>
       </div>
 
-      {anyFailed ? (
+      {feedback?.tone === 'error' ? (
         <p role="alert" className="m-0 mt-sm text-label-sm text-error">
-          {t('savedPlaces.failed')}
+          {feedback.message}
         </p>
       ) : null}
       <p role="status" className="m-0 mt-sm text-label-sm text-on-surface-variant empty:hidden">
-        {notice ?? ''}
+        {feedback?.tone === 'success' ? feedback.message : ''}
       </p>
     </SettingsSectionCard>
   );

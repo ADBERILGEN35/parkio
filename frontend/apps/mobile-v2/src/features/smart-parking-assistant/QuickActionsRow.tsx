@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
+  AccessibilityInfo,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -115,6 +117,11 @@ export function QuickActionsRow({
   const savedPlaceActions = useSavedPlaceActions();
   const [savingKind, setSavingKind] = useState<'HOME' | 'WORK' | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const showSavedNotice = (message: string) => {
+    setSavedNotice(message);
+    // Android reads the live region below. iOS has no live regions, so announce it there.
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+  };
   const saveMutation = savingKind === 'WORK' ? savedPlaceActions.setWork : savedPlaceActions.setHome;
 
   const parkingIds = useMemo(
@@ -394,34 +401,37 @@ export function QuickActionsRow({
           saveMutation.mutate(item.destination, {
             onSuccess: () => {
               setSavingKind(null);
-              setSavedNotice(
+              showSavedNotice(
                 t(kind === 'WORK' ? 'assistant.quickActions.workSaved' : 'assistant.quickActions.homeSaved'),
               );
             },
             // The sheet covers the screen: close it so the failure is seen.
             onError: () => {
               setSavingKind(null);
-              setSavedNotice(t('assistant.quickActions.saveFailed'));
+              showSavedNotice(t('assistant.quickActions.saveFailed'));
             },
           });
         }}
       />
-      {savedNotice ? (
-        <AppText
-          variant="bodySm"
-          color={colors.onSurfaceVariant}
-          accessibilityLiveRegion="polite"
-          testID="assistant-saved-place-notice"
-        >
-          {savedNotice}
-        </AppText>
-      ) : null}
+      {/* Mounted while empty, so Android reads a new message as a change; out of the flow until then. */}
+      <View
+        accessibilityLiveRegion="polite"
+        testID="assistant-saved-place-notice-region"
+        style={savedNotice ? undefined : styles.emptyNotice}
+      >
+        {savedNotice ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} testID="assistant-saved-place-notice">
+            {savedNotice}
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { gap: 6, marginTop: 8 },
+  emptyNotice: { position: 'absolute' },
   heading: { marginHorizontal: 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { maxWidth: '100%' },

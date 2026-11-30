@@ -2,22 +2,31 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 import type { Destination } from '@parkio/types';
 import { savedPlaceBodyFromDestination } from '@parkio/validation';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { placesKeys } from '@/data/keys';
+import { meKeys, placesKeys } from '@/data/keys';
+import { savedPlaceFailure } from './savedPlaceFailure';
 
 /**
  * Saved places, favourites and recents management (#684), on the user-service endpoints the
- * assistant already reads. Each action refreshes the lists it changes.
+ * assistant already reads. Each action refreshes the lists it changes. user-service copies home
+ * into Smart Return and turns Smart Return off when home is removed, so home changes refresh
+ * Smart Return too. A delete that finds the row gone refreshes its list, so the stale row leaves.
  */
 export function useSavedPlaceActions() {
   const { placesApi } = useParkioSdk();
   const queryClient = useQueryClient();
-  const refresh = (queryKey: QueryKey) => () => queryClient.invalidateQueries({ queryKey });
+  const refresh =
+    (...queryKeys: QueryKey[]) =>
+    () =>
+      Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  const refreshIfGone = (queryKey: QueryKey) => (error: unknown) => {
+    if (savedPlaceFailure(error) === 'alreadyGone') void queryClient.invalidateQueries({ queryKey });
+  };
 
   return {
     setHome: useMutation({
       mutationFn: (destination: Destination) =>
         placesApi.upsertHome(savedPlaceBodyFromDestination(destination)),
-      onSuccess: refresh(placesKeys.savedRoot()),
+      onSuccess: refresh(placesKeys.savedRoot(), meKeys.smartReturn()),
     }),
     setWork: useMutation({
       mutationFn: (destination: Destination) =>
@@ -26,7 +35,8 @@ export function useSavedPlaceActions() {
     }),
     removeSavedPlace: useMutation({
       mutationFn: (id: string) => placesApi.deleteSavedPlace(id),
-      onSuccess: refresh(placesKeys.savedRoot()),
+      onSuccess: refresh(placesKeys.savedRoot(), meKeys.smartReturn()),
+      onError: refreshIfGone(placesKeys.savedRoot()),
     }),
     addFavouriteDestination: useMutation({
       mutationFn: (destination: Destination) =>
@@ -36,6 +46,7 @@ export function useSavedPlaceActions() {
     removeFavouriteDestination: useMutation({
       mutationFn: (id: string) => placesApi.deleteFavouriteDestination(id),
       onSuccess: refresh(placesKeys.favouriteDestinations()),
+      onError: refreshIfGone(placesKeys.favouriteDestinations()),
     }),
     addFavouriteParking: useMutation({
       mutationFn: (facilityId: string) =>
@@ -45,6 +56,7 @@ export function useSavedPlaceActions() {
     removeFavouriteParking: useMutation({
       mutationFn: (facilityId: string) => placesApi.removeFavouriteParking(facilityId),
       onSuccess: refresh(placesKeys.favouriteParking()),
+      onError: refreshIfGone(placesKeys.favouriteParking()),
     }),
     clearRecentDestinations: useMutation({
       mutationFn: () => placesApi.clearRecentDestinations(),
