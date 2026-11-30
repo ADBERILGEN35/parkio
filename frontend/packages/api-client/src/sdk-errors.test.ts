@@ -62,13 +62,17 @@ describe('SDK error classification', () => {
     },
   );
 
-  it('preserves the ACCOUNT_NOT_ACTIVE lifecycle classification', () => {
-    const error = toParkioError(403, bodyWithCode('ACCOUNT_NOT_ACTIVE'));
+  // The gateway answers ACCOUNT_NOT_ACTIVE; auth-service answers USER_NOT_ACTIVE (#670).
+  it.each(['ACCOUNT_NOT_ACTIVE', 'USER_NOT_ACTIVE'])(
+    'preserves the %s lifecycle classification',
+    (code) => {
+      const error = toParkioError(403, bodyWithCode(code));
 
-    expect(error).toBeInstanceOf(AccountNotActiveError);
-    expect(classifySdkError(error).kind).toBe('account-state');
-    expect(error.retryable).toBe(false);
-  });
+      expect(error).toBeInstanceOf(AccountNotActiveError);
+      expect(classifySdkError(error).kind).toBe('account-state');
+      expect(error.retryable).toBe(false);
+    },
+  );
 
   it('normalizes unknown thrown values without exposing their message', () => {
     const source = new Error('internal storage path and token detail');
@@ -101,6 +105,7 @@ describe('SDK error serialization', () => {
   const errors = [
     new ParkioApiError(418, bodyWithCode('TEAPOT'), apiOptions),
     new AccountNotActiveError(bodyWithCode('ACCOUNT_NOT_ACTIVE'), apiOptions),
+    new AccountNotActiveError(bodyWithCode('USER_NOT_ACTIVE'), apiOptions),
     new AccountNotVerifiedError(bodyWithCode('ACCOUNT_NOT_VERIFIED'), apiOptions),
     new ForbiddenError(bodyWithCode('FORBIDDEN'), apiOptions),
     new RateLimitError(bodyWithCode('RATE_LIMITED'), apiOptions),
