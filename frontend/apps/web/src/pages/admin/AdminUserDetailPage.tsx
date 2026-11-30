@@ -324,6 +324,9 @@ export function AdminUserDetailPage() {
       </div>
 
       <AdminConfirmDialog
+        // One dialog per action. The dialog traps no focus, so a keyboard user can open another
+        // action while it is open; that action must not inherit the reason typed for this one.
+        key={pending ? JSON.stringify(pending) : 'closed'}
         open={pending != null}
         title={dialogCopy.title}
         description={dialogCopy.description}
