@@ -279,6 +279,23 @@ describe('a cold-start restore that fails transiently', () => {
     expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
   });
 
+  // The SDK marks these as not retryable: a retry would only repeat them.
+  it.each([
+    ['a 404', () => Promise.reject(toParkioError(404, errorBody('NOT_FOUND')))],
+    ['a 400', () => Promise.reject(toParkioError(400, errorBody('VALIDATION_ERROR')))],
+    [
+      'a response without an access token',
+      async () => ({ ...authResponse(), accessToken: '' }) as AuthResponse,
+    ],
+  ])('settles as before after %s, which a retry cannot fix', async (_label, failure) => {
+    vi.mocked(authApi.refresh).mockImplementationOnce(failure);
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+
+    expect(authStore.getState()).toMatchObject({ bootstrapPending: false, restorePending: false });
+    await expectNoMoreAttempts();
+  });
+
   it('retries with backoff until the server answers, then restores the session', async () => {
     vi.mocked(authApi.refresh)
       .mockRejectedValueOnce(unavailable())

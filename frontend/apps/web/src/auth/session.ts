@@ -2,6 +2,7 @@ import {
   AccountNotActiveError,
   AccountNotVerifiedError,
   ForbiddenError,
+  isParkioSdkError,
   refreshSession,
   UnauthorizedError,
   type AuthApi,
@@ -206,14 +207,18 @@ export function createAuthSession({
         () => {
           authStore.getState().endBootstrap();
         },
-        () => {
-          // Offline, timeout, 5xx, 429: the refresh cookie may still hold the session (#720). A
-          // definite 401 never gets here: refreshThroughSdk ends the session for it. So the
-          // restore waits and is retried, instead of sending the visitor to sign-in.
-          if (isBootstrapping()) {
+        (error: unknown) => {
+          // Offline, timeout, 5xx, 429: the refresh cookie may still hold the session, and a
+          // retry can restore it (#720). So the restore waits and is retried, instead of sending
+          // the visitor to sign-in. A definite 401 never gets here: refreshThroughSdk ends the
+          // session for it. Any other failure (another 4xx, a malformed response) would only
+          // repeat, so it settles as before.
+          if (isBootstrapping() && isParkioSdkError(error) && error.retryable) {
             authStore.getState().markRestorePending();
             scheduleRestoreRetry();
+            return;
           }
+          authStore.getState().endBootstrap();
         },
       )
       .then(() => authStore.getState().lifecycle)

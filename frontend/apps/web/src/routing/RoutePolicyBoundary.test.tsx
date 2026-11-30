@@ -381,8 +381,9 @@ describe('RoutePolicyBoundary cold-start restore', () => {
     expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
   });
 
-  it('sends the visitor to sign-in after a definite 401', async () => {
-    refreshAnswers(401);
+  // A 404 cannot be fixed by retrying: as before, the visitor signs in.
+  it.each([401, 404])('sends the visitor to sign-in when the restore gets a %s', async (status) => {
+    refreshAnswers(status);
 
     await restoreAtProfile();
 
