@@ -1,13 +1,22 @@
 import { Icon } from './Icon';
 
+export interface ErrorMessageLabels {
+  /** Shown before `code`, for example "Hata kodu". */
+  readonly code: string;
+  /** Shown before `traceId`, for example "Tanılama kimliği". */
+  readonly trace: string;
+}
+
 export interface ErrorMessageProps {
   message: string;
   traceId?: string;
   code?: string;
+  /** The names of `code` and `traceId` in the page's language: the panel has no copy of its own. */
+  labels: ErrorMessageLabels;
 }
 
 /** Soft error panel: tinted error-container background, solid error accents. */
-export function ErrorMessage({ message, traceId, code }: ErrorMessageProps) {
+export function ErrorMessage({ message, traceId, code, labels }: ErrorMessageProps) {
   return (
     <div
       role="alert"
@@ -16,8 +25,16 @@ export function ErrorMessage({ message, traceId, code }: ErrorMessageProps) {
       <Icon name="error" className="text-[18px] leading-none text-error" />
       <div className="min-w-0">
         <p className="m-0">{message}</p>
-        {code ? <p className="m-0 mt-xs text-label-sm opacity-85">Code: {code}</p> : null}
-        {traceId ? <p className="m-0 mt-xs text-label-sm opacity-85">Trace: {traceId}</p> : null}
+        {code ? (
+          <p className="m-0 mt-xs text-label-sm opacity-85">
+            {labels.code}: {code}
+          </p>
+        ) : null}
+        {traceId ? (
+          <p className="m-0 mt-xs text-label-sm opacity-85">
+            {labels.trace}: {traceId}
+          </p>
+        ) : null}
       </div>
     </div>
   );

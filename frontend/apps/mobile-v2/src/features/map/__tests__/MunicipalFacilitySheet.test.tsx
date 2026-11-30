@@ -192,6 +192,31 @@ describe('MunicipalFacilitySheet', () => {
   });
 });
 
+describe('MunicipalFacilitySheet access restriction (#683, MAP-06)', () => {
+  it('shows a restricted facility as restricted before the user chooses it', () => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ accessClassification: 'RESIDENTS' })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Yalnızca sakinler')).toBeTruthy();
+  });
+
+  it('says when access is unknown', () => {
+    const { getByText, queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ accessClassification: 'UNKNOWN' })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Erişim bilinmiyor')).toBeTruthy();
+    expect(queryByText('Herkese açık')).toBeNull();
+  });
+});
+
 describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
   // Frozen clock: the screen passes its clock as `nowMs`; each case fixes it.
   const OBSERVED_AT = '2026-11-30T10:00:00Z';

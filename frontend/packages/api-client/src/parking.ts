@@ -28,6 +28,7 @@ import {
 } from '@parkio/validation';
 import { ContractValidationError } from './errors';
 import { IDEMPOTENCY_HEADER } from './idempotency';
+import { withUuidPathId } from './pathId';
 import type { RequestOptions } from './request-options';
 import type { AxiosInstance } from 'axios';
 type ContractSchema<T> = {
@@ -153,17 +154,19 @@ export function createParkingApi(client: AxiosInstance) {
 
     /** Municipal facility detail — same DTO as nearby items. */
     getMunicipalFacility(facilityId: string, options?: RequestOptions): Promise<MunicipalFacility> {
-      return client
-        .get<MunicipalFacility>(`/parking/facilities/${encodeURIComponent(facilityId)}`, {
-          signal: options?.signal,
-        })
-        .then((r) => r.data);
+      return withUuidPathId(facilityId, 'facilityId', (id) =>
+        client
+          .get<MunicipalFacility>(`/parking/facilities/${id}`, { signal: options?.signal })
+          .then((r) => r.data),
+      );
     },
 
     getSpot(spotId: string, options?: RequestOptions): Promise<PublicSpot> {
-      return client
-        .get<PublicSpot>(`/parking/spots/${spotId}`, { signal: options?.signal })
-        .then((r) => r.data);
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client
+          .get<PublicSpot>(`/parking/spots/${id}`, { signal: options?.signal })
+          .then((r) => r.data),
+      );
     },
 
     /**
@@ -171,11 +174,13 @@ export function createParkingApi(client: AxiosInstance) {
      * Fetch on demand when rendering — URLs expire (~5m); do not cache long.
      */
     getSpotMediaAccessUrl(spotId: string, options?: RequestOptions): Promise<SpotMediaAccessUrl> {
-      return client
-        .get<SpotMediaAccessUrl>(`/parking/spots/${spotId}/media-access-url`, {
-          signal: options?.signal,
-        })
-        .then((r) => r.data);
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client
+          .get<SpotMediaAccessUrl>(`/parking/spots/${id}/media-access-url`, {
+            signal: options?.signal,
+          })
+          .then((r) => r.data),
+      );
     },
 
     createParkingSpot(body: CreateSpotRequest, idempotencyKey: string): Promise<Spot> {
@@ -187,19 +192,23 @@ export function createParkingApi(client: AxiosInstance) {
     },
 
     verifySpot(spotId: string, body: VerifySpotRequest, idempotencyKey: string): Promise<PublicSpot> {
-      return client
-        .post<PublicSpot>(`/parking/spots/${spotId}/verify`, body, {
-          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
-        })
-        .then((r) => r.data);
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client
+          .post<PublicSpot>(`/parking/spots/${id}/verify`, body, {
+            headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+          })
+          .then((r) => r.data),
+      );
     },
 
     claimSpot(spotId: string, idempotencyKey: string): Promise<PublicSpot> {
-      return client
-        .post<PublicSpot>(`/parking/spots/${spotId}/claim`, null, {
-          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
-        })
-        .then((r) => r.data);
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client
+          .post<PublicSpot>(`/parking/spots/${id}/claim`, null, {
+            headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+          })
+          .then((r) => r.data),
+      );
     },
 
     getMySpots(options?: RequestOptions): Promise<Spot[]> {
@@ -209,9 +218,9 @@ export function createParkingApi(client: AxiosInstance) {
     },
 
     getMySpot(spotId: string, options?: RequestOptions): Promise<Spot> {
-      return client
-        .get<Spot>(`/parking/my-spots/${spotId}`, { signal: options?.signal })
-        .then((r) => r.data);
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client.get<Spot>(`/parking/my-spots/${id}`, { signal: options?.signal }).then((r) => r.data),
+      );
     },
 
     startParkingSession(
@@ -252,11 +261,13 @@ export function createParkingApi(client: AxiosInstance) {
       sessionId: string,
       idempotencyKey: string,
     ): Promise<ParkingSessionResponse> {
-      return client
-        .post<unknown>(`/parking/sessions/${encodeURIComponent(sessionId)}/complete`, null, {
-          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
-        })
-        .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data));
+      return withUuidPathId(sessionId, 'sessionId', (id) =>
+        client
+          .post<unknown>(`/parking/sessions/${id}/complete`, null, {
+            headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+          })
+          .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data)),
+      );
     },
 
     /**
@@ -264,20 +275,24 @@ export function createParkingApi(client: AxiosInstance) {
      * No Idempotency-Key — safe to retry; overwrites the heartbeat.
      */
     confirmActiveParkingSession(sessionId: string): Promise<ParkingSessionResponse> {
-      return client
-        .post<unknown>(`/parking/sessions/${encodeURIComponent(sessionId)}/confirm-active`, null)
-        .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data));
+      return withUuidPathId(sessionId, 'sessionId', (id) =>
+        client
+          .post<unknown>(`/parking/sessions/${id}/confirm-active`, null)
+          .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data)),
+      );
     },
 
     cancelParkingSession(
       sessionId: string,
       idempotencyKey: string,
     ): Promise<ParkingSessionResponse> {
-      return client
-        .post<unknown>(`/parking/sessions/${encodeURIComponent(sessionId)}/cancel`, null, {
-          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
-        })
-        .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data));
+      return withUuidPathId(sessionId, 'sessionId', (id) =>
+        client
+          .post<unknown>(`/parking/sessions/${id}/cancel`, null, {
+            headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+          })
+          .then((r) => parseContract<ParkingSessionResponse>(parkingSessionResponseSchema, r.data)),
+      );
     },
 
     getParkingSessionHistory(
@@ -301,9 +316,9 @@ export function createParkingApi(client: AxiosInstance) {
      * No body, no Idempotency-Key, no client-controlled userId.
      */
     deleteParkingSession(sessionId: string): Promise<void> {
-      return client
-        .delete(`/parking/sessions/${encodeURIComponent(sessionId)}`)
-        .then(() => undefined);
+      return withUuidPathId(sessionId, 'sessionId', (id) =>
+        client.delete(`/parking/sessions/${id}`).then(() => undefined),
+      );
     },
 
     /**

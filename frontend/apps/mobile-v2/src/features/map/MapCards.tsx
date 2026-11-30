@@ -89,6 +89,80 @@ export function ViewLimitCard({
 }
 
 /**
+ * No position (#683): permission refused or no fix. Says so, points to area search, and
+ * offers the settings when the OS will not ask again.
+ */
+export function LocationUnavailableCard({
+  reason,
+  onOpenSettings,
+  onDismiss,
+}: {
+  reason: 'denied' | 'unavailable';
+  onOpenSettings?: () => void;
+  onDismiss: () => void;
+}) {
+  const theme = useTheme();
+  const t = useT();
+  const { colors } = theme;
+  return (
+    <Glass radius={16} contentStyle={styles.noticeContent}>
+      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+        <MaterialCommunityIcons name="map-marker-off-outline" size={20} color={colors.tertiary} />
+        <AppText variant="bodySm" style={styles.noticeBody}>
+          {t(reason === 'denied' ? 'map.location.denied' : 'map.location.unavailable')}
+        </AppText>
+      </View>
+      <View style={styles.noticeActions}>
+        {onOpenSettings ? (
+          <Button
+            label={t('map.permission.openSettings')}
+            size="sm"
+            variant="tonal"
+            onPress={onOpenSettings}
+          />
+        ) : null}
+        <Button label={t('common.close')} size="sm" variant="ghost" onPress={onDismiss} />
+      </View>
+    </Glass>
+  );
+}
+
+/**
+ * A discovery read that loaded nothing failed (#683): says why — offline, rate limited or
+ * an error — instead of an empty map, and offers a retry.
+ */
+export function DiscoveryErrorCard({
+  message,
+  retryAccessibilityLabel,
+  onRetry,
+}: {
+  message: string;
+  retryAccessibilityLabel: string;
+  onRetry: () => void;
+}) {
+  const theme = useTheme();
+  const t = useT();
+  const { colors } = theme;
+  return (
+    <Glass radius={16} contentStyle={styles.noticeContent}>
+      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+        <MaterialCommunityIcons name="alert-circle-outline" size={20} color={colors.error} />
+        <AppText variant="bodySm" style={styles.noticeBody}>
+          {message}
+        </AppText>
+      </View>
+      <Button
+        label={t('map.state.retry')}
+        size="sm"
+        variant="tonal"
+        onPress={onRetry}
+        accessibilityLabel={retryAccessibilityLabel}
+      />
+    </Glass>
+  );
+}
+
+/**
  * A background refetch failed (#669): the cached results stay on the map, and the user
  * learns they may be out of date and can retry.
  */
@@ -114,6 +188,7 @@ const styles = StyleSheet.create({
   noticeContent: { paddingVertical: 10, paddingHorizontal: 14, gap: 8 },
   noticeText: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   noticeBody: { flex: 1 },
+  noticeActions: { flexDirection: 'row', gap: 8 },
   // Non-block buttons self-align flex-start; recenter inside the card column.
   centerCta: { alignSelf: 'center' },
   iconWrap: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },

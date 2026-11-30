@@ -20,7 +20,9 @@ import {
   parseFacilityRouteId,
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -114,18 +116,26 @@ export function MunicipalFacilityDetailScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
+  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
+  // raw server message (#683). An id the client refused is a not-found link.
+  const loadState = discoveryLoadState(detailQuery);
   const isNotFound =
     facilityId.length === 0 ||
     detailQuery.error instanceof NotFoundError ||
-    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404);
+    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404) ||
+    loadState === 'invalid_link';
 
-  const showLoading = facilityId.length > 0 && detailQuery.isPending && !detailQuery.data;
+  const showLoading = facilityId.length > 0 && loadState === 'loading';
   const showError =
     facilityId.length > 0 &&
-    detailQuery.isError &&
     !detailQuery.data &&
-    !isNotFound;
+    !isNotFound &&
+    (detailQuery.isError || loadState === 'offline');
   const showNotFound = isNotFound && !showLoading;
+  const errorBody =
+    loadState === 'offline' || loadState === 'rate_limited'
+      ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
+      : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
 
   const occupancyLabel = fields
     ? occupancyStatusLabel(fields.occupancyKind, t)
@@ -188,7 +198,7 @@ export function MunicipalFacilityDetailScreen() {
       ) : showError ? (
         <EmptyState
           title={t('map.municipal.detail.error')}
-          body={describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody')}
+          body={errorBody}
           ctaLabel={t('common.retry')}
           onCtaPress={() => void detailQuery.refetch()}
         />
@@ -209,6 +219,7 @@ export function MunicipalFacilityDetailScreen() {
                 bg={occupancyBadgeColors(fields.occupancyKind, colors).bg}
                 size="sm"
               />
+              <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
               {fields.facilityTypeKey ? (
                 <Badge
                   label={t(

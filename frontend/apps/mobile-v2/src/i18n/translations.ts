@@ -7,6 +7,17 @@
  * Turkish copy avoids apostrophe suffixes on interpolated numbers (vowel
  * harmony can't be computed safely), so phrasing uses `için` / `ile` / `→`.
  */
+import { API_ERROR_CATALOGUE, apiErrorMessages, type CataloguedErrorCode } from '@parkio/types';
+
+/** `apiError.<CODE>` keys for every code in the shared error catalogue (@parkio/types, #674). */
+type ApiErrorKey = `apiError.${CataloguedErrorCode}`;
+
+function apiErrorStrings(locale: 'tr' | 'en'): Record<ApiErrorKey, string> {
+  return Object.fromEntries(
+    Object.entries(apiErrorMessages(locale)).map(([code, message]) => [`apiError.${code}`, message]),
+  ) as Record<ApiErrorKey, string>;
+}
+
 export const tr = {
   // ── Common ────────────────────────────────────────────────────────────────
   'common.appName': 'Parkio',
@@ -36,7 +47,8 @@ export const tr = {
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantını kontrol et.',
   'common.error.timeout': 'İstek zaman aşımına uğradı. Lütfen tekrar dene.',
-  'common.error.rateLimited': 'Çok fazla istek gönderildi. Lütfen biraz bekleyip yeniden deneyin.',
+  // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
@@ -197,7 +209,6 @@ export const tr = {
   'auth.register.verifyNote': 'Devam etmek için e-postanı doğrulaman gerekecek.',
   'auth.register.consent': 'Kullanım şartlarını ve gizlilik politikasını kabul ediyorum.',
   'auth.register.consentRequired': 'Devam etmek için şartları kabul etmelisin.',
-  'auth.register.emailTaken': 'Bu e-posta ile bir hesap zaten var.',
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
@@ -231,8 +242,6 @@ export const tr = {
   'auth.verify.successBody': 'Hesabın hazır. Şimdi giriş yapabilirsin.',
   'auth.verify.expiredTitle': 'Bağlantının süresi dolmuş',
   'auth.verify.expiredBody': 'Yeni bir doğrulama bağlantısı isteyebilirsin.',
-  'auth.verify.linkInvalid':
-    'Bu doğrulama bağlantısı geçersiz, süresi dolmuş ya da daha önce kullanılmış. E-postanı zaten doğruladıysan giriş yap; doğrulamadıysan yeni bir bağlantı iste.',
   'auth.forgot.title': 'Şifreni sıfırla',
   'auth.forgot.body': 'E-postanı gir; sıfırlama bağlantısı gönderelim.',
   'auth.forgot.cta': 'Sıfırlama bağlantısı gönder',
@@ -249,7 +258,6 @@ export const tr = {
   'auth.reset.cta': 'Şifreyi güncelle',
   'auth.reset.successTitle': 'Şifre güncellendi',
   'auth.reset.successBody': 'Yeni şifrenle giriş yapabilirsin.',
-  'auth.reset.expired': 'Bağlantı geçersiz veya süresi dolmuş.',
   'auth.suspended.title': 'Hesabın askıya alındı',
   'auth.suspended.body':
     'Bu hesap moderasyon kararıyla askıya alındı. Karara itiraz edebilirsin; itirazın kabul edilirse hesabın yeniden açılır.',
@@ -265,6 +273,24 @@ export const tr = {
   'map.permission.body':
     'Yakınındaki yerleri göstermek için konum izni ver — sadece uygulamayı kullanırken.',
   'map.permission.openSettings': 'Ayarları aç',
+  'map.location.denied': 'Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
+  'map.location.unavailable': 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
+  'map.state.offline': 'Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.',
+  'map.state.rateLimited': 'Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.',
+  'map.state.retry': 'Tekrar deneyin',
+  'map.search.error': 'Arama şu anda yapılamıyor.',
+  'map.community.loadError': 'Topluluk park yerleri yüklenemedi.',
+  'map.community.retryA11y': 'Topluluk park yerlerini tekrar deneyin',
+  'map.municipal.summary.retryA11y': 'Belediye otoparklarını tekrar deneyin',
+  'map.list.title': 'Yakındaki park yerleri',
+  'map.list.body': 'Harita bu cihazda gösterilemiyor. Sonuçları liste olarak görüyorsunuz.',
+  'map.list.empty': 'Bu bölgede gösterilecek sonuç yok.',
+  'map.list.idle': 'Sonuçları görmek için konumunuzu kullanın ya da bir yer arayın.',
+  'map.list.loading': 'Sonuçlar yükleniyor…',
+  'map.list.error': 'Sonuçlar yüklenemedi.',
+  'map.list.municipalSection': 'Belediye otoparkları',
+  'map.list.communitySection': 'Topluluk park yerleri',
+  'map.list.retryMap': 'Haritayı yeniden deneyin',
   'map.empty.title': 'Bu bölgede henüz güncel boş yer bildirimi yok.',
   'map.empty.body':
     'Haritada park olanakları veya olası park segmentleri olabilir; topluluk henüz aktif bir boş yer bildirmemiş olabilir.',
@@ -350,6 +376,14 @@ export const tr = {
   'map.municipal.filters.hint':
     'İZUM canlı doluluk paylaşabilir; OpenStreetMap tesisleri statik bilgidir. Canlı verisi güncel olmayan İZUM tesisleri “Tümü”nde kalır.',
   'map.municipal.summary.loading': 'Belediye otoparkları yükleniyor…',
+  'map.municipal.summary.error': 'Belediye otoparkları yüklenemedi.',
+  'map.municipal.access.PUBLIC': 'Herkese açık',
+  'map.municipal.access.CUSTOMERS': 'Yalnızca müşteriler',
+  'map.municipal.access.PERMISSIVE': 'İzinli erişim',
+  'map.municipal.access.PRIVATE': 'Özel',
+  'map.municipal.access.RESIDENTS': 'Yalnızca sakinler',
+  'map.municipal.access.RESTRICTED': 'Kısıtlı / abone',
+  'map.municipal.access.UNKNOWN': 'Erişim bilinmiyor',
   'map.municipal.summary.total': '{count} belediye otoparkı',
   'map.municipal.summary.totalCapped': 'İlk {count} belediye otoparkı',
   'map.municipal.summary.live': '{count} canlı doluluk',
@@ -461,6 +495,8 @@ export const tr = {
   'spot.reviewFailed.body': 'Bu paylaşım süresi içinde incelenemedi.',
   'spot.reviewFailed.retry': 'Puanınız etkilenmedi; yeniden paylaşabilirsiniz.',
   'spot.notFound': 'Bu yer artık mevcut değil.',
+  'spot.loadError': 'Bu yer şu anda yüklenemedi.',
+  'spot.invalidLink': 'Bu bağlantı geçersiz.',
   'spot.verifySheet.title': 'Bu yer şu an nasıl?',
   'spot.verifySheet.hint': 'Gördüğünü bildir — sinyali herkes için güçlendirir.',
   'spot.verifyResult.AVAILABLE': 'Müsait',
@@ -469,20 +505,16 @@ export const tr = {
   'spot.verifyResult.ILLEGAL_OR_RISKY': 'Riskli / yasadışı',
   'spot.verifyResult.WRONG_VEHICLE_SIZE': 'Araç boyutu uymuyor',
   'spot.verify.success': 'Doğrulama kaydedildi — teşekkürler!',
-  'spot.verify.own': 'Kendi paylaşımını doğrulayamazsın.',
-  'spot.verify.duplicate': 'Bu yeri zaten doğruladın.',
   'spot.claim.confirmTitle': 'Bu yeri aldığını işaretle',
   'spot.claim.confirmBody':
     'Yer "Doluldu" olarak kapanır. Paylaşan +30, sen +10 puan kazanırsın. Ücretsizdir — rezervasyon değildir.',
   'spot.claim.confirmCta': 'Park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
-  'spot.claim.own': 'Kendi paylaşımını alamazsın.',
   'spot.report.title': 'Neden bildiriyorsun?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünü yaz…',
   'spot.report.submit': 'Bildir',
   'spot.report.success': 'Bildirimin alındı. Teşekkürler.',
-  'spot.report.duplicate': 'Bu yeri aynı nedenle zaten bildirdin.',
   'report.FAKE_PHOTO': 'Sahte fotoğraf',
   'report.DUPLICATE_PHOTO': 'Tekrarlanan fotoğraf',
   'report.OLD_PHOTO': 'Eski fotoğraf',
@@ -547,7 +579,6 @@ export const tr = {
   'share.publish': 'Paylaş',
   'share.publishing': 'Paylaşılıyor…',
   'share.mediaNotReady': 'Fotoğraf hâlâ güvenlik taramasında — birkaç saniye sonra tekrar dene.',
-  'share.illegalRejected': 'Riskli olarak işaretlenen yerler paylaşılamaz.',
   'share.success.title': 'Yerinizi paylaştınız!',
   'share.success.pointsOnApproval': 'Onaylanınca +{points} puan',
   'share.success.subtitle': 'Fotoğrafınız doğrulanınca haritada görünecek.',
@@ -685,8 +716,6 @@ export const tr = {
   'reports.appeal.placeholder': 'Kararın neden hatalı olduğunu açıkla…',
   'reports.appeal.submit': 'İtirazı gönder',
   'reports.appeal.submitted': 'İtirazın alındı.',
-  'reports.appeal.duplicate': 'Bu vaka için zaten itiraz ettin.',
-  'reports.appeal.notResolved': 'Bu vaka henüz sonuçlanmadı.',
   'reports.target.PARKING_SPOT': 'Park yeri',
   'reports.target.USER': 'Kullanıcı',
   'reports.target.MEDIA': 'Fotoğraf',
@@ -789,7 +818,6 @@ export const tr = {
   'profile.password.new': 'Yeni şifre',
   'profile.password.changed':
     'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
-  'profile.password.wrongCurrent': 'Mevcut şifre hatalı.',
   'profile.appearance.system': 'Sistem',
   'profile.appearance.light': 'Açık',
   'profile.appearance.dark': 'Koyu',
@@ -1032,6 +1060,8 @@ export const tr = {
   'assistant.quickActions.empty': 'Henüz yok',
   'assistant.quickActions.loading': 'Yükleniyor…',
   'assistant.quickActions.parkingFallback': 'Favori otopark',
+  // ── API errors: the shared catalogue (#674), one message per code on both apps ──
+  ...apiErrorStrings('tr'),
 } as const;
 
 export type TranslationKey = keyof typeof tr;
@@ -1064,7 +1094,7 @@ export const en: Record<TranslationKey, string> = {
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
   'common.error.timeout': 'The request timed out. Please try again.',
-  'common.error.rateLimited': 'Too many requests. Please wait a moment and try again.',
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
@@ -1213,7 +1243,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.verifyNote': "You'll need to verify your email to continue.",
   'auth.register.consent': 'I accept the terms of use and the privacy policy.',
   'auth.register.consentRequired': 'You must accept the terms to continue.',
-  'auth.register.emailTaken': 'An account with this email already exists.',
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
@@ -1246,8 +1275,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.verify.successBody': 'Your account is ready. You can sign in now.',
   'auth.verify.expiredTitle': 'Link expired',
   'auth.verify.expiredBody': 'You can request a new verification link.',
-  'auth.verify.linkInvalid':
-    'This verification link is invalid, has expired or was already used. If you already verified your email, sign in. Otherwise, request a new link.',
   'auth.forgot.title': 'Reset your password',
   'auth.forgot.body': "Enter your email and we'll send a reset link.",
   'auth.forgot.cta': 'Send reset link',
@@ -1264,7 +1291,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.reset.cta': 'Update password',
   'auth.reset.successTitle': 'Password updated',
   'auth.reset.successBody': 'You can sign in with your new password.',
-  'auth.reset.expired': 'The link is invalid or has expired.',
   'auth.suspended.title': 'Account suspended',
   'auth.suspended.body':
     'This account was suspended by a moderation decision. You can appeal; if accepted, the account is restored.',
@@ -1278,6 +1304,24 @@ export const en: Record<TranslationKey, string> = {
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',
+  'map.location.denied': 'Location permission was not granted. Move the map and search this area.',
+  'map.location.unavailable': "Couldn't get your location. Move the map and search this area.",
+  'map.state.offline': "You're offline. Try again when you're connected.",
+  'map.state.rateLimited': 'Too many requests. Wait a moment and try again.',
+  'map.state.retry': 'Try again',
+  'map.search.error': "Search isn't available right now.",
+  'map.community.loadError': "Couldn't load community parking spots.",
+  'map.community.retryA11y': 'Retry community parking spots',
+  'map.municipal.summary.retryA11y': 'Retry municipal parking',
+  'map.list.title': 'Parking nearby',
+  'map.list.body': "The map can't be shown on this device. You're seeing the results as a list.",
+  'map.list.empty': 'No results to show in this area.',
+  'map.list.idle': 'Use your location or search for a place to see results.',
+  'map.list.loading': 'Loading results…',
+  'map.list.error': "Couldn't load the results.",
+  'map.list.municipalSection': 'Municipal parking',
+  'map.list.communitySection': 'Community parking spots',
+  'map.list.retryMap': 'Try the map again',
   'map.empty.title': 'No recent open-spot reports in this area yet.',
   'map.empty.body':
     'Parking facilities or possible parking segments may still exist here — the community has not shared an active open spot yet.',
@@ -1362,6 +1406,14 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.filters.hint':
     'İZUM may share live occupancy; OpenStreetMap facilities are static. Stale İZUM live data stays under All.',
   'map.municipal.summary.loading': 'Loading municipal parking…',
+  'map.municipal.summary.error': "Couldn't load municipal parking.",
+  'map.municipal.access.PUBLIC': 'Public access',
+  'map.municipal.access.CUSTOMERS': 'Customers only',
+  'map.municipal.access.PERMISSIVE': 'Permissive access',
+  'map.municipal.access.PRIVATE': 'Private',
+  'map.municipal.access.RESIDENTS': 'Residents only',
+  'map.municipal.access.RESTRICTED': 'Restricted / subscribers',
+  'map.municipal.access.UNKNOWN': 'Access unknown',
   'map.municipal.summary.total': '{count} municipal parking facilities',
   'map.municipal.summary.totalCapped': 'First {count} municipal parking facilities',
   'map.municipal.summary.live': '{count} with live occupancy',
@@ -1473,6 +1525,8 @@ export const en: Record<TranslationKey, string> = {
   'spot.reviewFailed.body': 'This submission was not reviewed in time.',
   'spot.reviewFailed.retry': 'Your score is unaffected — you can share it again.',
   'spot.notFound': 'This spot no longer exists.',
+  'spot.loadError': "Couldn't load this spot right now.",
+  'spot.invalidLink': 'This link is not valid.',
   'spot.verifySheet.title': 'How is this spot right now?',
   'spot.verifySheet.hint': 'Report what you see — it strengthens the signal for everyone.',
   'spot.verifyResult.AVAILABLE': 'Available',
@@ -1481,20 +1535,16 @@ export const en: Record<TranslationKey, string> = {
   'spot.verifyResult.ILLEGAL_OR_RISKY': 'Risky / illegal',
   'spot.verifyResult.WRONG_VEHICLE_SIZE': "Vehicle size doesn't fit",
   'spot.verify.success': 'Verification recorded — thanks!',
-  'spot.verify.own': "You can't verify your own spot.",
-  'spot.verify.duplicate': 'You already verified this spot.',
   'spot.claim.confirmTitle': 'Mark that you took this spot',
   'spot.claim.confirmBody':
     'The spot closes as "Filled". The sharer earns +30 and you earn +10 points. Free — this is not a booking.',
   'spot.claim.confirmCta': 'I parked here',
   'spot.claim.success': 'Happy parking! +10 points',
-  'spot.claim.own': "You can't claim your own spot.",
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
   'spot.report.submit': 'Report',
   'spot.report.success': 'Report received. Thank you.',
-  'spot.report.duplicate': 'You already reported this spot for the same reason.',
   'report.FAKE_PHOTO': 'Fake photo',
   'report.DUPLICATE_PHOTO': 'Duplicate photo',
   'report.OLD_PHOTO': 'Old photo',
@@ -1558,7 +1608,6 @@ export const en: Record<TranslationKey, string> = {
   'share.publish': 'Share',
   'share.publishing': 'Publishing…',
   'share.mediaNotReady': 'The photo is still in the security scan — try again in a few seconds.',
-  'share.illegalRejected': 'Spots marked risky cannot be shared.',
   'share.success.title': 'Spot shared!',
   'share.success.pointsOnApproval': '+{points} points once approved',
   'share.success.subtitle': 'It will appear on the map once the photo is validated.',
@@ -1690,8 +1739,6 @@ export const en: Record<TranslationKey, string> = {
   'reports.appeal.placeholder': 'Explain why the decision is wrong…',
   'reports.appeal.submit': 'Submit appeal',
   'reports.appeal.submitted': 'Your appeal was received.',
-  'reports.appeal.duplicate': 'You already appealed this case.',
-  'reports.appeal.notResolved': 'This case is not resolved yet.',
   'reports.target.PARKING_SPOT': 'Parking spot',
   'reports.target.USER': 'User',
   'reports.target.MEDIA': 'Photo',
@@ -1792,7 +1839,6 @@ export const en: Record<TranslationKey, string> = {
   'profile.password.new': 'New password',
   'profile.password.changed':
     'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',
-  'profile.password.wrongCurrent': 'Current password is incorrect.',
   'profile.appearance.system': 'System',
   'profile.appearance.light': 'Light',
   'profile.appearance.dark': 'Dark',
@@ -2034,6 +2080,7 @@ export const en: Record<TranslationKey, string> = {
   'assistant.quickActions.empty': 'None yet',
   'assistant.quickActions.loading': 'Loading…',
   'assistant.quickActions.parkingFallback': 'Favourite parking',
+  ...apiErrorStrings('en'),
 };
 
 export const translations = { tr, en } as const;

@@ -23,6 +23,7 @@ import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
 import {
+  municipalAccessLabels,
   toMapMunicipalMarkers,
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
@@ -136,6 +137,7 @@ export function PublicExploreScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
+      accessLabels: municipalAccessLabels(t),
       clock: freshnessClock,
     }),
     [freshnessClock, t],

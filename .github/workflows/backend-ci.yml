@@ -104,6 +104,14 @@ jobs:
           services/parking-service/build/openapi/parking-service.json
           frontend/contracts/sprint-2.3/parking-openapi-manifest.json
 
+      # #674: each code the services and the gateway emit needs a Turkish and an English message in the
+      # shared error catalogue (frontend/packages/types/src/api-error-catalogue.json) that both apps show,
+      # and the catalogue maps no other code. Frontend CI skips backend-only changes, so a new code must
+      # fail here. The check reads the sources with Node built-ins (the Node set up above), and the CI
+      # gate requires its summary line (.github/ci-gate-policy.json).
+      - name: Error catalogue coverage
+        run: node frontend/scripts/contracts/error-catalogue.mjs
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

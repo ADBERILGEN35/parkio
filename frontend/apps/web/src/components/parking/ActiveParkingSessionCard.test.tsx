@@ -1,4 +1,4 @@
-import type { ParkingSessionResponse } from '@parkio/types';
+import { API_ERROR_CATALOGUE, type ParkingSessionResponse } from '@parkio/types';
 import { useQuery } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +13,7 @@ import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import {
   ActiveParkingSessionCard,
@@ -471,5 +472,62 @@ describe('ActiveParkingSessionCard', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /try again/i }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * #674: the gateway answers a rate-limited parking-session call with RATE_LIMITED and English text
+ * (ParkingSessionResponsePolicyGlobalFilter). The toasts take the shared catalogue's message.
+ */
+describe('ActiveParkingSessionCard error toasts', () => {
+  const backendText = 'Too many requests. Try again later.';
+  const rateLimited = () =>
+    HttpResponse.json(apiErrorBody('RATE_LIMITED', backendText), { status: 429 });
+
+  it.each([
+    ['complete', 'active-parking-leave', 'active-parking-confirm-leave'],
+    ['cancel', 'active-parking-cancel', 'active-parking-confirm-cancel'],
+  ] as const)('toasts a rate-limited %s from the error catalogue, never the backend text', async (op, open, confirm) => {
+    await withLocale('tr');
+    server.use(http.post(`${API_BASE}/parking/sessions/${session.id}/${op}`, rateLimited));
+    renderCard(session);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId(open));
+    await user.click(screen.getByTestId(confirm));
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
+  });
+
+  it('toasts a rate-limited "still parked" confirmation from the error catalogue, never the backend text', async () => {
+    await withLocale('tr');
+    const stale = {
+      ...session,
+      startedAt: '2026-07-20T10:00:00.000Z',
+      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
+    };
+    server.use(http.post(`${API_BASE}/parking/sessions/${stale.id}/confirm-active`, rateLimited));
+    const { queryClient } = renderCard(stale);
+    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
+      confirmAfterMs: 86_400_000,
+      reminder2AfterMs: 172_800_000,
+      autoCompleteAfterMs: 259_200_000,
+      confirmAfter: 'PT24H',
+      reminder2After: 'PT48H',
+      autoCompleteAfter: 'PT72H',
+      remindersEnabled: true,
+      autoCompleteEnabled: true,
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId('active-parking-still-parked'));
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
   });
 });

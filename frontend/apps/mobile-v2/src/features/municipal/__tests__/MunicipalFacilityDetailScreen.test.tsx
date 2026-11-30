@@ -1,6 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
 import { fireEvent } from '@testing-library/react-native';
-import { NotFoundError } from '@parkio/api-client';
+import { NotFoundError, RateLimitError, ValidationError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useAuthStore } from '@/state/authStore';
 
@@ -231,5 +231,71 @@ describe('MunicipalFacilityDetailScreen', () => {
     const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
     expect(getByText('Tesis bulunamadı')).toBeTruthy();
     expect(queryByText('Tekrar dene')).toBeNull();
+  });
+  describe('load states that are not "not found" (#683)', () => {
+    const body = (code: string) => ({
+      code,
+      message: 'Too many requests',
+      traceId: 'trace-test',
+      timestamp: '2026-11-30T10:00:00Z',
+    });
+
+    it('says to wait on a rate limit, in Turkish, with a retry', () => {
+      const refetch = jest.fn();
+      mockUseQuery.mockReturnValue({
+        data: undefined,
+        isPending: false,
+        isError: true,
+        error: new RateLimitError(body('RATE_LIMITED')),
+        fetchStatus: 'idle',
+        refetch,
+      });
+      const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(getByText('Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.')).toBeTruthy();
+      expect(queryByText('Too many requests')).toBeNull();
+      fireEvent.press(getByText('Tekrar dene'));
+      expect(refetch).toHaveBeenCalled();
+    });
+
+    it('says the device is offline instead of loading forever while the query is paused', () => {
+      mockUseQuery.mockReturnValue({
+        data: undefined,
+        isPending: true,
+        isError: false,
+        error: null,
+        fetchStatus: 'paused',
+        refetch: jest.fn(),
+      });
+      const { getByText, queryByLabelText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(getByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
+      expect(getByText('Tekrar dene')).toBeTruthy();
+      expect(queryByLabelText('Yükleniyor…')).toBeNull();
+    });
+
+    it('treats an id the client refused as not found', () => {
+      mockParams.mockReturnValue({ id: 'nearby' });
+      mockUseQuery.mockReturnValue({
+        data: undefined,
+        isPending: false,
+        isError: true,
+        error: new ValidationError(400, body('INVALID_PATH_ID')),
+        fetchStatus: 'idle',
+        refetch: jest.fn(),
+      });
+      const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(getByText('Tesis bulunamadı')).toBeTruthy();
+      expect(queryByText('Tekrar dene')).toBeNull();
+    });
+  });
+  it('shows the access restriction (#683, MAP-06)', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ accessClassification: 'PRIVATE' }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('Özel')).toBeTruthy();
   });
 });
