@@ -110,6 +110,45 @@ describe('toMapMunicipalMarkers', () => {
   });
 });
 
+describe('municipal marker labels name the access restriction (#683, MAP-06)', () => {
+  const accessLabels = {
+    PUBLIC: 'Public access',
+    CUSTOMERS: 'Customers only',
+    PERMISSIVE: 'Permissive access',
+    PRIVATE: 'Private',
+    RESIDENTS: 'Residents only',
+    RESTRICTED: 'Restricted / subscribers',
+    UNKNOWN: 'Access unknown',
+  } as const;
+
+  it('adds the access restriction to the marker label', () => {
+    const marker = toMapMunicipalMarker(makeFacility({ accessClassification: 'RESIDENTS' }), {
+      ...labelOptions,
+      accessLabels,
+    });
+    expect(marker?.accessibilityLabel).toContain('Residents only');
+  });
+
+  it('says access is unknown rather than implying public access', () => {
+    const marker = toMapMunicipalMarker(makeFacility({ accessClassification: 'UNKNOWN' }), {
+      ...labelOptions,
+      accessLabels,
+    });
+    expect(marker?.accessibilityLabel).toContain('Access unknown');
+    expect(marker?.accessibilityLabel).not.toContain('Public access');
+  });
+
+  // #683 review: a value the client does not know yet must not crash the marker list.
+  it('leaves an access value it does not know out of the label', () => {
+    const marker = toMapMunicipalMarker(
+      makeFacility({ accessClassification: 'CARPOOL' as never }),
+      { ...labelOptions, accessLabels },
+    );
+    expect(marker?.accessibilityLabel).toBeTruthy();
+    expect(marker?.accessibilityLabel).not.toContain('undefined');
+  });
+});
+
 describe('toMapMunicipalMarkers ages cached live occupancy (#669)', () => {
   const OBSERVED_AT = '2026-11-30T10:00:00Z';
   const OBSERVED_MS = Date.parse(OBSERVED_AT);

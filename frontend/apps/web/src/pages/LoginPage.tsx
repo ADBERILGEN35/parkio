@@ -6,7 +6,8 @@ import {
 } from '@parkio/api-client';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { LoginFormValues } from '@parkio/validation';
-import { Button, ErrorMessage, Icon, Input } from '@parkio/ui';
+import { Button, Icon, Input } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';

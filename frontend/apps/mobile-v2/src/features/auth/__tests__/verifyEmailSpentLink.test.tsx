@@ -46,7 +46,7 @@ describe('VerifyEmailScreen with a spent link', () => {
 
     const { findByText, getByText, queryByText } = renderWithProviders(<VerifyEmailScreen />);
 
-    expect(await findByText(tr['auth.verify.linkInvalid'])).toBeTruthy();
+    expect(await findByText(tr['apiError.INVALID_VERIFICATION_TOKEN'])).toBeTruthy();
     expect(queryByText('Email verification token is invalid or expired.')).toBeNull();
     expect(mockVerifyEmail).toHaveBeenCalledWith({ token: 'spent-token' });
 

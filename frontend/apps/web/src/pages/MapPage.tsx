@@ -11,11 +11,11 @@ import type {
 import {
   Button,
   EmptyState,
-  ErrorMessage,
   Icon,
   Input,
   MapSearchSkeleton,
 } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import { nearbySearchSchema, type NearbySearchFormValues } from '@parkio/validation';
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';

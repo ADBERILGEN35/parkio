@@ -6,7 +6,7 @@ import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
   LOCATED_ZOOM,
-  NEARBY_RESULT_LIMIT,
+  MUNICIPAL_NEARBY_RESULT_LIMIT,
   haversineMeters,
   type LatLng,
 } from '@parkio/geo';
@@ -23,10 +23,14 @@ import { appConfig } from '@/config/env';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
 import {
+  DiscoveryErrorCard,
   LocationPermissionCard,
+  LocationUnavailableCard,
   MapRefreshFailedCard,
   ViewLimitCard,
 } from '@/features/map/MapCards';
+import { MapListFallback } from '@/features/map/MapListFallback';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { MapAreaStatusSheet } from '@/features/map/MapAreaStatusSheet';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { SpotSheet } from '@/features/map/SpotSheet';
@@ -48,7 +52,10 @@ import {
   useMunicipalMapFilters,
 } from '@/features/municipal/municipalFilterStore';
 import { hasActiveMunicipalMapFilters } from '@/features/municipal/municipalFilterModel';
-import { toMapMunicipalMarkers } from '@/features/municipal/municipalMapMarker';
+import {
+  municipalAccessLabels,
+  toMapMunicipalMarkers,
+} from '@/features/municipal/municipalMapMarker';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
@@ -154,6 +161,15 @@ export default function MapScreen() {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [promptVisible, setPromptVisible] = useState(false);
   const [municipalFilterSheetOpen, setMunicipalFilterSheetOpen] = useState(false);
+  // Location failures are explained (#683): the notice stays until dismissed or a fix arrives.
+  const [locationNoticeDismissed, setLocationNoticeDismissed] = useState(false);
+  const [locateFailed, setLocateFailed] = useState(false);
+  // The map could not render (no WebGL2, load failure): results are listed instead (#683).
+  const [mapFailed, setMapFailed] = useState(false);
+  // Bumped on every map ready: a reloaded map document starts empty, so the marker effects
+  // below send everything again (#683 review).
+  const [mapRevision, setMapRevision] = useState(0);
+  const [topOverlayHeight, setTopOverlayHeight] = useState(0);
 
   const assistant = useSmartParkingAssistant({
     enabled: spaEnabled,
@@ -203,7 +219,8 @@ export default function MapScreen() {
     });
   }, [activeParkingSession.data]);
 
-  const resultLimit = policy.data?.resultLimit ?? NEARBY_RESULT_LIMIT;
+  // The level's result limit is for community spots; municipal results are not capped by it (#683).
+  const municipalResultLimit = MUNICIPAL_NEARBY_RESULT_LIMIT;
   const municipalRadiusMeters = municipalFilters.radiusMeters;
   const municipalLayerActive = municipalDiscovery && municipalFilters.layerEnabled;
 
@@ -221,7 +238,7 @@ export default function MapScreen() {
   const municipalNearby = useNearbyMunicipalFacilities(
     municipalLayerActive ? effectiveSearchCenter : null,
     assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
-    resultLimit,
+    municipalResultLimit,
   );
   // Cached occupancy ages from the device time the facilities arrived, so device clock skew
   // moves a transition by at most one class width (#669).
@@ -238,10 +255,16 @@ export default function MapScreen() {
     () =>
       applyMunicipalMapFilters(municipalFacilitiesRaw, municipalFilters, {
         selectedId: selectedMunicipalId,
-        resultLimit,
+        resultLimit: municipalResultLimit,
         clock: municipalFreshnessClock,
       }),
-    [municipalFacilitiesRaw, municipalFilters, selectedMunicipalId, resultLimit, municipalFreshnessClock],
+    [
+      municipalFacilitiesRaw,
+      municipalFilters,
+      selectedMunicipalId,
+      municipalResultLimit,
+      municipalFreshnessClock,
+    ],
   );
   const municipalFacilities = municipalPipeline.facilities;
 
@@ -260,7 +283,7 @@ export default function MapScreen() {
 
   useEffect(() => {
     mapRef.current?.setUserLocation(location.position);
-  }, [location.position]);
+  }, [location.position, mapRevision]);
 
   useEffect(() => {
     const markers: MapSpotMarker[] = spots.map((spot) => ({
@@ -274,7 +297,7 @@ export default function MapScreen() {
       accessibilityLabel: t('map.community.markerA11y'),
     }));
     mapRef.current?.setSpots(markers);
-  }, [spots, t]);
+  }, [spots, t, mapRevision]);
 
   useEffect(() => {
     if (!municipalDiscovery) {
@@ -294,10 +317,18 @@ export default function MapScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
+      accessLabels: municipalAccessLabels(t),
       clock: municipalFreshnessClock,
     });
     mapRef.current?.setMunicipalFacilities(markers);
-  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, municipalFreshnessClock, t]);
+  }, [
+    municipalDiscovery,
+    municipalFilters.layerEnabled,
+    municipalFacilities,
+    municipalFreshnessClock,
+    t,
+    mapRevision,
+  ]);
 
   useEffect(() => {
     mapRef.current?.setSelected(selectedSpotId);
@@ -346,6 +377,7 @@ export default function MapScreen() {
     assistant.topCandidate,
     spaEnabled,
     t,
+    mapRevision,
   ]);
 
   // Active parked-car marker (ParkingSession) — independent of SPA destination.
@@ -364,7 +396,7 @@ export default function MapScreen() {
       lng: session.longitude,
       label: t('parkedCar.markerA11y'),
     });
-  }, [activeParkingSession.data, t]);
+  }, [activeParkingSession.data, t, mapRevision]);
 
   // Reframe map when destination is confirmed / hydrated.
   const lastFlownDestKey = useRef<string | null>(null);
@@ -413,9 +445,14 @@ export default function MapScreen() {
     const position =
       location.status === 'granted' ? await location.refresh() : await location.request();
     if (position) {
+      setLocateFailed(false);
       mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
       setSearchCenter(position);
       setViewCenter(position);
+    } else {
+      // The locate control used to do nothing here; the location notice now says why (#683).
+      setLocateFailed(true);
+      setLocationNoticeDismissed(false);
     }
   }, [location]);
 
@@ -502,8 +539,18 @@ export default function MapScreen() {
 
   const nearbyErrorCode = nearby.isError ? apiErrorCode(nearby.error) : null;
   const viewLimited = isViewLimitCode(nearbyErrorCode);
+  // Until a nearby query has data, loading, errors, rate limits and offline are told apart from
+  // "nothing here" (#683). A view-limit error keeps its own card.
+  const communityState = discoveryLoadState(nearby);
+  const communityLoadFailed =
+    effectiveSearchCenter !== null &&
+    !viewLimited &&
+    communityState !== 'ready' &&
+    communityState !== 'loading';
+  const municipalState = discoveryLoadState(municipalNearby);
   // A failed background refetch keeps the cached results (TanStack keeps `data`), so the map
-  // still shows them: say they could not be refreshed and offer a retry (#669).
+  // still shows them: say they could not be refreshed and offer a retry (#669). With no data
+  // the load-failure states above apply instead.
   const spotsRefreshFailed = nearby.isError && nearby.data !== undefined && !viewLimited;
   const municipalRefreshFailed =
     municipalLayerActive && municipalNearby.isError && municipalNearby.data !== undefined;
@@ -525,11 +572,28 @@ export default function MapScreen() {
         })
       : null;
 
+  // After a refused request the location notice explains it instead (#683 review).
   const showPermissionCard =
     location.status !== 'granted' &&
+    location.error == null &&
     !permissionDismissed &&
     searchCenter === null &&
     !assistant.destination;
+  // No position to search around (#683): permission refused or dismissed, or no fix. Searching
+  // the visible area is then offered without moving the map first.
+  const locationUnusable =
+    location.position === null &&
+    (location.error != null || location.status === 'denied' || permissionDismissed);
+  const needsAreaSearch =
+    !assistant.destination && searchCenter === null && locationUnusable && !showPermissionCard;
+  const locationNoticeReason =
+    location.error != null &&
+    !locationNoticeDismissed &&
+    !showPermissionCard &&
+    !assistant.destination &&
+    (searchCenter === null || locateFailed)
+      ? location.error
+      : null;
   const showEmptyCard =
     !showPermissionCard &&
     !viewLimited &&
@@ -574,9 +638,16 @@ export default function MapScreen() {
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
         onReady={() => {
+          // A reloaded map document starts at the default center (#683 review).
+          if (mapFailed) {
+            mapRef.current?.flyTo({ ...viewCenter, zoom: LOCATED_ZOOM, silent: true });
+          }
+          setMapFailed(false);
+          setMapRevision((revision) => revision + 1);
           trackProductEvent('map_ready');
         }}
         onError={(code) => {
+          setMapFailed(true);
           trackProductEvent('map_init_failed', { mapErrorCode: mapBridgeErrorToCode(code) });
         }}
         onSpotTap={selectSpot}
@@ -586,11 +657,47 @@ export default function MapScreen() {
         style={styles.map}
       />
 
-      <View style={[styles.topOverlay, { top: insets.top + 8 }]} pointerEvents="box-none">
+      {mapFailed ? (
+        <MapListFallback
+          facilities={municipalFacilities}
+          freshnessClock={municipalFreshnessClock}
+          spots={spots}
+          distanceFrom={distanceFrom}
+          topInset={insets.top + 16 + topOverlayHeight}
+          searched={effectiveSearchCenter !== null}
+          communityState={communityState}
+          municipalState={municipalLayerActive ? municipalState : null}
+          onRetryLoad={() => {
+            void nearby.refetch();
+            if (municipalLayerActive) void municipalNearby.refetch();
+          }}
+          onRetryMap={() => mapRef.current?.retry()}
+          onOpenSpot={(spotId) =>
+            router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
+          }
+          onOpenFacility={(facility, distanceMeters) =>
+            router.push({
+              pathname: '/(main)/facilities/[id]',
+              params: {
+                id: facility.id,
+                ...(distanceMeters != null
+                  ? { distanceMeters: String(Math.round(distanceMeters)) }
+                  : {}),
+              },
+            })
+          }
+        />
+      ) : null}
+
+      <View
+        style={[styles.topOverlay, { top: insets.top + 8 }]}
+        pointerEvents="box-none"
+        onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
+      >
         <MapSearchOverlay
           radiusChip={radiusChip}
           onRadiusChipPress={() => router.push('/(main)/impact')}
-          showSearchArea={movedAway}
+          showSearchArea={movedAway || needsAreaSearch}
           onSearchArea={searchHere}
           onLocate={locate}
           onPickPlace={pickPlace}
@@ -623,8 +730,9 @@ export default function MapScreen() {
               summary={municipalPipeline.summary}
               emptyReason={municipalPipeline.emptyReason}
               resultLimitReached={municipalPipeline.resultLimitReached}
-              resultLimit={resultLimit}
-              loading={municipalNearby.isFetching && !municipalNearby.data}
+              resultLimit={municipalResultLimit}
+              state={municipalState}
+              onRetry={() => void municipalNearby.refetch()}
               showReset={hasActiveMunicipalMapFilters(municipalFilters)}
               onResetFilters={resetMunicipalFilters}
             />
@@ -645,6 +753,24 @@ export default function MapScreen() {
             onAllow={() => void locate()}
             onOpenSettings={() => void Linking.openSettings()}
             onDismiss={() => setPermissionDismissed(true)}
+          />
+        ) : null}
+        {locationNoticeReason ? (
+          <LocationUnavailableCard
+            reason={locationNoticeReason}
+            onOpenSettings={
+              locationNoticeReason === 'denied' && !location.canAskAgain
+                ? () => void Linking.openSettings()
+                : undefined
+            }
+            onDismiss={() => setLocationNoticeDismissed(true)}
+          />
+        ) : null}
+        {communityLoadFailed ? (
+          <DiscoveryErrorCard
+            message={t(discoveryFailureCopyKey(communityState, 'map.community.loadError'))}
+            retryAccessibilityLabel={t('map.community.retryA11y')}
+            onRetry={() => void nearby.refetch()}
           />
         ) : null}
         {spotsRefreshFailed || municipalRefreshFailed ? (

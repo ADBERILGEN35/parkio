@@ -5,14 +5,9 @@
     "forbidden": "You do not have permission to perform this action.",
     "notFound": "We could not find that resource.",
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
-    "serviceUnavailable": "Service is temporarily unavailable. Please try again.",
-    "validationError": "Please check the information you entered."
+    "serviceUnavailable": "Service is temporarily unavailable. Please try again."
   },
   "auth": {
-    "accountSuspended": "Your account is suspended.",
-    "accountNotVerified": "Please verify your email before signing in.",
-    "invalidCredentials": "Invalid email or password.",
-    "emailAlreadyExists": "This email address is already registered.",
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
     "serviceUnavailable": "Service is temporarily unavailable. Please try again.",
     "loginFailed": "Login failed. Please try again.",
@@ -22,5 +17,9 @@
     "verifyFailed": "Verification link is invalid or expired.",
     "resendFailed": "Could not resend verification email.",
     "changePasswordFailed": "Password change failed. Please try again."
+  },
+  "labels": {
+    "code": "Code",
+    "trace": "Trace"
   }
 }

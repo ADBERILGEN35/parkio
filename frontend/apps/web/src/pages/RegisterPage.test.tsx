@@ -251,7 +251,8 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  it('shows the backend error message with traceId on failure', async () => {
+  // #674: the shared catalogue's message for the code, never the backend's English text.
+  it('shows the catalogue message for the error code with traceId on failure', async () => {
     server.use(
       http.post(`${API_BASE}/auth/register`, () =>
         HttpResponse.json(
@@ -263,7 +264,8 @@ describe('RegisterPage', () => {
 
     const { runtime } = await fillAndSubmit({ email: 'taken@parkio.dev' });
 
-    expect(await screen.findByText('Email already registered')).toBeInTheDocument();
+    expect(await screen.findByText('This email address is already registered.')).toBeInTheDocument();
+    expect(screen.queryByText('Email already registered')).not.toBeInTheDocument();
     expect(screen.getByText('Trace: trace-reg-1')).toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
