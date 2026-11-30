@@ -98,7 +98,7 @@
     "loading": "İlerlemeniz yükleniyor…",
     "totalPoints": "Toplam puan",
     "currentLevel": "Mevcut seviye",
-    "trustScore": "Güven skoru",
+    "trustScore": "Güven puanı",
     "trustBand": "Güven bandı",
     "viewHistory": "Seviye ilerlemesini ve puan geçmişini gör",
     "note": "Seriler, başarılar ve aktivite haritaları henüz yok — bugün yalnızca yaşam boyu puan, seviye ve güven izleniyor."
@@ -107,7 +107,7 @@
     "loading": "Katkılarınız yükleniyor…",
     "totalPoints": "Toplam puan",
     "currentLevel": "Mevcut seviye",
-    "trustScore": "Güven skoru",
+    "trustScore": "Güven puanı",
     "trustBand": "Güven bandı"
   },
   "smartReturn": {

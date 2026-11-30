@@ -40,6 +40,37 @@ describe('Turkish voice and glossary (#680)', () => {
     expect(strings('tr').filter(([, value]) => SEN_FORMS.test(value))).toEqual([]);
   });
 
+  // Mobile's en table showed English users untranslated Turkish; web's is held to the same check.
+  it('keeps Turkish out of the en catalogue', () => {
+    const tr = new Map(strings('tr'));
+    // English copy that names something Turkish on purpose: the language and the letters themselves.
+    const namesTurkish = new Set([
+      'settings:language.turkish',
+      'validation:password.maxBytes',
+    ]);
+    // Words that read the same in both languages: the brand, vehicle classes and loanwords, and
+    // the admin console's role and service names.
+    const sameInBoth = new Set([
+      'Parkio',
+      'Sedan',
+      'Hatchback',
+      'SUV',
+      'English',
+      'Model',
+      'Spam',
+      'SUPER_ADMIN',
+      '(moderation-service)',
+    ]);
+    const turkish = strings('en').filter(([id, value]) => {
+      if (SEN_FORMS.test(value)) return true;
+      if (namesTurkish.has(id)) return false;
+      const copied =
+        value === tr.get(id) && /\p{L}{3}/u.test(value.replace(/\{\{\w+\}\}/g, ''));
+      return /[çğıöşüâÇĞİÖŞÜÂ]/u.test(value) || (copied && !sameInBoth.has(value));
+    });
+    expect(turkish).toEqual([]);
+  });
+
   it.each([
     ['navigation:primary.leaderboard', 'Sıralama'],
     ['parking:leaderboard.title', 'Sıralama'],
@@ -53,6 +84,8 @@ describe('Turkish voice and glossary (#680)', () => {
     ['navigation:secondary.reports', 'Raporlarım'],
     ['parking:reports.title', 'Raporlarım'],
     ['analytics:title', 'Analitik'],
+    ['settings:impact.trustScore', 'Güven puanı'],
+    ['settings:trust.trustScore', 'Güven puanı'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
     ['common:legalStatus.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
@@ -62,7 +95,7 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
   });
 
