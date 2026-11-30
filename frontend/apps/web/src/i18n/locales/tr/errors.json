@@ -5,14 +5,9 @@
     "forbidden": "Bu işlemi gerçekleştirmek için yetkiniz yok.",
     "notFound": "İstenen kaynak bulunamadı.",
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
-    "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
-    "validationError": "Girdiğiniz bilgileri kontrol edin."
+    "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin."
   },
   "auth": {
-    "accountSuspended": "Hesabınız askıya alındı.",
-    "accountNotVerified": "Giriş yapmadan önce e-postanızı doğrulayın.",
-    "invalidCredentials": "E-posta veya şifre hatalı.",
-    "emailAlreadyExists": "Bu e-posta adresi zaten kayıtlı.",
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
     "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
     "loginFailed": "Giriş başarısız. Lütfen yeniden deneyin.",
@@ -22,5 +17,9 @@
     "verifyFailed": "Doğrulama bağlantısı geçersiz veya süresi dolmuş.",
     "resendFailed": "Doğrulama e-postası yeniden gönderilemedi.",
     "changePasswordFailed": "Şifre değiştirilemedi. Lütfen yeniden deneyin."
+  },
+  "labels": {
+    "code": "Hata kodu",
+    "trace": "Tanılama kimliği"
   }
 }

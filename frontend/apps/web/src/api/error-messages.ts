@@ -1,12 +1,5 @@
-import {
-  AccountNotActiveError,
-  AccountNotVerifiedError,
-  RateLimitError,
-  UnauthorizedError,
-  UserStatusUnavailableError,
-  isParkioApiError,
-} from '@parkio/api-client';
-import type { ApiError } from '@parkio/types';
+import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import { isCataloguedErrorCode, type ApiError } from '@parkio/types';
 
 export interface FriendlyError {
   message: string;
@@ -21,6 +14,9 @@ export type AuthErrorTranslate = (key: string, options?: Record<string, unknown>
  * Maps API errors from auth form submissions to user-friendly messages,
  * preserving traceId and validation fieldErrors for display.
  *
+ * The message comes from the shared error catalogue (#674), which maps every code the services
+ * and the gateway emit; a backend's English `message` is never shown.
+ *
  * `t` is required: pass the one from useTranslation([..., 'errors']) so the
  * messages follow the active locale. An English-only fallback once made the
  * change-password errors English in every locale (#643).
@@ -30,48 +26,20 @@ export function describeAuthError(
   fallback: string,
   t: AuthErrorTranslate,
 ): FriendlyError {
-  if (error instanceof AccountNotActiveError) {
-    return {
-      message: t('errors:auth.accountSuspended'),
-      traceId: error.traceId || undefined,
-    };
+  if (!isParkioApiError(error)) {
+    return { message: fallback };
   }
-  if (error instanceof AccountNotVerifiedError) {
-    return {
-      message: t('errors:auth.accountNotVerified'),
-      traceId: error.traceId || undefined,
-    };
+  const traceId = error.traceId || undefined;
+  // The service could not answer: its code gives the user nothing to act on.
+  if (error.status >= 500) {
+    return { message: t('errors:auth.serviceUnavailable'), traceId };
   }
-  if (error instanceof UnauthorizedError) {
-    return {
-      message: t('errors:auth.invalidCredentials'),
-      traceId: error.traceId || undefined,
-    };
+  if (isCataloguedErrorCode(error.code)) {
+    return { message: t(`errors:code.${error.code}`), traceId, fieldErrors: error.fieldErrors };
   }
+  // The gateway's rate limiter answers most routes with an empty 429, which arrives without a code.
   if (error instanceof RateLimitError) {
-    return {
-      message: t('errors:auth.rateLimited'),
-      traceId: error.traceId || undefined,
-    };
+    return { message: t('errors:auth.rateLimited'), traceId };
   }
-  if (error instanceof UserStatusUnavailableError) {
-    return {
-      message: t('errors:auth.serviceUnavailable'),
-      traceId: error.traceId || undefined,
-    };
-  }
-  if (isParkioApiError(error)) {
-    if (error.status >= 500) {
-      return {
-        message: t('errors:auth.serviceUnavailable'),
-        traceId: error.traceId || undefined,
-      };
-    }
-    return {
-      message: error.message,
-      traceId: error.traceId || undefined,
-      fieldErrors: error.fieldErrors,
-    };
-  }
-  return { message: fallback };
+  return { message: fallback, traceId, fieldErrors: error.fieldErrors };
 }

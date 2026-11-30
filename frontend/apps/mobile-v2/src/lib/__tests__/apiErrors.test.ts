@@ -1,4 +1,5 @@
-import { ParkioApiError, toParkioError } from '@parkio/api-client';
+import { AccountNotActiveError, ParkioApiError, toParkioError } from '@parkio/api-client';
+import { API_ERROR_CATALOGUE, type CataloguedErrorCode } from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { interpolate } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -14,19 +15,19 @@ function apiError(status: number, code: string, message = 'backend message', tra
 describe('describeApiError', () => {
   it('maps known backend codes to localized copy', () => {
     expect(describeApiError(apiError(401, 'INVALID_CREDENTIALS'), t).message).toBe(
-      tr['auth.login.invalid'],
+      tr['apiError.INVALID_CREDENTIALS'],
     );
     expect(describeApiError(apiError(409, 'ALREADY_VERIFIED'), t).message).toBe(
-      tr['spot.verify.duplicate'],
+      tr['apiError.ALREADY_VERIFIED'],
     );
     expect(describeApiError(apiError(409, 'OWNER_CANNOT_CLAIM'), t).message).toBe(
-      tr['spot.claim.own'],
+      tr['apiError.OWNER_CANNOT_CLAIM'],
     );
     expect(describeApiError(apiError(409, 'MEDIA_NOT_READY'), t).message).toBe(
-      tr['share.mediaNotReady'],
+      tr['apiError.MEDIA_NOT_READY'],
     );
     expect(describeApiError(apiError(422, 'ILLEGAL_SPOT_REJECTED'), t).message).toBe(
-      tr['share.illegalRejected'],
+      tr['apiError.ILLEGAL_SPOT_REJECTED'],
     );
   });
 
@@ -35,21 +36,22 @@ describe('describeApiError', () => {
       apiError(400, 'INVALID_VERIFICATION_TOKEN', 'Email verification token is invalid or expired.'),
       t,
     );
-    expect(described.message).toBe(tr['auth.verify.linkInvalid']);
+    expect(described.message).toBe(tr['apiError.INVALID_VERIFICATION_TOKEN']);
     expect(described.traceId).toBe('trc_123');
   });
 
   // #670: auth-service answers USER_NOT_ACTIVE (login, refresh, change password), the gateway
-  // ACCOUNT_NOT_ACTIVE. Neither shows the backend's English text.
+  // ACCOUNT_NOT_ACTIVE. Neither shows the backend's English text; both take the catalogue's
+  // suspended-account message (#674).
   it.each([
     ['USER_NOT_ACTIVE', 'Account is not active.'],
     ['ACCOUNT_NOT_ACTIVE', 'Your account is not active.'],
-  ])('describes 403 %s as the suspended account, not the backend text', (code, message) => {
-    const described = describeApiError(
-      toParkioError(403, { code, message, traceId: 'trc_403', timestamp: new Date().toISOString() }),
-      t,
-    );
-    expect(described.message).toBe(tr['auth.suspended.title']);
+  ] as const)('describes 403 %s as the suspended account, not the backend text', (code, message) => {
+    const error = toParkioError(403, { code, message, traceId: 'trc_403', timestamp: new Date().toISOString() });
+    expect(error).toBeInstanceOf(AccountNotActiveError);
+    const described = describeApiError(error, t);
+    expect(described.message).toBe(API_ERROR_CATALOGUE[code].tr);
+    expect(described.message).not.toBe(message);
     expect(described.code).toBe(code);
     expect(described.traceId).toBe('trc_403');
   });
@@ -60,7 +62,7 @@ describe('describeApiError', () => {
       apiError(400, 'PASSWORD_TOO_LONG', 'Password must be at most 72 bytes.'),
       t,
     );
-    expect(described.message).toBe(tr['auth.passwordTooLong']);
+    expect(described.message).toBe(tr['apiError.PASSWORD_TOO_LONG']);
   });
 
   it('keeps the trace id for support', () => {
@@ -77,8 +79,45 @@ describe('describeApiError', () => {
     expect(describeApiError(new Error('boom'), t).message).toBe(tr['common.error.generic']);
   });
 
-  it('surfaces backend 4xx messages verbatim when the code is unknown', () => {
-    const described = describeApiError(apiError(400, 'SOME_NEW_CODE', 'Çok özel bir mesaj'), t);
-    expect(described.message).toBe('Çok özel bir mesaj');
+  // #674: a backend's message is English, so a code outside the catalogue gets the generic line.
+  it('never shows a backend message, even for a code outside the catalogue', () => {
+    const described = describeApiError(apiError(400, 'SOME_NEW_CODE', 'Backend English text.'), t);
+    expect(described.message).toBe(tr['common.error.generic']);
+    expect(described.code).toBe('SOME_NEW_CODE');
+  });
+});
+
+/**
+ * #674: mobile takes its messages from the shared catalogue, which maps every code the services
+ * and the gateway emit. It mapped codes no service emits (EMAIL_ALREADY_REGISTERED, TOKEN_EXPIRED,
+ * INVALID_CURRENT_PASSWORD, CURRENT_PASSWORD_MISMATCH) and showed raw English for many that are.
+ */
+describe('describeApiError with the shared error catalogue', () => {
+  it('shows the catalogue message for every emitted code', () => {
+    for (const code of Object.keys(API_ERROR_CATALOGUE) as CataloguedErrorCode[]) {
+      expect({ code, message: describeApiError(apiError(400, code, 'Backend English text.'), t).message }).toEqual({
+        code,
+        message: API_ERROR_CATALOGUE[code].tr,
+      });
+    }
+  });
+
+  it.each([
+    [400, 'INVALID_RESET_TOKEN'],
+    [409, 'EMAIL_ALREADY_EXISTS'],
+    [403, 'REGISTRATION_CLOSED'],
+    [403, 'REGISTRATION_INVITE_REQUIRED'],
+    [403, 'REGISTRATION_INVITE_INVALID'],
+    [400, 'WEAK_PASSWORD'],
+    [400, 'VALIDATION_FAILED'],
+  ] as const)('describes %i %s in Turkish, not in the backend English', (status, code) => {
+    const described = describeApiError(apiError(status, code, 'Backend English text.'), t);
+    expect(described.message).toBe(API_ERROR_CATALOGUE[code].tr);
+  });
+
+  it('reads the gateway INVALID_TOKEN as an expired session, not as an invalid link', () => {
+    const described = describeApiError(apiError(401, 'INVALID_TOKEN', 'Invalid token.'), t);
+    expect(described.message).toBe(API_ERROR_CATALOGUE.INVALID_TOKEN.tr);
+    expect(described.message).not.toBe(API_ERROR_CATALOGUE.INVALID_RESET_TOKEN.tr);
   });
 });

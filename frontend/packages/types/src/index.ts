@@ -1,4 +1,5 @@
 export * from './api-error';
+export * from './api-error-catalogue';
 export * from './locale';
 export * from './auth';
 export * from './parking';

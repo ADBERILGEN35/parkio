@@ -6,7 +6,9 @@ import {
   ServerError,
   UnauthorizedError,
   UserStatusUnavailableError,
+  toParkioError,
 } from '@parkio/api-client';
+import { API_ERROR_CATALOGUE } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { describeAuthError } from './error-messages';
@@ -67,6 +69,33 @@ describe('describeAuthError', () => {
       message: turkish,
       traceId: 'trace-test',
     });
+  });
+
+  // #674: the auth forms took a backend's English message for any code they did not map (AUTH-09).
+  it.each([
+    [400, 'INVALID_RESET_TOKEN'],
+    [409, 'EMAIL_ALREADY_EXISTS'],
+    [403, 'REGISTRATION_CLOSED'],
+    [403, 'REGISTRATION_INVITE_REQUIRED'],
+    [403, 'REGISTRATION_INVITE_INVALID'],
+    [400, 'WEAK_PASSWORD'],
+    [400, 'VALIDATION_FAILED'],
+    [403, 'USER_NOT_ACTIVE'],
+  ] as const)('describes %i %s from the shared catalogue, not the backend text', (status, code) => {
+    const described = describeAuthError(toParkioError(status, body(code)), 'Fallback.', i18n.getFixedT('tr'));
+
+    expect(described.message).toBe(API_ERROR_CATALOGUE[code].tr);
+    expect(described.traceId).toBe('trace-test');
+  });
+
+  it('returns the caller fallback, not the backend text, for a code outside the catalogue', () => {
+    const described = describeAuthError(
+      toParkioError(409, body('NOT_A_CATALOGUED_CODE')),
+      'Fallback.',
+      i18n.getFixedT('tr'),
+    );
+
+    expect(described).toEqual({ message: 'Fallback.', traceId: 'trace-test' });
   });
 
   it('returns the caller fallback for an error without an API response', () => {

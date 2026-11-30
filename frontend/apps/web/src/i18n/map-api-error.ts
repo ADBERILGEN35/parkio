@@ -1,21 +1,14 @@
 import type { TFunction } from 'i18next';
 import type { ParkioApiError } from '@parkio/api-client';
 import { isParkioApiError } from '@parkio/api-client';
+import { isCataloguedErrorCode } from '@parkio/types';
 
-const ERROR_CODE_KEYS: Record<string, string> = {
-  EMAIL_ALREADY_EXISTS: 'errors:auth.emailAlreadyExists',
-  INVALID_CREDENTIALS: 'errors:auth.invalidCredentials',
-  EMAIL_NOT_VERIFIED: 'errors:auth.accountNotVerified',
-  ACCOUNT_NOT_ACTIVE: 'errors:auth.accountSuspended',
-  ACCOUNT_SUSPENDED: 'errors:auth.accountSuspended',
-  RATE_LIMITED: 'errors:common.rateLimited',
-  VALIDATION_ERROR: 'errors:common.validationError',
-};
-
+/**
+ * The shared error catalogue's message for the error's code (#674), or null for a code outside it.
+ * The catalogue maps every code the services and the gateway emit (`errors:code.*`).
+ */
 export function mapApiErrorCode(error: ParkioApiError, t: TFunction): string | null {
-  const key = ERROR_CODE_KEYS[error.code];
-  if (key) return t(key);
-  return null;
+  return isCataloguedErrorCode(error.code) ? t(`errors:code.${error.code}`) : null;
 }
 
 export function describeLocalizedApiError(
@@ -43,11 +36,8 @@ export function describeLocalizedApiError(
     if (error.status >= 500) {
       return { message: t('errors:common.serviceUnavailable'), code: error.code, traceId: error.traceId || undefined };
     }
-    return {
-      message: error.message || t(fallbackKey),
-      code: error.code,
-      traceId: error.traceId || undefined,
-    };
+    // A code outside the catalogue: the backend's message is English, so it is never shown.
+    return { message: t(fallbackKey), code: error.code, traceId: error.traceId || undefined };
   }
   return { message: t(fallbackKey) };
 }

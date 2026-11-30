@@ -1,5 +1,6 @@
 import { isParkioApiError } from '@parkio/api-client';
-import { Button, ErrorMessage, Icon } from '@parkio/ui';
+import { Button, Icon } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
