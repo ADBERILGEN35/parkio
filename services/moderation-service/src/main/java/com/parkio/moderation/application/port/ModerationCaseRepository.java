@@ -20,4 +20,13 @@ public interface ModerationCaseRepository {
     List<ModerationCase> findRecent();
 
     List<ModerationCase> findByStatus(ModerationStatus status);
+
+    /** How many decisions {@link #findResolvedTargetingUser} returns at most. */
+    int CASES_ABOUT_USER_LIMIT = 50;
+
+    /**
+     * The newest {@value #CASES_ABOUT_USER_LIMIT} RESOLVED cases that targeted the user's
+     * account, newest decision first.
+     */
+    List<ModerationCase> findResolvedTargetingUser(UUID userId);
 }

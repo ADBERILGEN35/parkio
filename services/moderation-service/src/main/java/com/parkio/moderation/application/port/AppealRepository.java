@@ -1,6 +1,7 @@
 package com.parkio.moderation.application.port;
 
 import com.parkio.moderation.domain.Appeal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,4 +16,7 @@ public interface AppealRepository {
     boolean existsByCaseIdAndAppealUserId(UUID caseId, UUID appealUserId);
 
     List<Appeal> findRecent();
+
+    /** The user's appeals against the given cases. */
+    List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, Collection<UUID> caseIds);
 }

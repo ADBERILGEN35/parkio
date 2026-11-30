@@ -56,6 +56,20 @@ describe('describeApiError', () => {
     expect(described.traceId).toBe('trc_403');
   });
 
+  // #688: the gateway's rate limiter answers 429 with an empty body on every route except the
+  // parking session and claim routes, so the SDK sees UNKNOWN_ERROR without a trace id there.
+  it.each([
+    ['an empty body', ''],
+    [
+      'the parking RATE_LIMITED envelope',
+      { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.', traceId: 'trc_429', timestamp: new Date().toISOString() },
+    ],
+  ])('describes a 429 with %s as rate limiting, not as a network failure', (_label, body) => {
+    const described = describeApiError(toParkioError(429, body), t);
+    expect(described.message).toBe(tr['common.error.rateLimited']);
+    expect(described.message).not.toBe(tr['common.error.network']);
+  });
+
   it('describes the 72-byte password bound in the app language, not the backend text', () => {
     // CL-F36: register, reset and change-password return 400 PASSWORD_TOO_LONG.
     const described = describeApiError(

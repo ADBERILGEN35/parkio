@@ -1,6 +1,7 @@
 import {
   CancellationError,
   NetworkError,
+  RateLimitError,
   TimeoutError,
   isParkioApiError,
 } from '@parkio/api-client';
@@ -35,6 +36,11 @@ export function describeApiError(error: unknown, t: Translator): FriendlyApiErro
     // Includes the gateway's ACCOUNT_NOT_ACTIVE and auth-service's USER_NOT_ACTIVE (#670).
     if (isCataloguedErrorCode(error.code)) {
       return { message: t(`apiError.${error.code}`), traceId: error.traceId || null, code: error.code };
+    }
+    // The gateway's rate limiter answers 429 without a body on most routes (UNKNOWN_ERROR, no trace
+    // id), so this comes before the network heuristic below: it is rate limiting, not a lost server.
+    if (error instanceof RateLimitError) {
+      return { message: t('common.error.rateLimited'), traceId: error.traceId || null, code: error.code };
     }
     // Network-shaped failures surface as UNKNOWN_ERROR with no backend envelope
     // (axios error without a response → status 500 fallback, empty traceId).
