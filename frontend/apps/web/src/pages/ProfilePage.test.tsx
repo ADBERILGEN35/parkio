@@ -7,7 +7,7 @@ import type {
   VehicleProfile,
 } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { ProfilePage } from './ProfilePage';
 
@@ -504,5 +505,84 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(body).toEqual({ currentPassword: 'OldStrong123', newPassword: 'FreshStrong123' });
+  });
+
+  describe('Smart Return with the time as user-service writes it (#675)', () => {
+    // user-service serializes LocalTime as ISO "HH:mm:ss".
+    const serverSettings: SmartReturnSettings = { ...enabledSmartReturn, defaultReturnTime: '18:30:00' };
+
+    function captureSettingsSaves() {
+      const saves: Array<Partial<SmartReturnSettings>> = [];
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+          const body = (await request.json()) as Partial<SmartReturnSettings>;
+          saves.push(body);
+          return HttpResponse.json({ ...serverSettings, ...body, defaultReturnTime: `${body.defaultReturnTime}:00` });
+        }),
+      );
+      return saves;
+    }
+
+    it('loads "18:30:00" and saves the settings without retyping the time', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureSettingsSaves();
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      expect(screen.getByLabelText('When do you usually head home?')).toHaveValue('18:30');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(saves).toEqual([expect.objectContaining({ enabled: true, defaultReturnTime: '18:30' })]),
+      );
+      expect(screen.queryByText('Use HH:mm time')).not.toBeInTheDocument();
+      expect(screen.queryByText('We could not save your settings. Please try again.')).not.toBeInTheDocument();
+    });
+
+    it('edits the loaded time and saves the new one', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureSettingsSaves();
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      await user.clear(screen.getByLabelText('When do you usually head home?'));
+      await user.type(screen.getByLabelText('When do you usually head home?'), '19:15');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() => expect(saves).toEqual([expect.objectContaining({ defaultReturnTime: '19:15' })]));
+    });
+
+    it("starts today's plan from the loaded time and saves it", async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
+      expect(screen.getByLabelText('Expected return time')).toHaveValue('18:30');
+      await user.click(screen.getByRole('button', { name: "Save today's plan" }));
+
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+    });
+
+    it('shows the form messages in Turkish', async () => {
+      await withLocale('tr');
+      useProfileHandlers(emptyVehicle, { ...smartReturn, defaultReturnTime: '18:30:00' });
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Akıllı Dönüş' }));
+      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüşü etkinleştir/ }));
+      await user.clear(screen.getByLabelText(/^Genelde eve ne zaman dönersiniz\?/));
+      await user.click(screen.getByRole('button', { name: 'Akıllı Dönüşü aç' }));
+
+      expect(await screen.findByText('Akıllı Dönüşü açmadan önce kayıtlı bir ev alanı seçin')).toBeInTheDocument();
+      expect(screen.getByText('Saati SS:dd biçiminde girin (ör. 18:30)')).toBeInTheDocument();
+      expect(screen.queryByText(/Use HH:mm time|Choose a saved home area/)).not.toBeInTheDocument();
+    });
   });
 });
