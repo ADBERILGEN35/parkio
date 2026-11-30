@@ -207,6 +207,7 @@ export const tr = {
   'auth.restorePending.title': 'Oturumunuz açılmayı bekliyor',
   'auth.restorePending.body':
     'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
+  'auth.restorePending.signOut': 'Çıkış yapın',
   'auth.passwordTooLong': 'Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.',
   'auth.checkEmail.title': 'E-postanı kontrol et',
   'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
@@ -1168,6 +1169,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.restorePending.title': 'Your session is waiting to open',
   'auth.restorePending.body':
     'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
+  'auth.restorePending.signOut': 'Sign out',
   'auth.passwordTooLong': 'Password must be at most 72 bytes; letters such as ş, ğ or ü count as two.',
   'auth.checkEmail.title': 'Check your email',
   'auth.checkEmail.body': 'We sent a verification link to {email}.',

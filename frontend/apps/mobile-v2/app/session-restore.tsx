@@ -6,20 +6,22 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/LocaleProvider';
-import { retrySessionRestore } from '@/services/auth';
+import { retrySessionRestore, signOut } from '@/services/auth';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
  * Cold start whose session restore failed transiently (#672): the stored session is kept, and
  * the app waits for it instead of looking signed out. The root layout retries on reconnect and
- * on return to the foreground; the button retries now.
+ * on return to the foreground; the button retries now. Signing out is the way out when the
+ * failure lasts (e.g. an auth-service outage): it ends the stored session on the user's choice.
  */
 export default function SessionRestoreScreen() {
   const theme = useTheme();
   const t = useT();
   const status = useAuthStore((s) => s.status);
   const [retrying, setRetrying] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { colors } = theme;
 
   if (status !== 'restorePending') {
@@ -39,19 +41,36 @@ export default function SessionRestoreScreen() {
           {t('auth.restorePending.body')}
         </AppText>
       </View>
-      <Button
-        label={t('common.retry')}
-        variant="tonal"
-        loading={retrying}
-        onPress={async () => {
-          setRetrying(true);
-          try {
-            await retrySessionRestore();
-          } finally {
-            setRetrying(false);
-          }
-        }}
-      />
+      <View style={styles.actions}>
+        <Button
+          label={t('common.retry')}
+          variant="tonal"
+          loading={retrying}
+          disabled={signingOut}
+          onPress={async () => {
+            setRetrying(true);
+            try {
+              await retrySessionRestore();
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        />
+        <Button
+          label={t('auth.restorePending.signOut')}
+          variant="ghost"
+          loading={signingOut}
+          disabled={retrying}
+          onPress={async () => {
+            setSigningOut(true);
+            try {
+              await signOut();
+            } finally {
+              setSigningOut(false);
+            }
+          }}
+        />
+      </View>
     </SafeAreaView>
   );
 }
@@ -59,6 +78,7 @@ export default function SessionRestoreScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, padding: 24, justifyContent: 'space-between' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  actions: { gap: 4 },
   iconBubble: {
     width: 72,
     height: 72,

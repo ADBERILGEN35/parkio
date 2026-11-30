@@ -6,7 +6,7 @@ import { en, tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { useSessionRestoreRetry } from '../useSessionRestoreRetry';
+import { RESTORE_RETRY_COOLDOWN_MS, useSessionRestoreRetry } from '../useSessionRestoreRetry';
 import SessionRestoreScreen from '../../../../app/session-restore';
 import Index from '../../../../app/index';
 import AuthLayout from '../../../../app/(auth)/_layout';
@@ -16,6 +16,7 @@ import PublicLayout from '../../../../app/(public)/_layout';
 
 // jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
 const mockRetrySessionRestore = jest.fn();
+const mockSignOut = jest.fn();
 
 jest.mock('expo-router', () => {
   const { Text } = require('react-native');
@@ -36,6 +37,7 @@ jest.mock('expo-router', () => {
 
 jest.mock('@/services/auth', () => ({
   retrySessionRestore: (...args: unknown[]) => mockRetrySessionRestore(...args),
+  signOut: (...args: unknown[]) => mockSignOut(...args),
 }));
 
 /**
@@ -47,6 +49,10 @@ describe('session restore pending', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRetrySessionRestore.mockResolvedValue(undefined);
+    mockSignOut.mockImplementation(async () => {
+      useAuthStore.getState().clearSession();
+      return { allDevicesRevoked: false };
+    });
     useAuthStore.setState({ status: 'restorePending', user: null, sessionEpoch: 0 });
     useOnboardingStore.setState({ completed: true });
   });
@@ -74,6 +80,24 @@ describe('session restore pending', () => {
     expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
   });
 
+  // From the review of #697: a lasting non-401 refresh answer must not trap the user here.
+  it('offers a way out: signing out leaves the pending state', async () => {
+    renderWithProviders(<SessionRestoreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['auth.restorePending.signOut'] }));
+    });
+
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockRetrySessionRestore).not.toHaveBeenCalled();
+    expect(screen.getByTestId('redirect')).toHaveTextContent('/');
+  });
+
+  it('has its sign-out label in Turkish (siz) and English', () => {
+    expect(tr['auth.restorePending.signOut']).toBe('Çıkış yapın');
+    expect(en['auth.restorePending.signOut']).toBe('Sign out');
+  });
+
   it('leaves the pending state once the session is restored or gone', () => {
     useAuthStore.setState({ status: 'authenticated' });
     renderWithProviders(<SessionRestoreScreen />);
@@ -94,34 +118,90 @@ describe('session restore pending', () => {
   });
 
   describe('re-bootstrap triggers', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
     function lastNetInfoListener() {
       const calls = (NetInfo.addEventListener as jest.Mock).mock.calls;
       return calls[calls.length - 1][0] as (state: { isConnected: boolean | null }) => void;
     }
 
-    it('retries when the connection comes back', () => {
+    function captureAppState() {
+      const listeners: ((state: AppStateStatus) => void)[] = [];
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        listeners.push(listener as (state: AppStateStatus) => void);
+        return { remove: jest.fn() } as never;
+      });
+      return (state: AppStateStatus) => act(() => listeners.forEach((listener) => listener(state)));
+    }
+
+    // From the review of #697: NetInfo calls a new listener at once with its current state. That
+    // is not a reconnect, and after an online failure (a 5xx or a 429) it must not send another
+    // refresh straight away.
+    it('does not retry on the state NetInfo reports when it subscribes', () => {
+      renderHook(() => useSessionRestoreRetry());
+
+      act(() => lastNetInfoListener()({ isConnected: true }));
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS * 2));
+
+      expect(mockRetrySessionRestore).not.toHaveBeenCalled();
+    });
+
+    it('retries when the connection comes back, after the cool-down', () => {
       renderHook(() => useSessionRestoreRetry());
 
       act(() => lastNetInfoListener()({ isConnected: false }));
+      act(() => lastNetInfoListener()({ isConnected: true }));
+      // The failed attempt was just now: the retry waits for the cool-down instead of firing.
       expect(mockRetrySessionRestore).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS));
+
+      expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries at once when the connection comes back after the cool-down', () => {
+      renderHook(() => useSessionRestoreRetry());
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS));
+
+      act(() => lastNetInfoListener()({ isConnected: false }));
       act(() => lastNetInfoListener()({ isConnected: true }));
 
       expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
     });
 
-    it('retries when the app returns to the foreground', () => {
-      const appStateListeners: ((state: AppStateStatus) => void)[] = [];
-      jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
-        appStateListeners.push(listener as (state: AppStateStatus) => void);
-        return { remove: jest.fn() } as never;
-      });
+    it('retries when the app returns to the foreground, at most once per cool-down', () => {
+      const appState = captureAppState();
       renderHook(() => useSessionRestoreRetry());
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS));
 
-      act(() => appStateListeners.forEach((listener) => listener('background')));
+      appState('background');
       expect(mockRetrySessionRestore).not.toHaveBeenCalled();
-      act(() => appStateListeners.forEach((listener) => listener('active')));
-
+      appState('active');
       expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
+
+      appState('background');
+      appState('active');
+      appState('active');
+      expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS));
+      expect(mockRetrySessionRestore).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops a waiting retry once the restore is no longer pending', () => {
+      const { rerender } = renderHook(() => useSessionRestoreRetry());
+      act(() => lastNetInfoListener()({ isConnected: false }));
+      act(() => lastNetInfoListener()({ isConnected: true }));
+
+      act(() => useAuthStore.setState({ status: 'authenticated' }));
+      rerender({});
+      act(() => jest.advanceTimersByTime(RESTORE_RETRY_COOLDOWN_MS));
+
+      expect(mockRetrySessionRestore).not.toHaveBeenCalled();
     });
 
     it('listens only while a restore is pending', () => {
