@@ -41,6 +41,9 @@ describe('SuccessStep points (#676 SHARE-06)', () => {
       expect(getByText('Yerinizi paylaştınız!')).toBeTruthy();
       expect(getByText('Onaylanınca +5 puan')).toBeTruthy();
       expect(queryByText(/^\+5 puan/)).toBeNull();
+      // The lines under the title address the user as "siz" too.
+      expect(getByText('Fotoğrafınız doğrulanınca haritada görünecek.')).toBeTruthy();
+      expect(getByText('Fotoğrafınız doğrulanıyor')).toBeTruthy();
     },
   );
 
