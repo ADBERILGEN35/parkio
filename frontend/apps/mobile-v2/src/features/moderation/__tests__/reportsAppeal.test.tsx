@@ -129,7 +129,7 @@ describe('#667 decisions about the user and their appeals', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
     getCasesAboutMe.mockResolvedValue([appealable]);
     fireEvent.press(screen.getByLabelText('Tekrar dene'));
     expect(await screen.findByText('Puanlarınızdan kesinti yapıldı')).toBeTruthy();
@@ -165,7 +165,7 @@ describe('#667 decisions about the user and their appeals', () => {
 
       expect(await screen.findByTestId('appeal-case-id')).toHaveTextContent(DECISION_CASE_ID);
       fireEvent.changeText(
-        screen.getByPlaceholderText('Kararın neden hatalı olduğunu açıkla…'),
+        screen.getByPlaceholderText('Kararın neden hatalı olduğunu açıklayın…'),
         'Spam yapmadım',
       );
       fireEvent.press(screen.getByLabelText('İtirazı gönder'));

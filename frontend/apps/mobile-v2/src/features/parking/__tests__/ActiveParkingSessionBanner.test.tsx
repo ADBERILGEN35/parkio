@@ -123,7 +123,7 @@ describe('ActiveParkingSessionBanner', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Aktif park oturumu alınamadı')).toBeTruthy();
-      expect(screen.getByText('Sunucuya ulaşılamadı. Bağlantını kontrol et.')).toBeTruthy();
+      expect(screen.getByText('Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.')).toBeTruthy();
     });
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();
     expect(screen.queryByText(/secret-stack/)).toBeNull();

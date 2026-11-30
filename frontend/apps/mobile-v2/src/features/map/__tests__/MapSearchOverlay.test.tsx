@@ -41,7 +41,7 @@ function renderOverlay() {
       onPickPlace={jest.fn()}
     />,
   );
-  const input = view.getByLabelText('Nereye park edeceksin?');
+  const input = view.getByLabelText('Nereye park edeceksiniz?');
   fireEvent(input, 'focus');
   fireEvent.changeText(input, 'Konak');
   return view;

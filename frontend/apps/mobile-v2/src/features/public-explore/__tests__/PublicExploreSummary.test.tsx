@@ -45,8 +45,8 @@ describe('PublicExploreSummary contextual copy', () => {
         onCommunityPress={onCommunity}
       />,
     );
-    expect(getByText('12 topluluk park noktası da mevcut')).toBeTruthy();
-    fireEvent.press(getByText('12 topluluk park noktası da mevcut'));
+    expect(getByText('12 topluluk park yeri de mevcut')).toBeTruthy();
+    fireEvent.press(getByText('12 topluluk park yeri de mevcut'));
     expect(onCommunity).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -60,7 +60,7 @@ describe('PublicExploreSummary contextual copy', () => {
         onCommunityPress={onCommunity}
       />,
     );
-    expect(queryByText(/topluluk park noktası/)).toBeNull();
+    expect(queryByText(/topluluk park yeri/)).toBeNull();
     expect(queryByText(/0 topluluk/)).toBeNull();
   });
 

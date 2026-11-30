@@ -38,3 +38,45 @@ describe('interpolate', () => {
     expect(interpolate('missing {x}', {})).toBe('missing {x}');
   });
 });
+
+// #680: both apps address the user as "siz" and name each feature as the shared glossary does
+// (frontend/apps/web/src/i18n/TERMINOLOGY.md).
+describe('Turkish voice and glossary (#680)', () => {
+  // Unambiguous "sen" forms: the pronoun, and second-person singular endings whose "siz" forms
+  // add -iz / -ız / -uz / -üz ("edebilirsin" / "edebilirsiniz", "musun" / "musunuz").
+  const SEN_FORMS =
+    /(?<!\p{L})(?:sen|sana|seni|senin|sende|senden)(?!\p{L})|(?:abilir|ebilir|malı|meli)s[iı]n(?!\p{L})|[ıiuü]yorsun(?!\p{L})|(?:acak|ecek)s[ıi]n(?!\p{L})|(?<!\p{L})m[ıiuü]s[ıiuü]n(?!\p{L})/iu;
+
+  it('addresses the user as siz', () => {
+    const senStrings = Object.entries(tr).filter(([, value]) => SEN_FORMS.test(value));
+    expect(senStrings).toEqual([]);
+  });
+
+  it.each([
+    ['tabs.leaderboard', 'Sıralama'],
+    ['leaderboard.title', 'Sıralama'],
+    ['leaderboard.you', 'Siz'],
+    ['profile.menu.impact', 'Katkılarım'],
+    ['impact.title', 'Katkılarınız'],
+    ['share.title', 'Park yeri paylaş'],
+    ['map.empty.cta', 'Park yeri paylaş'],
+    ['tabs.mySpots', 'Yerlerim'],
+    ['mySpots.title', 'Yerlerim'],
+    ['notifications.title', 'Bildirimler'],
+    ['profile.menu.reports', 'Raporlarım'],
+    ['reports.title', 'Raporlarım'],
+    ['profile.menu.analytics', 'Analitik'],
+    ['mod.analytics.title', 'Analitik'],
+    ['status.PENDING_VALIDATION', 'Doğrulanıyor'],
+    ['status.FILLED', 'Dolu'],
+    ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
+  ] as const)('names %s "%s"', (key, term) => {
+    expect(tr[key]).toBe(term);
+  });
+
+  it('uses none of the retired names', () => {
+    const retired =
+      /Bildirimlerim|Liderlik|Katkıların(?!\p{L})|Platform özeti|park noktas|(?<!\p{L})Yer paylaş|Doluldu|Doğrulama bekliyor|İlk katkıçı/u;
+    expect(Object.entries(tr).filter(([, value]) => retired.test(value))).toEqual([]);
+  });
+});

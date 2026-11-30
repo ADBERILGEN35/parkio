@@ -41,14 +41,14 @@ describe('MOBILE-V2-PHYSICAL-UX-FIX-01', () => {
   });
 
   it('E/F: product header is parking-options, not municipal-only', () => {
-    expect(tr['publicExplore.subtitle']).toBe('Yakındaki park seçeneklerini keşfet');
+    expect(tr['publicExplore.subtitle']).toBe('Yakındaki park seçeneklerini keşfedin');
     expect(en['publicExplore.subtitle']).toBe('Explore nearby parking options');
     expect(tr['publicExplore.subtitle']).not.toContain('belediye otoparklarını');
     expect(en['publicExplore.subtitle']).not.toMatch(/municipal parking$/i);
   });
 
   it('G: contribution CTA preserved', () => {
-    expect(tr['publicExplore.contribute.cta']).toBe('Park yeri bildir');
+    expect(tr['publicExplore.contribute.cta']).toBe('Park yeri paylaş');
     expect(tr['publicExplore.contribute.support']).toBe('Topluluğa katkıda bulun');
     expect(CONTRIBUTE).toContain('publicExplore.contribute.cta');
     expect(SCREEN).toContain('PublicExploreContributeCta');
@@ -60,7 +60,7 @@ describe('MOBILE-V2-PHYSICAL-UX-FIX-01', () => {
   });
 
   it('I/J: login title is neutral (no welcome-back assumption)', () => {
-    expect(tr['auth.login.title']).toBe("Parkio'ya giriş yap");
+    expect(tr['auth.login.title']).toBe("Parkio'ya giriş yapın");
     expect(en['auth.login.title']).toBe('Sign in to Parkio');
     expect(tr['auth.login.title']).not.toMatch(/Tekrar|hoş geldin/i);
     expect(en['auth.login.title']).not.toMatch(/Welcome back/i);
