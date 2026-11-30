@@ -684,6 +684,9 @@ export const tr = {
   'smartReturn.today.checking': 'Evinin çevresi kontrol ediliyor…',
   'smartReturn.today.cancel': 'Bugünü iptal et',
   'smartReturn.today.editTime': 'Saati değiştir',
+  'smartReturn.answer.pastTime': 'Seçtiğiniz saat geçti. İleri bir saat seçin.',
+  'smartReturn.answer.failed': 'Yanıtınız kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.',
+  'smartReturn.answer.noTimeLeft': 'Bugün için ileri bir dönüş saati kalmadı.',
   'smartReturn.needsHome': 'Önce ev konumunu ayarla.',
   'smartReturn.saved': 'Akıllı Dönüş ayarların kaydedildi.',
 
@@ -1625,6 +1628,9 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.today.checking': 'Checking around your home…',
   'smartReturn.today.cancel': 'Cancel today',
   'smartReturn.today.editTime': 'Change time',
+  'smartReturn.answer.pastTime': 'That time has passed. Pick a later time.',
+  'smartReturn.answer.failed': 'Your answer could not be saved. Check your connection and try again.',
+  'smartReturn.answer.noTimeLeft': 'There is no later return time left today.',
   'smartReturn.needsHome': 'Set your home location first.',
   'smartReturn.saved': 'Smart Return settings saved.',
 
