@@ -66,6 +66,11 @@ public final class NotificationPushPayloadBuilder {
         if (deeplink.contains("parkingSession=active")) {
             return "/(main)/(tabs)/map";
         }
+        // Before the path switch: the Smart Return prompt links to /profile?section=smart-return,
+        // and mobile has a Smart Return screen of its own (#682).
+        if (deeplink.contains("smart-return")) {
+            return "/(main)/smart-return";
+        }
         String path = deeplink.split("\\?", 2)[0];
         return switch (path) {
             case "/map" -> "/(main)/map";
@@ -81,9 +86,6 @@ public final class NotificationPushPayloadBuilder {
                 var spotMatcher = SPOT_DEEPLINK.matcher(path);
                 if (spotMatcher.matches()) {
                     yield "/(main)/spots/" + spotMatcher.group(1);
-                }
-                if (deeplink.contains("smart-return")) {
-                    yield "/(main)/smart-return";
                 }
                 if (deeplink.contains("smartReturn=1")) {
                     yield "/(main)/map";

@@ -42,6 +42,22 @@ class NotificationPushPayloadBuilderTest {
     }
 
     @Test
+    void mapsSmartReturnPromptDeeplinkToMobileSmartReturnScreen() {
+        // NotificationApplicationService sends this web deeplink with every SMART_RETURN_PROMPT (#682).
+        assertThat(NotificationPushPayloadBuilder.mobileRoute(
+                        NotificationType.SMART_RETURN_PROMPT,
+                        Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return")))
+                .isEqualTo("/(main)/smart-return");
+    }
+
+    @Test
+    void mapsOtherProfileDeeplinksToMobileProfileTab() {
+        assertThat(NotificationPushPayloadBuilder.mobileRoute(
+                        NotificationType.SYSTEM, Map.of("deeplink", "/profile?section=account")))
+                .isEqualTo("/(main)/(tabs)/profile");
+    }
+
+    @Test
     void unknownDeeplinkFallsBackByNotificationType() {
         assertThat(NotificationPushPayloadBuilder.mobileRoute(
                         NotificationType.WARNING, Map.of("deeplink", "/unknown")))
