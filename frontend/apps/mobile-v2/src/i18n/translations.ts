@@ -291,6 +291,8 @@ export const tr = {
   'map.list.idle': 'Sonuçları görmek için konumunuzu kullanın ya da bir yer arayın.',
   'map.list.loading': 'Sonuçlar yükleniyor…',
   'map.list.error': 'Sonuçlar yüklenemedi.',
+  'map.list.viewLimit':
+    'Bugünlük görüntüleme hakkınız doldu. Topluluk park yerlerini yarın yeniden görebilirsiniz.',
   'map.list.municipalSection': 'Belediye otoparkları',
   'map.list.communitySection': 'Topluluk park yerleri',
   'map.list.retryMap': 'Haritayı yeniden deneyin',
@@ -1378,6 +1380,7 @@ export const en: Record<TranslationKey, string> = {
   'map.list.idle': 'Use your location or search for a place to see results.',
   'map.list.loading': 'Loading results…',
   'map.list.error': "Couldn't load the results.",
+  'map.list.viewLimit': "You've reached today's view limit. You can see community spots again tomorrow.",
   'map.list.municipalSection': 'Municipal parking',
   'map.list.communitySection': 'Community parking spots',
   'map.list.retryMap': 'Try the map again',

@@ -39,6 +39,8 @@ export default function SpotDetailScreen() {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
+  // A spot link that opened the app has no screen to go back to; Back then opens the map (#723).
+  const backToMap = () => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'));
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
   const spotId = typeof params.id === 'string' ? params.id : '';
@@ -92,7 +94,7 @@ export default function SpotDetailScreen() {
           <EmptyState
             title={t(loadState === 'invalid_link' ? 'spot.invalidLink' : 'spot.notFound')}
             ctaLabel={t('common.back')}
-            onCtaPress={() => router.back()}
+            onCtaPress={backToMap}
           />
         </SafeAreaView>
       );
@@ -100,7 +102,7 @@ export default function SpotDetailScreen() {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
         {/* The CTA retries; this is the way back (#683 review). */}
-        <ScreenHeader title="" onBack={() => router.back()} />
+        <ScreenHeader title="" onBack={backToMap} />
         <EmptyState
           title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
           ctaLabel={t('map.state.retry')}
@@ -209,7 +211,7 @@ export default function SpotDetailScreen() {
                 size={40}
                 variant="glassless"
                 accessibilityLabel={t('common.back')}
-                onPress={() => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'))}
+                onPress={backToMap}
               />
             </Glass>
             <Glass radius={999} contentStyle={styles.statusBadgeInner}>
