@@ -30,5 +30,5 @@ export function renderWithProviders(ui: ReactElement) {
       </SafeAreaProvider>
     );
   }
-  return render(ui, { wrapper: Wrapper });
+  return { ...render(ui, { wrapper: Wrapper }), queryClient: client };
 }

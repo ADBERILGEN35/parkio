@@ -38,6 +38,8 @@ export type DestinationSearchSheetProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  /** What the pick is for, e.g. saving home (#684); replaces the search title. */
+  title?: string;
 };
 
 function sourceSectionKey(source: DestinationSearchSource): TranslationKey {
@@ -79,7 +81,12 @@ function rowIcon(item: DestinationSearchItem): keyof typeof MaterialCommunityIco
   return 'map-marker-outline';
 }
 
-export function DestinationSearchSheet({ open, onClose, onSelect }: DestinationSearchSheetProps) {
+export function DestinationSearchSheet({
+  open,
+  onClose,
+  onSelect,
+  title,
+}: DestinationSearchSheetProps) {
   // Remount body when opened so draft query resets without effect setState.
   return (
     <Modal
@@ -88,7 +95,7 @@ export function DestinationSearchSheet({ open, onClose, onSelect }: DestinationS
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      {open ? <DestinationSearchBody onClose={onClose} onSelect={onSelect} /> : null}
+      {open ? <DestinationSearchBody onClose={onClose} onSelect={onSelect} title={title} /> : null}
     </Modal>
   );
 }
@@ -96,9 +103,11 @@ export function DestinationSearchSheet({ open, onClose, onSelect }: DestinationS
 function DestinationSearchBody({
   onClose,
   onSelect,
+  title,
 }: {
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  title?: string;
 }) {
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -148,7 +157,7 @@ function DestinationSearchBody({
     >
       <View style={styles.header}>
         <AppText variant="titleMd" accessibilityRole="header">
-          {t('assistant.searchTitle')}
+          {title ?? t('assistant.searchTitle')}
         </AppText>
         <IconButton
           icon="close"

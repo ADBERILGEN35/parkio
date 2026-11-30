@@ -24,6 +24,7 @@ import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/disc
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatDistance } from '@/lib/time';
@@ -330,6 +331,7 @@ export function MunicipalFacilityDetailScreen() {
                   accessibilityHint={t('map.municipal.openInMapsHint')}
                 />
               ) : null}
+              <FavouriteParkingToggle facilityId={facilityId} />
             </Card>
           ) : null}
 

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
+  AccessibilityInfo,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -36,13 +38,14 @@ import {
   trackQuickActionUnavailable,
 } from '@/services/spaTelemetry';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useSavedPlaceActions } from '@/features/places/useSavedPlaceActions';
+import { DestinationSearchSheet } from './DestinationSearchSheet';
 import { useQuickActionSources } from './useQuickActionSources';
 
 export type QuickActionsRowProps = {
   enabled: boolean;
   visible?: boolean;
   onSelectDestination: (destination: Destination, origin: AssistantDestinationOrigin) => void;
-  onOpenSearch: () => void;
   onParkedCar: () => void;
   onSelectFavouriteParking: (facilityId: string) => void;
 };
@@ -102,7 +105,6 @@ export function QuickActionsRow({
   enabled,
   visible = true,
   onSelectDestination,
-  onOpenSearch,
   onParkedCar,
   onSelectFavouriteParking,
 }: QuickActionsRowProps) {
@@ -111,6 +113,16 @@ export function QuickActionsRow({
   const insets = useSafeAreaInsets();
   const sources = useQuickActionSources({ enabled });
   const [picker, setPicker] = useState<PickerKind>(null);
+  // "Ev ekle" / "İş ekle": pick a place and save it as home or work (#684).
+  const savedPlaceActions = useSavedPlaceActions();
+  const [savingKind, setSavingKind] = useState<'HOME' | 'WORK' | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const showSavedNotice = (message: string) => {
+    setSavedNotice(message);
+    // Android reads the live region below. iOS has no live regions, so announce it there.
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+  };
+  const saveMutation = savingKind === 'WORK' ? savedPlaceActions.setWork : savedPlaceActions.setHome;
 
   const parkingIds = useMemo(
     () =>
@@ -135,7 +147,8 @@ export function QuickActionsRow({
       if (kind === 'HOME') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
-          onOpenSearch();
+          setSavedNotice(null);
+          setSavingKind(kind);
           return;
         }
         if (availability !== 'AVAILABLE') {
@@ -151,7 +164,8 @@ export function QuickActionsRow({
       if (kind === 'WORK') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
-          onOpenSearch();
+          setSavedNotice(null);
+          setSavingKind(kind);
           return;
         }
         if (availability !== 'AVAILABLE') {
@@ -217,7 +231,6 @@ export function QuickActionsRow({
       }
     },
     [
-      onOpenSearch,
       onParkedCar,
       onSelectDestination,
       sources.favouriteDestinations.data,
@@ -371,12 +384,54 @@ export function QuickActionsRow({
           />
         </View>
       </Modal>
+
+      <DestinationSearchSheet
+        open={savingKind !== null}
+        title={t(
+          savingKind === 'WORK'
+            ? 'assistant.quickActions.pickWork'
+            : 'assistant.quickActions.pickHome',
+        )}
+        onClose={() => {
+          saveMutation.reset();
+          setSavingKind(null);
+        }}
+        onSelect={(item) => {
+          const kind = savingKind;
+          saveMutation.mutate(item.destination, {
+            onSuccess: () => {
+              setSavingKind(null);
+              showSavedNotice(
+                t(kind === 'WORK' ? 'assistant.quickActions.workSaved' : 'assistant.quickActions.homeSaved'),
+              );
+            },
+            // The sheet covers the screen: close it so the failure is seen.
+            onError: () => {
+              setSavingKind(null);
+              showSavedNotice(t('assistant.quickActions.saveFailed'));
+            },
+          });
+        }}
+      />
+      {/* Mounted while empty, so Android reads a new message as a change; out of the flow until then. */}
+      <View
+        accessibilityLiveRegion="polite"
+        testID="assistant-saved-place-notice-region"
+        style={savedNotice ? undefined : styles.emptyNotice}
+      >
+        {savedNotice ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} testID="assistant-saved-place-notice">
+            {savedNotice}
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { gap: 6, marginTop: 8 },
+  emptyNotice: { position: 'absolute' },
   heading: { marginHorizontal: 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { maxWidth: '100%' },

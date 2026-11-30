@@ -415,7 +415,18 @@
       "unavailable": "Unavailable right now",
       "empty": "None yet",
       "loading": "Loading…",
-      "parkingFallback": "Favourite parking"
+      "parkingFallback": "Favourite parking",
+      "pickHome": "Choose your home address",
+      "pickWork": "Choose your work address",
+      "homeSaved": "Your home address is saved.",
+      "workSaved": "Your work address is saved.",
+      "saveFailed": "Couldn't save. Please try again."
     }
+  },
+  "favouriteParking": {
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "failed": "Couldn't update your favourites. Please try again.",
+    "limit": "You've reached the favourites limit. Remove one to add another."
   }
 }
