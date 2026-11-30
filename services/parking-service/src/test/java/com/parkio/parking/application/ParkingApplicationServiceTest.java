@@ -1048,6 +1048,22 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void nearbySearchOfTheSameCenterWithALargerRadiusIsLogged() {
+        // #669: only a search the earlier logged one covers is a repeat; a wider search is new.
+        UUID user = UUID.randomUUID();
+
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, 1000.0, null));
+        clock.set(NOW.plusSeconds(30));
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, 5000.0, null));
+        clock.set(NOW.plusSeconds(60));
+        // Inside the 5 km search already logged: a repeat.
+        service.searchNearby(new SearchNearbyQuery(user, 41.0, 29.0, 2000.0, null));
+
+        assertThat(searchLogs.all).extracting(ParkingSpotSearchLog::radiusMeters)
+                .containsExactly(1000.0, 5000.0);
+    }
+
+    @Test
     void nearbySearchOfTheSameCenterIsLoggedAgainOnceFiveMinutesHavePassed() {
         UUID user = UUID.randomUUID();
 
