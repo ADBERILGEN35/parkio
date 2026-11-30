@@ -109,3 +109,32 @@ describe('toMapMunicipalMarkers', () => {
     expect(JSON.stringify(marker)).not.toContain('osm-geofabrik-turkey');
   });
 });
+
+describe('municipal marker labels name the access restriction (#683, MAP-06)', () => {
+  const accessLabels = {
+    PUBLIC: 'Public access',
+    CUSTOMERS: 'Customers only',
+    PERMISSIVE: 'Permissive access',
+    PRIVATE: 'Private',
+    RESIDENTS: 'Residents only',
+    RESTRICTED: 'Restricted / subscribers',
+    UNKNOWN: 'Access unknown',
+  } as const;
+
+  it('adds the access restriction to the marker label', () => {
+    const marker = toMapMunicipalMarker(makeFacility({ accessClassification: 'RESIDENTS' }), {
+      ...labelOptions,
+      accessLabels,
+    });
+    expect(marker?.accessibilityLabel).toContain('Residents only');
+  });
+
+  it('says access is unknown rather than implying public access', () => {
+    const marker = toMapMunicipalMarker(makeFacility({ accessClassification: 'UNKNOWN' }), {
+      ...labelOptions,
+      accessLabels,
+    });
+    expect(marker?.accessibilityLabel).toContain('Access unknown');
+    expect(marker?.accessibilityLabel).not.toContain('Public access');
+  });
+});

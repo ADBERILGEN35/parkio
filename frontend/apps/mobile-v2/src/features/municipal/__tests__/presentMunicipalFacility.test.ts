@@ -135,3 +135,17 @@ describe('presentMunicipalFacility', () => {
     expect(presented.occupiedSpaces).toBeNull();
   });
 });
+
+describe('presentMunicipalFacility access restriction (#683, MAP-06)', () => {
+  it('carries the access classification', () => {
+    expect(
+      presentMunicipalFacility(makeFacility({ accessClassification: 'CUSTOMERS' })).accessClassification,
+    ).toBe('CUSTOMERS');
+  });
+
+  it('has no access classification when the payload has none', () => {
+    expect(
+      presentMunicipalFacility(makeFacility({ accessClassification: undefined })).accessClassification,
+    ).toBeNull();
+  });
+});
