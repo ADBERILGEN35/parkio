@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   CancellationError,
   NetworkError,
@@ -95,7 +95,11 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
   const [boundIdentity, setBoundIdentity] = useState(`${userId ?? 'anon'}:${sessionEpoch}`);
 
   const keyRef = useRef<string | null>(null);
-  const submittedRef = useRef<{ key: string; body: StartParkingSessionRequest } | null>(null);
+  const submittedRef = useRef<{
+    key: string;
+    body: StartParkingSessionRequest;
+    identity: string;
+  } | null>(null);
   const recheckPermissionRef = useRef(false);
   const inFlightRef = useRef(false);
 
@@ -109,6 +113,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
 
   const clearAttempt = useCallback(() => {
     keyRef.current = null;
+    submittedRef.current = null;
     setAttemptKey(null);
     setPhase('idle');
     inFlightRef.current = false;
@@ -141,6 +146,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
     const nextIdentity = `${state.user?.id ?? 'anon'}:${state.sessionEpoch}`;
     if (nextIdentity !== boundIdentity) {
       keyRef.current = null;
+      submittedRef.current = null;
       inFlightRef.current = false;
     }
   }, [boundIdentity]);
@@ -178,6 +184,12 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
         recheckPermissionRef.current = false;
       }
 
+      const attemptIdentity = `${startedUserId ?? 'anon'}:${startedEpoch}`;
+      if (submittedRef.current && submittedRef.current.identity !== attemptIdentity) {
+        // Another identity's attempt: never resend its key or its coordinates.
+        keyRef.current = null;
+        submittedRef.current = null;
+      }
       const submitted = submittedRef.current;
       let body: StartParkingSessionRequest;
       if (submitted && submitted.key === keyRef.current) {
@@ -207,11 +219,16 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
           setPhase('locationFailed');
           return;
         }
+        // The fix can take up to 15 s; `online` was read before it.
+        if (!onlineManager.isOnline()) {
+          setPhase('offline');
+          return;
+        }
         body = { latitude: fix.latitude, longitude: fix.longitude };
       }
 
       const idempotencyKey = (keyRef.current ??= createIdempotencyKey());
-      submittedRef.current = { key: idempotencyKey, body };
+      submittedRef.current = { key: idempotencyKey, body, identity: attemptIdentity };
       setAttemptKey(idempotencyKey);
 
       setPhase('submitting');
@@ -223,6 +240,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
         applyActiveSession(session);
         trackParkingSessionStarted('map_location');
         keyRef.current = null;
+        submittedRef.current = null;
         setAttemptKey(null);
         setPhase('idle');
       } catch (error) {
@@ -245,6 +263,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
             }
             if (existing) {
               keyRef.current = null;
+              submittedRef.current = null;
               setAttemptKey(null);
               setPhase('idle');
               return;
@@ -268,6 +287,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
             }
             if (existing) {
               keyRef.current = null;
+              submittedRef.current = null;
               setAttemptKey(null);
               setPhase('idle');
               return;
@@ -284,6 +304,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
 
         if (isConclusivePreCommitRejection(error)) {
           keyRef.current = null;
+          submittedRef.current = null;
           setAttemptKey(null);
           setPhase('rejected');
           return;
@@ -309,6 +330,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
 
   const clearKeyIfNotSubmitted = useCallback(() => {
     keyRef.current = null;
+    submittedRef.current = null;
     setAttemptKey(null);
   }, []);
 

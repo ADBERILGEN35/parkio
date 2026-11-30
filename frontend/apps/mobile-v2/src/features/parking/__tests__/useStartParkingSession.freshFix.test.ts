@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { NetworkError } from '@parkio/api-client';
 import type { LocationState } from '@/features/map/hooks';
@@ -36,6 +36,8 @@ const NOW = Date.parse('2026-11-30T09:00:00Z');
 const HOME = { lat: 41.01, lng: 29.01 };
 // Where the car actually is.
 const CAR = { latitude: 41.05, longitude: 29.05 };
+// The Balanced fix that `request()` reads when permission is granted again.
+const GRANT_FIX = { lat: 41.03, lng: 29.03 };
 
 const sessionFixture = {
   id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
@@ -61,7 +63,7 @@ function staleMapLocation(overrides: Partial<LocationState> = {}): LocationState
     getCanAskAgain: () => true,
     position: HOME,
     accuracy: 30,
-    request: jest.fn(async () => ({ lat: CAR.latitude, lng: CAR.longitude })),
+    request: jest.fn(async () => GRANT_FIX),
     refresh: jest.fn(async () => HOME),
     ...overrides,
   };
@@ -79,6 +81,10 @@ const startMock = api.parkingApi.startParkingSession as jest.Mock;
 describe('useStartParkingSession never submits a stale location (#668)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // Drop queued once-values too, so one test's leftovers cannot reach the next.
+    for (const mock of [Location.getLastKnownPositionAsync, Location.getCurrentPositionAsync, startMock]) {
+      mock.mockReset();
+    }
     jest.useFakeTimers({ now: NOW });
     useAuthStore.setState({
       status: 'authenticated',
@@ -91,6 +97,7 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+    onlineManager.setOnline(true);
   });
 
   it('takes a new high-accuracy fix instead of the position read when the map mounted', async () => {
@@ -152,8 +159,36 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
     });
 
     expect(location.request).toHaveBeenCalledTimes(1);
+    expect(Location.getCurrentPositionAsync).toHaveBeenLastCalledWith({ accuracy: 4 });
     expect(startMock).toHaveBeenCalledTimes(1);
     expect(startMock.mock.calls[0][0]).toEqual(CAR);
+  });
+
+  it('a retry after a timeout takes a new fix and submits it', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(fix(CAR, 8, 0));
+    startMock.mockResolvedValueOnce(sessionFixture);
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      const pending = result.current.start();
+      await jest.advanceTimersByTimeAsync(15_000);
+      await pending;
+    });
+    expect(result.current.phase).toBe('locationTimeout');
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(2);
+    expect(startMock).toHaveBeenCalledTimes(1);
+    const [body, key] = startMock.mock.calls[0];
+    expect(body).toEqual(CAR);
+    expect(typeof key).toBe('string');
+    expect(result.current.phase).toBe('idle');
   });
 
   it('approximate location permission ends in the Settings phase, not a retry it cannot pass', async () => {
@@ -170,6 +205,54 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
 
     expect(result.current.phase).toBe('preciseLocationOff');
     expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it('checks connectivity again after the fix, which can take up to 15 s', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockImplementation(async () => {
+      onlineManager.setOnline(false);
+      return fix(CAR, 8, 0);
+    });
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(result.current.phase).toBe('offline');
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it("drops the previous user's attempt after a sign-out and sign-in without a remount", async () => {
+    const OTHER = { latitude: 41.07, longitude: 29.07 };
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync
+      .mockResolvedValueOnce(fix(CAR, 8, 0))
+      .mockResolvedValueOnce(fix(OTHER, 8, 0));
+    startMock.mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValueOnce(sessionFixture);
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.phase).toBe('ambiguous');
+
+    await act(async () => {
+      useAuthStore.getState().clearSession();
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: { id: 'user-2', email: 'b@b.c', displayName: 'B', roles: ['USER'] } as never,
+      });
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(startMock).toHaveBeenCalledTimes(2);
+    const [[, firstKey], [secondBody, secondKey]] = startMock.mock.calls;
+    expect(secondBody).toEqual(OTHER);
+    expect(secondKey).not.toBe(firstKey);
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(2);
   });
 
   it('an ambiguous retry resends the first fix under the same key without a new fix', async () => {
