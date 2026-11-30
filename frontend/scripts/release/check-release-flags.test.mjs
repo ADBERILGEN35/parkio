@@ -33,7 +33,21 @@ function alignedSources() {
     (flag) =>
       `| ${flag.feature} | \`${flag.web}\` | \`${flag.mobile}\` | ${WEB_ENVIRONMENTS.map(() => 'on').join(' | ')} |`,
   );
-  const policyDoc = ['## Feature flags per environment', '', header, divider, ...rows, ''].join('\n');
+  const profileRows = PROFILES.map(
+    (target) => `| \`${target.profile}\` | ${target.environment}: \`some-file\` | api |`,
+  );
+  const policyDoc = [
+    '## Feature flags per environment',
+    '',
+    '| Mobile build profile | Mirrors web build | API |',
+    '| --- | --- | --- |',
+    ...profileRows,
+    '',
+    header,
+    divider,
+    ...rows,
+    '',
+  ].join('\n');
   return { webEnvs, envExamples, easProfiles, policyDoc };
 }
 
@@ -115,6 +129,15 @@ test('reports a release policy table that disagrees with the builds', () => {
     '$1off$2',
   );
   assert.match(findReleaseFlagDrift(sources).join('\n'), /mobile-release-policy\.md.*Public Explore/);
+});
+
+test('reports a policy profile table that maps a profile elsewhere', () => {
+  const sources = alignedSources();
+  sources.policyDoc = sources.policyDoc.replace('| `production` | hosted-beta:', '| `production` | invite-production:');
+  assert.match(
+    findReleaseFlagDrift(sources).join('\n'),
+    /profile table maps production to invite-production, but check-release-flags\.mjs maps it to hosted-beta/,
+  );
 });
 
 test('reports a release policy without the table', () => {

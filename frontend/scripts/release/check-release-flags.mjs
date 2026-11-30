@@ -134,6 +134,23 @@ function policyTable(policyDoc) {
   return rows;
 }
 
+/** The policy's profile table, as { profile: environment } from its "Mirrors web build" column. */
+function policyProfileTable(policyDoc) {
+  const lines = policyDoc.split(/\r?\n/).map((line) => line.trim());
+  const headerIndex = lines.findIndex(
+    (line) => line.startsWith('|') && /\|\s*Mobile build profile\s*\|/.test(line) && /\|\s*Mirrors web build\s*\|/.test(line),
+  );
+  if (headerIndex < 0) return null;
+  const mapping = {};
+  for (const line of lines.slice(headerIndex + 2)) {
+    if (!line.startsWith('|')) break;
+    const [profiles = '', mirrors = ''] = line.replace(/^\|/, '').split('|').map((cell) => cell.trim());
+    const environment = mirrors.split(':')[0]?.trim();
+    for (const match of profiles.matchAll(/`([^`]+)`/g)) mapping[match[1]] = environment;
+  }
+  return mapping;
+}
+
 /** Every difference between a mobile flag source and the web build it mirrors. */
 function compareWithWeb(drift, label, mobile, target, webEnvs) {
   const environment = WEB_ENVIRONMENTS.find((entry) => entry.environment === target.environment);
@@ -190,6 +207,19 @@ export function findReleaseFlagDrift({ webEnvs, envExamples = {}, easProfiles, p
       continue;
     }
     compareWithWeb(drift, example.file, mobile, example, webEnvs);
+  }
+
+  const profileTable = policyProfileTable(policyDoc);
+  if (!profileTable) {
+    drift.push(`${POLICY_FILE}: no profile table with "Mobile build profile" and "Mirrors web build" columns`);
+  } else {
+    for (const target of PROFILES) {
+      if (profileTable[target.profile] !== target.environment) {
+        drift.push(
+          `${POLICY_FILE}: the profile table maps ${target.profile} to ${show(profileTable[target.profile])}, but check-release-flags.mjs maps it to ${target.environment}`,
+        );
+      }
+    }
   }
 
   const table = policyTable(policyDoc);

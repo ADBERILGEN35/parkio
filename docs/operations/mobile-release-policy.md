@@ -92,8 +92,10 @@ The invite-production column is web only; no mobile profile mirrors it yet.
   - #669: aged municipal occupancy stays "live" (municipal discovery; fix in review).
   - #683: mobile map discovery shows load and location errors as "nothing found" (municipal
     discovery; fix in review).
-  - #682: the mobile Smart Return morning prompt ignores the saved time (Smart Return).
-  - #677: mobile shows errors and offline as empty lists elsewhere in the app.
+  - #682: the mobile Smart Return morning prompt ignores the saved time (Smart Return; fix in
+    review, #707).
+  - #677: mobile shows errors and offline as empty lists elsewhere in the app (fix in review,
+    #710).
   - #684: saved places cannot be managed. This needs the Smart Parking Assistant, which no mobile
     profile enables; web invite-production does.
 - **Drift check.** `pnpm release:flags` (from `frontend/`, in Frontend CI) compares every mobile
