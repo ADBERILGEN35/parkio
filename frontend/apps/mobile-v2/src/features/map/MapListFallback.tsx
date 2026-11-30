@@ -42,6 +42,11 @@ export interface MapListFallbackProps {
    */
   searched: boolean;
   communityState: DiscoveryLoadState | null;
+  /**
+   * The daily view limit hides community spots until tomorrow (#723). The list says so instead
+   * of the community read's rate-limit copy; municipal results are not limited.
+   */
+  viewLimited?: boolean;
   municipalState: DiscoveryLoadState | null;
   onRetryLoad: () => void;
 }
@@ -62,6 +67,7 @@ export function MapListFallback({
   topInset,
   searched,
   communityState,
+  viewLimited = false,
   municipalState,
   onRetryLoad,
 }: MapListFallbackProps) {
@@ -72,7 +78,7 @@ export function MapListFallback({
   const distanceTo = (point: LatLng): number | null =>
     distanceFrom ? haversineMeters(distanceFrom, point) : null;
   const line = (parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
-  const layerStates = [communityState, municipalState].filter(
+  const layerStates = [viewLimited ? null : communityState, municipalState].filter(
     (state): state is DiscoveryLoadState => state != null,
   );
   const failure = layerStates.find(
@@ -124,9 +130,20 @@ export function MapListFallback({
           <AppText variant="bodyMd" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
             {t('map.list.loading')}
           </AppText>
-        ) : !hasResults ? (
+        ) : !hasResults && !viewLimited ? (
           <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
             {t('map.list.empty')}
+          </AppText>
+        ) : null}
+
+        {searched && viewLimited ? (
+          <AppText
+            variant="bodyMd"
+            color={colors.onSurface}
+            accessibilityLiveRegion="polite"
+            testID="map-list-view-limit"
+          >
+            {t('map.list.viewLimit')}
           </AppText>
         ) : null}
 
