@@ -6,6 +6,7 @@ import type { MunicipalFacility } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useParkHereAtTarget } from '@/features/parking/useParkHereAtTarget';
@@ -211,6 +212,7 @@ export function MunicipalFacilitySheet({
             bg={occupancyBadge.bg}
             size="sm"
           />
+          <MunicipalAccessBadge access={presented.accessClassification} />
           {showType ? (
             <Badge
               label={t(

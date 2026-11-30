@@ -7,6 +7,7 @@ export {
   DETAIL_ZOOM,
   DEFAULT_NEARBY_RADIUS_M,
   NEARBY_RESULT_LIMIT,
+  MUNICIPAL_NEARBY_RESULT_LIMIT,
 } from './mapConstants';
 export { haversineMeters, formatDistance, formatRelativeTime } from './distance';
 export {

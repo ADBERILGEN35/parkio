@@ -3,12 +3,14 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 're
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useT } from '@/i18n/LocaleProvider';
 import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
 import { usePlaceSearch, useRecentSearches } from './hooks';
 
 export interface MapSearchOverlayProps {
@@ -53,6 +55,9 @@ export function MapSearchOverlay({
   const showPanel = focused;
   const showingRecent = query.trim().length < 3;
   const results = showingRecent ? recent : (places.data ?? []);
+  // Only a successful empty answer is "no results" (#683): a failure says what went wrong.
+  const searchState = showingRecent ? 'ready' : discoveryLoadState(places);
+  const searchFailed = searchState !== 'ready' && searchState !== 'loading';
 
   return (
     <View style={styles.host} pointerEvents="box-none">
@@ -123,10 +128,22 @@ export function MapSearchOverlay({
               {t('map.recentSearches')}
             </AppText>
           ) : null}
-          {places.isFetching && !showingRecent ? (
+          {!showingRecent && (places.isFetching || searchState === 'loading') ? (
             <View style={styles.loadingBlock}>
               <Skeleton height={18} width="80%" />
               <Skeleton height={18} width="60%" />
+            </View>
+          ) : searchFailed ? (
+            <View style={styles.errorBlock} accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t(discoveryFailureCopyKey(searchState, 'map.search.error'))}
+              </AppText>
+              <Button
+                label={t('map.state.retry')}
+                size="sm"
+                variant="tonal"
+                onPress={() => void places.refetch()}
+              />
             </View>
           ) : results.length === 0 ? (
             <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.panelHeading}>
@@ -191,6 +208,7 @@ const styles = StyleSheet.create({
   panelContent: { padding: 12 },
   panelHeading: { paddingHorizontal: 4, paddingBottom: 6 },
   loadingBlock: { gap: 10, padding: 8 },
+  errorBlock: { gap: 8, padding: 4, alignItems: 'flex-start' },
   results: {},
   resultRow: {
     flexDirection: 'row',

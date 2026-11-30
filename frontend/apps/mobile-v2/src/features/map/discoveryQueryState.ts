@@ -1,0 +1,69 @@
+import type { FetchStatus } from '@tanstack/react-query';
+import type { TranslationKey } from '@/i18n/translations';
+import {
+  NetworkError,
+  NotFoundError,
+  RateLimitError,
+  ValidationError,
+  isParkioApiError,
+} from '@parkio/api-client';
+
+/**
+ * Why a discovery read has nothing to show (#683). Loading, errors, rate limits and being
+ * offline each get their own copy and a retry; only a successful empty answer may say
+ * "nothing found".
+ */
+export type DiscoveryFailureKind = 'offline' | 'rate_limited' | 'not_found' | 'invalid_link' | 'error';
+
+export type DiscoveryLoadState = 'loading' | 'ready' | DiscoveryFailureKind;
+
+export function discoveryFailureKind(error: unknown): DiscoveryFailureKind {
+  if (error instanceof RateLimitError || (isParkioApiError(error) && error.status === 429)) {
+    return 'rate_limited';
+  }
+  if (error instanceof NotFoundError || (isParkioApiError(error) && error.status === 404)) {
+    return 'not_found';
+  }
+  // The client refused an id that is not a UUID before sending it (api-client `withUuidPathId`).
+  if (error instanceof ValidationError && error.code === 'INVALID_PATH_ID') {
+    return 'invalid_link';
+  }
+  if (error instanceof NetworkError) {
+    return 'offline';
+  }
+  // A transport failure without a backend envelope (no response, no trace id).
+  if (isParkioApiError(error) && error.code === 'UNKNOWN_ERROR' && !error.traceId) {
+    return 'offline';
+  }
+  return 'error';
+}
+
+/**
+ * State of a discovery query that the screen renders. A query with data is `ready`: a later
+ * failed refetch keeps that data and is reported separately. TanStack pauses a query while
+ * the device is offline (`fetchStatus: 'paused'`), which would otherwise look like loading.
+ */
+export function discoveryLoadState(query: {
+  data: unknown;
+  isError: boolean;
+  error: unknown;
+  fetchStatus: FetchStatus;
+}): DiscoveryLoadState {
+  if (query.data !== undefined) return 'ready';
+  if (query.isError) return discoveryFailureKind(query.error);
+  if (query.fetchStatus === 'paused') return 'offline';
+  return 'loading';
+}
+
+/**
+ * Copy for a failed read. Offline and rate limits read the same on every discovery surface;
+ * other failures use the surface's own `fallback` ("… yüklenemedi").
+ */
+export function discoveryFailureCopyKey(
+  kind: DiscoveryFailureKind,
+  fallback: TranslationKey,
+): TranslationKey {
+  if (kind === 'offline') return 'map.state.offline';
+  if (kind === 'rate_limited') return 'map.state.rateLimited';
+  return fallback;
+}

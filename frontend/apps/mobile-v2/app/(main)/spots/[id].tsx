@@ -20,6 +20,7 @@ import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { DecisionCard } from '@/features/moderation/decision';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { MapSurface } from '@/features/map/MapSurface';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
@@ -66,25 +67,43 @@ export default function SpotDetailScreen() {
   const spot: PublicSpot | null = spotQuery.data ?? ownSpot;
   const photo = useSpotPhoto(spot ? spotId : null);
 
-  if (spotQuery.isLoading && !spot) {
-    return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <View style={styles.loading}>
-          <Skeleton height={300} radius={0} />
-          <View style={styles.loadingBody}>
-            <Skeleton height={22} width="70%" />
-            <Skeleton height={16} width="45%" />
-            <Skeleton height={64} />
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  // An empty id never queries (the query is disabled); other ids the client refuses arrive as
+  // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
+  const loadState = spotId.length === 0 ? 'invalid_link' : discoveryLoadState(spotQuery);
 
   if (!spot) {
+    if (loadState === 'loading') {
+      return (
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <View style={styles.loading}>
+            <Skeleton height={300} radius={0} />
+            <View style={styles.loadingBody}>
+              <Skeleton height={22} width="70%" />
+              <Skeleton height={16} width="45%" />
+              <Skeleton height={64} />
+            </View>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    if (loadState === 'not_found' || loadState === 'invalid_link' || loadState === 'ready') {
+      return (
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <EmptyState
+            title={t(loadState === 'invalid_link' ? 'spot.invalidLink' : 'spot.notFound')}
+            ctaLabel={t('common.back')}
+            onCtaPress={() => router.back()}
+          />
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <EmptyState title={t('spot.notFound')} ctaLabel={t('common.back')} onCtaPress={() => router.back()} />
+        <EmptyState
+          title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
+          ctaLabel={t('map.state.retry')}
+          onCtaPress={() => void spotQuery.refetch()}
+        />
       </SafeAreaView>
     );
   }

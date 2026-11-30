@@ -6,7 +6,11 @@ import {
   municipalOccupancyPresentationKind,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
-import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
+import type {
+  MunicipalAccessClassification,
+  MunicipalFacility,
+  MunicipalFacilityType,
+} from '@parkio/types';
 
 /**
  * Semantic status role for future Badge / Chip coloring.
@@ -39,6 +43,17 @@ export interface MunicipalFacilityPresentation {
   occupiedSpaces: number | null;
   capacityTotal: number | null;
   lastUpdatedAt: string | null;
+  /** Access restriction to show before the user chooses the facility (#683); null when absent. */
+  accessClassification: MunicipalAccessClassification | null;
+}
+
+/** How an access restriction reads at a glance: open to all, restricted, or not known. */
+export type MunicipalAccessIntent = 'open' | 'restricted' | 'unknown';
+
+export function municipalAccessIntent(access: MunicipalAccessClassification): MunicipalAccessIntent {
+  if (access === 'PUBLIC' || access === 'PERMISSIVE') return 'open';
+  if (access === 'UNKNOWN') return 'unknown';
+  return 'restricted';
 }
 
 function statusRoleFor(
@@ -99,5 +114,6 @@ export function presentMunicipalFacility(
     occupiedSpaces: facility.occupiedSpaces,
     capacityTotal: facility.capacityTotal,
     lastUpdatedAt: facility.lastUpdatedAt,
+    accessClassification: facility.accessClassification ?? null,
   };
 }
