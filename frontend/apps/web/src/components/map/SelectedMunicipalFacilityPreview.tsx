@@ -1,6 +1,7 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
   formatMunicipalDataSourcesLine,
+  type MunicipalFreshnessClock,
   municipalAvailabilityCopyKey,
   municipalDataSourceLabels,
   municipalFreshnessCopyKey,
@@ -30,10 +31,10 @@ export interface SelectedMunicipalFacilityPreviewProps {
   /** Hide the facility detail CTA (e.g. roadside has no facility detail route). */
   showViewDetails?: boolean;
   /**
-   * Page clock (#669): ages cached live occupancy and shows how old it is. Omitted →
-   * the server's classification, without an age.
+   * Page clock and the facility query's receive time (#669): ages cached live occupancy and
+   * shows how old it is. Omitted → the server's classification, without an age.
    */
-  nowMs?: number;
+  freshnessClock?: MunicipalFreshnessClock;
 }
 
 /**
@@ -48,7 +49,7 @@ export function SelectedMunicipalFacilityPreview({
   parkHereEnabled = true,
   onViewDetails,
   showViewDetails = true,
-  nowMs,
+  freshnessClock,
 }: SelectedMunicipalFacilityPreviewProps) {
   const { t } = useTranslation('map');
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -56,8 +57,8 @@ export function SelectedMunicipalFacilityPreview({
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
     t('municipal.unnamedFacility');
-  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
-  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, nowMs);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
+  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const dataSourceLabels = municipalDataSourceLabels(facility);
   const dataSourceLine = formatMunicipalDataSourcesLine(facility);
   const dataSourceHeadingKey =

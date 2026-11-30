@@ -4,6 +4,7 @@ import {
   municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
@@ -79,15 +80,15 @@ function iconIntentFor(
  * Present a municipal facility for future mobile UI without leaking raw metadata.
  * Occupancy metrics are preserved (including nulls) for detail screens.
  *
- * Pass the screen clock as `nowMs` (#669): a cached live answer is then downgraded once
- * its observation is older than the shared freshness bounds. Without it, the server's
- * classification is used as is.
+ * Pass the screen clock and the query's receive time (#669): a cached live answer is then
+ * downgraded once its observation is older than the shared freshness bounds, skew-safely
+ * (see `municipalObservationAgeMs`). Without it, the server's classification is used as is.
  */
 export function presentMunicipalFacility(
   facility: MunicipalFacility,
-  nowMs?: number,
+  clock?: MunicipalFreshnessClock,
 ): MunicipalFacilityPresentation {
-  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, clock);
   return {
     sourceLabels: municipalDataSourceLabels(facility),
     sourceLine: formatMunicipalDataSourcesLine(facility),

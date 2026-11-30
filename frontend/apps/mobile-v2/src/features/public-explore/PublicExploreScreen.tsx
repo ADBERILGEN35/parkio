@@ -95,6 +95,12 @@ export function PublicExploreScreen() {
     }),
   );
 
+  // Cached occupancy ages from the device time the snapshot arrived (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: exploreQuery.dataUpdatedAt }),
+    [nowMs, exploreQuery.dataUpdatedAt],
+  );
+
   const envelope = exploreQuery.data;
   const municipalHiddenCount = envelope?.municipalHiddenCount ?? 0;
   const communitySpotCountInScope = envelope?.communitySpotCountInScope ?? null;
@@ -120,9 +126,9 @@ export function PublicExploreScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
-      nowMs,
+      clock: freshnessClock,
     }),
-    [nowMs, t],
+    [freshnessClock, t],
   );
 
   const markers = useMemo(
@@ -375,7 +381,7 @@ export function PublicExploreScreen() {
       <MunicipalFacilitySheet
         facility={selectedFacility}
         distanceMeters={selectedDistance}
-        nowMs={nowMs}
+        freshnessClock={freshnessClock}
         onClose={clearSelection}
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}

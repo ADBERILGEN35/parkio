@@ -5,10 +5,11 @@ import {
   municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import { EmptyState, Icon, SoftBadge, Surface, cn } from '@parkio/ui';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -102,16 +103,16 @@ function OccupancyMetric({
 function FacilityOccupancySection({
   facility,
   occupancyKind,
-  nowMs,
+  freshnessClock,
 }: {
   facility: MunicipalFacility;
   occupancyKind: MunicipalOccupancyPresentationKind;
-  nowMs: number;
+  freshnessClock: MunicipalFreshnessClock;
 }) {
   const { t } = useTranslation('map');
   const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
   const isLive = occupancyKind === 'live' || occupancyKind === 'aging';
-  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, nowMs);
+  const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
 
   return (
     <DetailSection
@@ -277,9 +278,12 @@ function FacilitySourceSection({ facility }: { facility: MunicipalFacility }) {
 function FacilityDetailBody({
   facility,
   distanceMeters,
+  receivedAtMs,
 }: {
   facility: MunicipalFacility;
   distanceMeters: number | null;
+  /** Device time the detail response arrived (TanStack's `dataUpdatedAt`). */
+  receivedAtMs: number;
 }) {
   const { t } = useTranslation('map');
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -292,7 +296,8 @@ function FacilityDetailBody({
     t('municipal.unnamedFacility');
   // The page owns the clock: a detail left open stops calling aged occupancy live (#669).
   const nowMs = useDiscoveryClock();
-  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
+  const freshnessClock = useMemo(() => ({ nowMs, receivedAtMs }), [nowMs, receivedAtMs]);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const dataSourceLabels = municipalDataSourceLabels(facility);
   const typeKey = facilityTypeLabelKey(facility.facilityType);
 
@@ -356,7 +361,11 @@ function FacilityDetailBody({
         ) : null}
       </header>
 
-      <FacilityOccupancySection facility={facility} occupancyKind={occupancyKind} nowMs={nowMs} />
+      <FacilityOccupancySection
+        facility={facility}
+        occupancyKind={occupancyKind}
+        freshnessClock={freshnessClock}
+      />
 
       <MunicipalFacilityLocationSection
         facility={facility}
@@ -448,7 +457,11 @@ export function MunicipalFacilityDetailPage({
           </Surface>
         </div>
       ) : detailQuery.data ? (
-        <FacilityDetailBody facility={detailQuery.data} distanceMeters={distanceMeters} />
+        <FacilityDetailBody
+          facility={detailQuery.data}
+          distanceMeters={distanceMeters}
+          receivedAtMs={detailQuery.dataUpdatedAt}
+        />
       ) : null}
     </div>
   );

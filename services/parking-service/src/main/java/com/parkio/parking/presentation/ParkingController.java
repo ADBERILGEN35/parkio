@@ -116,9 +116,11 @@ public class ParkingController {
             @RequestParam("lat") double lat,
             @RequestParam("lng") double lng,
             @RequestParam(value = "radius", required = false) Double radius,
-            @RequestParam(value = "limit", required = false) Integer limit) {
+            @RequestParam(value = "limit", required = false) Integer limit,
+            // True for a client's automatic refetch of results it already shows: not logged (#669).
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         UUID searcherUserId = requireUserId(userId);
-        SearchNearbyQuery query = new SearchNearbyQuery(searcherUserId, lat, lng, radius, limit);
+        SearchNearbyQuery query = new SearchNearbyQuery(searcherUserId, lat, lng, radius, limit, !refresh);
         return parkingService.searchNearby(query).stream().map(PublicSpotResponse::from).toList();
     }
 

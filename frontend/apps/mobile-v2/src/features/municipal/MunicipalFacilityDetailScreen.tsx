@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { NotFoundError, isParkioApiError } from '@parkio/api-client';
+import { municipalObservationAgeMs } from '@parkio/geo';
 import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -78,15 +79,20 @@ export function MunicipalFacilityDetailScreen() {
     router.replace('/(main)/(tabs)/map');
   }, [router]);
 
+  // The screen clock, anchored on when the detail arrived, ages a cached live answer (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs: now, receivedAtMs: detailQuery.dataUpdatedAt }),
+    [now, detailQuery.dataUpdatedAt],
+  );
+
   const fields = useMemo(() => {
     if (!detailQuery.data) return null;
     return buildMunicipalFacilityDetailFields(detailQuery.data, {
       unnamedLabel: t('map.municipal.unnamed'),
       distanceMeters,
-      // The screen clock ages a cached live answer (#669).
-      nowMs: now,
+      clock: freshnessClock,
     });
-  }, [detailQuery.data, distanceMeters, now, t]);
+  }, [detailQuery.data, distanceMeters, freshnessClock, t]);
 
   if (authStatus === 'anonymous') {
     return <Redirect href="/(public)/explore" />;
@@ -125,12 +131,13 @@ export function MunicipalFacilityDetailScreen() {
     ? occupancyStatusLabel(fields.occupancyKind, t)
     : t('map.municipal.occupancy.static');
 
+  const readingAgeMs = detailQuery.data
+    ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
+    : null;
   const updatedLabel =
-    fields?.lastUpdatedAt && fields.showLiveMetrics
-      ? formatMunicipalUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-      : fields?.lastUpdatedAt && fields.occupancyKind === 'stale_live'
-        ? formatMunicipalUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-        : null;
+    readingAgeMs != null && fields && (fields.showLiveMetrics || fields.occupancyKind === 'stale_live')
+      ? formatMunicipalUpdatedAgo(readingAgeMs, locale, t)
+      : null;
 
   const a11yOccupancySummary = fields
     ? [

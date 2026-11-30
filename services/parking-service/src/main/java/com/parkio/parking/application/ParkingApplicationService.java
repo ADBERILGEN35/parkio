@@ -649,7 +649,8 @@ public class ParkingApplicationService {
                 .toList();
 
         UUID searcher = query.searcherUserId();
-        if (searcher == null || ownerFence.admitWrite(searcher)) {
+        // An automatic refresh of results the client already shows is not a new search (#669).
+        if (query.logSearch() && (searcher == null || ownerFence.admitWrite(searcher))) {
             searchLogs.save(ParkingSpotSearchLog.record(
                     searcher, query.latitude(), query.longitude(), radius, visible.size(), now));
         }

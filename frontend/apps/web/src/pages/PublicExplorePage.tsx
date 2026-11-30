@@ -144,6 +144,11 @@ export function PublicExplorePage() {
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
 
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: query.dataUpdatedAt }),
+    [nowMs, query.dataUpdatedAt],
+  );
+
   /** Only facilities with usable coordinates may count or render as green pins. */
   const municipalFacilities = useMemo(
     () =>
@@ -554,7 +559,7 @@ export function PublicExplorePage() {
                 // When the style never loaded (CL-F20) the list fallback replaces the map; markers left on the
                 // dead map would still take keyboard focus behind that list (WCAG 2.4.11, Asana 1219147334320125).
                 municipalFacilities={mapUnavailable ? NO_MAP_FACILITIES : municipalFacilities}
-                nowMs={nowMs}
+                municipalFreshnessClock={freshnessClock}
                 destinationMarker={destinationMarker}
                 discoveryFrame={{
                   anchor: discoveryOrigin,
@@ -587,7 +592,7 @@ export function PublicExplorePage() {
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
                   parkHereEnabled={false}
-                  nowMs={nowMs}
+                  freshnessClock={freshnessClock}
                   onClose={() => setSelectedId(null)}
                   onViewDetails={() => {
                     // Roadside has no facility detail route — gate to authenticated /map.

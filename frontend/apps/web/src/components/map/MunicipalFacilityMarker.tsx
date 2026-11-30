@@ -1,5 +1,6 @@
 import {
   municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
@@ -18,8 +19,8 @@ export interface MunicipalFacilityMarkerProps {
    * reaches stays clickable (Public Explore, Asana 1219147334320125).
    */
   inertHalo?: boolean;
-  /** Page clock (#669): an aged live reading loses the live ring. Omitted → server class. */
-  nowMs?: number;
+  /** Page clock and receive time (#669): an aged live reading loses the live ring. */
+  freshnessClock?: MunicipalFreshnessClock;
 }
 
 function occupancyTone(kind: MunicipalOccupancyPresentationKind): string {
@@ -46,10 +47,10 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
   recommended = false,
   onSelect,
   inertHalo = false,
-  nowMs,
+  freshnessClock,
 }: MunicipalFacilityMarkerProps) {
   const { t } = useTranslation('map');
-  const occupancyKind = municipalOccupancyPresentationKind(facility, nowMs);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||

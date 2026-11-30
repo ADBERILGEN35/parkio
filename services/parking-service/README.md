@@ -131,6 +131,11 @@ The test profile disables this scheduler unless a test explicitly enables it.
 (`parkio.parking.search.default-*`) and are capped (`max-radius-meters`,
 `max-result-limit`); values `<= 0` or above the cap are rejected with `400`.
 
+Optional `refresh=true` marks a client's automatic refetch of results it already shows (polling,
+window focus). It is answered like any search but writes no `parking_spot_search_logs` row, so a
+map left open stores no location trail (#669). It defaults to `false`, and a search the user makes
+is logged as before.
+
 ## Public vs. owner views
 
 `GET /spots/{id}` and `GET /spots/nearby` (and the verify/claim responses) return a

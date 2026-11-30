@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { municipalObservationTimestamp } from '@parkio/geo';
+import { municipalObservationAgeMs, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -40,10 +40,10 @@ export interface MunicipalFacilitySheetProps {
   /** Explicit municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
   /**
-   * Screen clock (#669): ages a cached live answer and shows how old the reading is.
-   * Omitted → the server's classification, without an age.
+   * Screen clock and the query's receive time (#669): ages a cached live answer and shows how
+   * old the reading is. Omitted → the server's classification, without an age.
    */
-  nowMs?: number;
+  freshnessClock?: MunicipalFreshnessClock;
 }
 
 const PEEK_HEIGHT = 200;
@@ -60,7 +60,7 @@ export function MunicipalFacilitySheet({
   openDetailLabel,
   onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
-  nowMs,
+  freshnessClock,
 }: MunicipalFacilitySheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -138,15 +138,14 @@ export function MunicipalFacilitySheet({
     return null;
   }
 
-  const presented = presentMunicipalFacility(facility, nowMs);
-  const observedAt = municipalObservationTimestamp(facility);
+  const presented = presentMunicipalFacility(facility, freshnessClock);
+  const ageMs = freshnessClock ? municipalObservationAgeMs(facility, freshnessClock) : null;
   const updatedAgo =
-    nowMs !== undefined &&
-    observedAt &&
+    ageMs != null &&
     (presented.occupancyKind === 'live' ||
       presented.occupancyKind === 'aging' ||
       presented.occupancyKind === 'stale_live')
-      ? formatMunicipalUpdatedAgo(observedAt, nowMs, locale, t)
+      ? formatMunicipalUpdatedAgo(ageMs, locale, t)
       : '';
   const showType =
     presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';

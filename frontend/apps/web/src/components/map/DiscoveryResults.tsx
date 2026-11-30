@@ -39,6 +39,11 @@ export interface DiscoveryResultsProps {
   siblingInventoryHasResults?: boolean;
   /** Ticking clock for the cards' countdowns (#669); omitted → time of render. */
   nowMs?: number;
+  /**
+   * Show the refresh-failed notice inside the list (#669). The phone map shows its own above
+   * the sheet instead, where a collapsed sheet cannot hide it.
+   */
+  showRefreshFailedNotice?: boolean;
 }
 
 /**
@@ -63,12 +68,13 @@ export function DiscoveryResults({
   userVehicleType = null,
   siblingInventoryHasResults = false,
   nowMs,
+  showRefreshFailedNotice = true,
 }: DiscoveryResultsProps) {
   const { t } = useTranslation('map');
   // A failed background refetch keeps the last results (TanStack keeps `data`): show them,
   // and say they could not be refreshed, instead of replacing them with the error.
   const refreshFailed = search.isError && search.data !== undefined;
-  const refreshFailedNotice = refreshFailed ? (
+  const refreshFailedNotice = refreshFailed && showRefreshFailedNotice ? (
     <RefreshFailedNotice
       testId="discovery-refresh-failed"
       message={t('discovery.refreshFailed')}

@@ -63,6 +63,7 @@ export {
 export {
   type MunicipalOccupancyPresentationKind,
   type MunicipalOccupancySummary,
+  type MunicipalFreshnessClock,
   MUNICIPAL_LIVE_AGING_AFTER_MS,
   MUNICIPAL_LIVE_STALE_AFTER_MS,
   municipalObservationTimestamp,

@@ -7,6 +7,7 @@ import {
   displaySourceLabelForFilter,
   formatMunicipalDataSourcesLine,
   summarizeMunicipalOccupancy,
+  type MunicipalFreshnessClock,
 } from '@parkio/geo';
 import { EmptyState, Icon, SpotCardSkeleton, cn } from '@parkio/ui';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -56,8 +57,13 @@ export interface MunicipalFacilityResultsProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   selectionFromMap?: boolean;
-  /** Client clock for aging cached live occupancy in the summary (#669). */
-  nowMs?: number;
+  /** Page clock and the query's receive time, for aging cached live occupancy (#669). */
+  freshnessClock?: MunicipalFreshnessClock;
+  /**
+   * Show the refresh-failed notice inside the list (#669). The phone map shows its own above
+   * the sheet instead, where a collapsed sheet cannot hide it.
+   */
+  showRefreshFailedNotice?: boolean;
 }
 
 function facilityTypeLabelKey(type: MunicipalFacilityType): string {
@@ -91,13 +97,14 @@ export function MunicipalFacilityResults({
   selectedId,
   onSelect,
   selectionFromMap = false,
-  nowMs,
+  freshnessClock,
+  showRefreshFailedNotice = true,
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
   const occupancySummary = useMemo(
-    () => summarizeMunicipalOccupancy(search.data ?? [], nowMs),
-    [search.data, nowMs],
+    () => summarizeMunicipalOccupancy(search.data ?? [], freshnessClock),
+    [search.data, freshnessClock],
   );
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
   // list them, and say the occupancy could not be refreshed, instead of hiding them.
@@ -188,7 +195,7 @@ export function MunicipalFacilityResults({
         </div>
       ) : null}
 
-      {refreshFailed ? (
+      {refreshFailed && showRefreshFailedNotice ? (
         <RefreshFailedNotice
           testId="municipal-refresh-failed"
           message={t('municipal.refreshFailed')}

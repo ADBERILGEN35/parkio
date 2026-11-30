@@ -223,6 +223,12 @@ export default function MapScreen() {
     assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
     resultLimit,
   );
+  // Cached occupancy ages from the device time the facilities arrived, so device clock skew
+  // moves a transition by at most one class width (#669).
+  const municipalFreshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: municipalNearby.dataUpdatedAt }),
+    [nowMs, municipalNearby.dataUpdatedAt],
+  );
   const municipalFacilitiesRaw = useMemo(
     () => (municipalDiscovery ? (municipalNearby.data ?? []) : []),
     [municipalDiscovery, municipalNearby.data],
@@ -233,9 +239,9 @@ export default function MapScreen() {
       applyMunicipalMapFilters(municipalFacilitiesRaw, municipalFilters, {
         selectedId: selectedMunicipalId,
         resultLimit,
-        nowMs,
+        clock: municipalFreshnessClock,
       }),
-    [municipalFacilitiesRaw, municipalFilters, selectedMunicipalId, resultLimit, nowMs],
+    [municipalFacilitiesRaw, municipalFilters, selectedMunicipalId, resultLimit, municipalFreshnessClock],
   );
   const municipalFacilities = municipalPipeline.facilities;
 
@@ -288,10 +294,10 @@ export default function MapScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
-      nowMs,
+      clock: municipalFreshnessClock,
     });
     mapRef.current?.setMunicipalFacilities(markers);
-  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, nowMs, t]);
+  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, municipalFreshnessClock, t]);
 
   useEffect(() => {
     mapRef.current?.setSelected(selectedSpotId);
@@ -709,7 +715,7 @@ export default function MapScreen() {
         <MunicipalFacilitySheet
           facility={selectedMunicipal}
           distanceMeters={selectedMunicipalDistance}
-          nowMs={nowMs}
+          freshnessClock={municipalFreshnessClock}
           onClose={() => setSelectedMunicipalId(null)}
           parkHereEnabled={
             Boolean(activeParkingSession.data?.status !== 'ACTIVE') &&
