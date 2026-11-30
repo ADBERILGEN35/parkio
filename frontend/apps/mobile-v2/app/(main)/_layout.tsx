@@ -11,6 +11,9 @@ export default function MainLayout() {
   if (authStatus === 'anonymous') {
     return <Redirect href="/(onboarding)/welcome" />;
   }
+  if (authStatus === 'restorePending') {
+    return <Redirect href="/session-restore" />;
+  }
   // A 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE, auth-service's
   // USER_NOT_ACTIVE) suspends the session while any screen is open: leave it for the wall.
   if (authStatus === 'suspended' && pathname !== '/suspended') {

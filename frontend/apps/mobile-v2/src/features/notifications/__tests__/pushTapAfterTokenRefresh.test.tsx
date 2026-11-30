@@ -17,7 +17,8 @@ import {
 import { tokenStorage } from '@/services/tokenStorage';
 import { writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
-import { installFakeGateway } from '@/test/fakeGateway';
+import { retrySessionRestore } from '@/services/auth';
+import { gatewayErrorBody, installFakeGateway } from '@/test/fakeGateway';
 import RootLayout from '../../../../app/_layout';
 
 // jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
@@ -307,6 +308,37 @@ describe('a push tapped outside a session, or before a restart (#686)', () => {
     await settle();
 
     expect(mockPush).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('keeps the launch tap while the session restore is pending, and opens it once the restore succeeds', async () => {
+    // #697: a transient refresh failure at cold start leaves the restore pending, not signed out.
+    await tokenStorage.persistSession({ accessToken: 'access-0', refreshToken: 'refresh-0', userId: 'user-a' });
+    let refreshUnavailable = true;
+    uninstall();
+    uninstall = installFakeGateway({
+      'POST /auth/refresh-token': () =>
+        refreshUnavailable
+          ? { status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') }
+          : { status: 200, data: { accessToken: 'access-1', refreshToken: 'refresh-1', user: { ...user } } },
+      'GET /notifications/me': () => ({ status: 200, data: [] }),
+    }).uninstall;
+    mockLastResponse = tapOn('launch-while-restoring', '/(main)/reports');
+
+    const view = render(<RootLayout />);
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('restorePending'));
+    await waitFor(() => expect(mockListeners.size).toBe(1));
+    await settle();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    refreshUnavailable = false;
+    await act(async () => {
+      await retrySessionRestore();
+    });
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('authenticated'));
+    await settle();
+
+    expect(mockPush.mock.calls).toEqual([[true, '/(main)/reports']]);
     view.unmount();
   });
 

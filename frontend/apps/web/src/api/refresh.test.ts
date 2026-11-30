@@ -1,4 +1,10 @@
-import { refreshSession, UnauthorizedError } from '@parkio/api-client';
+import {
+  NetworkError,
+  RateLimitError,
+  refreshSession,
+  ServerError,
+  UnauthorizedError,
+} from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWebAppRuntime, type WebAppRuntime } from '@/app/runtime';
@@ -227,6 +233,38 @@ describe('refresh handler (real coordinator + store)', () => {
 
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
     expect(runtime.authStore.getState().sessionEpoch).toBe(epochBefore + 1);
+  });
+
+  // #672 (AUTH-06): through the real interceptor, a transient refresh failure keeps the session.
+  it.each([
+    ['a 5xx', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 503 }), ServerError],
+    ['a 429', () => HttpResponse.json(apiErrorBody('RATE_LIMITED', 'slow down'), { status: 429 }), RateLimitError],
+    ['an offline network', () => HttpResponse.error(), NetworkError],
+  ])('keeps the session when the refresh fails with %s, and the next call refreshes again', async (_label, failure, errorType) => {
+    runtime.authStore.getState().setSession('stale-token', primaryUser);
+    const epochBefore = runtime.authStore.getState().sessionEpoch;
+    let refreshCalls = 0;
+    server.use(
+      http.get(ME_URL, ({ request }) =>
+        request.headers.get('authorization') === 'Bearer fresh-token'
+          ? HttpResponse.json(primaryUser)
+          : HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired'), { status: 401 }),
+      ),
+      http.post(REFRESH_URL, () => {
+        refreshCalls += 1;
+        return refreshCalls === 1 ? failure() : HttpResponse.json(authResponse('fresh-token'));
+      }),
+    );
+
+    await expect(runtime.sdk.authApi.me()).rejects.toBeInstanceOf(errorType);
+
+    expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
+    expect(runtime.authStore.getState().accessToken).toBe('stale-token');
+    expect(runtime.authStore.getState().sessionEpoch).toBe(epochBefore);
+
+    await expect(runtime.sdk.authApi.me()).resolves.toMatchObject({ id: 'u1' });
+    expect(refreshCalls).toBe(2);
+    expect(runtime.authStore.getState().accessToken).toBe('fresh-token');
   });
 
   // auth-service refuses a suspended account's refresh with USER_NOT_ACTIVE (#670); the gateway's
