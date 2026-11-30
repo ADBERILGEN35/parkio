@@ -99,13 +99,10 @@ export function RoutePolicyBoundary() {
     if (!restorePending) {
       return <RouteFallback />;
     }
-    // A restore that waits for the server never sends the visitor to sign-in (#720), and the app
-    // root stays public Explore meanwhile: an outage must not make it a wall either.
-    return isAppRoot ? (
-      <Navigate to={getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE)} replace />
-    ) : (
-      <SessionRestorePendingPage />
-    );
+    // A restore that waits for the server never sends the visitor to sign-in (#720). It waits in
+    // place, so a session that comes back continues where it was asked for (the app root to the
+    // map); at the app root the page also offers public Explore, so an outage is not a wall there.
+    return <SessionRestorePendingPage exploreLink={isAppRoot} />;
   }
 
   if (lifecycle === 'account-restricted') {

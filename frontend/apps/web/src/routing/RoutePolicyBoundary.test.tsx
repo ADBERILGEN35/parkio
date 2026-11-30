@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import {
+  Navigate,
   Outlet,
   RouterProvider,
   createMemoryRouter,
@@ -59,9 +60,15 @@ const TEST_ROUTES: readonly RouteObject[] = [
         element: <RoutePolicyBoundary />,
         children: [
           {
+            // As in the manifest: the app root sends a signed-in user on to the authenticated default.
             id: ROUTE_IDS.AUTHENTICATED_ENTRY,
             path: '/',
-            element: <div>Authenticated entry route</div>,
+            element: (
+              <Navigate
+                to={getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)}
+                replace
+              />
+            ),
           },
           {
             id: ROUTE_IDS.MAP,
@@ -71,7 +78,7 @@ const TEST_ROUTES: readonly RouteObject[] = [
           {
             id: ROUTE_IDS.PROFILE,
             path: getRoutePath(ROUTE_IDS.PROFILE),
-            element: <div>Profile route</div>,
+            element: <h1>Profile route</h1>,
           },
           {
             id: ROUTE_IDS.PREPARING,
@@ -413,17 +420,116 @@ describe('RoutePolicyBoundary cold-start restore', () => {
     expectSignInReturningToProfile(runtime);
   });
 
-  // The app root is public Explore for anyone not signed in: an outage must not make it a wall.
-  it('opens public Explore at the app root while the restore waits', async () => {
+  const EXPLORE_LINK = { name: 'Explore without an account' };
+
+  function restoredSession(): AuthResponse {
+    return {
+      accessToken: 'restored-token',
+      tokenType: 'Bearer',
+      accessTokenExpiresAt: '2026-11-30T12:00:00Z',
+      refreshTokenExpiresAt: '2026-12-30T12:00:00Z',
+      user: userWithRoles(['USER']),
+    };
+  }
+
+  async function expectMap(runtime: WebAppRuntime) {
+    expect(await screen.findByText('Map route')).toBeInTheDocument();
+    expect(runtime.router.state.location.pathname).toBe(getRoutePath(ROUTE_IDS.MAP));
+  }
+
+  // From the delta review of #727: `/` is the start URL of the installed app. A session that
+  // comes back there must open the app, not leave a signed-in user on public Explore.
+  describe('at the app root', () => {
+    async function restoreAtAppRoot() {
+      const runtime = createPolicyRuntime('/');
+      renderRuntimeRouter(runtime);
+      await act(() => runtime.authSession.bootstrap('protected'));
+      return runtime;
+    }
+
+    it('waits there, and opens the map once a retry restores the session', async () => {
+      refreshAnswers(503);
+      const runtime = await restoreAtAppRoot();
+      expect(screen.getByRole('heading', WAITING)).toBeInTheDocument();
+      expect(runtime.router.state.location.pathname).toBe('/');
+      server.use(http.post(REFRESH_URL, () => HttpResponse.json(restoredSession())));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+      await expectMap(runtime);
+    });
+
+    it('opens the map once a slow restore succeeds', async () => {
+      let answer: () => void = () => undefined;
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.post(REFRESH_URL, async () => {
+          await answered;
+          return HttpResponse.json(restoredSession());
+        }),
+      );
+      const runtime = createPolicyRuntime('/');
+      renderRuntimeRouter(runtime);
+      let restoring: Promise<unknown> = Promise.resolve();
+      act(() => {
+        restoring = runtime.authSession.bootstrap('protected');
+      });
+      try {
+        // What the auth session does after 5 s of a restore that has not finished.
+        act(() => runtime.authStore.getState().markRestorePending());
+        expect(screen.getByRole('heading', WAITING)).toBeInTheDocument();
+      } finally {
+        // The SDK's refresh is shared by the whole test file: never leave it pending.
+        answer();
+      }
+      await act(() => restoring);
+
+      await expectMap(runtime);
+    });
+
+    it('offers public Explore while the session waits', async () => {
+      refreshAnswers(503);
+      const runtime = await restoreAtAppRoot();
+
+      fireEvent.click(screen.getByRole('link', EXPLORE_LINK));
+
+      expect(await screen.findByText('Public explore route')).toBeInTheDocument();
+      expect(runtime.router.state.location.pathname).toBe(getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE));
+    });
+
+    // An anonymous visitor, or a session the server no longer has, gets public Explore as before.
+    it('sends the visitor to public Explore after a definite 401', async () => {
+      refreshAnswers(401);
+
+      const runtime = await restoreAtAppRoot();
+
+      expect(await screen.findByText('Public explore route')).toBeInTheDocument();
+      expect(runtime.router.state.location.pathname).toBe(getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE));
+    });
+  });
+
+  it('offers public Explore only at the app root', async () => {
     refreshAnswers(503);
-    const runtime = createPolicyRuntime('/');
-    renderRuntimeRouter(runtime);
+    await restoreAtProfile();
 
-    await act(() => runtime.authSession.bootstrap('protected'));
+    expect(screen.getByRole('heading', WAITING)).toBeInTheDocument();
+    expect(screen.queryByRole('link', EXPLORE_LINK)).not.toBeInTheDocument();
+  });
 
-    expect(await screen.findByText('Public explore route')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
-    expect(runtime.authStore.getState().restorePending).toBe(true);
+  // From the delta review of #727: the waiting page held focus, so its content must get it next.
+  it('moves focus to the restored page', async () => {
+    refreshAnswers(503);
+    await restoreAtProfile();
+    server.use(http.post(REFRESH_URL, () => HttpResponse.json(restoredSession())));
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
+
+    fireEvent.click(retry);
+
+    const restored = await screen.findByRole('heading', { name: 'Profile route' });
+    await waitFor(() => expect(restored).toHaveFocus());
   });
 
   it('takes focus, announces a retry, and says when it fails', async () => {

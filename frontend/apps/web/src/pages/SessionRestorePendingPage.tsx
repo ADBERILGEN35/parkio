@@ -1,8 +1,11 @@
 import { Button, Icon, Surface } from '@parkio/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { performLogout } from '@/auth/logout';
+import { focusRouteTarget } from '@/components/routeFocus';
+import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
 
 const BUSY_CLASSES = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-60';
 
@@ -14,9 +17,13 @@ const BUSY_CLASSES = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-60'
  *
  * The page replaces the loading skeleton without a route change, so it takes focus itself, and a
  * status region says what a retry does. Busy buttons are aria-disabled, not disabled, so the
- * focused one keeps focus.
+ * focused one keeps focus. When the page goes (the session is back, or the visitor signed out),
+ * focus moves on to the main content of what replaces it.
+ *
+ * At the app root it also offers public Explore: the visitor may have no session at all, and an
+ * outage must not keep them from the public product (#720).
  */
-export function SessionRestorePendingPage() {
+export function SessionRestorePendingPage({ exploreLink = false }: { readonly exploreLink?: boolean }) {
   const { authSession } = useAppRuntime();
   const { t } = useTranslation(['auth', 'common']);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -25,6 +32,14 @@ export function SessionRestorePendingPage() {
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
+    return () => {
+      // The focused control goes with the page, so focus would fall back to <body>.
+      window.requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) {
+          focusRouteTarget();
+        }
+      });
+    };
   }, []);
 
   const onRetry = async () => {
@@ -88,6 +103,16 @@ export function SessionRestorePendingPage() {
             {busy === 'signingOut' ? t('auth:restorePending.signingOut') : t('common:actions.signOut')}
           </Button>
         </div>
+        {exploreLink ? (
+          <p className="m-0 mt-md text-body-md">
+            <Link
+              to={getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE)}
+              className="font-semibold text-primary hover:underline"
+            >
+              {t('auth:login.exploreWithoutAccount')}
+            </Link>
+          </p>
+        ) : null}
       </Surface>
     </main>
   );
