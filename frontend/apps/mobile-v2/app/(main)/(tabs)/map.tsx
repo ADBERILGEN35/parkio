@@ -86,6 +86,8 @@ import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTel
 import { useAuthStore } from '@/state/authStore';
 
 const SEARCH_AREA_THRESHOLD_M = 250;
+/** The in-map morning prompt opens from this local hour, not when the day rolls over at midnight (#717). */
+const MORNING_PROMPT_FROM_HOUR = 5;
 
 function mapBridgeErrorToCode(
   code: string,
@@ -422,16 +424,28 @@ export default function MapScreen() {
   useEffect(() => {
     const settings = smartReturn.data;
     if (
-      settings?.enabled &&
-      settings.homeLatitude !== null &&
-      settings.todayStatus === 'UNKNOWN'
+      !settings?.enabled ||
+      settings.homeLatitude === null ||
+      settings.todayStatus !== 'UNKNOWN'
     ) {
+      return undefined;
+    }
+    const ask = () => {
       void readJson<string>('sr-prompt-shown').then((shown) => {
         if (shown !== todayKey()) {
           setPromptVisible(true);
         }
       });
+    };
+    const now = new Date();
+    const opensAt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), MORNING_PROMPT_FROM_HOUR);
+    if (now >= opensAt) {
+      ask();
+      return undefined;
     }
+    // A map left open past midnight asks from the morning hour, not at 00:00.
+    const timer = setTimeout(ask, opensAt.getTime() - now.getTime());
+    return () => clearTimeout(timer);
   }, [smartReturn.data]);
 
   const dismissPrompt = useCallback(() => {

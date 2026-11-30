@@ -299,7 +299,7 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
     expect(await view.findByText('Evet, arabayla')).toBeTruthy();
   });
 
-  it("drops yesterday's plan banner at local midnight and asks about the new day", async () => {
+  it("drops yesterday's plan banner at local midnight, and asks about the new day from 05:00", async () => {
     jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
     serveSmartReturn(yesterdaysPlan);
     const view = renderWithProviders(<MapScreen />);
@@ -307,11 +307,40 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
     expect(await view.findByText('Akıllı Dönüş 18:30')).toBeTruthy();
     expect(view.queryByText('Evet, arabayla')).toBeNull();
 
-    act(() => {
+    // 00:00:01: the plan is gone, and the morning prompt waits for the morning.
+    await act(async () => {
       jest.advanceTimersByTime(31_000);
     });
-
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
     expect(view.queryByText('Akıllı Dönüş 18:30')).toBeNull();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // 04:59:59, then 05:00:00.
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60 * 60 * 1000 - 2_000);
+    });
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+
+  it('a map opened after midnight waits for 05:00 to ask', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 3, 0, 0) });
+    serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-29' });
+    const view = renderWithProviders(<MapScreen />);
+    // Let the settings load and the prompt effect run.
+    for (let second = 0; second < 5; second += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+    }
+    expect(usersApi.getSmartReturn).toHaveBeenCalled();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(2 * 60 * 60 * 1000);
+    });
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
   });
 });
