@@ -388,6 +388,92 @@ class WaitlistAdminAccessControlIntegrationTest {
         assertNoAdminRepositoryCalls();
     }
 
+    /**
+     * #722: an input error that no handler of the gateway answers (a typed query parameter that does
+     * not parse) used to reach Spring Boot's default error handler, whose body has no code and no
+     * traceId. It is now an ApiError like every other error the gateway writes.
+     */
+    @Test
+    void inputErrorsCarryAnApiErrorCodeAndTheTraceId() {
+        String token = token("ADMIN", 0L);
+        for (String uri : List.of(
+                "/api/v1/waitlist/admin?status=BOGUS",
+                "/api/v1/waitlist/admin?createdFrom=yesterday",
+                "/api/v1/waitlist/admin?page=first",
+                "/api/v1/waitlist/export?confirmedFrom=yesterday")) {
+            webTestClient.get().uri(uri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .header(GatewayHeaders.CORRELATION_ID, "corr-input-error")
+                    .exchange()
+                    .expectStatus().isBadRequest()
+                    .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-input-error")
+                    .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("BAD_REQUEST")
+                    .jsonPath("$.message").isEqualTo("Request is malformed or invalid.")
+                    .jsonPath("$.traceId").isEqualTo("corr-input-error")
+                    .jsonPath("$.timestamp").isNotEmpty();
+        }
+        assertNoAdminRepositoryCalls();
+    }
+
+    /** #722: the gateway's own 405 and 404 are ApiErrors with the traceId too. */
+    @Test
+    void aWrongMethodAndAnUnknownPathCarryAnApiErrorCodeAndTheTraceId() {
+        webTestClient.post().uri("/api/v1/waitlist/admin")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("ADMIN", 0L))
+                .header(GatewayHeaders.CORRELATION_ID, "corr-wrong-method")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+                .expectHeader().value(HttpHeaders.ALLOW, allow -> assertThat(allow).contains("GET"))
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("METHOD_NOT_ALLOWED")
+                .jsonPath("$.traceId").isEqualTo("corr-wrong-method");
+        webTestClient.get().uri("/api/v1/no-such-route")
+                .header(GatewayHeaders.CORRELATION_ID, "corr-unknown-path")
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("NOT_FOUND")
+                .jsonPath("$.message").isEqualTo("Resource not found.")
+                .jsonPath("$.traceId").isEqualTo("corr-unknown-path");
+        assertNoAdminRepositoryCalls();
+    }
+
+    /**
+     * #726 review: the gateway's own 400 and 405 keep the CORS headers CorsWebFilter set, so a
+     * browser lets the client read them, and their correlation id.
+     */
+    @Test
+    void crossOriginInputAndMethodErrorsKeepTheirCorsHeaders() {
+        String token = token("ADMIN", 0L);
+        webTestClient.get().uri(GATEWAY_BASE + "/api/v1/waitlist/admin?status=BOGUS")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("BAD_REQUEST")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-input");
+        webTestClient.post().uri(GATEWAY_BASE + "/api/v1/waitlist/admin")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("METHOD_NOT_ALLOWED")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-method");
+        assertNoAdminRepositoryCalls();
+    }
+
     @Test
     void publicWaitlistFlowsStayAnonymous() {
         webTestClient.post().uri("/api/v1/waitlist/confirm")

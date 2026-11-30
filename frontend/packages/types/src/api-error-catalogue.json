@@ -391,6 +391,10 @@
     "tr": "Kayıtlı yer bulunamadı.",
     "en": "Saved place not found."
   },
+  "SERVICE_UNAVAILABLE": {
+    "tr": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
+    "en": "Service is temporarily unavailable. Please try again."
+  },
   "SESSION_EPOCH_UNAVAILABLE": {
     "tr": "Oturumunuz şu anda doğrulanamıyor. Lütfen yeniden deneyin.",
     "en": "Your session cannot be verified right now. Please try again."
