@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { URL } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { compareOpenApiDocument, loadJson } from './openapi-comparison.mjs';
+
+const CLI = fileURLToPath(new URL('./openapi-comparison.mjs', import.meta.url));
 
 const manifest = {
   operations: [
@@ -116,6 +123,52 @@ function validDocument() {
 
 test('accepts additive response fields while keeping request schemas exact', () => {
   assert.deepEqual(compareOpenApiDocument(validDocument(), manifest), []);
+});
+
+test('reads a JSON response that springdoc lists under */*', () => {
+  // springdoc names no media type when a mapping declares no `produces`, as parking-service's do.
+  const document = validDocument();
+  for (const path of ['/sessions', '/spots/{spotId}/claim']) {
+    for (const response of Object.values(document.paths[path].post.responses)) {
+      response.content = { '*/*': response.content['application/json'] };
+    }
+  }
+  assert.deepEqual(compareOpenApiDocument(document, manifest), []);
+
+  document.paths['/sessions'].post.responses[201].content['*/*'].schema = ref('SpotResponse');
+  assert.ok(
+    compareOpenApiDocument(document, manifest).includes(
+      'POST /sessions: response 201 expected schema SessionResponse',
+    ),
+  );
+});
+
+test('the CLI reports what it compared, and fails on drift', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'openapi-comparison-'));
+  try {
+    const manifestPath = join(directory, 'manifest.json');
+    const documentPath = join(directory, 'openapi.json');
+    await writeFile(manifestPath, JSON.stringify({ service: 'sample-service', ...manifest }));
+    await writeFile(documentPath, JSON.stringify(validDocument()));
+
+    const passed = await promisify(execFile)(process.execPath, [CLI, documentPath, manifestPath]);
+    // The CI gate reads this line (.github/ci-gate-policy.json): keep the format in step.
+    assert.equal(
+      passed.stdout.trim(),
+      'OpenAPI contract comparison passed: sample-service (2 operations, 3 schemas)',
+    );
+
+    const drifted = validDocument();
+    drifted.components.schemas.SessionResponse.required.push('additiveField');
+    await writeFile(documentPath, JSON.stringify(drifted));
+    await assert.rejects(promisify(execFile)(process.execPath, [CLI, documentPath, manifestPath]), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /schema SessionResponse: required property additiveField was added/);
+      return true;
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('detects request-body drift on a bodyless operation', () => {
