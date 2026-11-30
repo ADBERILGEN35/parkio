@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
@@ -207,7 +208,7 @@ class AuthenticatedDownstreamFailureHttpIT {
     }
 
     @Test
-    void refusedDownstreamConnectionSurfacesAsServerErrorNotInvalidToken() {
+    void refusedDownstreamConnectionSurfacesAsServerErrorNotInvalidToken() throws Exception {
         String token = token(userId, 0, RoleName.USER);
 
         String body = get("/api/v1/notifications", token)
@@ -219,7 +220,7 @@ class AuthenticatedDownstreamFailureHttpIT {
     }
 
     @Test
-    void downstreamResponseTimeoutSurfacesAsGatewayTimeoutNotInvalidToken() {
+    void downstreamResponseTimeoutSurfacesAsGatewayTimeoutNotInvalidToken() throws Exception {
         String token = token(userId, 0, RoleName.USER);
 
         String body = get("/api/v1/gamification/slow", token)
@@ -285,15 +286,20 @@ class AuthenticatedDownstreamFailureHttpIT {
         assertThat(downstreamCalls).hasValue(0);
     }
 
-    private void assertNoAuthenticationErrorOrLeak(String body, String token) {
+    private void assertNoAuthenticationErrorOrLeak(String body, String token) throws Exception {
         assertThat(body).isNotBlank()
                 .doesNotContain("INVALID_TOKEN")
                 .doesNotContain(token)
                 .doesNotContain(internalSecret)
                 .doesNotContain("127.0.0.1")
                 .doesNotContain("Exception")
-                .doesNotContain("\"trace\"")
-                .doesNotContain("\"message\"");
+                .doesNotContain("\"trace\"");
+        // #722: the gateway answers these itself with an ApiError. Its message is a fixed text,
+        // never the exception's, and its traceId is the request's correlation id.
+        JsonNode error = new ObjectMapper().readTree(body);
+        assertThat(error.path("code").asText()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(error.path("message").asText()).isEqualTo("Service is temporarily unavailable. Please try again.");
+        assertThat(error.path("traceId").asText()).isEqualTo(CORRELATION_ID);
     }
 
     private WebTestClient.ResponseSpec get(String path, String token) {
