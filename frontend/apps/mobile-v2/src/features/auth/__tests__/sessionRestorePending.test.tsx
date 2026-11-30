@@ -60,12 +60,14 @@ describe('session restore pending', () => {
     );
   });
 
-  it('shows the pending state, and retries on request', () => {
+  it('shows the pending state, and retries on request', async () => {
     renderWithProviders(<SessionRestoreScreen />);
 
     expect(screen.getByText(tr['auth.restorePending.title'])).toBeOnTheScreen();
     expect(screen.getByText(tr['auth.restorePending.body'])).toBeOnTheScreen();
-    fireEvent.press(screen.getByRole('button', { name: tr['common.retry'] }));
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['common.retry'] }));
+    });
 
     expect(mockRetrySessionRestore).toHaveBeenCalledTimes(1);
   });
