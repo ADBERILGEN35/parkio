@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.webflux.error.ErrorWebExceptionHandler;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,10 @@ import reactor.core.publisher.Mono;
  * in the shared error catalogue. The message never carries the exception's text. Every 5xx is
  * SERVICE_UNAVAILABLE: the apps showed "service temporarily unavailable" for a gateway 5xx before,
  * and the catalogue's text for that code says the same.
+ *
+ * <p>A 5xx status, such as a Spring Cloud Gateway response timeout, is logged at WARN without a
+ * stack trace; only a failure without a status, an unexpected one, is logged at ERROR with its
+ * stack. Both name the method and the path, without the query.
  */
 @Component
 @Order(-2)
@@ -48,13 +53,20 @@ public class GatewayErrorWebExceptionHandler implements ErrorWebExceptionHandler
                 ? responseStatus.getStatusCode()
                 : HttpStatus.INTERNAL_SERVER_ERROR;
         Object traceId = exchange.getAttributes().get(GatewayHeaders.CORRELATION_ID_ATTRIBUTE);
-        if (status.is5xxServerError()) {
-            log.error("Gateway error {} (traceId {})", status.value(), traceId, ex);
+        String request = exchange.getRequest().getMethod() + " " + exchange.getRequest().getPath().value();
+        if (!(ex instanceof ResponseStatusException)) {
+            log.error("Gateway error {} for {} (traceId {})", status.value(), request, traceId, ex);
+        } else if (status.is5xxServerError()) {
+            log.warn("Gateway error {} for {} (traceId {}): {}", status.value(), request, traceId, ex.toString());
         } else {
-            log.debug("Gateway error {} (traceId {}): {}", status.value(), traceId, ex.toString());
+            log.debug("Gateway error {} for {} (traceId {}): {}", status.value(), request, traceId, ex.toString());
         }
+        HttpHeaders headers = exchange.getResponse().getHeaders();
+        // A proxied response whose body failed before its first byte still has the downstream's
+        // Content-Length and Content-Encoding; they do not describe the error body (#726 review).
+        headers.clearContentHeaders();
         if (ex instanceof ResponseStatusException responseStatus) {
-            exchange.getResponse().getHeaders().addAll(responseStatus.getHeaders());
+            headers.addAll(responseStatus.getHeaders());
         }
         return errorWriter.write(exchange, status, codeFor(status), messageFor(status));
     }

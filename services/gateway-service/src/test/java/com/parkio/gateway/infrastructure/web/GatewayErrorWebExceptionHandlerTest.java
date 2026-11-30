@@ -3,6 +3,10 @@ package com.parkio.gateway.infrastructure.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gateway.shared.ApiError;
 import com.parkio.gateway.shared.GatewayHeaders;
@@ -14,7 +18,9 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -79,6 +85,66 @@ class GatewayErrorWebExceptionHandlerTest {
         assertThat(body.toString()).doesNotContain("localhost", "8083", "Connection refused");
     }
 
+    /**
+     * #726 review: Spring Cloud Gateway copies a downstream's headers before the body. If the body
+     * then fails before its first byte, the error must not go out with the downstream's
+     * Content-Length or Content-Encoding.
+     */
+    @Test
+    void aDownstreamBodyThatFailedLeavesNoStaleContentHeaders() throws Exception {
+        MockServerWebExchange exchange = exchange("corr-stale-headers");
+        HttpHeaders headers = exchange.getResponse().getHeaders();
+        headers.setContentLength(1234);
+        headers.set(HttpHeaders.CONTENT_ENCODING, "gzip");
+        headers.setContentType(MediaType.TEXT_PLAIN);
+
+        handler.handle(exchange, new ResponseStatusException(HttpStatus.BAD_GATEWAY)).block();
+
+        byte[] body = readBytes(exchange);
+        assertThat(headers.getContentLength()).isIn(-1L, (long) body.length);
+        assertThat(headers.containsHeader(HttpHeaders.CONTENT_ENCODING)).isFalse();
+        assertThat(headers.getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+        ApiError error = new ObjectMapper().findAndRegisterModules().readValue(body, ApiError.class);
+        assertThat(error.code()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(error.traceId()).isEqualTo("corr-stale-headers");
+    }
+
+    /**
+     * #726 review: a 5xx status (such as a Spring Cloud Gateway response timeout) is logged at WARN
+     * without a stack trace, and only an unexpected failure at ERROR with one. Both name the method
+     * and the path, without the query.
+     */
+    @Test
+    void a5xxStatusIsAWarningAndOnlyAnUnexpectedFailureAnErrorWithItsStack() {
+        Logger logger = (Logger) LoggerFactory.getLogger(GatewayErrorWebExceptionHandler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            handler.handle(exchange("corr-timeout", "/api/v1/gamification/slow?debug=1"),
+                    new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "Response took longer than timeout"))
+                    .block();
+            handler.handle(exchange("corr-refused", "/api/v1/notifications?page=2"),
+                    new ConnectException("Connection refused")).block();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).hasSize(2);
+        ILoggingEvent timeout = appender.list.get(0);
+        assertThat(timeout.getLevel()).isEqualTo(Level.WARN);
+        assertThat(timeout.getThrowableProxy()).isNull();
+        assertThat(timeout.getFormattedMessage())
+                .contains("504", "GET /api/v1/gamification/slow", "corr-timeout")
+                .doesNotContain("debug=1");
+        ILoggingEvent refused = appender.list.get(1);
+        assertThat(refused.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(refused.getThrowableProxy()).isNotNull();
+        assertThat(refused.getFormattedMessage())
+                .contains("500", "GET /api/v1/notifications", "corr-refused")
+                .doesNotContain("page=2");
+    }
+
     @Test
     void anAlreadyCommittedResponseIsLeftAlone() {
         MockServerWebExchange exchange = exchange("corr-committed");
@@ -89,19 +155,27 @@ class GatewayErrorWebExceptionHandlerTest {
     }
 
     private static MockServerWebExchange exchange(String correlationId) {
+        return exchange(correlationId, "/api/v1/parking/spots/nearby");
+    }
+
+    private static MockServerWebExchange exchange(String correlationId, String uri) {
         MockServerWebExchange exchange = MockServerWebExchange.from(
-                MockServerHttpRequest.method(HttpMethod.GET, "/api/v1/parking/spots/nearby").build());
+                MockServerHttpRequest.method(HttpMethod.GET, uri).build());
         exchange.getAttributes().put(GatewayHeaders.CORRELATION_ID_ATTRIBUTE, correlationId);
         return exchange;
     }
 
     private static ApiError readBody(MockServerWebExchange exchange) throws Exception {
+        return new ObjectMapper().findAndRegisterModules()
+                .readValue(new String(readBytes(exchange), StandardCharsets.UTF_8), ApiError.class);
+    }
+
+    private static byte[] readBytes(MockServerWebExchange exchange) {
         Flux<DataBuffer> body = exchange.getResponse().getBody();
         DataBuffer buffer = body.single().block();
         assertThat(buffer).isNotNull();
         byte[] bytes = new byte[buffer.readableByteCount()];
         buffer.read(bytes);
-        return new ObjectMapper().findAndRegisterModules()
-                .readValue(new String(bytes, StandardCharsets.UTF_8), ApiError.class);
+        return bytes;
     }
 }
