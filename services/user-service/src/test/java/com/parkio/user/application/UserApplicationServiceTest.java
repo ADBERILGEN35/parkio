@@ -827,6 +827,17 @@ class UserApplicationServiceTest {
     /** 2026-11-30 00:00:00 in Istanbul. */
     private static final Instant START_OF_DAY_30 = Instant.parse("2026-11-29T21:00:00Z");
 
+    @Test
+    void theCheckClaimReadsPlansFromTheStartOfTheLocalDay() {
+        UserApplicationService users = serviceAt(new MutableClock(START_OF_DAY_30));
+
+        users.claimDueSmartReturnChecks(LAST_SECOND_OF_DAY_29, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(Instant.parse("2026-11-28T21:00:00Z"));
+
+        users.claimDueSmartReturnChecks(START_OF_DAY_30, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(START_OF_DAY_30);
+    }
+
     private UserApplicationService serviceAt(MutableClock clock) {
         return new UserApplicationService(profiles, preferences, vehicles, trustProfiles,
                 trustHistory, outbox, inbox, pendingStatusEvents, clock, new SmartReturnMetrics(meterRegistry));
@@ -982,6 +993,7 @@ class UserApplicationServiceTest {
 
     private static final class FakeUserPreferenceRepository implements UserPreferenceRepository {
         private final Map<UUID, UserPreference> byProfile = new HashMap<>();
+        private Instant lastClaimDayStart;
 
         @Override
         public UserPreference save(UserPreference preference) {
@@ -1005,10 +1017,13 @@ class UserApplicationServiceTest {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart,
+                                                              int limit) {
+            lastClaimDayStart = dayStart;
             return byProfile.values().stream()
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
                     .filter(p -> p.smartReturnTodayDate() != null && !p.smartReturnTodayDate().isBefore(today))
+                    .filter(p -> p.todayExpectedReturnAt() != null && !p.todayExpectedReturnAt().isBefore(dayStart))
                     .filter(p -> p.smartReturnTodayStatus() == SmartReturnTodayStatus.LEFT_BY_CAR
                             || (p.smartReturnTodayStatus() == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS
                             && p.todayReturnCheckClaimExpiresAt() != null

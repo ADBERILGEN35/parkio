@@ -39,8 +39,9 @@ public class UserPreferenceRepositoryAdapter implements UserPreferenceRepository
     }
 
     @Override
-    public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, int limit) {
-        return jpa.claimDueSmartReturnChecks(now, today, limit).stream()
+    public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart,
+                                                          int limit) {
+        return jpa.claimDueSmartReturnChecks(now, today, dayStart, limit).stream()
                 .map(UserPersistenceMapper::toDomain)
                 .toList();
     }

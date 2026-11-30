@@ -477,7 +477,8 @@ public class UserApplicationService {
         }
         // Never a plan of a local day before the one `now` is in: an earlier day's plan is never checked (#717).
         LocalDate today = LocalDate.ofInstant(now, smartReturnZone);
-        return preferences.claimDueSmartReturnChecks(now, today, limit).stream()
+        Instant dayStart = today.atStartOfDay(smartReturnZone).toInstant();
+        return preferences.claimDueSmartReturnChecks(now, today, dayStart, limit).stream()
                 .map(preference -> {
                     boolean claimRetried =
                             preference.smartReturnTodayStatus() == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;

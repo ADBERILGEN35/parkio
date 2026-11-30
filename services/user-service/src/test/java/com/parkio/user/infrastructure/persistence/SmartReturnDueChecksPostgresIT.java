@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
+import com.parkio.user.infrastructure.persistence.jpa.UserPreferenceJpaRepository;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -68,6 +73,47 @@ class SmartReturnDueChecksPostgresIT {
         assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-11-29T21:20:00Z"), 10))
                 .extracting(SmartReturnCheckCandidate::userId)
                 .containsExactly(afterMidnightPlan);
+    }
+
+    @Test
+    void readsTheCheckIndexFromTheStartOfTheDay() throws Exception {
+        // A plan whose day ended without a completed check (a scheduler outage) stays in the partial
+        // index for good. The claim runs every minute, so it must range-scan past such plans.
+        plan(4, Instant.parse("2026-11-20T15:30:00Z"), LocalDate.of(2026, 11, 20));
+        plan(5, Instant.parse("2026-11-30T15:30:00Z"), LocalDate.of(2026, 11, 30));
+        // 18:20 on the 30th; the day began at 2026-11-29T21:00:00Z.
+        String claim = claimSql(Instant.parse("2026-11-30T15:20:00Z"), LocalDate.of(2026, 11, 30),
+                Instant.parse("2026-11-29T21:00:00Z"));
+
+        // With sequential scans off, the plan shows how the claim reads the index.
+        String queryPlan = jdbc.execute((ConnectionCallback<String>) connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET enable_seqscan = off");
+                try (ResultSet rows = statement.executeQuery("EXPLAIN (FORMAT JSON) " + claim)) {
+                    rows.next();
+                    return rows.getString(1);
+                } finally {
+                    statement.execute("RESET enable_seqscan");
+                }
+            }
+        });
+
+        // Without the bound, the Index Cond is only "today_expected_return_at IS NOT NULL": the whole index.
+        assertThat(queryPlan)
+                .contains("\"Index Name\": \"idx_user_preferences_smart_return_check_due\"")
+                .containsPattern("\"Index Cond\": \"[^\"]*today_expected_return_at >= '");
+    }
+
+    /** The repository's claim query, with its parameters bound as literals. */
+    private static String claimSql(Instant now, LocalDate today, Instant dayStart) throws NoSuchMethodException {
+        String sql = UserPreferenceJpaRepository.class
+                .getMethod("claimDueSmartReturnChecks", Instant.class, LocalDate.class, Instant.class, int.class)
+                .getAnnotation(Query.class)
+                .value();
+        return sql.replace(":now", "TIMESTAMPTZ '" + now + "'")
+                .replace(":today", "DATE '" + today + "'")
+                .replace(":dayStart", "TIMESTAMPTZ '" + dayStart + "'")
+                .replace(":limit", "10");
     }
 
     private UUID plan(int n, Instant expectedReturnAt, LocalDate todayDate) {
