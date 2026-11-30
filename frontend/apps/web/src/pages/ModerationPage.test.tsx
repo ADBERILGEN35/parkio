@@ -1,9 +1,9 @@
-import type { ModerationAppeal, ModerationCase } from '@parkio/types';
+import { moderationActionsFor, type ModerationAppeal, type ModerationCase } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { ModerationPage } from './ModerationPage';
 
@@ -137,6 +137,66 @@ describe('ModerationPage resolve actions', () => {
     expect(await offeredActions(['SUPER_ADMIN'])).not.toContain('Mark filled');
   });
 
+  it('offers a super admin the same actions as an admin', () => {
+    expect(moderationActionsFor(['SUPER_ADMIN'])).toEqual(moderationActionsFor(['ADMIN']));
+  });
+
+  it('still shows a closed case resolved with MARK_FILLED in its history', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({
+          ...openCase,
+          status: 'RESOLVED',
+          resolutionAction: 'MARK_FILLED',
+          resolvedAt: '2026-06-11T10:00:00Z',
+        }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
+
+    expect(await screen.findByText(/Mark filled/)).toBeInTheDocument();
+  });
+
+  it('keeps the moderator copy for a refused content action', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Moderator or admin role required.'), { status: 403 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'APPROVE');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    expect(await screen.findByText('Moderatör veya yönetici rolü gerekir.')).toBeInTheDocument();
+    expect(screen.queryByText('Bu işlem için yönetici rolü gerekir.')).not.toBeInTheDocument();
+  });
+
+  it('shows a refused appeal resolution as needing the admin role, in Turkish', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/appeals/${openAppeal.id}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Admin role required.'), { status: 403 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Kabul et'));
+    await user.click(screen.getByRole('button', { name: 'İtirazı çöz' }));
+
+    expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
+    expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
+  });
+
   it('shows a refused admin action as needing the admin role, in Turkish', async () => {
     await withLocale('tr');
     useModerationHandlers();
@@ -147,6 +207,7 @@ describe('ModerationPage resolve actions', () => {
             code: 'FORBIDDEN',
             message: 'Admin role required to suspend, restore, or apply trust/score penalties.',
             traceId: 'trace-forbidden',
+            timestamp: '2026-06-11T10:00:00Z',
           },
           { status: 403 },
         ),

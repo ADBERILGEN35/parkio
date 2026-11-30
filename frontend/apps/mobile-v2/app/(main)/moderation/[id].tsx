@@ -4,7 +4,12 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { hasPrivilegedRole, moderationActionsFor, type ModerationAction } from '@parkio/types';
+import {
+  ADMIN_MODERATION_ACTIONS,
+  hasPrivilegedRole,
+  moderationActionsFor,
+  type ModerationAction,
+} from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -94,9 +99,9 @@ export default function ModerationCaseScreen() {
       void queryClient.invalidateQueries({ queryKey: [...moderationKeys.all, 'cases'] });
       setPendingAction(null);
     },
-    onError: (error) => {
+    onError: (error, action) => {
       setPendingAction(null);
-      toast.show(describeResolutionError(error, t), 'error');
+      toast.show(describeResolutionError(error, t, ADMIN_MODERATION_ACTIONS.includes(action)), 'error');
     },
   });
 

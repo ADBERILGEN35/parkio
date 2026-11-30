@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ParkioApiError } from '@parkio/api-client';
@@ -34,6 +34,16 @@ const getModerationCase = moderationApi.getModerationCase as jest.Mock;
 const getModerationCases = moderationApi.getModerationCases as jest.Mock;
 const getModerationAppeals = moderationApi.getModerationAppeals as jest.Mock;
 const resolveModerationCase = moderationApi.resolveModerationCase as jest.Mock;
+const resolveModerationAppeal = moderationApi.resolveModerationAppeal as jest.Mock;
+
+function forbidden(message: string) {
+  return new ParkioApiError(403, {
+    code: 'FORBIDDEN',
+    message,
+    traceId: 'trace-forbidden',
+    timestamp: '2026-06-11T10:00:00Z',
+  });
+}
 
 const userCase: ModerationCase = {
   id: CASE_ID,
@@ -111,7 +121,7 @@ describe('moderation resolve actions by role', () => {
   });
 
   afterEach(() => {
-    useAuthStore.getState().clearSession();
+    act(() => useAuthStore.getState().clearSession());
   });
 
   it('never lists MARK_FILLED, and lists the account actions for admins only', () => {
@@ -126,6 +136,48 @@ describe('moderation resolve actions by role', () => {
       'RESTORE_USER',
     ]);
     expect(moderationActionsFor(['SUPER_ADMIN'])).not.toContain('MARK_FILLED');
+    expect(moderationActionsFor(['SUPER_ADMIN'])).toEqual(moderationActionsFor(['ADMIN']));
+  });
+
+  it('still shows a closed case resolved with MARK_FILLED in its history', async () => {
+    signInAs(['MODERATOR']);
+    getModerationCase.mockResolvedValue({
+      ...userCase,
+      status: 'RESOLVED',
+      resolutionAction: 'MARK_FILLED',
+      resolvedAt: '2026-06-11T10:00:00Z',
+    });
+    renderScreen(<ModerationCaseScreen />);
+
+    expect(await screen.findByText('Dolu işaretle')).toBeTruthy();
+  });
+
+  it('keeps the moderator copy for a refused content action', async () => {
+    signInAs(['MODERATOR']);
+    resolveModerationCase.mockRejectedValue(forbidden('Moderator or admin role required.'));
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Karar'));
+    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    fireEvent.press(await screen.findByLabelText('Tamam'));
+
+    expect(await screen.findByText('Moderatör veya yönetici yetkisi gerekir')).toBeTruthy();
+    expect(screen.queryByText('Yönetici yetkisi gerekir')).toBeNull();
+  });
+
+  it('shows a refused appeal resolution as needing the admin role, in Turkish', async () => {
+    signInAs(['ADMIN']);
+    getModerationCases.mockResolvedValue([]);
+    getModerationAppeals.mockResolvedValue([openAppeal]);
+    resolveModerationAppeal.mockRejectedValue(forbidden('Admin role required.'));
+    renderScreen(<ModerationQueueScreen />);
+
+    fireEvent.press(await screen.findByLabelText('İtirazlar'));
+    fireEvent.press(await screen.findByLabelText('Kabul et'));
+
+    await waitFor(() => expect(resolveModerationAppeal).toHaveBeenCalled());
+    expect(await screen.findByText('Yönetici yetkisi gerekir')).toBeTruthy();
+    expect(screen.queryByText(/Admin role required/)).toBeNull();
   });
 
   it('offers a moderator the content actions only', async () => {
@@ -157,12 +209,7 @@ describe('moderation resolve actions by role', () => {
   it('shows a refused admin action in Turkish, not the server message', async () => {
     signInAs(['ADMIN']);
     resolveModerationCase.mockRejectedValue(
-      new ParkioApiError(403, {
-        code: 'FORBIDDEN',
-        message: 'Admin role required to suspend, restore, or apply trust/score penalties.',
-        traceId: 'trace-forbidden',
-        timestamp: '2026-06-11T10:00:00Z',
-      }),
+      forbidden('Admin role required to suspend, restore, or apply trust/score penalties.'),
     );
     renderScreen(<ModerationCaseScreen />);
 

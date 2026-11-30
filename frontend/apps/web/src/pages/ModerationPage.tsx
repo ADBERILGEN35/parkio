@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ParkioApiError } from '@parkio/api-client';
 import {
+  ADMIN_MODERATION_ACTIONS,
   MODERATION_STATUSES,
   hasAdminRole,
   moderationActionsFor,
@@ -447,7 +448,16 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
             {resolveMutation.isError ? (
               <FriendlyApiErrorMessage
                 error={resolveMutation.error}
-                mapper={(error) => mapModerationError(t, error, 'admin')}
+                mapper={(error) =>
+                  mapModerationError(
+                    t,
+                    error,
+                    resolveMutation.variables &&
+                      ADMIN_MODERATION_ACTIONS.includes(resolveMutation.variables.action)
+                      ? 'admin'
+                      : 'staff',
+                  )
+                }
               />
             ) : null}
           </>
@@ -615,7 +625,9 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 
 /**
  * Friendly wording for expected moderation failures; null falls back to the raw ApiError.
- * `admin`: the request was an admin-only one, so a 403 means the caller lacks ADMIN.
+ * `admin`: the request was an admin-only one (an appeal resolution or an
+ * `ADMIN_MODERATION_ACTIONS` case action), so its 403 FORBIDDEN means the caller lacks ADMIN.
+ * Any other 403 keeps the moderator/admin copy.
  */
 function mapModerationError(
   t: TFunction<'moderation'>,
@@ -623,7 +635,9 @@ function mapModerationError(
   needs: 'staff' | 'admin' = 'staff',
 ): string | null {
   if (error.status === 403) {
-    return needs === 'admin' ? t('errors.adminRequired') : t('errors.forbidden');
+    return needs === 'admin' && error.code === 'FORBIDDEN'
+      ? t('errors.adminRequired')
+      : t('errors.forbidden');
   }
   if (error.status === 404) {
     return t('errors.notFound');

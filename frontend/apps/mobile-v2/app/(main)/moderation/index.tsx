@@ -77,7 +77,8 @@ export default function ModerationQueueScreen() {
       toast.show(t('mod.appeals.resolved'), 'success');
       void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
     },
-    onError: (error) => toast.show(describeResolutionError(error, t), 'error'),
+    // Appeal resolution is ADMIN-only in moderation-service.
+    onError: (error) => toast.show(describeResolutionError(error, t, true), 'error'),
   });
 
   if (!staff) {
