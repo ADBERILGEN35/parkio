@@ -106,6 +106,23 @@ with no Firebase/APNS/SMTP credentials.
     token, nothing is recorded.
 - **Email**: intentionally **not** implemented (see backlog).
 
+### Recipient locale
+
+Each notification is rendered in the recipient's `preferredLocale`, which this service reads from
+user-service (`GET /internal/users/{userId}/preferred-locale`) while it creates the notification.
+That happens mostly in the Kafka listener's transaction, so the lookup is bounded (#721): a
+user-service that does not connect or answer in time must not hold the listener and its
+partition. Any failure, a timeout included, renders the notification in `tr` and logs a warning
+(the exception type, no stack trace). `messageKey` is stored with it, so the apps can render it
+again in their own language.
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.notification.user-service.connect-timeout` | `PARKIO_USER_LOCALE_CONNECT_TIMEOUT` | `1s` | Bound on opening the connection; at most `2s` |
+| `parkio.notification.user-service.read-timeout` | `PARKIO_USER_LOCALE_READ_TIMEOUT` | `2s` | Bound on the whole lookup; at most `2s`, so a poll of 100 records stays under the listener's 300s poll interval |
+
+The service refuses to start with a timeout that is not greater than 0 or is longer than `2s`.
+
 ### The notifications switch (#666)
 
 The apps' "Bildirimler" switch is user-service's `notificationsEnabled`
@@ -142,8 +159,16 @@ one off event for each user who had already turned the switch off (erased users 
 So their pushes stop from the first deploy, as soon as this service consumes the topic
 (`auto.offset.reset=earliest`; the topic keeps 7 days).
 
+**Re-queue.** This copy can lag the switch: after a restore of either database, after an
+event left in the dead-letter topic, after a rollback of user-service alone, or when more than
+7 days pass between the two deploys. `scripts/notifications-switch-resync.sh` then queues the
+current switch again through user-service's outbox, for every user or one user (#721;
+`docs/operations/disaster-recovery-runbook.md`). Each re-queued event carries the time the run
+started, so it is newer than the user's earlier events and is applied.
+
 **Legacy rows.** A `push_enabled = false` written earlier through this preference API (no
-client ever sent it) stays until the user's next switch change, which overwrites it.
+client ever sent it) stays until the user's next switch change, or a re-queue that includes the
+user, which overwrites it.
 
 ### Push preference default (product decision)
 
