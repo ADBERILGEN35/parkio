@@ -9,7 +9,7 @@ import {
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { OfflineBanner } from '@/components/feedback/OfflineBanner';
 import { AppProviders } from '@/providers/AppProviders';
@@ -26,6 +26,7 @@ import {
   addNotificationTapListener,
   configureForegroundHandling,
   guardNotificationRoute,
+  loadHandledNotificationTaps,
   registerForPushNotifications,
 } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
@@ -62,6 +63,7 @@ function RootNavigator() {
   });
   const authStatus = useAuthStore((s) => s.status);
   const onboardingHydrated = useOnboardingStore((s) => s.hydrated);
+  const [handledTapsLoaded, setHandledTapsLoaded] = useState(false);
 
   useEffect(() => {
     void bootstrapSession();
@@ -69,6 +71,8 @@ function RootNavigator() {
     void useShareDraftStore.getState().hydrate();
     void useMunicipalFilterStore.getState().hydrate();
     void initProductAnalytics();
+    // The taps routed before a restart, so that none of them opens again (#686).
+    void loadHandledNotificationTaps().finally(() => setHandledTapsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -111,20 +115,38 @@ function RootNavigator() {
 
   // Notification taps (including the cold-start one) deep-link into an
   // allow-listed route for the current role set. Each tap is routed once (#686):
-  // - The listener subscribes once the Stack is mounted and a session exists. A route pushed
-  //   before the navigator exists throws, so the tap that started the app waits for the restore.
-  // - The roles are read when a tap arrives. A session refresh replaces `user` (about every
-  //   15 minutes) and must not subscribe again.
-  const canNavigate = ready && authStatus === 'authenticated';
-  useEffect(() => {
-    if (!canNavigate) return undefined;
-    return addNotificationTapListener((route) => {
-      const guarded = guardNotificationRoute(route, useAuthStore.getState().user?.roles ?? []);
+  // - One listener for the app's lifetime. It subscribes once the Stack is mounted (a route pushed
+  //   before the navigator exists throws) and the taps routed before a restart are loaded.
+  // - A tap opens only for a signed-in session, with the roles read as it opens. A session refresh
+  //   replaces `user` (about every 15 minutes) and subscribes nothing again.
+  // - A tap made while signed out or suspended is dropped, so it never opens for whoever signs in
+  //   next. One made while the session is still being restored waits for the outcome.
+  const pendingTap = useRef<string | null>(null);
+  const openPendingTap = useCallback(() => {
+    const route = pendingTap.current;
+    if (route === null) return;
+    const { status, user } = useAuthStore.getState();
+    if (status === 'authenticated' && user) {
+      pendingTap.current = null;
+      const guarded = guardNotificationRoute(route, user.roles ?? []);
       if (guarded) {
         router.push(guarded);
       }
+    } else if (status === 'anonymous' || status === 'suspended') {
+      pendingTap.current = null;
+    }
+  }, [router]);
+  const tapsReady = ready && handledTapsLoaded;
+  useEffect(() => {
+    if (!tapsReady) return undefined;
+    return addNotificationTapListener((route) => {
+      pendingTap.current = route;
+      openPendingTap();
     });
-  }, [canNavigate, router]);
+  }, [tapsReady, openPendingTap]);
+  useEffect(() => {
+    openPendingTap();
+  }, [authStatus, openPendingTap]);
 
   // The unread count on the app icon, where the platform shows one (#686).
   useAppIconUnreadBadge(authStatus);

@@ -3,6 +3,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { notificationsApi } from '@/services/api';
+import { readJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 /**
@@ -234,16 +235,47 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
     return '/(main)/(tabs)/map';
   }
   const raw = typeof data?.route === 'string' ? data.route : '';
-  return ROUTE_MAP[raw] ?? ROUTE_MAP[deeplink] ?? FALLBACK_ROUTE;
+  return mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
+}
+
+/** Own entries only: a payload such as "constructor" must not resolve to an inherited member. */
+function mappedRoute(key: string): string | undefined {
+  return Object.hasOwn(ROUTE_MAP, key) ? ROUTE_MAP[key] : undefined;
 }
 
 /**
- * The notification responses (taps) this app process has already routed (#686). The platform keeps
+ * The notification responses (taps) already routed (#686), oldest first. The platform keeps
  * returning the most recent response from `getLastNotificationResponse` to every new subscriber,
- * and may also deliver the response that started the app to the listener. A response is routed
- * once.
+ * and may also deliver the response that started the app to the listener. On Android it outlives
+ * the process too: a process killed in the background and recreated from Recents gets the same
+ * launch intent, which expo-notifications reports as the last response again. So the keys are also
+ * kept in `jsonStore` (the last {@link HANDLED_TAPS_LIMIT}), and {@link loadHandledNotificationTaps}
+ * reads them back at start.
  */
-const handledResponses = new Set<string>();
+const HANDLED_TAPS_KEY = 'push-handled-taps';
+const HANDLED_TAPS_LIMIT = 20;
+let handledResponses: string[] = [];
+
+/**
+ * Loads the taps routed by earlier processes (#686). Call it before the first
+ * {@link addNotificationTapListener}. Fails soft: unreadable storage reads as no taps.
+ */
+export async function loadHandledNotificationTaps(): Promise<void> {
+  const stored = await readJson<unknown>(HANDLED_TAPS_KEY);
+  const persisted = Array.isArray(stored)
+    ? stored.filter((key): key is string => typeof key === 'string')
+    : [];
+  // Taps routed in this process before the load stay, as the newest.
+  handledResponses = [
+    ...persisted.filter((key) => !handledResponses.includes(key)),
+    ...handledResponses,
+  ].slice(-HANDLED_TAPS_LIMIT);
+}
+
+function rememberHandled(key: string): void {
+  handledResponses = [...handledResponses, key].slice(-HANDLED_TAPS_LIMIT);
+  void writeJson(HANDLED_TAPS_KEY, handledResponses);
+}
 
 function responseKey(response: NotificationsTypes.NotificationResponse): string {
   const { notification } = response;
@@ -265,15 +297,16 @@ function lastNotificationResponse(
  * Notification tap handling — fires for taps while running AND for the tap
  * that cold-started the app. The allow-list mapping means a malformed payload
  * can never navigate somewhere unexpected. Each tap is routed once (#686),
- * however often the caller subscribes again.
+ * however often the caller subscribes again, and across restarts once
+ * {@link loadHandledNotificationTaps} has run.
  */
 export function addNotificationTapListener(onRoute: (route: string) => void): () => void {
   if (!Notifications) return () => {};
   const notifications = Notifications;
   const handle = (response: NotificationsTypes.NotificationResponse) => {
     const key = responseKey(response);
-    if (handledResponses.has(key)) return;
-    handledResponses.add(key);
+    if (handledResponses.includes(key)) return;
+    rememberHandled(key);
     try {
       // So that no later subscriber sees it as new either.
       notifications.clearLastNotificationResponse();

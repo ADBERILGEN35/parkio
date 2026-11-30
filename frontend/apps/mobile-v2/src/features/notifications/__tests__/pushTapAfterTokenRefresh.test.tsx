@@ -15,6 +15,7 @@ import {
   type SecureStoreBackend,
 } from '@/services/secureStore';
 import { tokenStorage } from '@/services/tokenStorage';
+import { writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 import { installFakeGateway } from '@/test/fakeGateway';
 import RootLayout from '../../../../app/_layout';
@@ -253,6 +254,75 @@ describe('a push that started the app (#686)', () => {
     act(() => useAuthStore.getState().clearSession());
 
     await waitFor(() => expect(mockSetBadgeCountAsync).toHaveBeenLastCalledWith(0));
+    view.unmount();
+  });
+});
+
+/**
+ * #686: a tap belongs to the session it was made in. One made while signed out never opens for
+ * whoever signs in next, and one routed before a restart does not open again.
+ */
+describe('a push tapped outside a session, or before a restart (#686)', () => {
+  let uninstall: () => void = () => undefined;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockListeners.clear();
+    mockNavigatorMounted = false;
+    mockQueryClient = createMobileQueryClient();
+    __setSecureStoreBackendForTests(new MemoryBackend());
+    __resetSecureStoreCoordinatorForTests();
+    useAuthStore.setState({ status: 'bootstrapping', user: null, sessionEpoch: 0 });
+    uninstall = installFakeGateway({
+      'POST /auth/refresh-token': () => ({
+        status: 200,
+        data: { accessToken: 'access-1', refreshToken: 'refresh-1', user: { ...user } },
+      }),
+      'GET /notifications/me': () => ({ status: 200, data: [] }),
+    }).uninstall;
+    mockLastResponse = null;
+  });
+
+  afterEach(() => {
+    uninstall();
+    mockQueryClient.clear();
+    __setSecureStoreBackendForTests(null);
+    __resetSecureStoreCoordinatorForTests();
+  });
+
+  it('drops a tap made while signed out, so it does not open after the next sign-in', async () => {
+    // No stored session: the app starts signed out, from a push.
+    mockLastResponse = tapOn('signed-out-launch', '/(main)/reports');
+    const view = render(<RootLayout />);
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('anonymous'));
+    await settle();
+
+    // A tap while signed out: delivered to any listener, and kept as the platform's last response.
+    act(() => {
+      const tap = tapOn('signed-out-tap', '/(main)/impact');
+      mockLastResponse = tap;
+      for (const listener of [...mockListeners]) listener(tap);
+    });
+    act(() => useAuthStore.getState().setSession({ ...user } as never));
+    await settle();
+
+    expect(mockPush).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('does not open a tap again that was routed before the app restarted', async () => {
+    await tokenStorage.persistSession({ accessToken: 'access-0', refreshToken: 'refresh-0', userId: 'user-a' });
+    const launch = tapOn('routed-before-restart', '/(main)/reports');
+    // What the previous process stored when it routed this tap (`identifier@date`).
+    await writeJson('push-handled-taps', [`${launch.notification.request.identifier}@${launch.notification.date}`]);
+    mockLastResponse = launch;
+
+    const view = render(<RootLayout />);
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('authenticated'));
+    await waitFor(() => expect(mockListeners.size).toBe(1));
+    await settle();
+
+    expect(mockPush).not.toHaveBeenCalled();
     view.unmount();
   });
 });

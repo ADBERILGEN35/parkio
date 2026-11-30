@@ -37,16 +37,28 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
-  staff targets. Each tap is routed once (#686). The root layout subscribes once the
-  Stack is mounted and a session exists, and reads the roles when a tap arrives, so a
-  session refresh does not subscribe again. `addNotificationTapListener` skips a tap it
-  has already routed and clears the platform's last response.
+  staff targets. It looks up own entries only, so a payload such as `constructor` falls
+  back to the notifications screen. Each tap is routed once (#686):
+  - **Across restarts.** `addNotificationTapListener` skips a tap it has already routed,
+    and clears the platform's last response. It also keeps the last 20 routed taps in
+    `jsonStore` (`push-handled-taps`). On Android, a process killed in the background and
+    recreated from Recents gets the same launch intent, so expo-notifications reports the
+    old tap again. The root layout loads the stored taps (`loadHandledNotificationTaps`)
+    before it subscribes.
+  - **One listener.** The root layout keeps one listener for the app's lifetime, from the
+    moment the Stack is mounted. It reads the roles as a tap opens, so a session refresh
+    subscribes nothing again.
+  - **Signed out.** A tap made while signed out or suspended is dropped, so it never opens
+    for whoever signs in next. One made while the session is still being restored waits for
+    the outcome.
 - **Unread count:** `useUnreadNotificationCount` (`src/features/notifications/`) derives
   it from the notifications screen's query. It shows on the Profile tab and on the
   Profile "Bildirimler" row, and on the app icon through `setBadgeCountAsync` where the
   platform allows it. It is fetched again on every return to the foreground and when a
   push arrives while the app is open. The badge is cleared on sign-out. Pushes carry no
-  badge number, so the icon count changes only while the app runs.
+  badge number, so the icon count changes only while the app runs. Like web's badge, it
+  counts the unread among the 50 most recent notifications, all that
+  `GET /notifications/me` returns; a server-side unread count would lift that cap.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
   (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the

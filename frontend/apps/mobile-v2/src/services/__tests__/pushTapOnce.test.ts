@@ -26,6 +26,27 @@ jest.mock('expo-notifications', () => ({
 
 jest.mock('@/services/api', () => ({ notificationsApi: {} }));
 
+// The app's file store, kept outside the module registry so that it survives a "restart".
+const mockStoredFiles = new Map<string, string>();
+jest.mock('@/services/jsonStore', () => ({
+  readJson: async (key: string) => {
+    const stored = mockStoredFiles.get(key);
+    return stored === undefined ? null : JSON.parse(stored);
+  },
+  writeJson: async (key: string, value: unknown) => {
+    mockStoredFiles.set(key, JSON.stringify(value));
+  },
+}));
+
+/** The push module as a new app process loads it: nothing in memory, only what was stored. */
+function freshProcess(): typeof import('../pushNotifications') {
+  let loaded: typeof import('../pushNotifications') | undefined;
+  jest.isolateModules(() => {
+    loaded = jest.requireActual<typeof import('../pushNotifications')>('../pushNotifications');
+  });
+  return loaded!;
+}
+
 /** A tap on a push whose payload targets `route`, as expo-notifications reports it. */
 function tapOn(identifier: string, route: string) {
   return {
@@ -98,6 +119,61 @@ describe('push tap routing', () => {
     await settle();
 
     expect(onRoute.mock.calls).toEqual([['/(main)/reports']]);
+  });
+
+  it('does not route a tap again in a new process, as Android replays the launch intent from Recents', async () => {
+    const launch = tapOn('launch-restart', '/(main)/reports');
+    mockLastResponse = launch;
+    const first = freshProcess();
+    await first.loadHandledNotificationTaps();
+    const onRoute = jest.fn();
+    first.addNotificationTapListener(onRoute);
+    await settle();
+    expect(onRoute.mock.calls).toEqual([['/(main)/reports']]);
+
+    // Android kills the process in the background and recreates the activity with the same
+    // intent, so expo-notifications reports the same response again in the new process.
+    mockLastResponse = launch;
+    mockListeners.clear();
+    const restarted = freshProcess();
+    await restarted.loadHandledNotificationTaps();
+    const afterRestart = jest.fn();
+    restarted.addNotificationTapListener(afterRestart);
+    await settle();
+
+    expect(afterRestart).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the last 20 routed taps in storage', async () => {
+    const routing = freshProcess();
+    await routing.loadHandledNotificationTaps();
+    routing.addNotificationTapListener(() => undefined);
+    for (let n = 1; n <= 25; n += 1) {
+      deliver(tapOn(`bounded-${n}`, '/(main)/impact'));
+    }
+    await settle();
+
+    const stored = JSON.parse(mockStoredFiles.get('push-handled-taps') ?? '[]') as string[];
+    expect(stored).toHaveLength(20);
+    expect(stored[0]).toContain('bounded-6@');
+    expect(stored[19]).toContain('bounded-25@');
+  });
+
+  it('sends a payload naming an inherited member to the notifications screen', async () => {
+    const onRoute = jest.fn();
+    addNotificationTapListener(onRoute);
+
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      deliver(tapOn(`inherited-${name}`, name));
+    }
+    await settle();
+
+    expect(onRoute.mock.calls).toEqual([
+      ['/(main)/notifications'],
+      ['/(main)/notifications'],
+      ['/(main)/notifications'],
+      ['/(main)/notifications'],
+    ]);
   });
 
   it('routes each later tap while the app runs', async () => {
