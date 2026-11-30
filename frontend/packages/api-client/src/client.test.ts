@@ -11,7 +11,7 @@ import {
   setRefreshHandler,
 } from './client';
 import { CORRELATION_HEADER } from './correlation';
-import { UnauthorizedError } from './errors';
+import { AccountNotActiveError, ForbiddenError, UnauthorizedError } from './errors';
 import { IDEMPOTENCY_HEADER, createIdempotencyKey } from './idempotency';
 import { createParkingApi } from './parking';
 import { MemoryTokenStorage } from './token-storage';
@@ -203,6 +203,130 @@ describe('401 refresh behavior', () => {
       expect(refresh).not.toHaveBeenCalled();
     },
   );
+
+  // A token code: only the path rule can keep these from refreshing (INVALID_CREDENTIALS never refreshes).
+  it.each([
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh-token',
+    '/auth/logout',
+    '/auth/refresh-token?source=test',
+  ])('does not refresh a token 401 from exempt path %s', async (path) => {
+    server.use(
+      http.post(`${BASE}${path.split('?')[0]}`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 }),
+      ),
+    );
+
+    const { client, onAuthFailure } = makeClient();
+    const refresh = vi.fn(async () => 'fresh-token');
+    setRefreshHandler(refresh);
+
+    await expect(client.post(path, {})).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  // #665: '/auth/logout-all' contains '/auth/logout', but it is authorized by the access token.
+  it('refreshes a 401 from /auth/logout-all and retries it with the new token', async () => {
+    const authHeaders: Array<string | null> = [];
+    server.use(
+      http.post(`${BASE}/auth/logout-all`, ({ request }) => {
+        const auth = request.headers.get('authorization');
+        authHeaders.push(auth);
+        if (auth !== 'Bearer fresh-token') {
+          return HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 });
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { client, storage, onAuthFailure } = makeClient();
+    storage.setTokens({ accessToken: 'stale-token' });
+    const refresh = vi.fn(async () => 'fresh-token');
+    setRefreshHandler(refresh);
+
+    await createAuthApi(client).logoutAll();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(authHeaders).toEqual(['Bearer stale-token', 'Bearer fresh-token']);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #670: an account that may not be used is reported by auth-service as 403 USER_NOT_ACTIVE (login,
+ * token refresh, change password) and by the gateway as 403 ACCOUNT_NOT_ACTIVE (protected routes).
+ * Both must reach the app's suspended state through onAccountNotActive.
+ */
+describe('403 for an account that is not active', () => {
+  function makeAccountClient() {
+    const storage = new MemoryTokenStorage();
+    const onAuthFailure = vi.fn();
+    const onAccountNotActive = vi.fn();
+    const client = createApiClient({
+      baseURL: BASE,
+      tokenStorage: storage,
+      onAuthFailure,
+      onAccountNotActive,
+    });
+    return { client, storage, onAuthFailure, onAccountNotActive };
+  }
+
+  it('reports auth-service USER_NOT_ACTIVE at login', async () => {
+    server.use(
+      http.post(`${BASE}/auth/login`, () =>
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE'), { status: 403 }),
+      ),
+    );
+    const { client, onAccountNotActive, onAuthFailure } = makeAccountClient();
+
+    await expect(
+      createAuthApi(client).login({ email: 'driver@parkio.test', password: 'password-1' }),
+    ).rejects.toBeInstanceOf(AccountNotActiveError);
+    expect(onAccountNotActive).toHaveBeenCalledTimes(1);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it('reports auth-service USER_NOT_ACTIVE at token refresh', async () => {
+    server.use(
+      http.post(`${BASE}/auth/refresh-token`, () =>
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE'), { status: 403 }),
+      ),
+    );
+    const { client, onAccountNotActive } = makeAccountClient();
+
+    await expect(createAuthApi(client).refresh('refresh-1')).rejects.toBeInstanceOf(
+      AccountNotActiveError,
+    );
+    expect(onAccountNotActive).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the gateway ACCOUNT_NOT_ACTIVE on a protected route', async () => {
+    server.use(
+      http.get(`${BASE}/users/me`, () =>
+        HttpResponse.json(apiErrorBody('ACCOUNT_NOT_ACTIVE'), { status: 403 }),
+      ),
+    );
+    const { client, storage, onAccountNotActive } = makeAccountClient();
+    storage.setTokens({ accessToken: 'token-1' });
+
+    await expect(client.get('/users/me')).rejects.toBeInstanceOf(AccountNotActiveError);
+    expect(onAccountNotActive).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves other 403s to the caller', async () => {
+    server.use(
+      http.get(`${BASE}/users/me`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN'), { status: 403 }),
+      ),
+    );
+    const { client, storage, onAccountNotActive } = makeAccountClient();
+    storage.setTokens({ accessToken: 'token-1' });
+
+    await expect(client.get('/users/me')).rejects.toBeInstanceOf(ForbiddenError);
+    expect(onAccountNotActive).not.toHaveBeenCalled();
+  });
 });
 
 describe('Idempotency-Key on the refresh-and-resend path', () => {
