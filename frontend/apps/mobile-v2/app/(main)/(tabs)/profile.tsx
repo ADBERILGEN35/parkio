@@ -14,6 +14,8 @@ import { TrustRing, trustBandOf } from '@/components/ui/TrustRing';
 import { appConfig } from '@/config/env';
 import { myProfileQueryOptions, myStatsQueryOptions } from '@/data/query-options/me';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
+import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { formatDate } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { usersApi } from '@/services/api';
@@ -40,6 +42,7 @@ export default function ProfileScreen() {
 
   const profile = useQuery(myProfileQueryOptions());
   const stats = useQuery(myStatsQueryOptions());
+  const unread = useUnreadNotificationCount();
 
   const roles = user?.roles ?? [];
   const staff = hasPrivilegedRole(roles);
@@ -137,7 +140,17 @@ export default function ProfileScreen() {
             {t('profile.section.app')}
           </AppText>
           <ListRow icon="radar" label={t('profile.menu.impact')} onPress={() => router.push('/(main)/impact')} />
-          <ListRow icon="bell-badge-outline" label={t('notifications.title')} onPress={() => router.push('/(main)/notifications')} />
+          <ListRow
+            icon="bell-badge-outline"
+            label={t('notifications.title')}
+            accessibilityLabel={
+              unread
+                ? `${t('notifications.title')}, ${t('notifications.unreadCount', { count: unread })}`
+                : undefined
+            }
+            trailing={<UnreadCountBadge count={unread} />}
+            onPress={() => router.push('/(main)/notifications')}
+          />
           <ListRow icon="flag-outline" label={t('profile.menu.reports')} onPress={() => router.push('/(main)/reports')} />
           <ListRow
             icon="translate"

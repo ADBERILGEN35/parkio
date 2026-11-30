@@ -4,6 +4,7 @@ import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { notificationsApi } from '@/services/api';
+import { readJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 /**
@@ -241,25 +242,111 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
     return '/(main)/(tabs)/map';
   }
   const raw = typeof data?.route === 'string' ? data.route : '';
-  const route = ROUTE_MAP[raw] ?? ROUTE_MAP[deeplink] ?? FALLBACK_ROUTE;
+  const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
   // A decision about the user names its case: open that case's appeal (#667).
   return route === '/(main)/reports' ? (appealRouteFor(data?.caseId) ?? route) : route;
+}
+
+/** Own entries only: a payload such as "constructor" must not resolve to an inherited member. */
+function mappedRoute(key: string): string | undefined {
+  return Object.hasOwn(ROUTE_MAP, key) ? ROUTE_MAP[key] : undefined;
+}
+
+/**
+ * The notification responses (taps) already routed (#686), oldest first. The platform keeps
+ * returning the most recent response from `getLastNotificationResponse` to every new subscriber,
+ * and may also deliver the response that started the app to the listener. On Android it outlives
+ * the process too: a process killed in the background and recreated from Recents gets the same
+ * launch intent, which expo-notifications reports as the last response again. So the keys are also
+ * kept in `jsonStore` (the last {@link HANDLED_TAPS_LIMIT}), and {@link loadHandledNotificationTaps}
+ * reads them back at start.
+ */
+const HANDLED_TAPS_KEY = 'push-handled-taps';
+const HANDLED_TAPS_LIMIT = 20;
+let handledResponses: string[] = [];
+
+/**
+ * Loads the taps routed by earlier processes (#686). Call it before the first
+ * {@link addNotificationTapListener}. Fails soft: unreadable storage reads as no taps.
+ */
+export async function loadHandledNotificationTaps(): Promise<void> {
+  const stored = await readJson<unknown>(HANDLED_TAPS_KEY);
+  const persisted = Array.isArray(stored)
+    ? stored.filter((key): key is string => typeof key === 'string')
+    : [];
+  // Taps routed in this process before the load stay, as the newest.
+  handledResponses = [
+    ...persisted.filter((key) => !handledResponses.includes(key)),
+    ...handledResponses,
+  ].slice(-HANDLED_TAPS_LIMIT);
+}
+
+function rememberHandled(key: string): void {
+  handledResponses = [...handledResponses, key].slice(-HANDLED_TAPS_LIMIT);
+  void writeJson(HANDLED_TAPS_KEY, handledResponses);
+}
+
+function responseKey(response: NotificationsTypes.NotificationResponse): string {
+  const { notification } = response;
+  return `${notification.request.identifier}@${notification.date}`;
+}
+
+function lastNotificationResponse(
+  notifications: typeof NotificationsTypes,
+): NotificationsTypes.NotificationResponse | null {
+  try {
+    return notifications.getLastNotificationResponse();
+  } catch {
+    // Not available in this runtime: there is no tap to replay.
+    return null;
+  }
 }
 
 /**
  * Notification tap handling — fires for taps while running AND for the tap
  * that cold-started the app. The allow-list mapping means a malformed payload
- * can never navigate somewhere unexpected.
+ * can never navigate somewhere unexpected. Each tap is routed once (#686),
+ * however often the caller subscribes again, and across restarts once
+ * {@link loadHandledNotificationTaps} has run.
  */
 export function addNotificationTapListener(onRoute: (route: string) => void): () => void {
   if (!Notifications) return () => {};
+  const notifications = Notifications;
   const handle = (response: NotificationsTypes.NotificationResponse) => {
+    const key = responseKey(response);
+    if (handledResponses.includes(key)) return;
+    rememberHandled(key);
+    try {
+      // So that no later subscriber sees it as new either.
+      notifications.clearLastNotificationResponse();
+    } catch {
+      // Not available in this runtime: the handled set still stops a repeat.
+    }
     onRoute(routeFromResponse(response));
   };
 
-  void Notifications.getLastNotificationResponseAsync().then((initial) => {
-    if (initial) handle(initial);
-  });
-  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  const initial = lastNotificationResponse(notifications);
+  if (initial) handle(initial);
+  const subscription = notifications.addNotificationResponseReceivedListener(handle);
   return () => subscription.remove();
+}
+
+/** Calls `onReceived` when a notification arrives while the app is open. Fails soft. */
+export function addNotificationReceivedListener(onReceived: () => void): () => void {
+  if (!Notifications) return () => {};
+  const subscription = Notifications.addNotificationReceivedListener(() => onReceived());
+  return () => subscription.remove();
+}
+
+/**
+ * Shows the unread count on the app icon where the platform allows it (#686): on iOS once the
+ * user allowed badges, and on Android launchers that show badges. `0` clears it. Fails soft.
+ */
+export async function setAppIconBadgeCount(count: number): Promise<void> {
+  if (!Notifications) return;
+  try {
+    await Notifications.setBadgeCountAsync(Math.max(0, count));
+  } catch {
+    // No badge in this runtime: the in-app count still shows.
+  }
 }

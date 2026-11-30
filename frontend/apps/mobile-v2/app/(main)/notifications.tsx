@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -91,6 +92,7 @@ export default function NotificationsScreen() {
     },
   });
 
+  const state = queryScreenState(query);
   const notifications = useMemo(() => query.data ?? [], [query.data]);
   const unread = useMemo(() => notifications.filter(isUnreadNotification), [notifications]);
 
@@ -151,12 +153,19 @@ export default function NotificationsScreen() {
         </View>
       )}
 
-      {query.isLoading ? (
+      {state === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={14} />
           <Skeleton height={72} radius={14} />
           <Skeleton height={72} radius={14} />
         </View>
+      ) : state !== 'ready' ? (
+        <QueryFailureState
+          state={state}
+          error={query.error}
+          title={t('notifications.loadError')}
+          onRetry={() => void query.refetch()}
+        />
       ) : filtered.length === 0 ? (
         <EmptyState title={filter === 'unread' ? t('notifications.emptyUnread') : t('notifications.empty')} />
       ) : (

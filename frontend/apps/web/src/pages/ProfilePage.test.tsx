@@ -169,6 +169,31 @@ describe('ProfilePage', () => {
     signInAs(runtime, ['USER']);
   });
 
+  // #666: the switch writes user-service's notificationsEnabled, which notification-service
+  // reads before every push (the one on/off source for push).
+  it('saves the notifications switch as notificationsEnabled in the user preferences', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ initialEntries: ['/profile?section=notifications'] });
+    const user = userEvent.setup();
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Notifications enabled' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+
+    await waitFor(() =>
+      expect(saved).toContainEqual(expect.objectContaining({ notificationsEnabled: false })),
+    );
+  });
+
   it('renders the impact stats from the backend', async () => {
     useProfileHandlers();
     renderProfile();

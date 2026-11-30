@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
+import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushNotificationSender;
@@ -14,6 +15,7 @@ import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationChannel;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
+import com.parkio.notification.domain.NotificationPreference;
 import com.parkio.notification.domain.NotificationType;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -48,6 +50,7 @@ class PushDeliveryWorkerTest {
     private FakeAttemptRepository attempts;
     private FakeDeviceTokenRepository deviceTokens;
     private FakeNotificationRepository notifications;
+    private FakePreferenceRepository preferences;
     private SimpleMeterRegistry meterRegistry;
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
@@ -56,7 +59,34 @@ class PushDeliveryWorkerTest {
         attempts = new FakeAttemptRepository();
         deviceTokens = new FakeDeviceTokenRepository();
         notifications = new FakeNotificationRepository();
+        preferences = new FakePreferenceRepository();
         meterRegistry = new SimpleMeterRegistry();
+    }
+
+    /**
+     * #666: a push queued before the user turned the notifications switch off is not sent. The
+     * worker reads the switch from this service's own table before each send.
+     */
+    @Test
+    void anAttemptQueuedBeforeTheSwitchWentOffIsSkippedNotSent() {
+        NotificationDeliveryAttempt attempt = persistPendingAttempt();
+        NotificationPreference preference = NotificationPreference.createDefault(attempt.userId(), NOW);
+        preference.applyNotificationsSwitch(false, NOW, NOW);
+        preferences.save(preference);
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("never");
+        }, 5);
+
+        assertThat(worker.processPendingBatch()).isEqualTo(1);
+
+        assertThat(sends.get()).isZero();
+        NotificationDeliveryAttempt saved = attempts.byId.get(attempt.id());
+        assertThat(saved.status()).isEqualTo(DeliveryStatus.SKIPPED);
+        assertThat(saved.failureReason()).isEqualTo(PushDeliveryWorker.REASON_NOTIFICATIONS_SWITCH_OFF);
+        assertThat(saved.nextAttemptAt()).isNull();
+        assertThat(worker.processPendingBatch()).isZero();
     }
 
     @Test
@@ -349,7 +379,7 @@ class PushDeliveryWorkerTest {
                     : PushSendResult.sent("synthetic-ticket");
         };
         PushDeliveryWorker interruptedWorker = new PushDeliveryWorker(attempts, deviceTokens, interruptedLookup,
-                sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS);
+                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS);
 
         int processed;
         boolean interruptKept;
@@ -490,8 +520,8 @@ class PushDeliveryWorkerTest {
     }
 
     private PushDeliveryWorker worker(PushNotificationSender sender, int maxAttempts, boolean enabled) {
-        return new PushDeliveryWorker(attempts, deviceTokens, notifications, sender, clock, meterRegistry,
-                enabled, 100, maxAttempts, BASE_BACKOFF_MS);
+        return new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences, sender, clock,
+                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS);
     }
 
     private NotificationDeliveryAttempt persistPendingAttempt() {
@@ -614,6 +644,21 @@ class PushDeliveryWorkerTest {
                     .filter(n -> n.userId().equals(userId))
                     .limit(limit)
                     .toList();
+        }
+    }
+
+    private static final class FakePreferenceRepository implements NotificationPreferenceRepository {
+        private final Map<UUID, NotificationPreference> byUser = new HashMap<>();
+
+        @Override
+        public NotificationPreference save(NotificationPreference preference) {
+            byUser.put(preference.userId(), preference);
+            return preference;
+        }
+
+        @Override
+        public Optional<NotificationPreference> findByUserId(UUID userId) {
+            return Optional.ofNullable(byUser.get(userId));
         }
     }
 }
