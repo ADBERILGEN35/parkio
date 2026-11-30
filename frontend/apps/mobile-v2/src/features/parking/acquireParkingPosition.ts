@@ -7,7 +7,9 @@ import * as Location from 'expo-location';
  * far from where the car stopped. A parking start never uses it. It submits only a fix that is at
  * most PARKING_FIX_MAX_AGE_MS old and at most PARKING_FIX_MAX_ACCURACY_M accurate: the OS
  * last-known fix when it meets both bounds, otherwise a new high-accuracy fix. A timeout or a
- * permission error fails the start; it never falls back to an older position.
+ * permission error fails the start; it never falls back to an older position. Approximate
+ * permission (iOS "Precise: Off", Android "Approximate") can never meet the accuracy bound, so it
+ * is reported before any fix is taken: the user has to change it in Settings, not retry.
  */
 
 /** A cached fix older than this is not submitted; a new fix is taken instead. */
@@ -17,7 +19,7 @@ export const PARKING_FIX_MAX_ACCURACY_M = 100;
 /** How long a new fix may take. Same bound as web Park Here. */
 export const PARKING_FIX_TIMEOUT_MS = 15_000;
 
-export type ParkingFixFailure = 'denied' | 'timeout' | 'inaccurate' | 'unavailable';
+export type ParkingFixFailure = 'denied' | 'approximate' | 'timeout' | 'inaccurate' | 'unavailable';
 
 export type ParkingFixResult =
   | { ok: true; latitude: number; longitude: number }
@@ -78,6 +80,15 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIM
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+async function hasApproximatePermission(): Promise<boolean> {
+  try {
+    const permission = await Location.getForegroundPermissionsAsync();
+    return permission?.ios?.accuracy === 'reduced' || permission?.android?.accuracy === 'coarse';
+  } catch {
+    return false;
+  }
+}
+
 async function readCanAskAgain(): Promise<boolean> {
   try {
     return (await Location.getForegroundPermissionsAsync()).canAskAgain;
@@ -95,6 +106,9 @@ async function readFix(): Promise<Location.LocationObject> {
 }
 
 export async function acquireParkingPosition(): Promise<ParkingFixResult> {
+  if (await hasApproximatePermission()) {
+    return { ok: false, reason: 'approximate' };
+  }
   try {
     const fix = await withTimeout(readFix(), PARKING_FIX_TIMEOUT_MS);
     if (fix === TIMED_OUT) {

@@ -30,6 +30,7 @@ export type StartParkingPhase =
   | 'reconciling'
   | 'permissionDeniedAsk'
   | 'permissionDeniedSettings'
+  | 'preciseLocationOff'
   | 'locationFailed'
   | 'locationTimeout'
   | 'locationInaccurate'
@@ -191,6 +192,8 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
           if (fix.reason === 'denied') {
             recheckPermissionRef.current = true;
             setPhase(fix.canAskAgain ? 'permissionDeniedAsk' : 'permissionDeniedSettings');
+          } else if (fix.reason === 'approximate') {
+            setPhase('preciseLocationOff');
           } else if (fix.reason === 'timeout') {
             setPhase('locationTimeout');
           } else if (fix.reason === 'inaccurate') {
@@ -314,6 +317,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
     if (
       phase === 'permissionDeniedAsk' ||
       phase === 'permissionDeniedSettings' ||
+      phase === 'preciseLocationOff' ||
       phase === 'locationFailed' ||
       phase === 'locationTimeout' ||
       phase === 'locationInaccurate' ||

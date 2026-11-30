@@ -144,6 +144,30 @@ describe('acquireParkingPosition (#668)', () => {
     },
   );
 
+  it.each([
+    ['iOS precise location off', { granted: true, canAskAgain: true, ios: { scope: 'whenInUse', accuracy: 'reduced' } }],
+    ['Android approximate location', { granted: true, canAskAgain: true, android: { accuracy: 'coarse' } }],
+  ])('reports %s as approximate without taking a fix', async (_label, permission) => {
+    Location.getForegroundPermissionsAsync.mockResolvedValue(permission);
+
+    await expect(acquireParkingPosition()).resolves.toEqual({ ok: false, reason: 'approximate' });
+    expect(Location.getLastKnownPositionAsync).not.toHaveBeenCalled();
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  });
+
+  it('takes a fix as usual with precise permission', async () => {
+    Location.getForegroundPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      ios: { scope: 'whenInUse', accuracy: 'full' },
+      android: { accuracy: 'fine' },
+    });
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockResolvedValue(fix(FRESH, 8, 0));
+
+    await expect(acquireParkingPosition()).resolves.toEqual({ ok: true, ...FRESH });
+  });
+
   it('reports a permission error from the new fix', async () => {
     Location.getLastKnownPositionAsync.mockResolvedValue(null);
     Location.getCurrentPositionAsync.mockRejectedValue(codedError('ERR_LOCATION_UNAUTHORIZED'));

@@ -35,6 +35,7 @@ jest.mock('expo-location', () => ({
 const Location = jest.requireMock('expo-location') as {
   getLastKnownPositionAsync: jest.Mock;
   getCurrentPositionAsync: jest.Mock;
+  getForegroundPermissionsAsync: jest.Mock;
 };
 
 const sessionFixture = {
@@ -207,6 +208,32 @@ describe('ParkHereStartControl', () => {
       screen.getByText('Daha kesin bir konum gerekiyor. Açık bir alanda tekrar deneyin.'),
     ).toBeTruthy();
     expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
+  });
+
+  it('approximate location shows Turkish copy and opens Settings, then offers the start again (#668)', async () => {
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    Location.getForegroundPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      android: { accuracy: 'coarse' },
+    });
+    renderControl();
+
+    await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'Park ettim' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Hassas konum kapalı')).toBeTruthy();
+    });
+    expect(
+      screen.getByText('Park konumunuzu kaydetmek için Ayarlardan hassas konumu açın.'),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('Ayarları aç'));
+
+    expect(openSettings).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+    expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
+    openSettings.mockRestore();
   });
 
   it('denied-cannot-ask-again offers open settings', async () => {

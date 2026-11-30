@@ -156,6 +156,22 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
     expect(startMock.mock.calls[0][0]).toEqual(CAR);
   });
 
+  it('approximate location permission ends in the Settings phase, not a retry it cannot pass', async () => {
+    Location.getForegroundPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      ios: { scope: 'whenInUse', accuracy: 'reduced' },
+    });
+    const { result } = renderStart(staleMapLocation());
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(result.current.phase).toBe('preciseLocationOff');
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
   it('an ambiguous retry resends the first fix under the same key without a new fix', async () => {
     Location.getLastKnownPositionAsync.mockResolvedValue(null);
     Location.getCurrentPositionAsync
