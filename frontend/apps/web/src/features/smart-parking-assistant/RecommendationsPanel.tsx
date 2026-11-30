@@ -1,4 +1,5 @@
-import { Button, EmptyState, ErrorMessage, Icon, MapSearchSkeleton } from '@parkio/ui';
+import { Button, EmptyState, Icon, MapSearchSkeleton } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import type { Destination, ParkingCandidate } from '@parkio/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { RecommendationResponse } from '@parkio/types';

@@ -1,9 +1,11 @@
-import type { AdminUserDetail } from '@parkio/types';
-import { screen, within } from '@testing-library/react';
+import { toParkioError } from '@parkio/api-client';
+import { API_ERROR_CATALOGUE, type AdminUserDetail } from '@parkio/types';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '@/test/utils';
+import * as toast from '@/lib/toast';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { AdminUserDetailPage } from './AdminUserDetailPage';
 
 const getUser = vi.fn();
@@ -38,12 +40,12 @@ const detail: AdminUserDetail = {
   recentAuditEvents: [],
 };
 
-function renderPage() {
+function renderPage(authRoles: string[] = ['ADMIN']) {
   return renderWithProviders(
     <Routes>
       <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
     </Routes>,
-    { authRoles: ['ADMIN'], initialEntries: [`/admin/users/${USER_ID}`] },
+    { authRoles, initialEntries: [`/admin/users/${USER_ID}`] },
   );
 }
 
@@ -114,5 +116,61 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(reasonField()).toHaveValue('');
     expect(suspendUser).not.toHaveBeenCalled();
     expect(revokeAllSessions).not.toHaveBeenCalled();
+  });
+});
+
+/** #674: the action toast showed any error's own message, so a refusal showed the backend's English. */
+describe('AdminUserDetailPage action errors', () => {
+  const lastSuperAdmin: AdminUserDetail = {
+    ...detail,
+    user: { ...detail.user, roles: ['USER', 'SUPER_ADMIN'] },
+  };
+
+  beforeEach(async () => {
+    await withLocale('tr');
+    getUser.mockReset().mockResolvedValue(lastSuperAdmin);
+    suspendUser.mockReset();
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+  });
+
+  async function suspendWithReason() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Askıya al' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox'), 'Test nedeni');
+    await user.click(within(dialog).getByRole('button', { name: 'Askıya al' }));
+  }
+
+  it('toasts a refused action from the error catalogue, never the backend text', async () => {
+    const backendText = 'Cannot remove or demote the final SUPER_ADMIN.';
+    suspendUser.mockRejectedValue(
+      toParkioError(409, {
+        code: 'LAST_SUPER_ADMIN',
+        message: backendText,
+        traceId: 'trace-674',
+        timestamp: '2026-11-30T10:00:00Z',
+      }),
+    );
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
+  });
+
+  it('toasts the generic failure for an error without an API response', async () => {
+    suspendUser.mockRejectedValue(new Error('socket hang up'));
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith('İşlem başarısız');
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith('socket hang up');
   });
 });

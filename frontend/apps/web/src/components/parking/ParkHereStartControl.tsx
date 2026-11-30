@@ -14,6 +14,7 @@ import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
 import {
@@ -130,9 +131,10 @@ export function ParkHereStartControl({ className }: ParkHereStartControlProps) {
           return;
         }
 
+        // The shared catalogue's message for the code (#674), never the backend's English text.
         showError(
           isParkioApiError(error)
-            ? error.message
+            ? describeLocalizedApiError(error, t).message
             : t('parkingSession.start.networkError'),
         );
         setPhase('idle');

@@ -7,6 +7,17 @@
  * Turkish copy avoids apostrophe suffixes on interpolated numbers (vowel
  * harmony can't be computed safely), so phrasing uses `için` / `ile` / `→`.
  */
+import { API_ERROR_CATALOGUE, apiErrorMessages, type CataloguedErrorCode } from '@parkio/types';
+
+/** `apiError.<CODE>` keys for every code in the shared error catalogue (@parkio/types, #674). */
+type ApiErrorKey = `apiError.${CataloguedErrorCode}`;
+
+function apiErrorStrings(locale: 'tr' | 'en'): Record<ApiErrorKey, string> {
+  return Object.fromEntries(
+    Object.entries(apiErrorMessages(locale)).map(([code, message]) => [`apiError.${code}`, message]),
+  ) as Record<ApiErrorKey, string>;
+}
+
 export const tr = {
   // ── Common ────────────────────────────────────────────────────────────────
   'common.appName': 'Parkio',
@@ -36,7 +47,8 @@ export const tr = {
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantını kontrol et.',
   'common.error.timeout': 'İstek zaman aşımına uğradı. Lütfen tekrar dene.',
-  'common.error.rateLimited': 'Çok fazla istek gönderildi. Lütfen biraz bekleyip yeniden deneyin.',
+  // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
@@ -193,7 +205,6 @@ export const tr = {
   'auth.register.verifyNote': 'Devam etmek için e-postanı doğrulaman gerekecek.',
   'auth.register.consent': 'Kullanım şartlarını ve gizlilik politikasını kabul ediyorum.',
   'auth.register.consentRequired': 'Devam etmek için şartları kabul etmelisin.',
-  'auth.register.emailTaken': 'Bu e-posta ile bir hesap zaten var.',
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
@@ -227,8 +238,6 @@ export const tr = {
   'auth.verify.successBody': 'Hesabın hazır. Şimdi giriş yapabilirsin.',
   'auth.verify.expiredTitle': 'Bağlantının süresi dolmuş',
   'auth.verify.expiredBody': 'Yeni bir doğrulama bağlantısı isteyebilirsin.',
-  'auth.verify.linkInvalid':
-    'Bu doğrulama bağlantısı geçersiz, süresi dolmuş ya da daha önce kullanılmış. E-postanı zaten doğruladıysan giriş yap; doğrulamadıysan yeni bir bağlantı iste.',
   'auth.forgot.title': 'Şifreni sıfırla',
   'auth.forgot.body': 'E-postanı gir; sıfırlama bağlantısı gönderelim.',
   'auth.forgot.cta': 'Sıfırlama bağlantısı gönder',
@@ -245,7 +254,6 @@ export const tr = {
   'auth.reset.cta': 'Şifreyi güncelle',
   'auth.reset.successTitle': 'Şifre güncellendi',
   'auth.reset.successBody': 'Yeni şifrenle giriş yapabilirsin.',
-  'auth.reset.expired': 'Bağlantı geçersiz veya süresi dolmuş.',
   'auth.suspended.title': 'Hesabın askıya alındı',
   'auth.suspended.body':
     'Bu hesap moderasyon kararıyla askıya alındı. Karara itiraz edebilirsin; itirazın kabul edilirse hesabın yeniden açılır.',
@@ -493,20 +501,16 @@ export const tr = {
   'spot.verifyResult.ILLEGAL_OR_RISKY': 'Riskli / yasadışı',
   'spot.verifyResult.WRONG_VEHICLE_SIZE': 'Araç boyutu uymuyor',
   'spot.verify.success': 'Doğrulama kaydedildi — teşekkürler!',
-  'spot.verify.own': 'Kendi paylaşımını doğrulayamazsın.',
-  'spot.verify.duplicate': 'Bu yeri zaten doğruladın.',
   'spot.claim.confirmTitle': 'Bu yeri aldığını işaretle',
   'spot.claim.confirmBody':
     'Yer "Doluldu" olarak kapanır. Paylaşan +30, sen +10 puan kazanırsın. Ücretsizdir — rezervasyon değildir.',
   'spot.claim.confirmCta': 'Park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
-  'spot.claim.own': 'Kendi paylaşımını alamazsın.',
   'spot.report.title': 'Neden bildiriyorsun?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünü yaz…',
   'spot.report.submit': 'Bildir',
   'spot.report.success': 'Bildirimin alındı. Teşekkürler.',
-  'spot.report.duplicate': 'Bu yeri aynı nedenle zaten bildirdin.',
   'report.FAKE_PHOTO': 'Sahte fotoğraf',
   'report.DUPLICATE_PHOTO': 'Tekrarlanan fotoğraf',
   'report.OLD_PHOTO': 'Eski fotoğraf',
@@ -571,7 +575,6 @@ export const tr = {
   'share.publish': 'Paylaş',
   'share.publishing': 'Paylaşılıyor…',
   'share.mediaNotReady': 'Fotoğraf hâlâ güvenlik taramasında — birkaç saniye sonra tekrar dene.',
-  'share.illegalRejected': 'Riskli olarak işaretlenen yerler paylaşılamaz.',
   'share.success.title': 'Yerinizi paylaştınız!',
   'share.success.pointsOnApproval': 'Onaylanınca +{points} puan',
   'share.success.subtitle': 'Fotoğrafınız doğrulanınca haritada görünecek.',
@@ -709,8 +712,6 @@ export const tr = {
   'reports.appeal.placeholder': 'Kararın neden hatalı olduğunu açıkla…',
   'reports.appeal.submit': 'İtirazı gönder',
   'reports.appeal.submitted': 'İtirazın alındı.',
-  'reports.appeal.duplicate': 'Bu vaka için zaten itiraz ettin.',
-  'reports.appeal.notResolved': 'Bu vaka henüz sonuçlanmadı.',
   'reports.target.PARKING_SPOT': 'Park yeri',
   'reports.target.USER': 'Kullanıcı',
   'reports.target.MEDIA': 'Fotoğraf',
@@ -813,7 +814,6 @@ export const tr = {
   'profile.password.new': 'Yeni şifre',
   'profile.password.changed':
     'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
-  'profile.password.wrongCurrent': 'Mevcut şifre hatalı.',
   'profile.appearance.system': 'Sistem',
   'profile.appearance.light': 'Açık',
   'profile.appearance.dark': 'Koyu',
@@ -1056,6 +1056,8 @@ export const tr = {
   'assistant.quickActions.empty': 'Henüz yok',
   'assistant.quickActions.loading': 'Yükleniyor…',
   'assistant.quickActions.parkingFallback': 'Favori otopark',
+  // ── API errors: the shared catalogue (#674), one message per code on both apps ──
+  ...apiErrorStrings('tr'),
 } as const;
 
 export type TranslationKey = keyof typeof tr;
@@ -1088,7 +1090,7 @@ export const en: Record<TranslationKey, string> = {
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
   'common.error.timeout': 'The request timed out. Please try again.',
-  'common.error.rateLimited': 'Too many requests. Please wait a moment and try again.',
+  'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
@@ -1234,7 +1236,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.verifyNote': "You'll need to verify your email to continue.",
   'auth.register.consent': 'I accept the terms of use and the privacy policy.',
   'auth.register.consentRequired': 'You must accept the terms to continue.',
-  'auth.register.emailTaken': 'An account with this email already exists.',
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
@@ -1267,8 +1268,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.verify.successBody': 'Your account is ready. You can sign in now.',
   'auth.verify.expiredTitle': 'Link expired',
   'auth.verify.expiredBody': 'You can request a new verification link.',
-  'auth.verify.linkInvalid':
-    'This verification link is invalid, has expired or was already used. If you already verified your email, sign in. Otherwise, request a new link.',
   'auth.forgot.title': 'Reset your password',
   'auth.forgot.body': "Enter your email and we'll send a reset link.",
   'auth.forgot.cta': 'Send reset link',
@@ -1285,7 +1284,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.reset.cta': 'Update password',
   'auth.reset.successTitle': 'Password updated',
   'auth.reset.successBody': 'You can sign in with your new password.',
-  'auth.reset.expired': 'The link is invalid or has expired.',
   'auth.suspended.title': 'Account suspended',
   'auth.suspended.body':
     'This account was suspended by a moderation decision. You can appeal; if accepted, the account is restored.',
@@ -1530,20 +1528,16 @@ export const en: Record<TranslationKey, string> = {
   'spot.verifyResult.ILLEGAL_OR_RISKY': 'Risky / illegal',
   'spot.verifyResult.WRONG_VEHICLE_SIZE': "Vehicle size doesn't fit",
   'spot.verify.success': 'Verification recorded — thanks!',
-  'spot.verify.own': "You can't verify your own spot.",
-  'spot.verify.duplicate': 'You already verified this spot.',
   'spot.claim.confirmTitle': 'Mark that you took this spot',
   'spot.claim.confirmBody':
     'The spot closes as "Filled". The sharer earns +30 and you earn +10 points. Free — this is not a booking.',
   'spot.claim.confirmCta': 'I parked here',
   'spot.claim.success': 'Happy parking! +10 points',
-  'spot.claim.own': "You can't claim your own spot.",
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
   'spot.report.submit': 'Report',
   'spot.report.success': 'Report received. Thank you.',
-  'spot.report.duplicate': 'You already reported this spot for the same reason.',
   'report.FAKE_PHOTO': 'Fake photo',
   'report.DUPLICATE_PHOTO': 'Duplicate photo',
   'report.OLD_PHOTO': 'Old photo',
@@ -1607,7 +1601,6 @@ export const en: Record<TranslationKey, string> = {
   'share.publish': 'Share',
   'share.publishing': 'Publishing…',
   'share.mediaNotReady': 'The photo is still in the security scan — try again in a few seconds.',
-  'share.illegalRejected': 'Spots marked risky cannot be shared.',
   'share.success.title': 'Spot shared!',
   'share.success.pointsOnApproval': '+{points} points once approved',
   'share.success.subtitle': 'It will appear on the map once the photo is validated.',
@@ -1739,8 +1732,6 @@ export const en: Record<TranslationKey, string> = {
   'reports.appeal.placeholder': 'Explain why the decision is wrong…',
   'reports.appeal.submit': 'Submit appeal',
   'reports.appeal.submitted': 'Your appeal was received.',
-  'reports.appeal.duplicate': 'You already appealed this case.',
-  'reports.appeal.notResolved': 'This case is not resolved yet.',
   'reports.target.PARKING_SPOT': 'Parking spot',
   'reports.target.USER': 'User',
   'reports.target.MEDIA': 'Photo',
@@ -1841,7 +1832,6 @@ export const en: Record<TranslationKey, string> = {
   'profile.password.new': 'New password',
   'profile.password.changed':
     'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',
-  'profile.password.wrongCurrent': 'Current password is incorrect.',
   'profile.appearance.system': 'System',
   'profile.appearance.light': 'Light',
   'profile.appearance.dark': 'Dark',
@@ -2083,6 +2073,7 @@ export const en: Record<TranslationKey, string> = {
   'assistant.quickActions.empty': 'None yet',
   'assistant.quickActions.loading': 'Loading…',
   'assistant.quickActions.parkingFallback': 'Favourite parking',
+  ...apiErrorStrings('en'),
 };
 
 export const translations = { tr, en } as const;

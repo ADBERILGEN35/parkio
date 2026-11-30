@@ -1,0 +1,95 @@
+import { ParkioApiError, toParkioError } from '@parkio/api-client';
+import { API_ERROR_CATALOGUE, type CataloguedErrorCode } from '@parkio/types';
+import { describe, expect, it } from 'vitest';
+import i18n from '@/i18n';
+import { describeLocalizedApiError } from './map-api-error';
+
+const BACKEND_TEXT = 'Backend English text.';
+
+function apiError(status: number, code: string) {
+  return new ParkioApiError(status, {
+    code,
+    message: BACKEND_TEXT,
+    traceId: 'trace-674',
+    timestamp: '2026-11-30T10:00:00Z',
+  });
+}
+
+const CATALOGUED = Object.keys(API_ERROR_CATALOGUE) as CataloguedErrorCode[];
+
+/**
+ * #674: the web error renderer takes its messages from the shared catalogue, which maps every code
+ * the services and the gateway emit. It never shows a backend's English `message`.
+ */
+describe('describeLocalizedApiError with the shared error catalogue', () => {
+  it.each(['tr', 'en'] as const)('shows the catalogue message for every emitted code (%s)', (locale) => {
+    const t = i18n.getFixedT(locale);
+    for (const code of CATALOGUED) {
+      expect({ code, described: describeLocalizedApiError(apiError(400, code), t) }).toEqual({
+        code,
+        described: { message: API_ERROR_CATALOGUE[code][locale], code, traceId: 'trace-674' },
+      });
+    }
+  });
+
+  // The codes the audit found shown in raw English (AUTH-09), and the ones mapped under names no
+  // service emits (CON-01).
+  it.each([
+    [400, 'INVALID_RESET_TOKEN'],
+    [409, 'EMAIL_ALREADY_EXISTS'],
+    [403, 'REGISTRATION_CLOSED'],
+    [403, 'REGISTRATION_INVITE_REQUIRED'],
+    [403, 'REGISTRATION_INVITE_INVALID'],
+    [400, 'WEAK_PASSWORD'],
+    [400, 'VALIDATION_FAILED'],
+    [403, 'ACCOUNT_NOT_VERIFIED'],
+    [403, 'USER_NOT_ACTIVE'],
+  ] as const)('describes %i %s in Turkish', (status, code) => {
+    const described = describeLocalizedApiError(apiError(status, code), i18n.getFixedT('tr'));
+
+    expect(described.message).toBe(API_ERROR_CATALOGUE[code].tr);
+    expect(described.message).not.toBe(BACKEND_TEXT);
+  });
+
+  // A code outside the catalogue falls back by status; a catalogued code wins whatever the status,
+  // in the same order as describeAuthError and mobile describeApiError.
+  it.each([
+    [401, 'errors:common.sessionExpired'],
+    [403, 'errors:common.forbidden'],
+    [404, 'errors:common.notFound'],
+    [429, 'errors:common.rateLimited'],
+    [500, 'errors:common.serviceUnavailable'],
+    [503, 'errors:common.serviceUnavailable'],
+  ] as const)('describes %i with a code outside the catalogue by its status', (status, key) => {
+    const t = i18n.getFixedT('tr');
+    const described = describeLocalizedApiError(apiError(status, 'NOT_A_CATALOGUED_CODE'), t);
+
+    expect(described.message).toBe(t(key));
+    expect(described.message).not.toBe(BACKEND_TEXT);
+  });
+
+  it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
+    // RequestRateLimiter answers with no body, so the error has no code (#688).
+    const t = i18n.getFixedT('tr');
+
+    expect(describeLocalizedApiError(toParkioError(429, ''), t).message).toBe(t('errors:common.rateLimited'));
+  });
+
+  it('describes a catalogued 5xx code from the catalogue, not as an unavailable service', () => {
+    const t = i18n.getFixedT('tr');
+    const described = describeLocalizedApiError(apiError(503, 'MEDIA_SCAN_UNAVAILABLE'), t);
+
+    expect(described.message).toBe(API_ERROR_CATALOGUE.MEDIA_SCAN_UNAVAILABLE.tr);
+    expect(described.message).not.toBe(t('errors:common.serviceUnavailable'));
+  });
+
+  it('shows the Turkish generic message, not the backend text, for a code outside the catalogue', () => {
+    const described = describeLocalizedApiError(apiError(409, 'NOT_A_CATALOGUED_CODE'), i18n.getFixedT('tr'));
+
+    expect(described).toEqual({
+      message: 'Bir şeyler ters gitti. Lütfen yeniden deneyin.',
+      code: 'NOT_A_CATALOGUED_CODE',
+      traceId: 'trace-674',
+    });
+  });
+});
