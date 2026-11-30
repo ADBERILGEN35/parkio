@@ -89,15 +89,10 @@ The invite-production column is web only; no mobile profile mirrors it yet.
     and sign-up screens offer no Explore entry.
 - **Open defects these flags expose** (parity audit of 2026-11-30; check their state before a
   build):
-  - #669: aged municipal occupancy stays "live" (municipal discovery; fix in review).
   - #683: mobile map discovery shows load and location errors as "nothing found" (municipal
-    discovery; fix in review).
-  - #682: the mobile Smart Return morning prompt ignores the saved time (Smart Return; fix in
-    review, #707).
-  - #677: mobile shows errors and offline as empty lists elsewhere in the app (fix in review,
-    #710).
-  - #684: saved places cannot be managed. This needs the Smart Parking Assistant, which no mobile
-    profile enables; web invite-production does.
+    discovery; fix in PR #712).
+  - #684: saved places cannot be managed (fix in PR #714). This needs the Smart Parking
+    Assistant, which no mobile profile enables; web invite-production does.
 - **Drift check.** `pnpm release:flags` (from `frontend/`, in Frontend CI) compares every mobile
   profile and the committed mobile env templates (`.env.example`, `.env.hosted-beta.example`)
   with the web build they mirror, and this flag table with the web builds. It fails on any
