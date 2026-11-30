@@ -9,8 +9,8 @@
     "emptyFiltered": "{{status}} durumunda vaka yok.",
     "assigned": "atanmış",
     "unassigned": "atanmamış",
-    "reportCount": "{{count}} bildirim",
-    "reportCount_plural": "{{count}} bildirim",
+    "reportCount": "{{count}} rapor",
+    "reportCount_plural": "{{count}} rapor",
     "opened": "Açıldı {{when}}"
   },
   "detail": {
@@ -19,7 +19,7 @@
     "selectDescription": "Bağlamını incelemek ve işlem yapmak için kuyruktan bir vaka seçin.",
     "targetType": "Hedef türü",
     "target": "Hedef",
-    "reports": "Bildirimler",
+    "reports": "Raporlar",
     "assignedModerator": "Atanan moderatör",
     "unassigned": "Atanmamış",
     "opened": "Açıldı",
@@ -43,7 +43,7 @@
   "appeals": {
     "title": "İtirazlar",
     "emptyTitle": "Henüz itiraz yok",
-    "footerNote": "Her durumdaki son itirazlar — backend itirazlar için durum filtresi sunmuyor.",
+    "footerNote": "Her durumdaki son itirazlar gösterilir; itirazlar duruma göre filtrelenemez.",
     "caseLabel": "Vaka:",
     "appellantLabel": "İtiraz eden:",
     "accept": "Kabul et",
@@ -88,15 +88,15 @@
     "WRONG_LOCATION": "Yanlış konum",
     "NOT_A_PARKING_SPOT": "Park yeri değil",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
-    "WRONG_VEHICLE_SIZE": "Yanlış araç boyutu",
+    "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor",
     "PRIVATE_PROPERTY": "Özel mülk",
-    "SPAM_BEHAVIOR": "Spam davranışı",
-    "ABUSE_REPORT": "Kötüye kullanım bildirimi"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Hakaret veya kötüye kullanım"
   },
   "targetType": {
-    "PARKING_SPOT": "Park noktası",
+    "PARKING_SPOT": "Park yeri",
     "USER": "Kullanıcı",
-    "MEDIA": "Medya"
+    "MEDIA": "Fotoğraf"
   },
   "action": {
     "APPROVE": "Onayla",

@@ -58,7 +58,7 @@
       "last7Days": "Son 7 gün",
       "last30Days": "Son 30 gün",
       "verificationRate": "Doğrulama oranı",
-      "spotsCreated": "Oluşturulan noktalar",
+      "spotsCreated": "Oluşturulan park yerleri",
       "claims": "Talepler",
       "rejected": "Reddedilen",
       "pointsEarned": "Kazanılan puan",
@@ -112,7 +112,7 @@
     },
     "revokeSession": {
       "confirmationTitle": "Oturumu iptal et",
-      "confirmationDescription": "Tek bir yenileme jetonu oturumunu iptal et.",
+      "confirmationDescription": "Bu işlem tek bir yenileme jetonu oturumunu iptal eder.",
       "confirmLabel": "İptal et",
       "button": "İptal et"
     },

@@ -134,7 +134,7 @@
     "communitySignalDesc": "Summary from this spot's record — not a full verification history.",
     "verificationCount": "Verification count",
     "filledReportCount": "Filled report count",
-    "freshnessNote": "Freshness reflects the record's last update — the backend does not expose a verification timeline or lastVerifiedAt yet.",
+    "freshnessNote": "Freshness shows when the record was last updated.",
     "location": "Location",
     "locationDesc": "Spot coordinates on the map — tap markers on the main map to browse nearby.",
     "actionsHint": "Help the community keep this spot accurate.",
@@ -281,7 +281,7 @@
     "level": "Level",
     "notRanked": "You are not in the current Top N yet. Share and verify spots to climb the ranks.",
     "showingTop": "Showing top {{limit}}",
-    "footerNote": "Leaderboard is based on lifetime points. Weekly/monthly rankings require backend support.",
+    "footerNote": "The leaderboard is based on lifetime points.",
     "levelLabel": "Level {{level}}",
     "you": "(you)",
     "anonymous": "Driver {{id}}",
@@ -301,7 +301,7 @@
       "all": "All activity",
       "unread": "Unread",
       "moderation": "Moderation",
-      "gamification": "Gamification"
+      "gamification": "Contributions"
     },
     "markAsRead": "Mark as read",
     "marking": "Marking…",

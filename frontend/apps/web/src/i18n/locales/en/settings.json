@@ -9,7 +9,7 @@
     "vehicle": "Vehicle",
     "notifications": "Notifications",
     "smartReturn": "Smart Return",
-    "parkingHistory": "Parking History",
+    "parkingHistory": "Parking history",
     "trust": "Trust & progress",
     "navAria": "Settings sections",
     "savedPlaces": "Saved places"
@@ -94,7 +94,7 @@
   },
   "trust": {
     "title": "Trust & progress",
-    "description": "Review the lifetime points, level, and trust signals currently exposed by the backend.",
+    "description": "Review your lifetime points, level, and trust signals.",
     "loading": "Loading your progress…",
     "totalPoints": "Total points",
     "currentLevel": "Current level",
@@ -187,7 +187,7 @@
     }
   },
   "parkingHistory": {
-    "title": "Parking History",
+    "title": "Parking history",
     "description": "Completed and cancelled parking sessions. An active session is not listed here.",
     "loading": "Loading parking history…",
     "loadError": "Couldn't load parking history. Please try again.",

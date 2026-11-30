@@ -155,7 +155,7 @@
     "filteredEmptyDescription": "Clear or adjust municipal filters to see official parking facilities again.",
     "resultsOf": "{{visible}} of {{total}} facilities",
     "resultsCount": "{{count}} facilities",
-    "resultsCapped": "Showing the nearest {{limit}} facilities — use the radius control (or Tighten search) to change the API query and reach previously omitted results. Map zoom alone does not change the search.",
+    "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}",
     "filterResultsAria": "Filter municipal facilities",
     "filterStateAria": "{{count}} municipal facilities shown after filters",

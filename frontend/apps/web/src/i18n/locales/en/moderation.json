@@ -43,7 +43,7 @@
   "appeals": {
     "title": "Appeals",
     "emptyTitle": "No appeals yet",
-    "footerNote": "Recent appeals in every status — the backend has no status filter for appeals.",
+    "footerNote": "Recent appeals in every status are shown; appeals cannot be filtered by status.",
     "caseLabel": "Case:",
     "appellantLabel": "Appellant:",
     "accept": "Accept",
@@ -88,15 +88,15 @@
     "WRONG_LOCATION": "Wrong location",
     "NOT_A_PARKING_SPOT": "Not a parking spot",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
-    "WRONG_VEHICLE_SIZE": "Wrong vehicle size",
+    "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit",
     "PRIVATE_PROPERTY": "Private property",
-    "SPAM_BEHAVIOR": "Spam behavior",
-    "ABUSE_REPORT": "Abuse report"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Abuse or harassment"
   },
   "targetType": {
     "PARKING_SPOT": "Parking spot",
     "USER": "User",
-    "MEDIA": "Media"
+    "MEDIA": "Photo"
   },
   "action": {
     "APPROVE": "Approve",

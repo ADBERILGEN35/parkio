@@ -316,8 +316,8 @@ describe('ProfilePage', () => {
     useProfileHandlers();
     renderProfile({ initialEntries: ['/profile?section=parking-history'] });
 
-    expect(await screen.findByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Parking History' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Parking history' })).toBeInTheDocument();
     expect(screen.getByText('No parking history yet')).toBeInTheDocument();
     expect(screen.queryByText('Are you driving today?')).not.toBeInTheDocument();
   });
@@ -350,8 +350,8 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     expect(screen.getByRole('tab', { name: 'Smart Return' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Parking History' }));
+    expect(screen.getByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Parking history' }));
     expect(await screen.findByText('No parking history yet')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
