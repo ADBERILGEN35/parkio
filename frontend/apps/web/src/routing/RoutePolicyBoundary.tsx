@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from '@/auth/store';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
+import { SessionRestorePendingPage } from '@/pages/SessionRestorePendingPage';
 import {
   AUTH_LIFECYCLE_DESTINATIONS,
   ROUTE_IDS,
@@ -82,13 +83,26 @@ export function RoutePolicyBoundary() {
   const matches = useMatches();
   const location = useLocation();
   const bootstrapPending = useAuthStore((state) => state.bootstrapPending);
+  const restorePending = useAuthStore((state) => state.restorePending);
   const lifecycle = useAuthStore((state) => state.lifecycle);
   const restriction = useAuthStore((state) => state.restriction);
   const roles = useAuthStore((state) => state.roles);
   const routePolicy = matchedRoutePolicy(matches);
+  // App root (`/`) is an authenticated-entry redirect for signed-in users,
+  // but anonymous reviewers must reach the public Explore product — not a
+  // login wall — so Google Filter 1 does not treat the app domain as gated.
+  const isAppRoot = matches.some(
+    (match) => match.id === ROUTE_IDS.AUTHENTICATED_ENTRY,
+  );
 
   if (bootstrapPending || lifecycle === 'bootstrapping') {
-    return <RouteFallback />;
+    if (!restorePending) {
+      return <RouteFallback />;
+    }
+    // A restore that waits for the server never sends the visitor to sign-in (#720). It waits in
+    // place, so a session that comes back continues where it was asked for (the app root to the
+    // map); at the app root the page also offers public Explore, so an outage is not a wall there.
+    return <SessionRestorePendingPage exploreLink={isAppRoot} />;
   }
 
   if (lifecycle === 'account-restricted') {
@@ -120,13 +134,7 @@ export function RoutePolicyBoundary() {
   }
 
   if (lifecycle === 'anonymous') {
-    // App root (`/`) is an authenticated-entry redirect for signed-in users,
-    // but anonymous reviewers must reach the public Explore product — not a
-    // login wall — so Google Filter 1 does not treat the app domain as gated.
-    const isAnonymousAppRoot = matches.some(
-      (match) => match.id === ROUTE_IDS.AUTHENTICATED_ENTRY,
-    );
-    if (isAnonymousAppRoot) {
+    if (isAppRoot) {
       return (
         <Navigate
           to={getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE)}

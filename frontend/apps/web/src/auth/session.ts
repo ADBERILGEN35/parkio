@@ -2,6 +2,7 @@ import {
   AccountNotActiveError,
   AccountNotVerifiedError,
   ForbiddenError,
+  isParkioSdkError,
   refreshSession,
   UnauthorizedError,
   type AuthApi,
@@ -21,6 +22,11 @@ export type AuthBootstrapEntry = 'public' | 'protected';
 
 export interface AuthSession {
   bootstrap(entry: AuthBootstrapEntry): Promise<AuthLifecycle>;
+  /**
+   * Retries a protected entry's restore that is waiting after a transient failure (#720) now,
+   * instead of at its next scheduled attempt. Does nothing unless a restore is waiting.
+   */
+  retryRestore(): Promise<AuthLifecycle>;
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
   handleAccountNotActive(): void;
@@ -57,6 +63,51 @@ function setSignOutPending(pending: boolean): void {
   }
 }
 
+/**
+ * A protected entry's restore that failed transiently is retried after this long, then after twice
+ * as long each time, up to {@link RESTORE_RETRY_MAX_MS} (#720). The browser coming back online
+ * retries it at once.
+ */
+const RESTORE_RETRY_BASE_MS = 2_000;
+const RESTORE_RETRY_MAX_MS = 30_000;
+
+/**
+ * A restore still running after this long shows the waiting state, with its retry and sign-out,
+ * instead of the bare loading skeleton: the server may hang until the request times out, or
+ * another tab's restore may hold the lock.
+ */
+const SLOW_RESTORE_MS = 5_000;
+
+/**
+ * Held by the tab whose restore is talking to the server. The refresh cookie rotates on every
+ * refresh, and the server revokes the whole session when it sees a rotated cookie again, so tabs
+ * that restore at once (all retrying when the browser comes back online, say) would sign each other
+ * out. With the lock they restore one after another, each with the latest cookie.
+ */
+const RESTORE_LOCK = 'parkio.auth.restore';
+
+async function oneTabAtATime<T>(run: () => Promise<T>): Promise<T> {
+  const locks = (typeof navigator === 'undefined' ? undefined : navigator.locks) as
+    | LockManager
+    | undefined;
+  if (!locks) {
+    return run();
+  }
+  let ran = false;
+  try {
+    return await locks.request(RESTORE_LOCK, () => {
+      ran = true;
+      return run();
+    });
+  } catch (error) {
+    if (ran) {
+      throw error;
+    }
+    // The browser refused the lock itself (e.g. an opaque origin): restore without it.
+    return run();
+  }
+}
+
 interface AuthSessionOptions {
   readonly authApi: Pick<AuthApi, 'logout' | 'refresh'>;
   readonly authStore: AuthStore;
@@ -77,6 +128,10 @@ export function createAuthSession({
   let pendingRevoke: Promise<void> | null = null;
   let preservedRefreshEpoch: number | null = null;
   let lastBroadcastEpoch: number | null = null;
+  let restoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let slowRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+  let restoreRetries = 0;
+  let disposed = false;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
@@ -104,6 +159,98 @@ export function createAuthSession({
       setSignOutPending(false);
     }
   });
+
+  const retryRestoreWhenOnline = () => {
+    void session.retryRestore();
+  };
+
+  const cancelScheduledRestore = () => {
+    if (restoreRetryTimer !== null) {
+      clearTimeout(restoreRetryTimer);
+      restoreRetryTimer = null;
+    }
+  };
+
+  const clearSlowRestoreTimer = () => {
+    if (slowRestoreTimer !== null) {
+      clearTimeout(slowRestoreTimer);
+      slowRestoreTimer = null;
+    }
+  };
+
+  const stopRestoreRetries = () => {
+    cancelScheduledRestore();
+    restoreRetries = 0;
+    window.removeEventListener('online', retryRestoreWhenOnline);
+  };
+
+  const scheduleRestoreRetry = () => {
+    if (disposed) {
+      return;
+    }
+    const wait = Math.min(RESTORE_RETRY_BASE_MS * 2 ** restoreRetries, RESTORE_RETRY_MAX_MS);
+    restoreRetries += 1;
+    restoreRetryTimer = setTimeout(() => {
+      restoreRetryTimer = null;
+      void session.retryRestore();
+    }, wait);
+    window.addEventListener('online', retryRestoreWhenOnline);
+  };
+
+  // Whatever settles the bootstrap ends the wait: the restore itself, a sign-in, or a sign-out
+  // here or in another tab.
+  const unsubscribeRestoreSettled = authStore.subscribe((state, previous) => {
+    if (previous.restorePending && !state.restorePending) {
+      stopRestoreRetries();
+    }
+  });
+
+  const isBootstrapping = () => {
+    const state = authStore.getState();
+    return state.bootstrapPending || state.lifecycle === 'bootstrapping';
+  };
+
+  /** The protected entry's restore: one attempt at a time, shared by every caller. */
+  const restore = (): Promise<AuthLifecycle> => {
+    if (bootstrapPromise) {
+      return bootstrapPromise;
+    }
+    // This attempt replaces the one scheduled after the previous failure.
+    cancelScheduledRestore();
+    if (!disposed && !authStore.getState().restorePending) {
+      slowRestoreTimer = setTimeout(() => {
+        slowRestoreTimer = null;
+        authStore.getState().markRestorePending();
+      }, SLOW_RESTORE_MS);
+    }
+    // The tab may settle while it waits for the lock (a sign-out here or in another tab). The
+    // restore then has nothing left to do: a refresh could sign the tab back in.
+    bootstrapPromise = oneTabAtATime(() => (isBootstrapping() ? refreshSession() : Promise.resolve(null)))
+      .then(
+        () => {
+          authStore.getState().endBootstrap();
+        },
+        (error: unknown) => {
+          // Offline, timeout, 5xx, 429: the refresh cookie may still hold the session, and a
+          // retry can restore it (#720). So the restore waits and is retried, instead of sending
+          // the visitor to sign-in. A definite 401 never gets here: refreshThroughSdk ends the
+          // session for it. Any other failure (another 4xx, a malformed response) would only
+          // repeat, so it settles as before.
+          if (isBootstrapping() && isParkioSdkError(error) && error.retryable) {
+            authStore.getState().markRestorePending();
+            scheduleRestoreRetry();
+            return;
+          }
+          authStore.getState().endBootstrap();
+        },
+      )
+      .then(() => authStore.getState().lifecycle)
+      .finally(() => {
+        clearSlowRestoreTimer();
+        bootstrapPromise = null;
+      });
+    return bootstrapPromise;
+  };
 
   const retryPendingRevoke = (): Promise<void> => {
     pendingRevoke ??= authApi
@@ -137,16 +284,14 @@ export function createAuthSession({
         return Promise.resolve(authStore.getState().lifecycle);
       }
 
-      bootstrapPromise ??= refreshSession()
-        .catch(() => null)
-        .then(() => {
-          authStore.getState().endBootstrap();
-          return authStore.getState().lifecycle;
-        })
-        .finally(() => {
-          bootstrapPromise = null;
-        });
-      return bootstrapPromise;
+      return restore();
+    },
+
+    retryRestore() {
+      if (!authStore.getState().restorePending) {
+        return Promise.resolve(authStore.getState().lifecycle);
+      }
+      return restore();
     },
 
     async refreshThroughSdk() {
@@ -282,8 +427,12 @@ export function createAuthSession({
     },
 
     dispose() {
+      disposed = true;
       unsubscribeRemoteSessionDestruction();
       unsubscribeSignIn();
+      unsubscribeRestoreSettled();
+      stopRestoreRetries();
+      clearSlowRestoreTimer();
       crossTabSync.dispose();
     },
   };

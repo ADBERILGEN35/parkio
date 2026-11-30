@@ -237,6 +237,338 @@ describe('deterministic authentication bootstrap', () => {
   });
 });
 
+/**
+ * #720: at cold start only the HttpOnly refresh cookie can restore the session. A transient failure
+ * (offline, timeout, 5xx, 429) leaves it valid, so the restore waits and retries instead of
+ * sending the visitor to sign-in. Only a definite 401 ends the session.
+ */
+describe('a cold-start restore that fails transiently', () => {
+  const unavailable = () => new ServerError(503, errorBody('SERVICE_UNAVAILABLE'));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Nothing is left to retry: however long the page stays open, nothing refreshes again. */
+  async function expectNoMoreAttempts() {
+    const attempts = vi.mocked(authApi.refresh).mock.calls.length;
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(authApi.refresh).toHaveBeenCalledTimes(attempts);
+  }
+
+  it.each([
+    ['a 5xx', unavailable],
+    ['a 429', () => new RateLimitError(errorBody('RATE_LIMITED'))],
+    ['a timeout', () => new TimeoutError('Request timed out.', { timeoutMs: 30_000 })],
+    ['an offline network', () => new NetworkError('Network Error')],
+  ])('waits for the session instead of signing out after %s', async (_label, transient) => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(transient());
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('bootstrapping');
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'bootstrapping',
+      bootstrapPending: true,
+      restorePending: true,
+    });
+    expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+  });
+
+  // The SDK marks these as not retryable: a retry would only repeat them.
+  it.each([
+    ['a 404', () => Promise.reject(toParkioError(404, errorBody('NOT_FOUND')))],
+    ['a 400', () => Promise.reject(toParkioError(400, errorBody('VALIDATION_ERROR')))],
+    [
+      'a response without an access token',
+      async () => ({ ...authResponse(), accessToken: '' }) as AuthResponse,
+    ],
+  ])('settles as before after %s, which a retry cannot fix', async (_label, failure) => {
+    vi.mocked(authApi.refresh).mockImplementationOnce(failure);
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+
+    expect(authStore.getState()).toMatchObject({ bootstrapPending: false, restorePending: false });
+    await expectNoMoreAttempts();
+  });
+
+  // From the review of #727: a restore that hangs until the request times out shows the waiting
+  // state, with its retry and sign-out, instead of the bare loading skeleton.
+  it('shows the waiting state when the restore takes longer than 5 seconds', async () => {
+    const response = deferred<AuthResponse>();
+    vi.mocked(authApi.refresh).mockReturnValueOnce(response.promise);
+    const restoring = authSession.bootstrap('protected');
+
+    try {
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(authStore.getState().restorePending).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'bootstrapping', restorePending: true });
+    } finally {
+      // The SDK's refresh is shared by the whole test file: never leave it pending.
+      response.resolve(authResponse());
+    }
+    await expect(restoring).resolves.toBe('authenticated');
+    expect(authStore.getState().restorePending).toBe(false);
+    await expectNoMoreAttempts();
+  });
+
+  it('retries with backoff until the server answers, then restores the session', async () => {
+    vi.mocked(authApi.refresh)
+      .mockRejectedValueOnce(unavailable())
+      .mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(authApi.refresh).toHaveBeenCalledTimes(2);
+    expect(authStore.getState().restorePending).toBe(true);
+
+    // The wait doubles after each failure.
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(authApi.refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(authApi.refresh).toHaveBeenCalledTimes(3);
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'authenticated',
+      accessToken: 'fresh-token',
+      bootstrapPending: false,
+      restorePending: false,
+    });
+    await expectNoMoreAttempts();
+  });
+
+  it('waits at most 30 seconds between retries', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValue(unavailable());
+    await authSession.bootstrap('protected');
+
+    for (const wait of [2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
+      const attempts = vi.mocked(authApi.refresh).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(authApi.refresh).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(authApi.refresh).toHaveBeenCalledTimes(attempts + 1);
+    }
+    expect(authStore.getState().lifecycle).toBe('bootstrapping');
+  });
+
+  it('signs out only on a definite 401', async () => {
+    vi.mocked(authApi.refresh)
+      .mockRejectedValueOnce(unavailable())
+      .mockRejectedValueOnce(new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')));
+    await authSession.bootstrap('protected');
+    expect(authStore.getState().lifecycle).toBe('bootstrapping');
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'anonymous',
+      bootstrapPending: false,
+      restorePending: false,
+    });
+    expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    await expectNoMoreAttempts();
+  });
+
+  it('retries at once when the browser is back online', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new NetworkError('Network Error'));
+    await authSession.bootstrap('protected');
+
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(authApi.refresh).toHaveBeenCalledTimes(2);
+    expect(authStore.getState().lifecycle).toBe('authenticated');
+    await expectNoMoreAttempts();
+  });
+
+  it('retries at once on request, sharing an attempt already in flight', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+
+    await expect(
+      Promise.all([authSession.retryRestore(), authSession.retryRestore()]),
+    ).resolves.toEqual(['authenticated', 'authenticated']);
+
+    expect(authApi.refresh).toHaveBeenCalledTimes(2);
+    await expectNoMoreAttempts();
+  });
+
+  it('does not refresh on request when no restore is waiting', async () => {
+    authStore.getState().setSession('access', user);
+
+    await expect(authSession.retryRestore()).resolves.toBe('authenticated');
+
+    expect(authApi.refresh).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying when another tab signs out', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+
+    crossTab.emitRemoteDestruction();
+
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', restorePending: false });
+    expect(vi.getTimerCount()).toBe(0);
+    await expectNoMoreAttempts();
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+  });
+
+  // The sticky sign-out from #697: a sign-out the server has not confirmed is never undone.
+  it('never restores a session the user signed out of while it waited', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+    vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+
+    await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: false });
+
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', restorePending: false });
+    expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    await expectNoMoreAttempts();
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+
+    // Nor on the next visit, which retries the revoke instead.
+    authSession.dispose();
+    authStore = createAuthStore();
+    crossTab = new FakeCrossTabSync();
+    authSession = createAuthSession({ authApi, authStore, crossTabSync: crossTab });
+    setRefreshHandler(authSession.refreshThroughSdk);
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    expect(authApi.logout).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not restore the session when another tab signed out without reaching this one', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+    // Another tab of this browser signs out, the server does not confirm it, and its broadcast
+    // does not arrive here.
+    const otherTabStore = createAuthStore();
+    const otherTab = createAuthSession({
+      authApi: {
+        refresh: vi.fn(),
+        logout: vi.fn(async () => {
+          throw new NetworkError('Network Error');
+        }),
+      },
+      authStore: otherTabStore,
+      crossTabSync: new FakeCrossTabSync(),
+    });
+    otherTabStore.getState().setSession('other-tab-token', user);
+    await otherTab.logout();
+    otherTab.dispose();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', accessToken: null });
+    await expectNoMoreAttempts();
+  });
+
+  describe('in several tabs at once', () => {
+    afterEach(() => {
+      delete (navigator as { locks?: LockManager }).locks;
+    });
+
+    function withLocks(request: LockManager['request']) {
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+    }
+
+    /** The restore lock, held by another tab until `released` settles. */
+    function lockHeldUntil(released: Promise<void>) {
+      const request = vi.fn(async (_name: string, callback: () => unknown) => {
+        await released;
+        return callback();
+      });
+      withLocks(request as unknown as LockManager['request']);
+      return request;
+    }
+
+    // Tabs that all retry when the browser is back online would otherwise present the same refresh
+    // cookie at once, and the server revokes the session when it sees a rotated cookie again.
+    it('restores one tab at a time', async () => {
+      vi.mocked(authApi.refresh).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.bootstrap('protected');
+      const otherTabDone = deferred<void>();
+      const request = lockHeldUntil(otherTabDone.promise);
+
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(request).toHaveBeenCalledWith('parkio.auth.restore', expect.any(Function));
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+
+      otherTabDone.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(2);
+      expect(authStore.getState().lifecycle).toBe('authenticated');
+    });
+
+    // From the review of #727: a restore that waits for the lock must not run once this tab has
+    // settled. A refresh then could sign the tab back in, or replay the cookie of a sign-out.
+    it.each([
+      ['another tab signs out', () => crossTab.emitRemoteDestruction()],
+      ['the user signs out', () => void authSession.logout()],
+    ])('does not refresh when %s while the restore waits for the lock', async (_label, signOut) => {
+      vi.mocked(authApi.refresh).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.bootstrap('protected');
+      const otherTabDone = deferred<void>();
+      lockHeldUntil(otherTabDone.promise);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      signOut();
+      otherTabDone.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', accessToken: null });
+    });
+
+    // A tab queued behind another tab's slow restore shows the waiting state too.
+    it('shows the waiting state while another tab holds the lock for long', async () => {
+      const otherTabDone = deferred<void>();
+      lockHeldUntil(otherTabDone.promise);
+      const restoring = authSession.bootstrap('protected');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(authStore.getState()).toMatchObject({ lifecycle: 'bootstrapping', restorePending: true });
+      expect(authApi.refresh).not.toHaveBeenCalled();
+
+      otherTabDone.resolve();
+      await expect(restoring).resolves.toBe('authenticated');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores without the lock when the browser refuses it', async () => {
+      withLocks((async () => {
+        throw new DOMException('Locks are not available here.', 'SecurityError');
+      }) as unknown as LockManager['request']);
+
+      await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('stops retrying when the runtime is disposed', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(unavailable());
+    await authSession.bootstrap('protected');
+
+    authSession.dispose();
+
+    await expectNoMoreAttempts();
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('refresh convergence and stale-result protection', () => {
   it('synchronizes identity after a successful refresh', async () => {
     const changes = vi.fn();
