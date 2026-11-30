@@ -10,7 +10,6 @@ vi.mock('react-i18next', () => ({
       if (key === 'assistant.rankOption') return `${opts?.n}. seçenek`;
       if (key === 'assistant.channelMunicipal') return 'Belediye';
       if (key === 'assistant.channelCommunity') return 'Topluluk';
-      if (key === 'assistant.distanceMeters') return `${opts?.meters} m`;
       if (key === 'assistant.reasons.closeToDestination') return 'Hedefe yakın';
       if (key === 'assistant.reasons.liveAvailability') return 'Canlı doluluk verisi var';
       if (key === 'assistant.freshnessLive') return 'Canlı doluluk';

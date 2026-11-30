@@ -108,9 +108,11 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   const sliderValue = Number.isFinite(radius)
     ? Math.min(PREFERRED_RADIUS_MAX_METERS, Math.max(PREFERRED_RADIUS_MIN_METERS, radius))
     : PREFERRED_RADIUS_MIN_METERS;
+  // Radii drop a zero decimal ("2 km", "1,5 km"); Turkish takes the decimal comma (#680).
+  const radiusKm = (radius / 1000).toFixed(1).replace(/\.0$/, '');
   const radiusLabel = Number.isFinite(radius)
     ? radius >= 1000
-      ? `${(radius / 1000).toFixed(radius % 1000 === 0 ? 0 : 1)} km`
+      ? `${locale === 'tr' ? radiusKm.replace('.', ',') : radiusKm} km`
       : `${radius} m`
     : '—';
 

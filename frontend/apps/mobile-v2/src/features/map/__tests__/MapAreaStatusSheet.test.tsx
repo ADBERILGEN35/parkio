@@ -16,10 +16,10 @@ describe('MapAreaStatusSheet', () => {
     );
 
     getByText('Bu bölgede henüz güncel boş yer bildirimi yok.');
-    getByText('Yer paylaş');
+    getByText('Park yeri paylaş');
     expect(queryByText('Bölge durumu')).toBeNull();
 
-    fireEvent.press(getByText('Yer paylaş'));
+    fireEvent.press(getByText('Park yeri paylaş'));
     expect(onShare).toHaveBeenCalledTimes(1);
   });
 

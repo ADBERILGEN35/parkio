@@ -125,7 +125,7 @@ async function completeLocationStep(user: User) {
 async function completeDetailsStep(user: User) {
   await user.click(screen.getByText('Sedan'));
   await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
-  await user.click(screen.getByText('Legal'));
+  await user.click(screen.getByText('Looks legal'));
   await clickNext(user);
 }
 

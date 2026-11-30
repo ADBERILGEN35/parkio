@@ -51,7 +51,7 @@ describe('LeaderboardScreen', () => {
   it('shows an error state when the leaderboard API fails', async () => {
     getLeaderboard.mockRejectedValue(new Error('boom'));
     const { findByText } = renderWithProviders(<LeaderboardScreen />);
-    expect(await findByText(/Siralama|Sıralama/)).toBeTruthy();
+    expect(await findByText(/Sıralama yüklenemedi/)).toBeTruthy();
   });
 
   it('renders the empty board with how-to-earn and share CTA', async () => {
@@ -59,7 +59,7 @@ describe('LeaderboardScreen', () => {
     const { findByText } = renderWithProviders(<LeaderboardScreen />);
     expect(await findByText(/Henüz sıralama yok|Henuz/)).toBeTruthy();
     expect(await findByText(/Nasıl puan kazanılır|Nasil/)).toBeTruthy();
-    fireEvent.press(await findByText('Yer paylaş'));
+    fireEvent.press(await findByText('Park yeri paylaş'));
     await waitFor(() => expect(useShareSheetStore.getState().visible).toBe(true));
   });
 
@@ -67,7 +67,7 @@ describe('LeaderboardScreen', () => {
     getLeaderboard.mockResolvedValue([entry({ userId: 'me', rank: 1, totalPoints: 30 })]);
     const { findByText } = renderWithProviders(<LeaderboardScreen />);
     expect(await findByText(/İlk sıradasın|Ilk/)).toBeTruthy();
-    expect(await findByText('Senin durumun')).toBeTruthy();
+    expect(await findByText('Sizin durumunuz')).toBeTruthy();
   });
 
   it('renders podium content for three or more entries', async () => {
@@ -78,8 +78,8 @@ describe('LeaderboardScreen', () => {
       entry({ userId: 'd', rank: 4, totalPoints: 5 }),
     ]);
     const { findByText, findAllByText } = renderWithProviders(<LeaderboardScreen />);
-    expect(await findByText('Liderlik')).toBeTruthy();
-    expect(await findByText('Senin durumun')).toBeTruthy();
+    expect(await findByText('Sıralama')).toBeTruthy();
+    expect(await findByText('Sizin durumunuz')).toBeTruthy();
     expect((await findAllByText('+5')).length).toBeGreaterThanOrEqual(2);
     expect(await findByText('+20')).toBeTruthy();
   });

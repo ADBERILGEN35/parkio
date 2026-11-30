@@ -22,19 +22,22 @@ describe('haversineMeters', () => {
 
 describe('formatDistance', () => {
   it('uses meters under 1km', () => {
-    expect(formatDistance(0)).toBe('0 m');
-    expect(formatDistance(120.4)).toBe('120 m');
-    expect(formatDistance(999)).toBe('999 m');
+    expect(formatDistance(0, 'tr')).toBe('0 m');
+    expect(formatDistance(120.4, 'tr')).toBe('120 m');
+    expect(formatDistance(999, 'en')).toBe('999 m');
   });
 
-  it('uses one decimal km between 1 and 10', () => {
-    expect(formatDistance(1400)).toBe('1.4 km');
-    expect(formatDistance(9990)).toBe('10.0 km');
+  it('uses one decimal km between 1 and 10, with the Turkish decimal comma (#680)', () => {
+    expect(formatDistance(1400, 'tr')).toBe('1,4 km');
+    expect(formatDistance(2400, 'tr')).toBe('2,4 km');
+    expect(formatDistance(9990, 'tr')).toBe('10,0 km');
+    expect(formatDistance(1400, 'en')).toBe('1.4 km');
+    expect(formatDistance(9990, 'en')).toBe('10.0 km');
   });
 
   it('rounds km at/above 10', () => {
-    expect(formatDistance(12000)).toBe('12 km');
-    expect(formatDistance(12600)).toBe('13 km');
+    expect(formatDistance(12000, 'tr')).toBe('12 km');
+    expect(formatDistance(12600, 'en')).toBe('13 km');
   });
 });
 

@@ -216,7 +216,7 @@ async function fillCreateSpotWizard(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
   await page.getByLabel('Parking context').selectOption('STREET_PARKING');
-  await page.getByText('Legal', { exact: true }).click();
+  await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 

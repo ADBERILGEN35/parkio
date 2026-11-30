@@ -1,5 +1,6 @@
 import type { PublicSpot } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
+import { withLocale } from '@/test/utils';
 import {
   EMPTY_FILTERS,
   availableSorts,
@@ -50,6 +51,19 @@ describe('formatDistance', () => {
     expect(formatDistance(120)).toBe('120 m');
     expect(formatDistance(1400)).toBe('1.4 km');
     expect(formatDistance(12000)).toBe('12 km');
+  });
+
+  // #680: web wrote "2.4 km" in Turkish too; mobile already wrote "2,4 km".
+  it('writes the Turkish decimal comma when Turkish is active', async () => {
+    await withLocale('tr');
+    expect(formatDistance(2400)).toBe('2,4 km');
+    expect(formatDistance(120)).toBe('120 m');
+    expect(formatDistance(12000)).toBe('12 km');
+  });
+
+  it('formats for the locale it is given', () => {
+    expect(formatDistance(1400, 'tr')).toBe('1,4 km');
+    expect(formatDistance(1400, 'en')).toBe('1.4 km');
   });
 });
 

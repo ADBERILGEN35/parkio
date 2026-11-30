@@ -119,6 +119,38 @@ describe('AdminUserDetailPage confirm dialog', () => {
   });
 });
 
+/** #680: Turkish confirmations ask a question in "siz" instead of giving the admin a bare command. */
+describe('AdminUserDetailPage Turkish confirmations', () => {
+  beforeEach(async () => {
+    await withLocale('tr');
+    getUser.mockReset().mockResolvedValue(detail);
+  });
+
+  it('asks whether to grant the role', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Moderatör ver' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'driver@example.test için Moderatör rolü verilsin mi?',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says what revoking every session does', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Tüm oturumları iptal et' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'Bu kullanıcının tüm aktif yenileme jetonları geçersiz kılınır.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 /** #674: the action toast showed any error's own message, so a refusal showed the backend's English. */
 describe('AdminUserDetailPage action errors', () => {
   const lastSuperAdmin: AdminUserDetail = {

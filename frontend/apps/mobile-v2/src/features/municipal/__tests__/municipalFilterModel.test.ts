@@ -91,10 +91,11 @@ describe('municipalFilterModel', () => {
     ).toBe(false);
   });
 
-  it('formats radius labels naturally', () => {
-    expect(formatMunicipalRadiusLabel(500)).toBe('500 m');
-    expect(formatMunicipalRadiusLabel(1000)).toBe('1 km');
-    expect(formatMunicipalRadiusLabel(1500)).toBe('1.5 km');
+  it('formats radius labels naturally, with the Turkish decimal comma (#680)', () => {
+    expect(formatMunicipalRadiusLabel(500, 'tr')).toBe('500 m');
+    expect(formatMunicipalRadiusLabel(1000, 'tr')).toBe('1 km');
+    expect(formatMunicipalRadiusLabel(1500, 'tr')).toBe('1,5 km');
+    expect(formatMunicipalRadiusLabel(1500, 'en')).toBe('1.5 km');
     expect(hasActiveMunicipalMapFilters(DEFAULT_MUNICIPAL_MAP_FILTERS)).toBe(false);
   });
 });

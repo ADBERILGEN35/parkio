@@ -205,7 +205,7 @@ describe('LoginPage', () => {
     renderLogin();
 
     expect(screen.queryByRole('checkbox', { name: /remember me/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/HttpOnly refresh cookie/)).toBeInTheDocument();
+    expect(screen.getByText('Your session stays signed in securely in this browser.')).toBeInTheDocument();
   });
 
   it('uses neutral auth-layout copy without unsupported social proof', () => {

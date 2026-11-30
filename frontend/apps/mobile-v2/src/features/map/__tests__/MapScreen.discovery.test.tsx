@@ -366,7 +366,7 @@ describe('MapScreen discovery (#683)', () => {
     it('keeps the daily view-limit card for a view-limit error', async () => {
       mockNearbySpots.mockReturnValue(loadFailed(new RateLimitError(errorBody('DAILY_VIEW_LIMIT_REACHED'))));
       const { getByText, queryByText } = renderWithProviders(<MapScreen />);
-      await waitFor(() => expect(getByText('Bugünlük görüntüleme hakkın doldu')).toBeTruthy());
+      await waitFor(() => expect(getByText('Bugünlük görüntüleme hakkınız doldu')).toBeTruthy());
       expect(queryByText('Topluluk park yerleri yüklenemedi.')).toBeNull();
     });
   });

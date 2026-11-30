@@ -13,7 +13,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 /** First-run language choice — TR preselected (product default). */
 export default function LanguageScreen() {
   const theme = useTheme();
-  const { locale, setLocale } = useLocale();
+  const { locale, setLocale, t } = useLocale();
   const router = useRouter();
   const { colors } = theme;
 
@@ -40,7 +40,7 @@ export default function LanguageScreen() {
           Parkio
         </AppText>
         <AppText variant="bodyMd" align="center" color={colors.onSurfaceVariant}>
-          Dilini seç · Choose your language
+          {`${t('onboarding.language.title')} · ${t('onboarding.language.subtitle')}`}
         </AppText>
       </View>
 

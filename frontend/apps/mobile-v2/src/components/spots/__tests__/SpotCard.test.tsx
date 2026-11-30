@@ -32,7 +32,7 @@ describe('SpotCard', () => {
     getByText('Kıbrıs Şehitleri yan sokağı, Alsancak');
     getByText('Doğrulandı'); // status label, TR default
     getByText('Sedan');
-    getByText('Cadde üstü');
+    getByText('Cadde parkı');
     getByText('Yasal görünüyor');
     getByText(/3 dk önce paylaşıldı/);
     getByText(/350 m/);
@@ -53,7 +53,7 @@ describe('SpotCard', () => {
     const { getByText, queryByText } = renderWithProviders(
       <SpotCard spot={makeSpot({ status: 'FILLED' })} photoUri={null} />,
     );
-    getByText('Doluldu');
+    getByText('Dolu');
     expect(queryByText(/kaldı/)).toBeNull();
   });
 });

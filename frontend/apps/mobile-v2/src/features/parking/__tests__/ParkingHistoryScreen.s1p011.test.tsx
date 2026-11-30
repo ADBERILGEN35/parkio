@@ -112,7 +112,7 @@ describe('S1-P0-11 ParkingHistoryScreen', () => {
     await waitFor(() => expect(screen.getByTestId('parking-history-list')).toBeTruthy());
 
     fireEvent.press(screen.getByLabelText('Tamamlandı park kaydını sil'));
-    await waitFor(() => expect(screen.getByText('Bu park kaydını sil?')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Bu park kaydı silinsin mi?')).toBeTruthy());
     fireEvent.press(screen.getByText('Sil'));
 
     await waitFor(() => expect(api.parkingApi.deleteParkingSession).toHaveBeenCalledTimes(1));
@@ -129,8 +129,8 @@ describe('S1-P0-11 ParkingHistoryScreen', () => {
     await waitFor(() => expect(screen.getByText('Tümünü sil')).toBeTruthy());
 
     fireEvent.press(screen.getByText('Tümünü sil'));
-    await waitFor(() => expect(screen.getByText('Tüm park geçmişini sil?')).toBeTruthy());
-    expect(screen.getByText(/aktif park oturumun korunur/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Tüm park geçmişi silinsin mi?')).toBeTruthy());
+    expect(screen.getByText(/aktif park oturumunuz korunur/i)).toBeTruthy();
 
     const deleteAllButtons = screen.getAllByText('Tümünü sil');
     fireEvent.press(deleteAllButtons[deleteAllButtons.length - 1]!);

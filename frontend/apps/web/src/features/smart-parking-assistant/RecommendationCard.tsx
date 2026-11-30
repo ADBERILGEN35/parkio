@@ -6,6 +6,7 @@ import {
   MAX_VISIBLE_REASONS,
   RECOMMENDATION_REASON_I18N,
 } from '@/lib/recommendationPresentation';
+import { formatDistance } from '@/lib/spotDiscovery';
 
 export type RecommendationCardProps = {
   candidate: ParkingCandidate;
@@ -15,16 +16,6 @@ export type RecommendationCardProps = {
   /** Offer municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
 };
-
-function formatDistance(
-  meters: number,
-  t: (key: string, options?: Record<string, unknown>) => string,
-): string {
-  if (meters < 1000) {
-    return t('assistant.distanceMeters', { meters: Math.round(meters) });
-  }
-  return t('assistant.distanceKm', { km: (meters / 1000).toFixed(1) });
-}
 
 function rankLabel(
   rankIndex: number,
@@ -107,7 +98,7 @@ export function RecommendationCard({
         <div className="flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
           <span className="inline-flex items-center gap-0.5">
             <Icon name="near_me" className="text-[14px] leading-none" />
-            {formatDistance(candidate.distanceMeters, t)}
+            {formatDistance(candidate.distanceMeters)}
           </span>
           {candidate.sourceLabel ? (
             <span className="truncate">{candidate.sourceLabel}</span>

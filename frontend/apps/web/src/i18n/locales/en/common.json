@@ -70,7 +70,7 @@
     "LOW_TRUST": "Low trust",
     "UNTRUSTED": "Untrusted",
     "HATCHBACK": "Hatchback",
-    "ANY": "Any"
+    "ANY": "All vehicles"
   },
   "brand": "Parkio",
   "titles": {
@@ -91,7 +91,7 @@
     "mySpots": "Parkio — My Spots",
     "upload": "Parkio — Share a Spot",
     "profile": "Parkio — Settings",
-    "reports": "Parkio — Reports",
+    "reports": "Parkio — My Reports",
     "notifications": "Parkio — Notifications",
     "gamification": "Parkio — Impact",
     "leaderboard": "Parkio — Leaderboard",
@@ -149,18 +149,18 @@
     "UNKNOWN": "Unknown"
   },
   "legalStatus": {
-    "LEGAL": "Legal",
+    "LEGAL": "Looks legal",
     "UNCERTAIN": "Uncertain",
     "ILLEGAL_OR_RISKY": "Illegal or risky"
   },
   "violationReason": {
-    "NO_PARKING_SIGN": "No parking sign",
+    "NO_PARKING_SIGN": "No-parking sign",
     "GARAGE_ENTRANCE": "Garage entrance",
     "BUS_STOP": "Bus stop",
     "PEDESTRIAN_CROSSING": "Pedestrian crossing",
     "FIRE_HYDRANT": "Fire hydrant",
-    "SIDEWALK": "Sidewalk",
-    "TRAFFIC_FLOW_BLOCKING": "Traffic flow blocking",
+    "SIDEWALK": "On the sidewalk",
+    "TRAFFIC_FLOW_BLOCKING": "Blocks traffic",
     "PRIVATE_PROPERTY": "Private property",
     "OTHER": "Other"
   },
@@ -169,7 +169,7 @@
     "FILLED": "Filled",
     "INVALID": "Invalid",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
-    "WRONG_VEHICLE_SIZE": "Wrong vehicle size"
+    "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit"
   },
   "reportReason": {
     "FAKE_PHOTO": "Fake photo",
@@ -178,15 +178,15 @@
     "WRONG_LOCATION": "Wrong location",
     "NOT_A_PARKING_SPOT": "Not a parking spot",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
-    "WRONG_VEHICLE_SIZE": "Wrong vehicle size",
+    "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit",
     "PRIVATE_PROPERTY": "Private property",
-    "SPAM_BEHAVIOR": "Spam behavior",
-    "ABUSE_REPORT": "Abuse report"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Abuse or harassment"
   },
   "reportTarget": {
     "PARKING_SPOT": "Parking spot",
     "USER": "User",
-    "MEDIA": "Media"
+    "MEDIA": "Photo"
   },
   "appealStatus": {
     "OPEN": "Open",
@@ -194,13 +194,13 @@
     "REJECTED": "Rejected"
   },
   "pointSource": {
-    "PARKING_UPLOAD": "Parking upload",
-    "PARKING_VERIFIED": "Parking verified",
-    "PARKING_CLAIMED": "Parking claimed",
-    "PARKING_FILLED_BY_USER": "Parking filled by user",
-    "PENALTY_FAKE": "Penalty: fake",
+    "PARKING_UPLOAD": "Spot shared",
+    "PARKING_VERIFIED": "Spot verified",
+    "PARKING_CLAIMED": "Spot claimed",
+    "PARKING_FILLED_BY_USER": "Spot marked filled",
+    "PENALTY_FAKE": "Penalty: fake content",
     "PENALTY_SPAM": "Penalty: spam",
-    "PENALTY_ILLEGAL_RISK": "Penalty: illegal risk"
+    "PENALTY_ILLEGAL_RISK": "Penalty: risky share"
   },
   "unknownEnum": "Unknown"
 }

@@ -552,15 +552,15 @@ describe('PublicExplorePage', () => {
 
       renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
       expect(await screen.findByTestId('public-explore-contribute-cta')).toHaveTextContent(
-        'Park yeri bildir',
+        'Park yeri paylaş',
       );
       expect(screen.getByTestId('public-explore-contribute-support')).toHaveTextContent(
         'Topluluğa katkıda bulun',
       );
       await userEvent.click(screen.getByTestId('public-explore-contribute-cta'));
-      expect(await screen.findByTestId('auth-gate-dialog')).toHaveTextContent('Park yeri bildir');
+      expect(await screen.findByTestId('auth-gate-dialog')).toHaveTextContent('Park yeri paylaş');
       expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent(
-        'Parkio topluluğuna yeni bir park noktası ekleyebilir ve diğer kullanıcıların bildirdiği noktaları görebilirsiniz. Devam etmek için giriş yapın.',
+        'Parkio topluluğuna yeni bir park yeri ekleyebilir ve diğer kullanıcıların paylaştığı yerleri görebilirsiniz. Devam etmek için giriş yapın.',
       );
       expect(screen.getByTestId('auth-gate-login')).toHaveTextContent('Giriş yap');
       expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('Kayıt hakkında bilgi');

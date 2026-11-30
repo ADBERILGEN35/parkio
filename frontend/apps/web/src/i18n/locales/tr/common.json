@@ -63,14 +63,14 @@
     "SMALL_CAR": "Küçük araç",
     "SEDAN": "Sedan",
     "SUV": "SUV",
-    "VAN": "Minibüs",
-    "TRUCK": "Kamyon",
+    "VAN": "Panelvan",
+    "TRUCK": "Kamyonet",
     "HIGH_TRUST": "Yüksek güven",
     "MEDIUM_TRUST": "Orta güven",
     "LOW_TRUST": "Düşük güven",
     "UNTRUSTED": "Güvenilmez",
     "HATCHBACK": "Hatchback",
-    "ANY": "Herhangi biri"
+    "ANY": "Tüm araçlar"
   },
   "brand": "Parkio",
   "titles": {
@@ -88,12 +88,12 @@
     "map": "Parkio — Harita",
     "spotDetails": "Parkio — Park Yeri Detayı",
     "facilityDetails": "Parkio — Belediye Tesisi",
-    "mySpots": "Parkio — Park Yerlerim",
+    "mySpots": "Parkio — Yerlerim",
     "upload": "Parkio — Park Yeri Paylaş",
     "profile": "Parkio — Ayarlar",
-    "reports": "Parkio — Raporlar",
+    "reports": "Parkio — Raporlarım",
     "notifications": "Parkio — Bildirimler",
-    "gamification": "Parkio — Etki",
+    "gamification": "Parkio — Katkılarım",
     "leaderboard": "Parkio — Sıralama",
     "moderation": "Parkio — Moderasyon",
     "analytics": "Parkio — Analitik",
@@ -112,7 +112,7 @@
     "POINT_EARNED": "Puan kazanıldı",
     "WARNING": "Uyarı",
     "SYSTEM": "Sistem",
-    "SMART_RETURN_PROMPT": "Akıllı Dönüş promptu",
+    "SMART_RETURN_PROMPT": "Akıllı Dönüş sorusu",
     "SMART_RETURN_AVAILABLE": "Akıllı Dönüş hazır"
   },
   "accessDenied": {
@@ -149,18 +149,18 @@
     "UNKNOWN": "Bilinmiyor"
   },
   "legalStatus": {
-    "LEGAL": "Yasal",
+    "LEGAL": "Yasal görünüyor",
     "UNCERTAIN": "Belirsiz",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli"
   },
   "violationReason": {
-    "NO_PARKING_SIGN": "Park yasak tabelası",
+    "NO_PARKING_SIGN": "Park yasağı levhası",
     "GARAGE_ENTRANCE": "Garaj girişi",
     "BUS_STOP": "Otobüs durağı",
     "PEDESTRIAN_CROSSING": "Yaya geçidi",
     "FIRE_HYDRANT": "Yangın musluğu",
-    "SIDEWALK": "Kaldırım",
-    "TRAFFIC_FLOW_BLOCKING": "Trafik akışını engelleme",
+    "SIDEWALK": "Kaldırım üstü",
+    "TRAFFIC_FLOW_BLOCKING": "Trafiği engelliyor",
     "PRIVATE_PROPERTY": "Özel mülk",
     "OTHER": "Diğer"
   },
@@ -169,7 +169,7 @@
     "FILLED": "Dolu",
     "INVALID": "Geçersiz",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
-    "WRONG_VEHICLE_SIZE": "Yanlış araç boyutu"
+    "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor"
   },
   "reportReason": {
     "FAKE_PHOTO": "Sahte fotoğraf",
@@ -178,15 +178,15 @@
     "WRONG_LOCATION": "Yanlış konum",
     "NOT_A_PARKING_SPOT": "Park yeri değil",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
-    "WRONG_VEHICLE_SIZE": "Yanlış araç boyutu",
+    "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor",
     "PRIVATE_PROPERTY": "Özel mülk",
-    "SPAM_BEHAVIOR": "Spam davranış",
-    "ABUSE_REPORT": "Kötüye kullanım bildirimi"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Hakaret veya kötüye kullanım"
   },
   "reportTarget": {
     "PARKING_SPOT": "Park yeri",
     "USER": "Kullanıcı",
-    "MEDIA": "Medya"
+    "MEDIA": "Fotoğraf"
   },
   "appealStatus": {
     "OPEN": "Açık",
@@ -194,13 +194,13 @@
     "REJECTED": "Reddedildi"
   },
   "pointSource": {
-    "PARKING_UPLOAD": "Park yeri paylaşımı",
-    "PARKING_VERIFIED": "Park yeri doğrulama",
-    "PARKING_CLAIMED": "Park yeri sahiplenme",
-    "PARKING_FILLED_BY_USER": "Kullanıcı doldurdu",
-    "PENALTY_FAKE": "Ceza: sahte",
+    "PARKING_UPLOAD": "Park yeri paylaşıldı",
+    "PARKING_VERIFIED": "Park yeri doğrulandı",
+    "PARKING_CLAIMED": "Park yeri alındı",
+    "PARKING_FILLED_BY_USER": "Park yeri dolu işaretlendi",
+    "PENALTY_FAKE": "Ceza: sahte içerik",
     "PENALTY_SPAM": "Ceza: spam",
-    "PENALTY_ILLEGAL_RISK": "Ceza: yasadışı risk"
+    "PENALTY_ILLEGAL_RISK": "Ceza: riskli paylaşım"
   },
   "unknownEnum": "Bilinmiyor"
 }

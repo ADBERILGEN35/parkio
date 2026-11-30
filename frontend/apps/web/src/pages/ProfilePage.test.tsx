@@ -316,8 +316,8 @@ describe('ProfilePage', () => {
     useProfileHandlers();
     renderProfile({ initialEntries: ['/profile?section=parking-history'] });
 
-    expect(await screen.findByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Parking History' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Parking history' })).toBeInTheDocument();
     expect(screen.getByText('No parking history yet')).toBeInTheDocument();
     expect(screen.queryByText('Are you driving today?')).not.toBeInTheDocument();
   });
@@ -350,8 +350,8 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     expect(screen.getByRole('tab', { name: 'Smart Return' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Parking History' }));
+    expect(screen.getByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Parking history' }));
     expect(await screen.findByText('No parking history yet')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
@@ -556,6 +556,26 @@ describe('ProfilePage', () => {
     expect(body).toEqual({ currentPassword: 'OldStrong123', newPassword: 'FreshStrong123' });
   });
 
+  // #680: a radius drops a zero decimal ("2 km", not "2,0 km"), and Turkish takes the decimal comma.
+  it.each([
+    [1960, '2 km'],
+    [1500, '1,5 km'],
+    [800, '800 m'],
+  ])('writes a %i m search radius as "%s" in Turkish', async (meters, label) => {
+    await withLocale('tr');
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredRadiusMeters: meters, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
   describe('Smart Return with the time as user-service writes it (#675)', () => {
     // user-service serializes LocalTime as ISO "HH:mm:ss".
     const serverSettings: SmartReturnSettings = { ...enabledSmartReturn, defaultReturnTime: '18:30:00' };
@@ -636,11 +656,11 @@ describe('ProfilePage', () => {
       const user = userEvent.setup();
 
       await user.click(screen.getByRole('tab', { name: 'Akıllı Dönüş' }));
-      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüşü etkinleştir/ }));
+      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüş'ü etkinleştir/ }));
       await user.clear(screen.getByLabelText(/^Genelde eve ne zaman dönersiniz\?/));
-      await user.click(screen.getByRole('button', { name: 'Akıllı Dönüşü aç' }));
+      await user.click(screen.getByRole('button', { name: "Akıllı Dönüş'ü aç" }));
 
-      expect(await screen.findByText('Akıllı Dönüşü açmadan önce kayıtlı bir ev alanı seçin')).toBeInTheDocument();
+      expect(await screen.findByText("Akıllı Dönüş'ü açmadan önce kayıtlı bir ev alanı seçin")).toBeInTheDocument();
       expect(screen.getByText('Saati SS:dd biçiminde girin (ör. 18:30)')).toBeInTheDocument();
       expect(screen.queryByText(/Use HH:mm time|Choose a saved home area/)).not.toBeInTheDocument();
     });

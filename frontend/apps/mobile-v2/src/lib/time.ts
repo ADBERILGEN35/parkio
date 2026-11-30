@@ -132,6 +132,15 @@ export function formatDistance(meters: number, locale: 'tr' | 'en'): string {
   return `${locale === 'tr' ? rounded.replace('.', ',') : rounded} km`;
 }
 
+/** Search radius → "300 m" / "1 km" / "1,5 km": one decimal, a zero decimal dropped. */
+export function formatRadius(meters: number, locale: 'tr' | 'en'): string {
+  if (meters < 1000) {
+    return `${meters} m`;
+  }
+  const km = (meters / 1000).toFixed(1).replace(/\.0$/, '');
+  return `${locale === 'tr' ? km.replace('.', ',') : km} km`;
+}
+
 /** "HH:mm" (backend LocalTime also sends "HH:mm:ss") → hours/minutes. */
 export function parseTimeOfDay(value: string): { hours: number; minutes: number } | null {
   const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value.trim());

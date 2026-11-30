@@ -134,8 +134,8 @@ describe('error branch of each screen (#677)', () => {
     (moderationApi.getCasesAboutMe as jest.Mock).mockResolvedValue([]);
     renderScreen(<ReportsScreen />);
 
-    expect(await screen.findByText('Gönderdiğiniz bildirimler yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Henüz bildirim göndermedin.')).toBeNull();
+    expect(await screen.findByText('Gönderdiğiniz raporlar yüklenemedi.')).toBeTruthy();
+    expect(screen.queryByText('Henüz rapor göndermediniz.')).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -147,7 +147,7 @@ describe('error branch of each screen (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -181,12 +181,12 @@ describe('error branch of each screen (#677)', () => {
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
-  it('platform summary', async () => {
+  it('analytics', async () => {
     signInAs(['ADMIN']);
     (analyticsApi.getAnalyticsOverview as jest.Mock).mockRejectedValue(failure());
     renderScreen(<ModerationAnalyticsScreen />);
 
-    expect(await screen.findByText('Platform özeti yüklenemedi.')).toBeTruthy();
+    expect(await screen.findByText('Analitik verileri yüklenemedi.')).toBeTruthy();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -203,7 +203,7 @@ describe('error branch of each screen (#677)', () => {
     renderScreen(<MySpotsScreen />);
 
     expect(await screen.findByText('Park yerleriniz yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Henüz yer paylaşmadın.')).toBeNull();
+    expect(screen.queryByText('Henüz park yeri paylaşmadınız.')).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -248,7 +248,7 @@ describe('offline start (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
-    expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
   });
 
   it('my spots show offline instead of "no spots yet"', async () => {
@@ -256,7 +256,7 @@ describe('offline start (#677)', () => {
     renderScreen(<MySpotsScreen />);
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
-    expect(screen.queryByText('Henüz yer paylaşmadın.')).toBeNull();
+    expect(screen.queryByText('Henüz park yeri paylaşmadınız.')).toBeNull();
   });
 
   it('preferences show offline instead of an endless skeleton', async () => {

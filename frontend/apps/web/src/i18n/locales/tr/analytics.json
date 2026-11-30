@@ -2,7 +2,7 @@
   "title": "Analitik",
   "overview": {
     "title": "Genel bakış — yaşam boyu toplamlar",
-    "spotsCreated": "Oluşturulan noktalar",
+    "spotsCreated": "Oluşturulan park yerleri",
     "verifications": "Doğrulamalar",
     "claims": "Talepler",
     "rejections": "Reddedilenler",
@@ -40,7 +40,7 @@
   },
   "userLookup": {
     "title": "Kullanıcı analitiği arama",
-    "info": "Backend yalnızca kendi analitiğinizi görmenize izin verir — diğer kimlikler moderatör/yönetici olsa bile 403 döner.",
+    "info": "Yalnızca kendi analitiğinizi görebilirsiniz. Moderatör veya yönetici olsanız bile başka bir kullanıcının kimliği reddedilir.",
     "userIdLabel": "Kullanıcı kimliği",
     "userIdPlaceholder": "00000000-0000-0000-0000-000000000000",
     "fetch": "Analitiği getir",
@@ -52,7 +52,7 @@
       "events": "Olaylar",
       "sum": "Toplam"
     },
-    "errorForbidden": "Yalnızca kendi analitiğinizi görüntüleyebilirsiniz — backend diğer kullanıcı kimliklerini reddeder."
+    "errorForbidden": "Yalnızca kendi analitiğinizi görüntüleyebilirsiniz; başka kullanıcıların kimlikleri reddedilir."
   },
   "metricType": {
     "PARKING_CREATED": "Park oluşturuldu",

@@ -77,9 +77,9 @@ import {
 } from '@/features/smart-parking-assistant';
 import { IconButton } from '@/components/ui/IconButton';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
-import { useT } from '@/i18n/LocaleProvider';
+import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { apiErrorCode } from '@/lib/apiErrors';
-import { formatClock } from '@/lib/time';
+import { formatClock, formatRadius } from '@/lib/time';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
@@ -102,6 +102,7 @@ function isViewLimitCode(code: string | null): boolean {
 
 export default function MapScreen() {
   const t = useT();
+  const { locale } = useLocale();
   const parkHereUserId = useAuthStore((state) => state.user?.id ?? 'anon');
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -611,19 +612,12 @@ export default function MapScreen() {
 
   const radiusChip = policy.data
     ? t('map.radiusChip', {
-        radius:
-          policy.data.searchRadiusMeters >= 1000
-            ? `${(policy.data.searchRadiusMeters / 1000).toFixed(1).replace(/\.0$/, '')} km`
-            : `${policy.data.searchRadiusMeters} m`,
+        radius: formatRadius(policy.data.searchRadiusMeters, locale),
         level: policy.data.currentLevel,
       })
     : null;
 
-  const radiusOnlyLabel = policy.data
-    ? policy.data.searchRadiusMeters >= 1000
-      ? `${(policy.data.searchRadiusMeters / 1000).toFixed(1).replace(/\.0$/, '')} km`
-      : `${policy.data.searchRadiusMeters} m`
-    : null;
+  const radiusOnlyLabel = policy.data ? formatRadius(policy.data.searchRadiusMeters, locale) : null;
 
   const sheetOpen = Boolean(selectedSpot || selectedMunicipal);
   const showMunicipalSummary =
