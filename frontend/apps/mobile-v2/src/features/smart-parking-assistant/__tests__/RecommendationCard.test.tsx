@@ -108,4 +108,39 @@ describe('RecommendationCard', () => {
     );
     expect(getByText('Option 3')).toBeTruthy();
   });
+
+  // #679 review: the card checked STALE_LIVE and STATIC, which the server never sends.
+  describe('occupancy freshness', () => {
+    function cardFor(freshness: 'LIVE' | 'AGING' | 'STALE' | 'UNAVAILABLE' | 'INVALID') {
+      return render(
+        <RecommendationCard
+          candidate={{
+            ...municipalCandidate,
+            availability: { ...municipalCandidate.availability!, freshness },
+          }}
+          rankIndex={0}
+          selected={false}
+          onSelect={jest.fn()}
+        />,
+      );
+    }
+
+    it.each([
+      ['LIVE', 'Live'],
+      ['AGING', 'map.municipal.occupancy.aging'],
+    ] as const)('labels %s as live data and shows its count', (freshness, label) => {
+      const { getByText } = cardFor(freshness);
+      expect(getByText(new RegExp(` · ${label} · 12 free · 80 capacity · `))).toBeTruthy();
+    });
+
+    it.each([
+      ['STALE', 'map.municipal.occupancy.staleLive'],
+      ['UNAVAILABLE', 'map.municipal.occupancy.static'],
+      ['INVALID', 'map.municipal.occupancy.invalid'],
+    ] as const)('labels %s and shows no count as current', (freshness, label) => {
+      const { getByText, queryByText } = cardFor(freshness);
+      expect(getByText(new RegExp(` · ${label} · `))).toBeTruthy();
+      expect(queryByText(/12 free/)).toBeNull();
+    });
+  });
 });

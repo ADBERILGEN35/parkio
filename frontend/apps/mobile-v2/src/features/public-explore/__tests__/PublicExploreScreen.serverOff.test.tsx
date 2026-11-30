@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react-native';
-import { NotFoundError, ServerError, UnauthorizedError } from '@parkio/api-client';
+import { NetworkError, NotFoundError, ServerError, UnauthorizedError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { isPublicExploreOffError } from '../publicExploreAvailability';
 
@@ -70,6 +70,21 @@ describe('PublicExploreScreen when the server does not offer Explore', () => {
     expect(screen.queryByTestId('map-surface')).toBeNull();
   });
 
+  it('keeps saying so when the origin changes later, and sends no new request', () => {
+    mockUseQuery.mockReturnValue(failedQuery(new UnauthorizedError(errorBody('MISSING_TOKEN'))));
+    const view = renderWithProviders(<PublicExploreScreen />);
+    expect(screen.getByText(UNAVAILABLE)).toBeTruthy();
+
+    // A late GPS fix gives the query a new key: no data and no error until it answers.
+    mockUseQuery.mockReturnValue({ data: undefined, error: null, isError: false, isFetching: false, refetch: jest.fn() });
+    view.rerender(<PublicExploreScreen />);
+
+    expect(screen.getByText(UNAVAILABLE)).toBeTruthy();
+    expect(screen.queryByTestId('map-surface')).toBeNull();
+    const lastOptions = mockUseQuery.mock.calls.at(-1)?.[0] as { enabled?: boolean };
+    expect(lastOptions.enabled).toBe(false);
+  });
+
   it('keeps the map and its retry for other failures', () => {
     mockUseQuery.mockReturnValue(failedQuery(new ServerError(503, errorBody('UNAVAILABLE'))));
     renderWithProviders(<PublicExploreScreen />);
@@ -84,7 +99,7 @@ describe('isPublicExploreOffError', () => {
     expect(isPublicExploreOffError(new UnauthorizedError(errorBody('MISSING_TOKEN')))).toBe(true);
     expect(isPublicExploreOffError(new NotFoundError(errorBody('NOT_FOUND')))).toBe(true);
     expect(isPublicExploreOffError(new ServerError(503, errorBody('UNAVAILABLE')))).toBe(false);
-    expect(isPublicExploreOffError(new Error('offline'))).toBe(false);
+    expect(isPublicExploreOffError(new NetworkError())).toBe(false);
     expect(isPublicExploreOffError(null)).toBe(false);
   });
 });

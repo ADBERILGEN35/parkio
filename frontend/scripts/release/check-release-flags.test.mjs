@@ -1,40 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ENVIRONMENTS,
+  ENV_EXAMPLES,
   FEATURE_FLAGS,
+  PROFILES,
+  WEB_ENVIRONMENTS,
   findReleaseFlagDrift,
   loadReleaseFlagSources,
   parseEnvFile,
 } from './check-release-flags.mjs';
 
-/** A synthetic, aligned set of sources: every flag on, one profile per environment. */
+/** A synthetic, aligned set of sources: every flag on, every profile and template mapped. */
 function alignedSources() {
   const webEnvs = {};
-  const easProfiles = {};
-  for (const environment of ENVIRONMENTS) {
+  for (const environment of WEB_ENVIRONMENTS) {
     const web = { VITE_APP_ENV: environment.environment, VITE_API_BASE_URL: 'https://api.example.test/api/v1' };
-    const mobile = {
-      EXPO_PUBLIC_APP_ENV: environment.mobileAppEnv,
-      EXPO_PUBLIC_API_BASE_URL: 'https://api.example.test/api/v1',
-    };
-    for (const flag of FEATURE_FLAGS) {
-      web[flag.web] = 'true';
-      mobile[flag.mobile] = 'true';
-    }
+    for (const flag of FEATURE_FLAGS) web[flag.web] = 'true';
     webEnvs[environment.environment] = web;
-    for (const profile of environment.mobileProfiles) {
-      easProfiles[profile] = { env: { ...mobile } };
-    }
   }
-  const header = `| Feature | Web flag | Mobile flag | ${ENVIRONMENTS.map((e) => e.environment).join(' | ')} |`;
-  const divider = `|${' --- |'.repeat(3 + ENVIRONMENTS.length)}`;
+  const mobileFor = (appEnv) => {
+    const mobile = { EXPO_PUBLIC_APP_ENV: appEnv, EXPO_PUBLIC_API_BASE_URL: 'https://api.example.test/api/v1' };
+    for (const flag of FEATURE_FLAGS) mobile[flag.mobile] = 'true';
+    return mobile;
+  };
+  const easProfiles = {};
+  for (const target of PROFILES) easProfiles[target.profile] = { env: mobileFor(target.appEnv) };
+  const envExamples = {};
+  for (const example of ENV_EXAMPLES) envExamples[example.file] = mobileFor(example.appEnv);
+  const header = `| Feature | Web flag | Mobile flag | ${WEB_ENVIRONMENTS.map((e) => e.environment).join(' | ')} |`;
+  const divider = `|${' --- |'.repeat(3 + WEB_ENVIRONMENTS.length)}`;
   const rows = FEATURE_FLAGS.map(
     (flag) =>
-      `| ${flag.feature} | \`${flag.web}\` | \`${flag.mobile}\` | ${ENVIRONMENTS.map(() => 'on').join(' | ')} |`,
+      `| ${flag.feature} | \`${flag.web}\` | \`${flag.mobile}\` | ${WEB_ENVIRONMENTS.map(() => 'on').join(' | ')} |`,
   );
   const policyDoc = ['## Feature flags per environment', '', header, divider, ...rows, ''].join('\n');
-  return { webEnvs, easProfiles, policyDoc };
+  return { webEnvs, envExamples, easProfiles, policyDoc };
 }
 
 test('the repository: each mobile build profile enables the same features as the web build (#679)', () => {
@@ -51,6 +51,34 @@ test('reports a mobile profile whose flag differs from the web build', () => {
   const drift = findReleaseFlagDrift(sources);
   assert.equal(drift.length, 1);
   assert.match(drift[0], /hosted-beta.*EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED=false.*VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=true/);
+});
+
+test('production mirrors the hosted-beta web build that serves its API today (#679 review)', () => {
+  assert.deepEqual(
+    PROFILES.find((target) => target.profile === 'production'),
+    { profile: 'production', environment: 'hosted-beta', appEnv: 'production', compareApi: true },
+  );
+  const sources = alignedSources();
+  sources.webEnvs['hosted-beta'].VITE_SMART_PARKING_ASSISTANT_ENABLED = 'false';
+  sources.easProfiles.preview.env.EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED = 'false';
+  sources.easProfiles['hosted-beta'].env.EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED = 'false';
+  sources.envExamples['frontend/apps/mobile-v2/.env.hosted-beta.example'].EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED = 'false';
+  sources.policyDoc = sources.policyDoc.replace(
+    /(\| Smart Parking Assistant \|[^|]*\|[^|]*\| on \| )on( \|)/,
+    '$1off$2',
+  );
+  const drift = findReleaseFlagDrift(sources);
+  assert.equal(drift.length, 1);
+  assert.match(drift[0], /eas\.json production: EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED=true.*web-hosted-beta/);
+});
+
+test('reports a mobile env template that differs from its web build', () => {
+  const sources = alignedSources();
+  sources.envExamples['frontend/apps/mobile-v2/.env.hosted-beta.example'].EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED = 'false';
+  assert.match(
+    findReleaseFlagDrift(sources).join('\n'),
+    /\.env\.hosted-beta\.example: EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED=false/,
+  );
 });
 
 test('reports a flag a mobile profile leaves unset', () => {
