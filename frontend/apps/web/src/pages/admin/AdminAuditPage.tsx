@@ -1,21 +1,52 @@
 import type { AdminAuditResult } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 
+/** Typing pause after which the correlation id goes to the URL, and so to the server. */
+const CORRELATION_SEARCH_DEBOUNCE_MS = 300;
+
 export function AdminAuditPage() {
   const { adminApi } = useParkioSdk();
   const { t } = useTranslation('admin');
   const [params, setParams] = useSearchParams();
   const page = Number(params.get('page') ?? '0') || 0;
-  const correlationInput = params.get('correlationId') ?? '';
-  const correlationId = correlationInput.trim();
+  const correlationParam = params.get('correlationId') ?? '';
+  const correlationId = correlationParam.trim();
   const result = (params.get('result') ?? '') as AdminAuditResult | '';
   const filtered = Boolean(result || correlationId);
+
+  // The field's own text. It reaches the URL, and so the server, only once typing pauses: an
+  // exact-match search for every prefix typed would just flash "no match" (#687 review).
+  const [correlationInput, setCorrelationInput] = useState(correlationParam);
+  const [shownParam, setShownParam] = useState(correlationParam);
+  if (correlationParam !== shownParam) {
+    // The URL changed from outside the field (back, forward, a link): show what it searches for.
+    setShownParam(correlationParam);
+    setCorrelationInput(correlationParam);
+  }
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelSearch = useCallback(() => clearTimeout(searchTimer.current), []);
+  useEffect(() => cancelSearch, [cancelSearch]);
+
+  function changeCorrelation(value: string) {
+    setCorrelationInput(value);
+    cancelSearch();
+    searchTimer.current = setTimeout(() => {
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set('correlationId', value);
+        else next.delete('correlationId');
+        next.set('page', '0');
+        return next;
+      });
+    }, CORRELATION_SEARCH_DEBOUNCE_MS);
+  }
 
   const query = useQuery({
     queryKey: adminKeys.audit(page, result, correlationId),
@@ -58,13 +89,7 @@ export function AdminAuditPage() {
             <span className="mb-xs block text-label-md font-semibold">{t('audit.correlationLabel')}</span>
             <Input
               value={correlationInput}
-              onChange={(e) => {
-                const next = new URLSearchParams(params);
-                if (e.target.value) next.set('correlationId', e.target.value);
-                else next.delete('correlationId');
-                next.set('page', '0');
-                setParams(next);
-              }}
+              onChange={(e) => changeCorrelation(e.target.value)}
               placeholder={t('audit.correlationPlaceholder')}
             />
           </label>

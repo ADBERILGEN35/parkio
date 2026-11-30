@@ -1,7 +1,7 @@
 import type { AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/utils';
 import { AdminAuditPage } from './AdminAuditPage';
@@ -83,6 +83,45 @@ describe('AdminAuditPage correlation search', () => {
     expect(listAuditEvents).toHaveBeenLastCalledWith(
       expect.objectContaining({ correlationId: MATCHING_ID, page: 0 }),
     );
+  });
+
+  it('waits for typing to pause before it searches', async () => {
+    const user = userEvent.setup();
+    renderPage('/admin/audit');
+    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
+
+    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    // One exact-match search for the whole id, not one for every prefix typed on the way.
+    const searched = listAuditEvents.mock.calls
+      .map(([params]) => (params as AdminAuditListParams).correlationId)
+      .filter((id) => id !== undefined);
+    expect(searched).toEqual([MATCHING_ID]);
+  });
+
+  it('shows the id the URL searches for when the URL changes from outside the field', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/admin/audit"
+          element={
+            <>
+              <AdminAuditPage />
+              <Link to={`/admin/audit?correlationId=${MATCHING_ID}`}>Open the older event</Link>
+            </>
+          }
+        />
+      </Routes>,
+      { authRoles: ['ADMIN'], initialEntries: ['/admin/audit'] },
+    );
+    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Open the older event' }));
+
+    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Correlation id' })).toHaveValue(MATCHING_ID);
   });
 
   it('says so when no event matches', async () => {
