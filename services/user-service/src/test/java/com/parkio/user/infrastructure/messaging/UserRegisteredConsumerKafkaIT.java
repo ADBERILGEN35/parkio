@@ -33,6 +33,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -200,7 +201,7 @@ class UserRegisteredConsumerKafkaIT {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, int limit) {
             return List.of();
         }
     }

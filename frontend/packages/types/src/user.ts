@@ -67,6 +67,11 @@ export interface SmartReturnSettings {
   todayExpectedReturnAt: string | null;
   todayReturnCheckCompletedAt: string | null;
   todayNotificationSentAt: string | null;
+  /**
+   * The local day ("YYYY-MM-DD") that today's answer or plan belongs to; null when not answered
+   * today. Absent from a user-service older than #717.
+   */
+  todayDate?: string | null;
 }
 
 export interface UpdateSmartReturnSettingsRequest {

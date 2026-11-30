@@ -3,6 +3,7 @@ package com.parkio.user.domain;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -37,6 +38,8 @@ public final class UserPreference {
     private Instant todayReturnCheckClaimExpiresAt;
     private Instant todayReturnCheckCompletedAt;
     private Instant todayNotificationSentAt;
+    /** The local day (Smart Return zone) the today answer or plan belongs to; null when none (#717). */
+    private LocalDate smartReturnTodayDate;
     private final Long version;
 
     public UserPreference(UUID id,
@@ -57,6 +60,7 @@ public final class UserPreference {
                           Instant todayReturnCheckClaimExpiresAt,
                           Instant todayReturnCheckCompletedAt,
                           Instant todayNotificationSentAt,
+                          LocalDate smartReturnTodayDate,
                           Long version) {
         this.id = Objects.requireNonNull(id, "id");
         this.userProfileId = Objects.requireNonNull(userProfileId, "userProfileId");
@@ -77,6 +81,7 @@ public final class UserPreference {
         this.todayReturnCheckClaimExpiresAt = todayReturnCheckClaimExpiresAt;
         this.todayReturnCheckCompletedAt = todayReturnCheckCompletedAt;
         this.todayNotificationSentAt = todayNotificationSentAt;
+        this.smartReturnTodayDate = smartReturnTodayDate;
         this.version = version;
     }
 
@@ -84,7 +89,7 @@ public final class UserPreference {
     public static UserPreference createDefault(UUID userProfileId) {
         return new UserPreference(UUID.randomUUID(), userProfileId, DEFAULT_RADIUS_METERS, true,
                 PreferredLocale.DEFAULT, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
-                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null);
+                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null);
     }
 
     /** Applies a partial update; {@code null} fields are left unchanged. */
@@ -130,7 +135,8 @@ public final class UserPreference {
         }
     }
 
-    public void answerLeftByCar(Instant expectedReturnAt, Instant now) {
+    /** A plan belongs to the local day of its return (#717). */
+    public void answerLeftByCar(Instant expectedReturnAt, Instant now, ZoneId zone) {
         if (!smartReturnEnabled || !hasHomeLocation()) {
             throw new IllegalArgumentException("Smart Return must be enabled with a saved home location");
         }
@@ -143,28 +149,54 @@ public final class UserPreference {
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(expectedReturnAt, zone);
     }
 
-    public void answerNotByCar() {
+    /** "Not by car" belongs to the local day it was answered on (#717). */
+    public void answerNotByCar(Instant now, ZoneId zone) {
         this.smartReturnTodayStatus = SmartReturnTodayStatus.NOT_BY_CAR;
         this.todayExpectedReturnAt = null;
         this.todayReturnCheckClaimedAt = null;
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
     }
 
-    public void cancelToday() {
+    /** A cancel belongs to the local day it was made on (#717). */
+    public void cancelToday(Instant now, ZoneId zone) {
         this.smartReturnTodayStatus = SmartReturnTodayStatus.CANCELLED;
         this.todayExpectedReturnAt = null;
         this.todayReturnCheckClaimedAt = null;
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
     }
 
-    public void editReturnTime(Instant expectedReturnAt, Instant now) {
-        answerLeftByCar(expectedReturnAt, now);
+    public void editReturnTime(Instant expectedReturnAt, Instant now, ZoneId zone) {
+        answerLeftByCar(expectedReturnAt, now, zone);
+    }
+
+    /**
+     * An answer or plan from an earlier local day counts as not answered (#717): the status returns to
+     * UNKNOWN, and the plan, its check and its notification are cleared. A row without a date that is not
+     * UNKNOWN predates the date and is treated the same way. Returns whether anything changed.
+     */
+    public boolean rollOverToday(LocalDate today) {
+        Objects.requireNonNull(today, "today");
+        boolean answered = smartReturnTodayStatus != SmartReturnTodayStatus.UNKNOWN || smartReturnTodayDate != null;
+        if (!answered || (smartReturnTodayDate != null && !smartReturnTodayDate.isBefore(today))) {
+            return false;
+        }
+        this.smartReturnTodayStatus = SmartReturnTodayStatus.UNKNOWN;
+        this.todayExpectedReturnAt = null;
+        this.todayReturnCheckClaimedAt = null;
+        this.todayReturnCheckClaimExpiresAt = null;
+        this.todayReturnCheckCompletedAt = null;
+        this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = null;
+        return true;
     }
 
     public void markPromptSent(LocalDate promptDate) {
@@ -351,6 +383,10 @@ public final class UserPreference {
 
     public Instant todayReturnCheckCompletedAt() {
         return todayReturnCheckCompletedAt;
+    }
+
+    public LocalDate smartReturnTodayDate() {
+        return smartReturnTodayDate;
     }
 
     public Instant todayNotificationSentAt() {

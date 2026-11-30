@@ -127,30 +127,6 @@ const enabledSmartReturn: SmartReturnSettings = {
   homeLabel: 'Konak',
 };
 
-/**
- * Production rejects return times that are not strictly later than now on the
- * local calendar day (`todayAt` + `Date.now()`). A hard-coded `23:30` therefore
- * fails for any run at or after 23:30 local time. Prefer a time ~2h ahead, or
- * `23:59` when that would cross midnight.
- */
-function laterTodayReturnTime(): string {
-  const now = new Date();
-  const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-  if (
-    later.getFullYear() !== now.getFullYear() ||
-    later.getMonth() !== now.getMonth() ||
-    later.getDate() !== now.getDate()
-  ) {
-    const endOfDay = new Date(now);
-    endOfDay.setHours(23, 59, 0, 0);
-    if (endOfDay.getTime() <= now.getTime()) {
-      throw new Error('Cannot choose a later-today Smart Return time after 23:59 local.');
-    }
-    return '23:59';
-  }
-  return `${String(later.getHours()).padStart(2, '0')}:${String(later.getMinutes()).padStart(2, '0')}`;
-}
-
 function renderProfile(
   props: { smartReturnEnabled?: boolean; savedPlacesEnabled?: boolean; initialEntries?: string[] } = {},
 ) {
@@ -167,6 +143,10 @@ describe('ProfilePage', () => {
   beforeEach(() => {
     runtime = createTestAppRuntime();
     signInAs(runtime, ['USER']);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   // #666: the switch writes user-service's notificationsEnabled, which notification-service
@@ -358,16 +338,18 @@ describe('ProfilePage', () => {
   });
 
   it('driving today opens the return time flow and saving updates the current plan', async () => {
+    // The plan must be later today, so pin the wall clock to a morning (#717). Only Date is faked.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
     useProfileHandlers(emptyVehicle, enabledSmartReturn);
     renderProfile();
     const user = userEvent.setup();
-    const returnTime = laterTodayReturnTime();
 
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
     expect(screen.getByLabelText('Expected return time')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Expected return time'));
-    await user.type(screen.getByLabelText('Expected return time'), returnTime);
+    await user.type(screen.getByLabelText('Expected return time'), '09:00');
     await user.click(screen.getByRole('button', { name: "Save today's plan" }));
 
     expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
@@ -574,6 +556,47 @@ describe('ProfilePage', () => {
 
     await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
     expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
+  describe('Smart Return across the local day boundary (#717)', () => {
+    // The plan of the 29th, as fetched that evening. Device-local times throughout.
+    const plan29th: SmartReturnSettings = {
+      ...enabledSmartReturn,
+      lastPromptDate: '2026-11-29',
+      todayStatus: 'LEFT_BY_CAR',
+      todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+      todayDate: '2026-11-29',
+    };
+
+    // Only Date is faked: timers, user-event and MSW keep real time.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    it("opened from the notification the next morning, asks about today instead of yesterday's plan", async () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 8, 0, 0));
+      // Settings cached before midnight still hold the plan of the 29th.
+      useProfileHandlers(emptyVehicle, plan29th);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('Are you driving today?')).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+    });
+
+    it('rolls an open card over to the new day at local midnight', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 23, 59, 59));
+      useProfileHandlers(emptyVehicle, plan29th);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+
+      // The card's midnight timer is real and due in about a second.
+      vi.setSystemTime(new Date(2026, 10, 30, 0, 0, 1));
+
+      expect(
+        await screen.findByText('Are you driving today?', undefined, { timeout: 3_000 }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+    });
   });
 
   describe('Smart Return with the time as user-service writes it (#675)', () => {

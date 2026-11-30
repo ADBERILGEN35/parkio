@@ -257,7 +257,7 @@ class SavedPlaceApplicationServiceTest {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, int limit) {
             return List.of();
         }
     }
