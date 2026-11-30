@@ -370,8 +370,9 @@ export function MapPage({
     staleTime: 30_000,
   });
 
-  const smartReturnHomeConfigured =
-    smartReturnQuery.data?.homeLatitude != null && smartReturnQuery.data?.homeLongitude != null;
+  const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
+  const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
+  const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
   const showSmartReturnReadyBanner =
     smartReturnMode && smartReturnBannerOpen && smartReturnHomeConfigured;
   const showSmartReturnSetupNotice =
@@ -820,17 +821,15 @@ export function MapPage({
     runGeolocation({ autoSearch: true });
   }, [runGeolocation, smartReturnMode]);
 
+  // Only the home area moves the map: a refetch that changes the rest, such as today's state after
+  // user-service rolls it over at midnight (#717), must not pull a moved map back home.
   useEffect(() => {
-    if (!smartReturnMode || !smartReturnQuery.data) return;
-    const settings = smartReturnQuery.data;
-    if (settings.homeLatitude === null || settings.homeLongitude === null) return;
-    const lat = settings.homeLatitude;
-    const lng = settings.homeLongitude;
-    applyCoords(lat, lng);
+    if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) return;
+    applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
     setCenterLabel(t('savedHome'));
-    runSearch({ lat, lng, radius: 1000 });
-  }, [applyCoords, runSearch, smartReturnMode, smartReturnQuery.data, t]);
+    runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, radius: 1000 });
+  }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude, t]);
 
   const locate = () => runGeolocation({ autoSearch: false });
 
