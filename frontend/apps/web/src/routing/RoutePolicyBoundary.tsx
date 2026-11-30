@@ -88,10 +88,24 @@ export function RoutePolicyBoundary() {
   const restriction = useAuthStore((state) => state.restriction);
   const roles = useAuthStore((state) => state.roles);
   const routePolicy = matchedRoutePolicy(matches);
+  // App root (`/`) is an authenticated-entry redirect for signed-in users,
+  // but anonymous reviewers must reach the public Explore product — not a
+  // login wall — so Google Filter 1 does not treat the app domain as gated.
+  const isAppRoot = matches.some(
+    (match) => match.id === ROUTE_IDS.AUTHENTICATED_ENTRY,
+  );
 
   if (bootstrapPending || lifecycle === 'bootstrapping') {
-    // A transient restore failure waits for the session, never sends it to sign-in (#720).
-    return restorePending ? <SessionRestorePendingPage /> : <RouteFallback />;
+    if (!restorePending) {
+      return <RouteFallback />;
+    }
+    // A restore that waits for the server never sends the visitor to sign-in (#720), and the app
+    // root stays public Explore meanwhile: an outage must not make it a wall either.
+    return isAppRoot ? (
+      <Navigate to={getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE)} replace />
+    ) : (
+      <SessionRestorePendingPage />
+    );
   }
 
   if (lifecycle === 'account-restricted') {
@@ -123,13 +137,7 @@ export function RoutePolicyBoundary() {
   }
 
   if (lifecycle === 'anonymous') {
-    // App root (`/`) is an authenticated-entry redirect for signed-in users,
-    // but anonymous reviewers must reach the public Explore product — not a
-    // login wall — so Google Filter 1 does not treat the app domain as gated.
-    const isAnonymousAppRoot = matches.some(
-      (match) => match.id === ROUTE_IDS.AUTHENTICATED_ENTRY,
-    );
-    if (isAnonymousAppRoot) {
+    if (isAppRoot) {
       return (
         <Navigate
           to={getRoutePath(ROUTE_IDS.PUBLIC_EXPLORE)}

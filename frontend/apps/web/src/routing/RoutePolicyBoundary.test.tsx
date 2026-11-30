@@ -1,5 +1,6 @@
 import type { AuthResponse, User } from '@parkio/types';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { axe } from 'jest-axe';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
@@ -382,13 +383,77 @@ describe('RoutePolicyBoundary cold-start restore', () => {
   });
 
   // A 404 cannot be fixed by retrying: as before, the visitor signs in.
+  function expectSignInReturningToProfile(runtime: WebAppRuntime) {
+    expect(runtime.router.state.location.pathname).toBe(
+      getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.anonymous),
+    );
+    const loginParams = new URLSearchParams(runtime.router.state.location.search);
+    expect(loginParams.get(AUTH_RETURN_QUERY_PARAM)).toBe(getRoutePath(ROUTE_IDS.PROFILE));
+  }
+
   it.each([401, 404])('sends the visitor to sign-in when the restore gets a %s', async (status) => {
     refreshAnswers(status);
 
-    await restoreAtProfile();
+    const runtime = await restoreAtProfile();
 
     expect(await screen.findByText('Login route')).toBeInTheDocument();
     expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
+    expectSignInReturningToProfile(runtime);
+  });
+
+  it('keeps the requested route for after sign-in through a transient failure, then a 401', async () => {
+    refreshAnswers(503);
+    const runtime = await restoreAtProfile();
+    expect(screen.getByRole('heading', WAITING)).toBeInTheDocument();
+    refreshAnswers(401);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Login route')).toBeInTheDocument();
+    expectSignInReturningToProfile(runtime);
+  });
+
+  // The app root is public Explore for anyone not signed in: an outage must not make it a wall.
+  it('opens public Explore at the app root while the restore waits', async () => {
+    refreshAnswers(503);
+    const runtime = createPolicyRuntime('/');
+    renderRuntimeRouter(runtime);
+
+    await act(() => runtime.authSession.bootstrap('protected'));
+
+    expect(await screen.findByText('Public explore route')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', WAITING)).not.toBeInTheDocument();
+    expect(runtime.authStore.getState().restorePending).toBe(true);
+  });
+
+  it('takes focus, announces a retry, and says when it fails', async () => {
+    refreshAnswers(503);
+    await restoreAtProfile();
+    // The URL does not change, so no route change moves focus: the page takes it.
+    await waitFor(() => expect(screen.getByRole('heading', WAITING)).toHaveFocus());
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
+
+    fireEvent.click(retry);
+
+    // The busy button keeps focus: it is aria-disabled, not disabled.
+    const retrying = screen.getByRole('button', { name: 'Trying again…' });
+    expect(retrying).toHaveAttribute('aria-disabled', 'true');
+    expect(retrying).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('Trying again…');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'We still cannot reach the server. We will try again shortly.',
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Try again' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('has no axe violations', async () => {
+    refreshAnswers(503);
+    await restoreAtProfile();
+
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('lets the visitor sign out while the session waits', async () => {
