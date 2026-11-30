@@ -135,6 +135,8 @@ export const placesKeys = {
   favouritesRoot: () => [...placesKeys.all, 'favourites'] as const,
   favouriteDestinations: () => [...placesKeys.favouritesRoot(), 'destinations'] as const,
   favouriteParking: () => [...placesKeys.favouritesRoot(), 'parking'] as const,
+  favouriteParkingStatus: (targetId: string) =>
+    [...placesKeys.favouriteParking(), 'status', targetId] as const,
   recentsRoot: () => [...placesKeys.all, 'recents'] as const,
   recentDestinations: () => [...placesKeys.recentsRoot(), 'destinations'] as const,
   recentParking: () => [...placesKeys.recentsRoot(), 'parking'] as const,

@@ -11,7 +11,8 @@
     "smartReturn": "Smart Return",
     "parkingHistory": "Parking History",
     "trust": "Trust & progress",
-    "navAria": "Settings sections"
+    "navAria": "Settings sections",
+    "savedPlaces": "Saved places"
   },
   "language": {
     "label": "Language",
@@ -237,5 +238,39 @@
     "keepRecords": "Keep records",
     "deleteAllSuccess": "Parking history deleted.",
     "deleteAllError": "Couldn't delete parking history. Try again."
+  },
+  "savedPlaces": {
+    "title": "Saved places",
+    "description": "Your home, work and favourite places appear as quick actions in the parking assistant.",
+    "home": "Home",
+    "work": "Work",
+    "notSet": "Not set yet",
+    "set": "Set",
+    "change": "Change",
+    "remove": "Remove",
+    "removeHome": "Remove home address",
+    "removeWork": "Remove work address",
+    "removeFavourite": "Remove {{label}} from favourites",
+    "pickHome": "Choose your home address",
+    "pickWork": "Choose your work address",
+    "pickFavourite": "Choose a place to add to favourites",
+    "homeSaved": "Your home address is saved.",
+    "workSaved": "Your work address is saved.",
+    "homeRemoved": "Your home address is removed.",
+    "workRemoved": "Your work address is removed.",
+    "favourites": "Favourite places",
+    "favouritesEmpty": "No favourite places yet.",
+    "addFavourite": "Add a favourite place",
+    "favouriteAdded": "Added to favourites.",
+    "favouriteRemoved": "Removed from favourites.",
+    "favouriteParking": "Favourite parking",
+    "favouriteParkingHint": "Add municipal parking to favourites from its detail page.",
+    "parkingFallback": "Parking",
+    "recents": "Recent places",
+    "clearRecentDestinations": "Clear recent searches ({{count}})",
+    "clearRecentParking": "Clear recent parking ({{count}})",
+    "recentDestinationsCleared": "Recent searches cleared.",
+    "recentParkingCleared": "Recent parking cleared.",
+    "failed": "Couldn't finish that. Please try again."
   }
 }

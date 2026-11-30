@@ -584,7 +584,6 @@ export default function MapScreen() {
             enabled={spaEnabled}
             visible
             onSelectDestination={onQuickSelectDestination}
-            onOpenSearch={() => assistant.openSearch()}
             onParkedCar={onQuickParkedCar}
             onSelectFavouriteParking={onQuickFavouriteParking}
           />

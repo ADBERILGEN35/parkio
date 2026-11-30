@@ -1158,7 +1158,6 @@ export function MapPage({
                     authenticated={isAuthenticated}
                     visible
                     onSelectDestination={handleQuickSelectDestination}
-                    onOpenSearch={assistant.openSearch}
                     onParkedCar={handleQuickParkedCar}
                     onSelectFavouriteParking={handleQuickFavouriteParking}
                   />
@@ -1248,7 +1247,6 @@ export function MapPage({
                   authenticated={isAuthenticated}
                   visible
                   onSelectDestination={handleQuickSelectDestination}
-                  onOpenSearch={assistant.openSearch}
                   onParkedCar={handleQuickParkedCar}
                   onSelectFavouriteParking={handleQuickFavouriteParking}
                 />

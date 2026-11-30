@@ -11,6 +11,7 @@ import { SettingsNav, type SettingsSection } from './profile/SettingsNav';
 import { SmartReturnCard } from './profile/SmartReturnCard';
 import { TrustProgressCard } from './profile/TrustProgressCard';
 import { ParkingHistoryCard } from './profile/ParkingHistoryCard';
+import { SavedPlacesCard } from './profile/SavedPlacesCard';
 import { VehicleCard } from './profile/VehicleCard';
 
 type SectionId =
@@ -18,11 +19,14 @@ type SectionId =
   | 'vehicle'
   | 'notifications'
   | 'smart-return'
+  | 'saved-places'
   | 'parking-history'
   | 'trust';
 
 export interface ProfilePageProps {
   smartReturnEnabled?: boolean;
+  /** Saved places, favourites and recents belong to the Smart Parking Assistant (#684). */
+  savedPlacesEnabled?: boolean;
 }
 
 /**
@@ -31,26 +35,29 @@ export interface ProfilePageProps {
  * section rail (desktop) / scrollable tab strip (mobile) that toggles between
  * Profile & Account, Vehicle, Notifications, Parking History, and Trust & Progress.
  */
-export function ProfilePage({ smartReturnEnabled = frontendConfig.features.smartReturn }: ProfilePageProps) {
+export function ProfilePage({
+  smartReturnEnabled = frontendConfig.features.smartReturn,
+  savedPlacesEnabled = frontendConfig.features.smartParkingAssistant,
+}: ProfilePageProps) {
   const { t } = useTranslation('settings');
   const sections = useMemo((): readonly SettingsSection[] => {
-    const base: SettingsSection[] = [
+    const list: SettingsSection[] = [
       { id: 'account', label: t('sections.account'), icon: 'person' },
       { id: 'vehicle', label: t('sections.vehicle'), icon: 'directions_car' },
       { id: 'notifications', label: t('sections.notifications'), icon: 'notifications' },
+    ];
+    if (smartReturnEnabled) {
+      list.push({ id: 'smart-return', label: t('sections.smartReturn'), icon: 'home_pin' });
+    }
+    if (savedPlacesEnabled) {
+      list.push({ id: 'saved-places', label: t('sections.savedPlaces'), icon: 'bookmark' });
+    }
+    list.push(
       { id: 'parking-history', label: t('sections.parkingHistory'), icon: 'history' },
       { id: 'trust', label: t('sections.trust'), icon: 'verified_user' },
-    ];
-    if (!smartReturnEnabled) return base;
-    return [
-      base[0]!,
-      base[1]!,
-      base[2]!,
-      { id: 'smart-return', label: t('sections.smartReturn'), icon: 'home_pin' },
-      base[3]!,
-      base[4]!,
-    ];
-  }, [smartReturnEnabled, t]);
+    );
+    return list;
+  }, [savedPlacesEnabled, smartReturnEnabled, t]);
 
   const [searchParams] = useSearchParams();
   const requestedSection = searchParams.get('section');
@@ -98,6 +105,7 @@ export function ProfilePage({ smartReturnEnabled = frontendConfig.features.smart
           {section === 'smart-return' && smartReturnEnabled ? (
             <SmartReturnCard autoFocusToday={requestedSection === 'smart-return'} />
           ) : null}
+          {section === 'saved-places' && savedPlacesEnabled ? <SavedPlacesCard /> : null}
           {section === 'parking-history' ? <ParkingHistoryCard /> : null}
           {section === 'trust' ? <TrustProgressCard /> : null}
         </div>

@@ -21,11 +21,13 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQuickActionSources } from '@/data/hooks/useQuickActionSources';
+import { useSavedPlaceActions } from '@/data/hooks/useSavedPlaceActions';
 import { municipalFacilityDetailQueryOptions } from '@/data/query-options/parking';
 import {
   trackQuickActionSelected,
   trackQuickActionUnavailable,
 } from '@/services/spaTelemetry';
+import { DestinationSearchPanel } from './DestinationSearchPanel';
 
 export type QuickActionsBarProps = {
   enabled: boolean;
@@ -33,7 +35,6 @@ export type QuickActionsBarProps = {
   /** Hide when a destination is already confirmed (assistant results mode). */
   visible?: boolean;
   onSelectDestination: (destination: Destination, origin: AssistantDestinationOrigin) => void;
-  onOpenSearch: () => void;
   onParkedCar: () => void;
   onSelectFavouriteParking: (facilityId: string) => void;
 };
@@ -97,7 +98,6 @@ export function QuickActionsBar({
   authenticated,
   visible = true,
   onSelectDestination,
-  onOpenSearch,
   onParkedCar,
   onSelectFavouriteParking,
 }: QuickActionsBarProps) {
@@ -105,6 +105,11 @@ export function QuickActionsBar({
   const sdk = useParkioSdk();
   const sources = useQuickActionSources({ enabled, authenticated });
   const [picker, setPicker] = useState<PickerKind>(null);
+  // "Ev ekle" / "İş ekle": pick a place and save it as home or work (#684).
+  const savedPlaceActions = useSavedPlaceActions();
+  const [savingKind, setSavingKind] = useState<'HOME' | 'WORK' | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const saveMutation = savingKind === 'WORK' ? savedPlaceActions.setWork : savedPlaceActions.setHome;
 
   const parkingIds = useMemo(
     () => (picker === 'favourite_parking' ? (sources.favouriteParking.data ?? []).map((f) => f.targetId) : []),
@@ -125,7 +130,8 @@ export function QuickActionsBar({
       if (kind === 'HOME') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
-          onOpenSearch();
+          setSavedNotice(null);
+          setSavingKind(kind);
           return;
         }
         if (availability !== 'AVAILABLE') {
@@ -141,7 +147,8 @@ export function QuickActionsBar({
       if (kind === 'WORK') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
-          onOpenSearch();
+          setSavedNotice(null);
+          setSavingKind(kind);
           return;
         }
         if (availability !== 'AVAILABLE') {
@@ -207,7 +214,6 @@ export function QuickActionsBar({
       }
     },
     [
-      onOpenSearch,
       onParkedCar,
       onSelectDestination,
       sources.favouriteDestinations.data,
@@ -253,6 +259,42 @@ export function QuickActionsBar({
           );
         })}
       </div>
+
+      {savingKind ? (
+        <>
+          <DestinationSearchPanel
+            open
+            purpose={t(
+              savingKind === 'HOME'
+                ? 'assistant.quickActions.pickHome'
+                : 'assistant.quickActions.pickWork',
+            )}
+            onClose={() => {
+              saveMutation.reset();
+              setSavingKind(null);
+            }}
+            onSelect={(item) => {
+              const kind = savingKind;
+              saveMutation.mutate(item.destination, {
+                onSuccess: () => {
+                  setSavingKind(null);
+                  setSavedNotice(
+                    t(kind === 'HOME' ? 'assistant.quickActions.homeSaved' : 'assistant.quickActions.workSaved'),
+                  );
+                },
+              });
+            }}
+          />
+          {saveMutation.isError ? (
+            <p role="alert" className="m-0 mt-xs text-label-sm text-error">
+              {t('assistant.quickActions.saveFailed')}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <p role="status" className="m-0 mt-xs text-label-sm text-on-surface-variant empty:hidden">
+        {savedNotice ?? ''}
+      </p>
 
       {picker ? (
         <QuickActionPicker
