@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react-native';
+import { fireEvent, waitFor } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { PhotoStep } from '../steps/PhotoStep';
 import { useShareDraftStore } from '../state/shareDraftStore';
@@ -30,5 +30,26 @@ describe('PhotoStep preview source', () => {
     await waitFor(() => {
       expect(getByTestId('share-draft-photo').props.source.uri).toBe('/doc/parkio-store/draft-photo-2.jpg');
     });
+  });
+});
+
+describe('PhotoStep cancelled upload (#676 SHARE-05)', () => {
+  beforeEach(() => {
+    useShareDraftStore.getState().reset();
+  });
+
+  it('shows a cancelled upload as stopped, with a retry that the user starts', () => {
+    useShareDraftStore.getState().setPhoto({ uri: '/doc/parkio-store/draft-photo-1.jpg', width: 100, height: 80 });
+    useShareDraftStore.getState().setUpload('cancelled', 0);
+    const onRetryUpload = jest.fn();
+
+    const { getByText, queryByText } = renderWithProviders(
+      <PhotoStep onRetake={() => {}} onPickGallery={() => {}} onCancelUpload={() => {}} onRetryUpload={onRetryUpload} />,
+    );
+
+    expect(getByText('Yükleme iptal edildi')).toBeTruthy();
+    expect(queryByText('Vazgeç')).toBeNull();
+    fireEvent.press(getByText('Tekrar dene'));
+    expect(onRetryUpload).toHaveBeenCalledTimes(1);
   });
 });

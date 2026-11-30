@@ -42,6 +42,22 @@ class NotificationPushPayloadBuilderTest {
     }
 
     @Test
+    void mapsSmartReturnPromptDeeplinkToMobileSmartReturnScreen() {
+        // NotificationApplicationService sends this web deeplink with every SMART_RETURN_PROMPT (#682).
+        assertThat(NotificationPushPayloadBuilder.mobileRoute(
+                        NotificationType.SMART_RETURN_PROMPT,
+                        Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return")))
+                .isEqualTo("/(main)/smart-return");
+    }
+
+    @Test
+    void mapsOtherProfileDeeplinksToMobileProfileTab() {
+        assertThat(NotificationPushPayloadBuilder.mobileRoute(
+                        NotificationType.SYSTEM, Map.of("deeplink", "/profile?section=account")))
+                .isEqualTo("/(main)/(tabs)/profile");
+    }
+
+    @Test
     void unknownDeeplinkFallsBackByNotificationType() {
         assertThat(NotificationPushPayloadBuilder.mobileRoute(
                         NotificationType.WARNING, Map.of("deeplink", "/unknown")))
@@ -67,6 +83,27 @@ class NotificationPushPayloadBuilderTest {
                 .containsEntry("messageKey", "spotRejectedIllegal")
                 .containsEntry("deeplink", "/spots/" + spotId)
                 .containsEntry("route", "/(main)/spots/" + spotId);
+    }
+
+    /** #667: a tapped push opens the appeal for the case the decision names. */
+    @Test
+    void buildForwardsTheCaseIdOfADecisionAboutTheUser() {
+        UUID caseId = UUID.randomUUID();
+        Notification notification = Notification.create(
+                UUID.randomUUID(),
+                NotificationType.SYSTEM,
+                NotificationChannel.IN_APP,
+                "Update",
+                "A moderation case about your account was resolved.",
+                Map.of(
+                        "deeplink", "/reports",
+                        "messageKey", "moderationCaseResolved",
+                        "caseId", caseId.toString()),
+                Instant.parse("2026-06-07T12:00:00Z"));
+
+        assertThat(NotificationPushPayloadBuilder.build(notification))
+                .containsEntry("caseId", caseId.toString())
+                .containsEntry("route", "/(main)/reports");
     }
 
     @Test

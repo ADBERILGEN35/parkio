@@ -1,0 +1,97 @@
+import { screen } from '@testing-library/react-native';
+import type { Spot } from '@parkio/types';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import { parkingApi } from '@/services/api';
+import MySpotsScreen from '../../../../app/(main)/(tabs)/my-spots';
+import SpotDetailScreen from '../../../../app/(main)/spots/[id]';
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
+  useLocalSearchParams: () => ({ id: 'spot-rejected' }),
+}));
+
+jest.mock('@/services/api', () => ({
+  parkingApi: {
+    getMySpots: jest.fn(),
+    getSpot: jest.fn(),
+  },
+}));
+
+jest.mock('@/features/spots/useSpotPhoto', () => ({ useSpotPhoto: () => ({ data: null }) }));
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+jest.mock('@/features/spots/SpotActions', () => ({ SpotActions: () => null }));
+
+const getMySpots = parkingApi.getMySpots as jest.Mock;
+const getSpot = parkingApi.getSpot as jest.Mock;
+
+function rejectedSpot(overrides: Partial<Spot> = {}): Spot {
+  return {
+    id: 'spot-rejected',
+    mediaId: 'media-1',
+    latitude: 38.43,
+    longitude: 27.14,
+    addressText: 'Kıbrıs Şehitleri yan sokağı, Alsancak',
+    description: null,
+    manualLocationEdited: false,
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'LEGAL',
+    violationReasons: [],
+    status: 'REJECTED',
+    expiresAt: null,
+    createdAt: '2026-06-13T10:00:00Z',
+    updatedAt: '2026-06-13T11:00:00Z',
+    ownerUserId: 'owner-1',
+    confidenceScore: 10,
+    verificationCount: 0,
+    filledReportCount: 0,
+    ...overrides,
+  };
+}
+
+/**
+ * #667: a spot's moderation case targets the spot, not the owner's account, so the server
+ * refuses an appeal for it. A rejected spot therefore offers no appeal button.
+ */
+describe('a rejected spot offers no appeal', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getSpot.mockRejectedValue(new Error('not public'));
+  });
+
+  it('in My Spots', async () => {
+    getMySpots.mockResolvedValue([rejectedSpot()]);
+    renderWithProviders(<MySpotsScreen />);
+
+    expect(await screen.findByText('Kıbrıs Şehitleri yan sokağı, Alsancak')).toBeTruthy();
+    expect(screen.queryByLabelText('İtiraz et')).toBeNull();
+  });
+
+  it('on the detail of a rejection without structured metadata', async () => {
+    getMySpots.mockResolvedValue([rejectedSpot()]);
+    renderWithProviders(<SpotDetailScreen />);
+
+    // The address is the title and the location line.
+    expect((await screen.findAllByText('Kıbrıs Şehitleri yan sokağı, Alsancak')).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('İtiraz et')).toBeNull();
+  });
+
+  it('on the detail of a moderator rejection', async () => {
+    getMySpots.mockResolvedValue([
+      rejectedSpot({
+        rejection: {
+          code: 'MODERATOR_REJECTED',
+          source: 'MODERATOR',
+          rejectedAt: '2026-06-13T11:00:00Z',
+          rejectedBy: null,
+          policyVersion: null,
+        },
+      }),
+    ]);
+    renderWithProviders(<SpotDetailScreen />);
+
+    // The address is the title and the location line.
+    expect((await screen.findAllByText('Kıbrıs Şehitleri yan sokağı, Alsancak')).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('İtiraz et')).toBeNull();
+  });
+});

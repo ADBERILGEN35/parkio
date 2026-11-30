@@ -187,6 +187,7 @@ depth, independent of each service's own per-endpoint checks. Rules are first-ma
 |----------------------------------------|--------------------------|
 | `POST /api/v1/moderation/reports`      | any authenticated user   |
 | `GET  /api/v1/moderation/reports/me`   | any authenticated user   |
+| `GET  /api/v1/moderation/cases/me`     | any authenticated user   |
 | `POST /api/v1/moderation/appeals`      | any authenticated user   |
 | `*    /api/v1/moderation/**` (else)    | `MODERATOR` or `ADMIN`⁵  |
 | `GET  /api/v1/analytics/users/**`      | any authenticated user (owner) |

@@ -12,6 +12,7 @@ public record AdminAuditSearchQuery(
         AdminAuditResult result,
         Instant occurredFrom,
         Instant occurredTo,
+        String correlationId,
         int page,
         int size,
         String sort) {
@@ -19,6 +20,9 @@ public record AdminAuditSearchQuery(
     private static final int MAX_PAGE_SIZE = 100;
 
     public AdminAuditSearchQuery {
+        // Exact match on the request's correlation id, which clients see as an error's traceId.
+        // Blank means no filter.
+        correlationId = correlationId == null || correlationId.isBlank() ? null : correlationId.trim();
         page = Math.max(page, 0);
         size = size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE);
     }

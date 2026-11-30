@@ -1,5 +1,6 @@
 import type { AxiosInstance } from 'axios';
 import type {
+  CaseAboutMe,
   CreateAppealRequest,
   CreateReportRequest,
   ModerationAppeal,
@@ -27,6 +28,16 @@ export function createModerationApi(client: AxiosInstance) {
     getMyReports(options?: RequestOptions): Promise<ModerationReport[]> {
       return client
         .get<ModerationReport[]>('/moderation/reports/me', { signal: options?.signal })
+        .then((r) => r.data);
+    },
+
+    /**
+     * The decisions about the caller: the RESOLVED cases that targeted their account,
+     * newest first. `appealable` says whether `createAppeal` still accepts one.
+     */
+    getCasesAboutMe(options?: RequestOptions): Promise<CaseAboutMe[]> {
+      return client
+        .get<CaseAboutMe[]>('/moderation/cases/me', { signal: options?.signal })
         .then((r) => r.data);
     },
 
