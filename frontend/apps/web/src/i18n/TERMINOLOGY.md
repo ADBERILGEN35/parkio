@@ -90,7 +90,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | View spot | Park yerini görüntüle | View spot | |
 | Verify a spot | Doğrula | Verify | |
 | Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
-| Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |
+| Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). Mobile's claim button sits beside "Doğrula" in the spot sheet and detail bar, where the longer label is cut off on a 360 pt screen, so it says "Park ettim" / "I parked"; its confirmation keeps "Buraya park ettim". |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
 | Moderation case | Vaka | Case | |
