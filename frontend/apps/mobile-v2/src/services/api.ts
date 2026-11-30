@@ -34,6 +34,11 @@ export const apiClient = createApiClient({
   // instead of the browser HttpOnly cookie. Stamped on every request.
   defaultHeaders: { 'X-Parkio-Client': 'mobile' },
   onAuthFailure: () => {
+    // A refresh refused with USER_NOT_ACTIVE has already suspended the session (onAccountNotActive).
+    // Keep the suspended wall, and the tokens its sign-out revokes, instead of a silent sign-out.
+    if (useAuthStore.getState().status === 'suspended') {
+      return;
+    }
     tokenStorage.clearTokens();
     useAuthStore.getState().clearSession();
     clearPendingAuthGateIntent();
