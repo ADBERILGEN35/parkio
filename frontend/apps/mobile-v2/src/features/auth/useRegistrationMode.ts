@@ -25,7 +25,11 @@ export function useRegistrationMode(): RegistrationMode {
   return mode;
 }
 
-/** Signup CTAs / register form are allowed for OPEN and INVITE (not CLOSED). */
+/**
+ * Signup CTAs / register form are allowed only while registration is OPEN. INVITE sign-up needs the
+ * invitation link's token, which opens the web sign-up and never reaches this app, so the form could
+ * only fail with REGISTRATION_INVITE_REQUIRED; the register screen explains the invitation instead.
+ */
 export function isRegistrationSignupAllowed(mode: RegistrationMode): boolean {
-  return mode !== 'CLOSED';
+  return mode === 'OPEN';
 }

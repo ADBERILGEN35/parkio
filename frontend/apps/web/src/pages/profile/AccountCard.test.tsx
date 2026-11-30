@@ -79,3 +79,78 @@ describe('AccountCard change-password errors', () => {
     expect(screen.queryByText('Login page')).not.toBeInTheDocument();
   });
 });
+
+// #665: logout-all is authorized by the access token. It must take the normal 401 → refresh →
+// retry path through the real SDK client, and a failure must say the other devices are still in.
+describe('AccountCard log out of all devices', () => {
+  const freshUser = {
+    id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+    email: 'tester@parkio.dev',
+    status: 'ACTIVE',
+    roles: ['USER'],
+  };
+
+  beforeEach(() => {
+    vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  });
+
+  async function logOutOfAllDevices() {
+    renderAccountCard();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: i18n.t('settings:account.logoutAll') }),
+    );
+    expect(await screen.findByText('Login page')).toBeInTheDocument();
+  }
+
+  it('refreshes an expired access token, then revokes every session', async () => {
+    const logoutAllAuth: Array<string | null> = [];
+    let refreshes = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/logout-all`, ({ request }) => {
+        const auth = request.headers.get('authorization');
+        logoutAllAuth.push(auth);
+        if (auth !== 'Bearer fresh-access-token') {
+          return HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'Token expired.'), { status: 401 });
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(`${API_BASE}/auth/refresh-token`, () => {
+        refreshes += 1;
+        return HttpResponse.json({ accessToken: 'fresh-access-token', user: freshUser });
+      }),
+    );
+
+    await logOutOfAllDevices();
+
+    expect(logoutAllAuth).toEqual(['Bearer test-access-token', 'Bearer fresh-access-token']);
+    expect(refreshes).toBe(1);
+    expect(toast.showWarning).not.toHaveBeenCalled();
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+  });
+
+  it.each<[ParkioLocale, string]>([
+    [
+      'tr',
+      'Diğer cihazlardaki oturumlar kapatılamadı, ancak bu tarayıcıdan çıkış yapıldı. Tekrar giriş yapıp yeniden deneyin.',
+    ],
+    [
+      'en',
+      'Could not sign out your other devices, but this browser was signed out. Sign in and try again.',
+    ],
+  ])('says so in the active locale (%s) when it fails, and still signs this browser out', async (locale, expected) => {
+    await withLocale(locale);
+    server.use(
+      http.post(`${API_BASE}/auth/logout-all`, () =>
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Server message.'), { status: 503 }),
+      ),
+    );
+
+    await logOutOfAllDevices();
+
+    expect(toast.showWarning).toHaveBeenCalledWith(expected);
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+    expect(runtime.authStore.getState().accessToken).toBeNull();
+  });
+});

@@ -30,7 +30,7 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
     return null;
   }
 
-  const { phase, busy, start, retry } = startControls;
+  const { phase, busy, start, retry, reset } = startControls;
 
   if (phase === 'idle') {
     return (
@@ -112,6 +112,17 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
             variant="tonal"
             onPress={() => void Linking.openSettings()}
           />
+        ) : phase === 'preciseLocationOff' ? (
+          <Button
+            label={t('map.permission.openSettings')}
+            size="sm"
+            variant="tonal"
+            onPress={() => {
+              void Linking.openSettings();
+              // Precise location is switched on in Settings; offer the start again for the return.
+              reset();
+            }}
+          />
         ) : phase === 'permissionDeniedAsk' ? (
           <Button
             label={t('common.allow')}
@@ -180,6 +191,24 @@ function failureCopy(
         title: t('parkingSession.start.locationFailedTitle'),
         body: t('parkingSession.start.locationFailedBody'),
         icon: 'crosshairs-gps',
+      };
+    case 'preciseLocationOff':
+      return {
+        title: t('parkingSession.start.preciseOffTitle'),
+        body: t('parkingSession.start.preciseOffBody'),
+        icon: 'map-marker-radius-outline',
+      };
+    case 'locationTimeout':
+      return {
+        title: t('parkingSession.start.locationTimeoutTitle'),
+        body: t('parkingSession.start.locationTimeoutBody'),
+        icon: 'timer-sand',
+      };
+    case 'locationInaccurate':
+      return {
+        title: t('parkingSession.start.locationInaccurateTitle'),
+        body: t('parkingSession.start.locationInaccurateBody'),
+        icon: 'crosshairs-question',
       };
     case 'offline':
       return {
