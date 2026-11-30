@@ -556,6 +556,26 @@ describe('ProfilePage', () => {
     expect(body).toEqual({ currentPassword: 'OldStrong123', newPassword: 'FreshStrong123' });
   });
 
+  // #680: a radius drops a zero decimal ("2 km", not "2,0 km"), and Turkish takes the decimal comma.
+  it.each([
+    [1960, '2 km'],
+    [1500, '1,5 km'],
+    [800, '800 m'],
+  ])('writes a %i m search radius as "%s" in Turkish', async (meters, label) => {
+    await withLocale('tr');
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredRadiusMeters: meters, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
   describe('Smart Return with the time as user-service writes it (#675)', () => {
     // user-service serializes LocalTime as ISO "HH:mm:ss".
     const serverSettings: SmartReturnSettings = { ...enabledSmartReturn, defaultReturnTime: '18:30:00' };
