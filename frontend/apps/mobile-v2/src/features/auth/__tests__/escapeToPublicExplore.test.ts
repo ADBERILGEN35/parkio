@@ -8,10 +8,11 @@ import { isRegistrationSignupAllowed } from '../useRegistrationMode';
 import { resolvePostLoginHref } from '../resolvePostLoginHref';
 
 describe('isRegistrationSignupAllowed', () => {
-  it('blocks CLOSED and allows OPEN/INVITE', () => {
+  // INVITE sign-up needs the invitation link's token, which never reaches this app (#670).
+  it('allows OPEN only, and blocks CLOSED and INVITE', () => {
     expect(isRegistrationSignupAllowed('CLOSED')).toBe(false);
     expect(isRegistrationSignupAllowed('OPEN')).toBe(true);
-    expect(isRegistrationSignupAllowed('INVITE')).toBe(true);
+    expect(isRegistrationSignupAllowed('INVITE')).toBe(false);
   });
 });
 
