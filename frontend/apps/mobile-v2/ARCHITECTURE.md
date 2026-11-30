@@ -37,7 +37,16 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
-  staff targets.
+  staff targets. Each tap is routed once (#686). The root layout subscribes once the
+  Stack is mounted and a session exists, and reads the roles when a tap arrives, so a
+  session refresh does not subscribe again. `addNotificationTapListener` skips a tap it
+  has already routed and clears the platform's last response.
+- **Unread count:** `useUnreadNotificationCount` (`src/features/notifications/`) derives
+  it from the notifications screen's query. It shows on the Profile tab and on the
+  Profile "Bildirimler" row, and on the app icon through `setBadgeCountAsync` where the
+  platform allows it. It is fetched again on every return to the foreground and when a
+  push arrives while the app is open. The badge is cleared on sign-out. Pushes carry no
+  badge number, so the icon count changes only while the app runs.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
   (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the

@@ -238,19 +238,73 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
 }
 
 /**
+ * The notification responses (taps) this app process has already routed (#686). The platform keeps
+ * returning the most recent response from `getLastNotificationResponse` to every new subscriber,
+ * and may also deliver the response that started the app to the listener. A response is routed
+ * once.
+ */
+const handledResponses = new Set<string>();
+
+function responseKey(response: NotificationsTypes.NotificationResponse): string {
+  const { notification } = response;
+  return `${notification.request.identifier}@${notification.date}`;
+}
+
+function lastNotificationResponse(
+  notifications: typeof NotificationsTypes,
+): NotificationsTypes.NotificationResponse | null {
+  try {
+    return notifications.getLastNotificationResponse();
+  } catch {
+    // Not available in this runtime: there is no tap to replay.
+    return null;
+  }
+}
+
+/**
  * Notification tap handling — fires for taps while running AND for the tap
  * that cold-started the app. The allow-list mapping means a malformed payload
- * can never navigate somewhere unexpected.
+ * can never navigate somewhere unexpected. Each tap is routed once (#686),
+ * however often the caller subscribes again.
  */
 export function addNotificationTapListener(onRoute: (route: string) => void): () => void {
   if (!Notifications) return () => {};
+  const notifications = Notifications;
   const handle = (response: NotificationsTypes.NotificationResponse) => {
+    const key = responseKey(response);
+    if (handledResponses.has(key)) return;
+    handledResponses.add(key);
+    try {
+      // So that no later subscriber sees it as new either.
+      notifications.clearLastNotificationResponse();
+    } catch {
+      // Not available in this runtime: the handled set still stops a repeat.
+    }
     onRoute(routeFromResponse(response));
   };
 
-  void Notifications.getLastNotificationResponseAsync().then((initial) => {
-    if (initial) handle(initial);
-  });
-  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  const initial = lastNotificationResponse(notifications);
+  if (initial) handle(initial);
+  const subscription = notifications.addNotificationResponseReceivedListener(handle);
   return () => subscription.remove();
+}
+
+/** Calls `onReceived` when a notification arrives while the app is open. Fails soft. */
+export function addNotificationReceivedListener(onReceived: () => void): () => void {
+  if (!Notifications) return () => {};
+  const subscription = Notifications.addNotificationReceivedListener(() => onReceived());
+  return () => subscription.remove();
+}
+
+/**
+ * Shows the unread count on the app icon where the platform allows it (#686): on iOS once the
+ * user allowed badges, and on Android launchers that show badges. `0` clears it. Fails soft.
+ */
+export async function setAppIconBadgeCount(count: number): Promise<void> {
+  if (!Notifications) return;
+  try {
+    await Notifications.setBadgeCountAsync(Math.max(0, count));
+  } catch {
+    // No badge in this runtime: the in-app count still shows.
+  }
 }

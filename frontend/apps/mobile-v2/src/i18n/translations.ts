@@ -631,6 +631,7 @@ export const tr = {
   'notifications.markAllRead': 'Tümünü okundu işaretle',
   'notifications.empty': 'Bildirim yok — her şey sakin.',
   'notifications.emptyUnread': 'Okunmamış bildirimin yok.',
+  'notifications.unreadCount': '{count} okunmamış bildirim',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Bildirimlerim',
@@ -1584,6 +1585,7 @@ export const en: Record<TranslationKey, string> = {
   'notifications.markAllRead': 'Mark all read',
   'notifications.empty': 'No notifications — all quiet.',
   'notifications.emptyUnread': 'No unread notifications.',
+  'notifications.unreadCount': 'Unread notifications: {count}',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',

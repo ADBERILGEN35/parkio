@@ -30,6 +30,7 @@ import {
 } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
+import { useAppIconUnreadBadge } from '@/features/notifications/unreadNotifications';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -60,7 +61,6 @@ function RootNavigator() {
     Inter_700Bold,
   });
   const authStatus = useAuthStore((s) => s.status);
-  const user = useAuthStore((s) => s.user);
   const onboardingHydrated = useOnboardingStore((s) => s.hydrated);
 
   useEffect(() => {
@@ -110,17 +110,24 @@ function RootNavigator() {
   }, [authStatus]);
 
   // Notification taps (including the cold-start one) deep-link into an
-  // allow-listed route for the current role set.
-  useEffect(
-    () =>
-      addNotificationTapListener((route) => {
-        const guarded = guardNotificationRoute(route, user?.roles ?? []);
-        if (guarded) {
-          router.push(guarded);
-        }
-      }),
-    [router, user],
-  );
+  // allow-listed route for the current role set. Each tap is routed once (#686):
+  // - The listener subscribes once the Stack is mounted and a session exists. A route pushed
+  //   before the navigator exists throws, so the tap that started the app waits for the restore.
+  // - The roles are read when a tap arrives. A session refresh replaces `user` (about every
+  //   15 minutes) and must not subscribe again.
+  const canNavigate = ready && authStatus === 'authenticated';
+  useEffect(() => {
+    if (!canNavigate) return undefined;
+    return addNotificationTapListener((route) => {
+      const guarded = guardNotificationRoute(route, useAuthStore.getState().user?.roles ?? []);
+      if (guarded) {
+        router.push(guarded);
+      }
+    });
+  }, [canNavigate, router]);
+
+  // The unread count on the app icon, where the platform shows one (#686).
+  useAppIconUnreadBadge(authStatus);
 
   if (!ready) {
     return null;
