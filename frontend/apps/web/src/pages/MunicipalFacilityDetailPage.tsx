@@ -18,6 +18,7 @@ import { useAuthStore } from '@/auth/store';
 import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/FavouriteParkingToggle';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -359,6 +360,7 @@ function FacilityDetailBody({
             originSurface="municipal_detail"
           />
         ) : null}
+        {isAuthenticated ? <FavouriteParkingToggle facilityId={facility.id} /> : null}
       </header>
 
       <FacilityOccupancySection

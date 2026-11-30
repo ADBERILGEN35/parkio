@@ -415,7 +415,18 @@
       "unavailable": "Şu anda kullanılamıyor",
       "empty": "Henüz yok",
       "loading": "Yükleniyor…",
-      "parkingFallback": "Favori otopark"
+      "parkingFallback": "Favori otopark",
+      "pickHome": "Ev adresinizi seçin",
+      "pickWork": "İş adresinizi seçin",
+      "homeSaved": "Ev adresiniz kaydedildi.",
+      "workSaved": "İş adresiniz kaydedildi.",
+      "saveFailed": "Kaydedilemedi. Lütfen tekrar deneyin."
     }
+  },
+  "favouriteParking": {
+    "add": "Favorilere ekleyin",
+    "remove": "Favorilerden çıkarın",
+    "failed": "Favoriler güncellenemedi. Lütfen tekrar deneyin.",
+    "limit": "Favori sınırına ulaştınız. Yeni bir yer eklemek için önce birini kaldırın."
   }
 }
