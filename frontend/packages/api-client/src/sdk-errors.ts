@@ -257,6 +257,15 @@ export interface SerializedParkioError {
   readonly timeoutMs?: number;
 }
 
+/**
+ * The 403 codes for an account that may not be used: the gateway answers ACCOUNT_NOT_ACTIVE on
+ * protected routes, and auth-service answers USER_NOT_ACTIVE on login, token refresh and change
+ * password. Both are the same account state for the apps.
+ */
+function isAccountNotActiveCode(code: string): boolean {
+  return code === 'ACCOUNT_NOT_ACTIVE' || code === 'USER_NOT_ACTIVE';
+}
+
 export function parseApiError(data: unknown): ApiError | null {
   const parsed = apiErrorSchema.safeParse(data);
   return parsed.success ? parsed.data : null;
@@ -275,7 +284,7 @@ export function toParkioError(
   if (status === 403 && body.code === 'ACCOUNT_NOT_VERIFIED') {
     return new AccountNotVerifiedError(body, options);
   }
-  if (status === 403 && body.code === 'ACCOUNT_NOT_ACTIVE') {
+  if (status === 403 && isAccountNotActiveCode(body.code)) {
     return new AccountNotActiveError(body, options);
   }
   if (status === 403) return new ForbiddenError(body, options);
@@ -422,10 +431,7 @@ export function deserializeParkioError(value: unknown): ParkioSdkError | null {
 function kindForStatus(status: number, code: string): SdkErrorKind {
   if (status === 400 || status === 422) return 'validation';
   if (status === 401) return 'authentication';
-  if (
-    status === 403 &&
-    (code === 'ACCOUNT_NOT_ACTIVE' || code === 'ACCOUNT_NOT_VERIFIED')
-  ) {
+  if (status === 403 && (isAccountNotActiveCode(code) || code === 'ACCOUNT_NOT_VERIFIED')) {
     return 'account-state';
   }
   if (status === 403) return 'authorization';
@@ -587,7 +593,7 @@ function apiErrorDescriptor(status: number, code: string): ApiErrorDescriptor {
   if (status === 401) {
     return { name: 'UnauthorizedError', kind: 'authentication', retryable: false };
   }
-  if (status === 403 && code === 'ACCOUNT_NOT_ACTIVE') {
+  if (status === 403 && isAccountNotActiveCode(code)) {
     return { name: 'AccountNotActiveError', kind: 'account-state', retryable: false };
   }
   if (status === 403 && code === 'ACCOUNT_NOT_VERIFIED') {

@@ -71,7 +71,7 @@
     "logoutAll": "Tüm cihazlardan çıkış yap",
     "loggingOut": "Çıkış yapılıyor…",
     "logoutAllConfirm": "Tüm cihazlardan çıkış yapılsın mı? Tekrar giriş yapmanız gerekir.",
-    "logoutAllOffline": "Sunucuya ulaşılamadı, ancak bu tarayıcıdan çıkış yapıldı."
+    "logoutAllOffline": "Diğer cihazlardaki oturumlar kapatılamadı, ancak bu tarayıcıdan çıkış yapıldı. Tekrar giriş yapıp yeniden deneyin."
   },
   "vehicle": {
     "title": "Araç",

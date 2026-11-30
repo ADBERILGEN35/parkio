@@ -71,7 +71,7 @@
     "logoutAll": "Log out of all devices",
     "loggingOut": "Logging out…",
     "logoutAllConfirm": "Log out of all devices? You will need to sign in again.",
-    "logoutAllOffline": "Could not reach the server, but this browser was signed out."
+    "logoutAllOffline": "Could not sign out your other devices, but this browser was signed out. Sign in and try again."
   },
   "vehicle": {
     "title": "Vehicle",
