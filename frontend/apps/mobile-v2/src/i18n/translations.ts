@@ -195,6 +195,9 @@ export const tr = {
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
+  'auth.register.inviteTitle': 'Kayıt yalnızca davetle',
+  'auth.register.inviteBody':
+    'Davet e-postanızdaki bağlantıyı açarak kaydolun. Kaydınız tamamlandıktan sonra bu uygulamada giriş yapın.',
   'auth.register.exploreLive': "Canlı Parkio'yu keşfet",
   'auth.passwordRule.length': 'En az 12 karakter',
   'auth.passwordRule.upper': 'Bir büyük harf',
@@ -1147,6 +1150,9 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
+  'auth.register.inviteTitle': 'Registration is by invitation only',
+  'auth.register.inviteBody':
+    'Open the link in your invitation email to sign up. Once you have signed up, sign in in this app.',
   'auth.register.exploreLive': 'Explore live Parkio',
   'auth.passwordRule.length': 'At least 12 characters',
   'auth.passwordRule.upper': 'One uppercase letter',
