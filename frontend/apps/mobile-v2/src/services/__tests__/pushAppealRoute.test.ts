@@ -13,8 +13,12 @@ jest.mock('expo-notifications', () => ({
     mockAddNotificationResponseReceivedListener(...args),
 }));
 
+let taps = 0;
+
+/** A tap on its own push: #686 routes each push (`identifier@date`) only once. */
 function response(data: Record<string, unknown>) {
-  return { notification: { request: { content: { data } } } };
+  taps += 1;
+  return { notification: { date: taps, request: { identifier: `decision-${taps}`, content: { data } } } };
 }
 
 /** #667: a tapped decision push opens the appeal of the case it names. */
