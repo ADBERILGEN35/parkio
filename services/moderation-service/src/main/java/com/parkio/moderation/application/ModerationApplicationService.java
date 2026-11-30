@@ -37,9 +37,12 @@ import com.parkio.moderation.domain.exception.ModerationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -147,6 +150,10 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.CASE_NOT_RESOLVED,
                     "Only a resolved case can be appealed.");
         }
+        if (!moderationCase.isAppealableBy(appealUserId)) {
+            throw new ModerationException(ModerationErrorCode.CASE_NOT_APPEALABLE,
+                    "Only a decision against you can be appealed.");
+        }
         if (appeals.existsByCaseIdAndAppealUserId(caseId, appealUserId)) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_APPEAL,
                     "You have already appealed this case.");
@@ -155,6 +162,29 @@ public class ModerationApplicationService {
         Appeal appeal = appeals.save(Appeal.create(appealUserId, caseId, note, now));
         outbox.append(AppealCreatedEvent.of(appeal, now));
         return appeal;
+    }
+
+    /**
+     * The decisions about the user: the newest RESOLVED cases that targeted them (at most
+     * {@link ModerationCaseRepository#CASES_ABOUT_USER_LIMIT}), each with the appeal the user
+     * already filed against it, if any. Whether one can still be appealed follows
+     * {@link ModerationCase#isAppealableBy}, the rule {@link #createAppeal} applies.
+     */
+    @Transactional(readOnly = true)
+    public List<CaseAboutUser> getCasesAboutUser(UUID userId) {
+        List<ModerationCase> decisions = cases.findResolvedTargetingUser(userId).stream()
+                .filter(c -> c.targetsUser(userId) && c.isResolved())
+                .toList();
+        if (decisions.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Appeal> appealByCase = appeals
+                .findByAppealUserIdAndCaseIdIn(userId, decisions.stream().map(ModerationCase::id).toList())
+                .stream()
+                .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
+        return decisions.stream()
+                .map(c -> new CaseAboutUser(c, appealByCase.get(c.id())))
+                .toList();
     }
 
     // --- Moderator/admin use cases ---

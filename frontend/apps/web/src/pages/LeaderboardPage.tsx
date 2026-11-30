@@ -1,4 +1,4 @@
-import { type LeaderboardEntry, type PublicProfile } from '@parkio/types';
+import { type LeaderboardEntry } from '@parkio/types';
 import {
   EmptyState,
   Icon,
@@ -8,13 +8,13 @@ import {
   Surface,
   cn,
 } from '@parkio/ui';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import { LeaderboardRow, initialsFor, labelFor } from '@/components/product/LeaderboardRow';
-import { gamificationKeys, publicProfileKeys } from '@/data/keys';
+import { LeaderboardRow, initialsFor, useAnonymousLabel } from '@/components/product/LeaderboardRow';
+import { gamificationKeys } from '@/data/keys';
 
 /** "Show more" steps over the existing `limit` param (no real pagination). */
 const LIMIT_STEPS = [10, 20, 50, 100] as const;
@@ -37,14 +37,15 @@ const PODIUM_RING: Record<number, string> = {
  * Leaderboard ("Top Contributors") — P1 Stitch fidelity pass.
  *
  * Built on existing APIs only: `GET /gamification/leaderboard?limit=` (rank,
- * userId, totalPoints, currentLevel) enriched per-row with
- * `GET /users/{userId}/public-profile` (displayName, trustBand) and the caller's
- * own id from `GET /gamification/me/progress`. No weekly/monthly periods, spot
- * counts, rank movement, streaks, pagination or avatars are shown — the backend
- * exposes none of these and nothing is invented.
+ * userId, totalPoints, currentLevel) and the caller's own id from
+ * `GET /gamification/me/progress`. The board is anonymous, as on mobile (owner
+ * decision, 2026-11-30): every row is labelled "Sürücü ABCD" from its user id, and
+ * no one's profile is requested. No weekly/monthly periods, spot counts, rank
+ * movement, streaks, pagination or avatars are shown — the backend exposes none of
+ * these and nothing is invented.
  */
 export function LeaderboardPage() {
-  const { gamificationApi, usersApi } = useParkioSdk();
+  const { gamificationApi } = useParkioSdk();
   const { t } = useTranslation('parking');
   const [limitStep, setLimitStep] = useState(0);
   const limit = LIMIT_STEPS[limitStep]!;
@@ -65,21 +66,6 @@ export function LeaderboardPage() {
   const myUserId = myProgress.data?.userId ?? null;
 
   const entries = query.data ?? [];
-
-  // Enrich each visible row with its public profile (cached per userId). Failures
-  // are tolerated — the row falls back to a shortened id and the page keeps rendering.
-  const profileQueries = useQueries({
-    queries: entries.map((entry) => ({
-      queryKey: publicProfileKeys.detail(entry.userId),
-      queryFn: () => usersApi.getPublicProfile(entry.userId),
-      staleTime: 5 * 60 * 1000,
-      retry: false,
-    })),
-  });
-  const profileByUserId = new Map<string, PublicProfile | null>();
-  entries.forEach((entry, index) => {
-    profileByUserId.set(entry.userId, profileQueries[index]?.data ?? null);
-  });
 
   const myEntry = myUserId ? entries.find((entry) => entry.userId === myUserId) ?? null : null;
   const podium = entries.slice(0, 3);
@@ -114,11 +100,9 @@ export function LeaderboardPage() {
         <div className="flex flex-col gap-lg">
           <YourStanding entry={myEntry} hasProgress={myProgress.data != null} />
 
-          <Podium entries={podium} profiles={profileByUserId} myUserId={myUserId} />
+          <Podium entries={podium} myUserId={myUserId} />
 
-          {rest.length > 0 ? (
-            <RankingTable rows={rest} profiles={profileByUserId} myUserId={myUserId} />
-          ) : null}
+          {rest.length > 0 ? <RankingTable rows={rest} myUserId={myUserId} /> : null}
 
           <div className="flex flex-col items-center gap-sm">
             {canShowMore ? (
@@ -183,15 +167,7 @@ function YourStanding({ entry, hasProgress }: { entry: LeaderboardEntry | null; 
 /* Podium                                                                     */
 /* ------------------------------------------------------------------------- */
 
-function Podium({
-  entries,
-  profiles,
-  myUserId,
-}: {
-  entries: LeaderboardEntry[];
-  profiles: Map<string, PublicProfile | null>;
-  myUserId: string | null;
-}) {
+function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: string | null }) {
   const { t } = useTranslation('parking');
   // Display order puts 1st in the centre: [2nd, 1st, 3rd]. With fewer than three
   // entries we keep natural order and still render gracefully.
@@ -200,28 +176,15 @@ function Podium({
   return (
     <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-md sm:gap-lg">
       {ordered.map((entry) => (
-        <PodiumCard
-          key={entry.userId}
-          entry={entry}
-          profile={profiles.get(entry.userId) ?? null}
-          isMe={entry.userId === myUserId}
-        />
+        <PodiumCard key={entry.userId} entry={entry} isMe={entry.userId === myUserId} />
       ))}
     </section>
   );
 }
 
-function PodiumCard({
-  entry,
-  profile,
-  isMe,
-}: {
-  entry: LeaderboardEntry;
-  profile: PublicProfile | null;
-  isMe: boolean;
-}) {
+function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean }) {
   const { t } = useTranslation('parking');
-  const label = labelFor(entry.userId, profile);
+  const label = useAnonymousLabel(entry.userId);
   const isFirst = entry.rank === 1;
   // Staggered podium heights (1st tallest).
   const padTop = entry.rank === 1 ? 'pt-lg' : entry.rank === 2 ? 'pt-md' : 'pt-sm';
@@ -280,25 +243,12 @@ function PodiumCard({
 /* Ranking table                                                             */
 /* ------------------------------------------------------------------------- */
 
-function RankingTable({
-  rows,
-  profiles,
-  myUserId,
-}: {
-  rows: LeaderboardEntry[];
-  profiles: Map<string, PublicProfile | null>;
-  myUserId: string | null;
-}) {
+function RankingTable({ rows, myUserId }: { rows: LeaderboardEntry[]; myUserId: string | null }) {
   return (
     <Surface level="card" className="overflow-hidden rounded-3xl">
       <ol className="m-0 flex list-none flex-col p-0">
         {rows.map((entry) => (
-          <LeaderboardRow
-            key={entry.userId}
-            entry={entry}
-            profile={profiles.get(entry.userId) ?? null}
-            isMe={entry.userId === myUserId}
-          />
+          <LeaderboardRow key={entry.userId} entry={entry} isMe={entry.userId === myUserId} />
         ))}
       </ol>
     </Surface>

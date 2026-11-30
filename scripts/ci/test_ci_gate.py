@@ -228,6 +228,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count("Tests:       2 skipped, 560 passed, 562 total", pattern["jest tests"]), 560)
         self.assertEqual(ci_gate.evidence_count(
             "Unit test evidence: 2898 tests in 12 modules (0 failures, 0 errors, 4 skipped)", pattern["unit tests"]), 2898)
+        # The summary line of frontend/scripts/contracts/openapi-comparison.mjs (#681).
+        self.assertEqual(ci_gate.evidence_count(
+            "OpenAPI contract comparison passed: parking-service (10 operations, 6 schemas)",
+            pattern["parking OpenAPI operations compared"]), 10)
 
     def test_evidence_ignores_ansi_colour_codes(self):
         self.assertEqual(ci_gate.evidence_count("\x1b[2m Tests \x1b[22m \x1b[1m\x1b[32m928 passed\x1b[39m", r"Tests\s+(\d+) passed"), 928)

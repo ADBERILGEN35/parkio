@@ -107,6 +107,8 @@ export interface AdminAuditListParams {
   result?: AdminAuditResult;
   occurredFrom?: string;
   occurredTo?: string;
+  /** Exact correlation id (the `traceId` of the request that wrote the event). */
+  correlationId?: string;
   page?: number;
   size?: number;
   sort?: string;

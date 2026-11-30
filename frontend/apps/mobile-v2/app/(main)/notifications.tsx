@@ -15,6 +15,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { notificationsKeys } from '@/data/keys';
 import { myNotificationsQueryOptions } from '@/data/query-options/notifications';
+import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRelative } from '@/lib/time';
 import { notificationsApi } from '@/services/api';
@@ -39,6 +40,9 @@ const TYPE_ICON: Record<NotificationType, React.ComponentProps<typeof MaterialCo
 
 /** In-app deep link per type/metadata (backend also sends `metadata.deeplink`). */
 function routeFor(notification: AppNotification): string {
+  // A decision about the user names its case: open that case's appeal (#667).
+  const appealRoute = appealRouteFor(notification.metadata?.caseId);
+  if (appealRoute) return appealRoute;
   const deeplink = notification.metadata?.deeplink ?? '';
   if (deeplink.includes('parkingSession=active') || deeplink.startsWith('/map')) {
     return '/(main)/(tabs)/map';

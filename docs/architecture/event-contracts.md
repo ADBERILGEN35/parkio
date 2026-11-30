@@ -750,6 +750,10 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
 > the same relay and consumed by user/auth/gamification/notification per
 > `kafka-transport.md`; their payloads are documented in code (`domain.event`).
+> `ModerationCaseResolved` carries an additive, optional `appealable` (boolean): whether the
+> case's target user can appeal the decision (`ModerationCase.isAppealableBy`, the rule
+> `POST /appeals` applies). notification-service names the case in its decision
+> notification only when it is `true`; an absent field counts as `false`.
 
 ## UserSuspendedEvent / UserRestoredEvent
 

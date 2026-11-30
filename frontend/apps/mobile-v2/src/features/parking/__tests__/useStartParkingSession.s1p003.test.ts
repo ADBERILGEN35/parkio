@@ -27,9 +27,25 @@ jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: jest.fn(() => true),
 }));
 
+jest.mock('expo-location', () => ({
+  Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
+  getLastKnownPositionAsync: jest.fn(),
+  getCurrentPositionAsync: jest.fn(),
+  getForegroundPermissionsAsync: jest.fn(),
+}));
+
 const { useOnlineStatus } = jest.requireMock('@/hooks/useOnlineStatus') as {
   useOnlineStatus: jest.Mock;
 };
+
+const Location = jest.requireMock('expo-location') as {
+  getLastKnownPositionAsync: jest.Mock;
+  getCurrentPositionAsync: jest.Mock;
+};
+
+function currentFix(latitude: number, longitude: number) {
+  return { coords: { latitude, longitude, accuracy: 12 }, timestamp: Date.now() };
+}
 
 const sessionFixture = {
   id: 'd431ad5a-f8ce-4be2-b4dc-248b47990b39',
@@ -68,6 +84,8 @@ describe('useStartParkingSession S1-P0-03', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useOnlineStatus.mockReturnValue(true);
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockResolvedValue(currentFix(41.0082, 28.9784));
     useAuthStore.setState({
       status: 'authenticated',
       user: { id: 'user-1', email: 'a@b.c', displayName: 'A', roles: ['USER'] } as never,
@@ -213,12 +231,9 @@ describe('useStartParkingSession S1-P0-03', () => {
   });
 
   it('invalid coordinates fail closed without calling start', async () => {
+    Location.getCurrentPositionAsync.mockResolvedValue(currentFix(Number.NaN, 28));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const location = createLocation({
-      position: { lat: Number.NaN, lng: 28 },
-      refresh: jest.fn(async () => ({ lat: Number.NaN, lng: 28 })),
-    });
-    const { result } = renderHook(() => useStartParkingSession(location), {
+    const { result } = renderHook(() => useStartParkingSession(createLocation()), {
       wrapper: wrapperFor(client),
     });
 
