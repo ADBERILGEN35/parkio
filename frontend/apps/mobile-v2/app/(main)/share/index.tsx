@@ -143,7 +143,7 @@ export default function ShareWizardScreen() {
   const canContinue = (() => {
     switch (step) {
       case 'photo':
-        return photo !== null && uploadPhase !== 'failed';
+        return photo !== null && uploadPhase !== 'failed' && uploadPhase !== 'cancelled';
       case 'location':
         return location !== null;
       case 'details':
