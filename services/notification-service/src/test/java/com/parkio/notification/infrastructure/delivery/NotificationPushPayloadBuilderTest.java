@@ -85,6 +85,27 @@ class NotificationPushPayloadBuilderTest {
                 .containsEntry("route", "/(main)/spots/" + spotId);
     }
 
+    /** #667: a tapped push opens the appeal for the case the decision names. */
+    @Test
+    void buildForwardsTheCaseIdOfADecisionAboutTheUser() {
+        UUID caseId = UUID.randomUUID();
+        Notification notification = Notification.create(
+                UUID.randomUUID(),
+                NotificationType.SYSTEM,
+                NotificationChannel.IN_APP,
+                "Update",
+                "A moderation case about your account was resolved.",
+                Map.of(
+                        "deeplink", "/reports",
+                        "messageKey", "moderationCaseResolved",
+                        "caseId", caseId.toString()),
+                Instant.parse("2026-06-07T12:00:00Z"));
+
+        assertThat(NotificationPushPayloadBuilder.build(notification))
+                .containsEntry("caseId", caseId.toString())
+                .containsEntry("route", "/(main)/reports");
+    }
+
     @Test
     void buildForwardsMessageKeyAndTemplateVariables() {
         Notification notification = Notification.create(

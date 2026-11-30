@@ -946,6 +946,20 @@ function route(req, res, method, path, url, body) {
     send(res, 200, reports.filter((report) => report.reporterUserId === user.id));
     return;
   }
+  if (path === '/moderation/cases/me' && method === 'GET') {
+    // The RESOLVED cases about the caller, as moderation-service lists them (#667).
+    send(res, 200, cases
+      .filter((candidate) => candidate.targetType === 'USER' && candidate.targetId === user.id
+        && candidate.status === 'RESOLVED')
+      .map((candidate) => {
+        const appeal = appeals.find((item) => item.caseId === candidate.id && item.appealUserId === user.id);
+        return {
+          id: candidate.id, reason: candidate.reason, resolutionAction: candidate.resolutionAction,
+          resolvedAt: candidate.resolvedAt, appealable: !appeal, appealStatus: appeal ? appeal.status : null,
+        };
+      }));
+    return;
+  }
   if (path === '/moderation/appeals' && method === 'POST') {
     const target = cases.find((candidate) => candidate.id === body.caseId);
     if (!target) {

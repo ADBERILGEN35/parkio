@@ -96,6 +96,7 @@ export const notificationsKeys = {
 
 export const reportsKeys = {
   all: ['reports'] as const,
+  casesAboutMe: () => [...reportsKeys.all, 'cases-about-me'] as const,
 };
 
 export const gamificationKeys = {
@@ -172,7 +173,8 @@ export const adminKeys = {
   users: (q: string, status: string, page: number) =>
     [...adminKeys.all, 'users', q, status, page] as const,
   userDetail: (id: string) => [...adminKeys.all, 'users', id] as const,
-  audit: (page: number, result: string) => [...adminKeys.all, 'audit', page, result] as const,
+  audit: (page: number, result: string, correlationId: string) =>
+    [...adminKeys.all, 'audit', page, result, correlationId] as const,
   waitlistSummary: () => [...adminKeys.all, 'waitlist', 'summary'] as const,
   waitlist: (status: string, createdFrom: string, createdTo: string, page: number) =>
     [...adminKeys.all, 'waitlist', status, createdFrom, createdTo, page] as const,

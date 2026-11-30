@@ -1,6 +1,7 @@
 import type { User } from '@parkio/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
+import { getPendingProfileFor, setPendingProfile } from './pendingProfile';
 
 let authStore: AuthStore;
 
@@ -274,5 +275,29 @@ describe('credential non-persistence', () => {
 
     expect(localStorage.getItem('parkio.accessToken')).toBeNull();
     expect(localStorage.getItem('parkio.refreshToken')).toBeNull();
+  });
+});
+
+/**
+ * #688: the pending registration profile is shared by the tabs of this browser. Only the end of a
+ * session discards it: an anonymous tab whose bootstrap finds no session (for example a second tab
+ * opened on a protected page before the first sign-in) must leave it for its owner.
+ */
+describe('pending registration profile on teardown', () => {
+  it('survives a teardown that ends no session', () => {
+    setPendingProfile({ displayName: 'New Driver' }, user.id);
+
+    expect(authStore.getState().clearSession()).toBe(true);
+
+    expect(getPendingProfileFor(user.id)?.displayName).toBe('New Driver');
+  });
+
+  it('is discarded when a session ends', () => {
+    setPendingProfile({ displayName: 'New Driver' }, user.id);
+    authStore.getState().setSession('memory-only-token', user);
+
+    authStore.getState().clearSession();
+
+    expect(getPendingProfileFor(user.id)).toBeNull();
   });
 });

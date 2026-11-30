@@ -180,13 +180,15 @@ public class AdminController {
             @RequestParam(required = false) AdminAuditResult result,
             @RequestParam(required = false) Instant occurredFrom,
             @RequestParam(required = false) Instant occurredTo,
+            @RequestParam(required = false) String correlationId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sort) {
         AdminAuthority.requireAdmin(roles(principal));
         return AdminResponseMapper.toPage(
                 adminService.listAuditEvents(new AdminAuditSearchQuery(
-                        actorUserId, targetResourceId, actionType, result, occurredFrom, occurredTo, page, size, sort)),
+                        actorUserId, targetResourceId, actionType, result, occurredFrom, occurredTo, correlationId,
+                        page, size, sort)),
                 AdminResponseMapper::toAudit);
     }
 
