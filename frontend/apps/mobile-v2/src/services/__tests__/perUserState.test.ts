@@ -134,11 +134,14 @@ describe('per-user state on a shared phone (#685)', () => {
     __resetSecureStoreCoordinatorForTests();
   });
 
-  it('leaves none of A’s data for B after A signs out and B signs in', async () => {
+  it.each([
+    ['signs out', undefined],
+    ['signs out of all devices', { allDevices: true }],
+  ])('leaves none of A’s data for B after A %s and B signs in', async (_label, options) => {
     await adoptSession(signInResponse('user-a'));
     await leaveUserAData();
 
-    await signOut();
+    await signOut(options);
     await adoptSession(signInResponse('user-b'));
 
     expect(useAuthStore.getState().user?.id).toBe('user-b');
