@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Destination } from '@parkio/types';
 import type { ReactNode } from 'react';
 
+const mockHomeAvailability = vi.hoisted(() => ({ current: 'AVAILABLE' }));
+
 vi.mock('@/data/hooks/useQuickActionSources', () => ({
   useQuickActionSources: () => ({
     snapshot: {
@@ -30,7 +32,7 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
       parkedCarStatus: 'success',
     },
     descriptors: [
-      { kind: 'HOME', availability: 'AVAILABLE' },
+      { kind: 'HOME', availability: mockHomeAvailability.current },
       { kind: 'WORK', availability: 'UNCONFIGURED' },
       { kind: 'FAVOURITE_DESTINATIONS', availability: 'EMPTY', count: 0 },
       { kind: 'FAVOURITE_PARKING', availability: 'EMPTY', count: 0 },
@@ -46,9 +48,13 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
 }));
 
 const mockUpsertWork = vi.hoisted(() => vi.fn());
+const mockUpsertHome = vi.hoisted(() => vi.fn());
 
 vi.mock('@/app/AppRuntimeContext', () => ({
-  useParkioSdk: () => ({ parkingApi: {}, placesApi: { upsertWork: mockUpsertWork } }),
+  useParkioSdk: () => ({
+    parkingApi: {},
+    placesApi: { upsertWork: mockUpsertWork, upsertHome: mockUpsertHome },
+  }),
 }));
 
 // #684: picking a place to save; the real panel is covered by its own tests.
@@ -161,5 +167,41 @@ describe('QuickActionsBar', () => {
     expect(screen.queryByTestId('save-place-picker')).not.toBeInTheDocument();
     // Saving is not choosing a destination.
     expect(onSelectDestination).not.toHaveBeenCalled();
+  });
+
+  // #684 review: "Ev ekle" is the bug in the issue's title.
+  it('picks a place for unconfigured HOME and saves it as home', async () => {
+    mockHomeAvailability.current = 'UNCONFIGURED';
+    mockUpsertHome.mockResolvedValue({ id: 'h2', kind: 'HOME', label: 'Ofis' });
+    const onSelectDestination = vi.fn();
+    try {
+      wrap(
+        <QuickActionsBar
+          enabled
+          authenticated
+          onSelectDestination={onSelectDestination}
+          onParkedCar={vi.fn()}
+          onSelectFavouriteParking={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByTestId('qa-home'));
+      expect(screen.getByText('assistant.quickActions.pickHome')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'pick place' }));
+
+      await waitFor(() =>
+        expect(mockUpsertHome).toHaveBeenCalledWith({
+          label: 'Ofis',
+          latitude: 38.44,
+          longitude: 27.15,
+          source: 'GEOCODING',
+          placeIdentity: null,
+          subtitle: null,
+        }),
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent('assistant.quickActions.homeSaved');
+      expect(onSelectDestination).not.toHaveBeenCalled();
+    } finally {
+      mockHomeAvailability.current = 'AVAILABLE';
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { FavouriteParkingToggle } from './FavouriteParkingToggle';
 
@@ -66,6 +66,47 @@ describe('FavouriteParkingToggle', () => {
     } finally {
       await withLocale('en');
     }
+  });
+
+  // #684 review: a retry cannot get past the limit, so the copy says what to do instead.
+  it('says the favourites limit is reached', async () => {
+    useFavouriteServer(false);
+    server.use(
+      http.post(`${API_BASE}/places/favourites/parking`, () =>
+        HttpResponse.json(apiErrorBody('FAVOURITE_LIMIT_EXCEEDED', 'Favourite limit exceeded.'), { status: 409 }),
+      ),
+    );
+    renderWithProviders(<FavouriteParkingToggle facilityId={FACILITY_ID} enabled />);
+    const toggle = await screen.findByRole('button', { name: 'Add to favourites' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "You've reached the favourites limit. Remove one to add another.",
+    );
+  });
+
+  it('refreshes the status when the favourite is already gone', async () => {
+    const calls = useFavouriteServer(true);
+    server.use(
+      http.delete(`${API_BASE}/places/favourites/parking/:targetId`, () => {
+        // Another device removed it first: the next status read no longer lists it.
+        server.use(
+          http.get(`${API_BASE}/places/favourites/parking/status`, () =>
+            HttpResponse.json({ favouritedTargetIds: [] }),
+          ),
+        );
+        return HttpResponse.json(apiErrorBody('FAVOURITE_PARKING_NOT_FOUND', 'Not found.'), { status: 404 });
+      }),
+    );
+    renderWithProviders(<FavouriteParkingToggle facilityId={FACILITY_ID} enabled />);
+    const remove = await screen.findByRole('button', { name: 'Remove from favourites' });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+
+    expect(await screen.findByRole('button', { name: 'Add to favourites' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(calls).toEqual([`GET status?targetIds=${FACILITY_ID}`]);
   });
 
   it('renders nothing without the assistant', () => {

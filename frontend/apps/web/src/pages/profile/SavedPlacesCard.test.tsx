@@ -1,10 +1,11 @@
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { meKeys } from '@/data/keys';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
-import { SavedPlacesCard } from './SavedPlacesCard';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
+import { renderWithProviders, withLocale } from '@/test/utils';
+import { FACILITY_LOOKUPS_AT_ONCE, SavedPlacesCard } from './SavedPlacesCard';
 
 // The real search panel is covered by its own tests; this one picks a fixed geocoded place.
 vi.mock('@/features/smart-parking-assistant/DestinationSearchPanel', () => ({
@@ -81,6 +82,16 @@ function useSavedPlacesServer() {
         ],
       }),
     ),
+    http.put(`${API_BASE}/places/saved/home`, async ({ request }) => {
+      await record(request);
+      return HttpResponse.json({
+        id: HOME_ID,
+        kind: 'HOME',
+        ...PICKED_BODY,
+        createdAt: STAMP,
+        updatedAt: STAMP,
+      });
+    }),
     http.put(`${API_BASE}/places/saved/work`, async ({ request }) => {
       await record(request);
       return HttpResponse.json({
@@ -183,7 +194,9 @@ describe('SavedPlacesCard', () => {
     const calls = useSavedPlacesServer();
     renderWithProviders(<SavedPlacesCard />);
 
-    fireEvent.click(await screen.findByTestId('saved-places-set-work'));
+    // Set and change wait for the saved places, so the label is the right one.
+    await waitFor(() => expect(screen.getByTestId('saved-places-set-work')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('saved-places-set-work'));
     expect(screen.getByText('Choose your work address')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'pick place' }));
 
@@ -192,15 +205,55 @@ describe('SavedPlacesCard', () => {
     expect(screen.queryByTestId('place-picker')).not.toBeInTheDocument();
   });
 
-  it('removes home', async () => {
+  // #684 review: "Ev ekle" is the bug in the issue's title, and user-service copies home into Smart Return.
+  it('sets home from a picked place and refreshes Smart Return', async () => {
     const calls = useSavedPlacesServer();
-    renderWithProviders(<SavedPlacesCard />);
+    const { queryClient } = renderWithProviders(<SavedPlacesCard />);
+    queryClient.setQueryData(meKeys.smartReturn(), { enabled: true });
+
+    // Set and change wait for the saved places, so the label is the right one.
+    await waitFor(() => expect(screen.getByTestId('saved-places-set-home')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('saved-places-set-home'));
+    expect(screen.getByText('Choose your home address')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'pick place' }));
+
+    expect(await screen.findByText('Your home address is saved.')).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: 'PUT', path: '/places/saved/home', body: PICKED_BODY });
+    expect(queryClient.getQueryState(meKeys.smartReturn())?.isInvalidated).toBe(true);
+  });
+
+  it('asks before removing home, says Smart Return turns off, and refreshes it', async () => {
+    const calls = useSavedPlacesServer();
+    const { queryClient } = renderWithProviders(<SavedPlacesCard smartReturnEnabled />);
+    queryClient.setQueryData(meKeys.smartReturn(), { enabled: true });
 
     expect(await screen.findByText('Evim')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove home address' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove your home address?' });
+    expect(dialog).toHaveTextContent('Removing your home address also turns Smart Return off.');
+    expect(calls).toEqual([]);
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('Your home address is removed.')).toBeInTheDocument();
     expect(calls).toContainEqual({ method: 'DELETE', path: `/places/saved/${HOME_ID}`, body: undefined });
+    expect(queryClient.getQueryState(meKeys.smartReturn())?.isInvalidated).toBe(true);
+  });
+
+  it('keeps home when the user cancels, with focus on the safe action', async () => {
+    const calls = useSavedPlacesServer();
+    renderWithProviders(<SavedPlacesCard />);
+    const remove = await screen.findByRole('button', { name: 'Remove home address' });
+    remove.focus();
+    fireEvent.click(remove);
+    const cancel = within(screen.getByRole('dialog', { name: 'Remove your home address?' })).getByRole('button', {
+      name: 'Cancel',
+    });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    fireEvent.click(cancel);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(remove).toHaveFocus();
+    expect(calls).toEqual([]);
   });
 
   it('adds a favourite place and removes one', async () => {
@@ -240,18 +293,164 @@ describe('SavedPlacesCard', () => {
     });
   });
 
-  it('clears recent searches and recent parking', async () => {
+  it('asks before clearing recent destinations and recent parking', async () => {
     const calls = useSavedPlacesServer();
     renderWithProviders(<SavedPlacesCard />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear recent searches (2)' }));
-    expect(await screen.findByText('Recent searches cleared.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear recent destinations (2)' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Clear your recent destinations?' })).getByRole('button', {
+        name: 'Clear',
+      }),
+    );
+    expect(await screen.findByText('Recent destinations cleared.')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Clear recent parking (1)' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Clear your recent parking?' })).getByRole('button', {
+        name: 'Clear',
+      }),
+    );
     expect(await screen.findByText('Recent parking cleared.')).toBeInTheDocument();
 
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       'DELETE /places/recents/destinations',
       'DELETE /places/recents/parking',
     ]);
+  });
+
+  // #684 review: one facility read per favourite could pass the gateway burst of 20.
+  it('names favourite parking with at most four facility reads at once', async () => {
+    useSavedPlacesServer();
+    const ids = Array.from({ length: 10 }, (_, n) => `40000000-0000-4000-8000-00000000010${n}`);
+    let inFlight = 0;
+    let mostInFlight = 0;
+    let reads = 0;
+    server.use(
+      http.get(`${API_BASE}/places/favourites/parking`, () =>
+        HttpResponse.json({
+          items: ids.map((targetId, n) => ({
+            id: `30000000-0000-4000-8000-00000000010${n}`,
+            targetKind: 'MUNICIPAL_FACILITY',
+            targetId,
+            createdAt: STAMP,
+          })),
+        }),
+      ),
+      http.get(`${API_BASE}/parking/facilities/:id`, async ({ params }) => {
+        reads += 1;
+        inFlight += 1;
+        mostInFlight = Math.max(mostInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight -= 1;
+        const n = ids.indexOf(String(params.id));
+        return HttpResponse.json(makeMunicipalFacility({ id: String(params.id), displayName: `Otopark ${n}` }));
+      }),
+    );
+    renderWithProviders(<SavedPlacesCard />);
+
+    expect(await screen.findByText('Otopark 9')).toBeInTheDocument();
+    expect(screen.getByText('Otopark 0')).toBeInTheDocument();
+    expect(reads).toBe(10);
+    expect(mostInFlight).toBeLessThanOrEqual(FACILITY_LOOKUPS_AT_ONCE);
+    expect(mostInFlight).toBeGreaterThan(1);
+  });
+
+  it('addresses the user as "siz" in Turkish', async () => {
+    useSavedPlacesServer();
+    await withLocale('tr');
+    try {
+      renderWithProviders(<SavedPlacesCard smartReturnEnabled />);
+      expect(await screen.findByRole('button', { name: 'Son gidilenleri temizleyin (2)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Kordon adlı yeri favorilerden kaldırın' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Ev adresini kaldırın' }));
+      expect(screen.getByRole('dialog', { name: 'Ev adresiniz kaldırılsın mı?' })).toHaveTextContent(
+        'Ev adresinizi kaldırırsanız Akıllı Dönüş de kapanır.',
+      );
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  // #684 review: failure paths.
+  it('says the favourites limit is reached instead of asking to try again', async () => {
+    useSavedPlacesServer();
+    server.use(
+      http.post(`${API_BASE}/places/favourites/destinations`, () =>
+        HttpResponse.json(apiErrorBody('FAVOURITE_LIMIT_EXCEEDED', 'Favourite limit exceeded.'), { status: 409 }),
+      ),
+    );
+    renderWithProviders(<SavedPlacesCard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a favourite place' }));
+    fireEvent.click(screen.getByRole('button', { name: 'pick place' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "You've reached the favourites limit. Remove one to add another.",
+    );
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('refreshes the list when a row to remove is already gone', async () => {
+    useSavedPlacesServer();
+    let listed = 0;
+    let gone = false;
+    server.use(
+      http.get(`${API_BASE}/places/favourites/destinations`, () => {
+        listed += 1;
+        return HttpResponse.json({
+          items: gone
+            ? []
+            : [{ id: FAVOURITE_ID, label: 'Kordon', latitude: 38.43, longitude: 27.14, source: 'GEOCODING', createdAt: STAMP, updatedAt: STAMP }],
+        });
+      }),
+      http.delete(`${API_BASE}/places/favourites/destinations/:id`, () => {
+        gone = true;
+        return HttpResponse.json(apiErrorBody('FAVOURITE_DESTINATION_NOT_FOUND', 'Not found.'), { status: 404 });
+      }),
+    );
+    renderWithProviders(<SavedPlacesCard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Kordon from favourites' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was already removed; the list is refreshed.');
+    await waitFor(() => expect(screen.queryByText('Kordon')).not.toBeInTheDocument());
+    expect(listed).toBe(2);
+  });
+
+  it('never shows the error and the success notice together', async () => {
+    useSavedPlacesServer();
+    renderWithProviders(<SavedPlacesCard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Konak Otopark from favourites' }));
+    expect(await screen.findByText('Removed from favourites.')).toBeInTheDocument();
+
+    server.use(
+      http.delete(`${API_BASE}/places/favourites/destinations/:id`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Boom.'), { status: 500 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Kordon from favourites' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't finish that. Please try again.");
+    expect(screen.queryByText('Removed from favourites.')).not.toBeInTheDocument();
+  });
+
+  it('does not read "Not set yet" while saved places load or after they fail', async () => {
+    useSavedPlacesServer();
+    let fail = false;
+    server.use(
+      http.get(`${API_BASE}/places/saved`, async () => {
+        if (fail) return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Boom.'), { status: 500 });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    const view = renderWithProviders(<SavedPlacesCard />);
+    expect(screen.getAllByText('Loading…')).toHaveLength(2);
+    expect(screen.queryByText('Not set yet')).not.toBeInTheDocument();
+    expect(await screen.findAllByText('Not set yet')).toHaveLength(2);
+
+    view.unmount();
+    fail = true;
+    renderWithProviders(<SavedPlacesCard />);
+    expect(await screen.findAllByText("Couldn't load your saved places.")).toHaveLength(2);
+    expect(screen.queryByText('Not set yet')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0);
   });
 });
