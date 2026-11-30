@@ -58,6 +58,14 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+// #681: OpenApiDocumentExportTest writes the OpenAPI document this service serves. Backend CI
+// compares it with frontend/contracts/sprint-2.3/parking-openapi-manifest.json. As a declared
+// output, the build cache stores and restores it with the test results.
+tasks.named<Test>("test") {
+    outputs.file(layout.buildDirectory.file("openapi/parking-service.json"))
+        .withPropertyName("openApiDocument")
+}
+
 // PP-01B-SPIKE-02 Mode A: forward optional PostGIS image override into the test JVM.
 // Usage: ./gradlew :services:parking-service:integrationTest -Dparkio.postgis.image=<pinned-image>
 tasks.named<Test>("integrationTest") {
