@@ -80,6 +80,23 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(revokeAllSessions).toHaveBeenCalledWith(USER_ID, { reason: 'lost device' });
   });
 
+  it('starts with an empty reason when the keyboard opens another action behind the open dialog', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    // The dialog traps no focus: Shift+Tab leaves the reason field for the role buttons behind it.
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Grant Moderator' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Grant Moderator' })).toBeInTheDocument();
+    expect(reasonField()).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Grant role' })).toBeDisabled();
+  });
+
   it('starts with an empty reason after a cancelled action', async () => {
     const user = userEvent.setup();
     renderPage();
