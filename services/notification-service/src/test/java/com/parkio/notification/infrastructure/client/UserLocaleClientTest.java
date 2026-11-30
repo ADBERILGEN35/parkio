@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.parkio.notification.domain.NotificationLocale;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -23,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.web.client.RestClient;
@@ -127,6 +133,29 @@ class UserLocaleClientTest {
     }
 
     @Test
+    void aFallbackIsLoggedAsAWarningWithoutAStackTrace() throws IOException {
+        String baseUrl = server(exchange -> {
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        Logger logger = (Logger) LoggerFactory.getLogger(UserLocaleClient.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        resources.add(() -> logger.detachAppender(logged));
+
+        runner.withPropertyValues("parkio.notification.user-service.base-url=" + baseUrl)
+                .run(context -> assertThat(context.getBean(UserLocaleClient.class).resolvePreferredLocale(USER))
+                        .isEqualTo(NotificationLocale.DEFAULT));
+
+        assertThat(logged.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains(USER.toString()).contains("rendering in tr");
+            assertThat(event.getThrowableProxy()).as("no stack trace").isNull();
+        });
+    }
+
+    @Test
     void anUnboundedTimeoutIsRefusedAtStartup() {
         for (String timeout : List.of("connect-timeout=0s", "read-timeout=0s", "connect-timeout=3s", "read-timeout=3s")) {
             runner.withPropertyValues("parkio.notification.user-service." + timeout)
@@ -146,7 +175,8 @@ class UserLocaleClientTest {
 
     /**
      * A port whose accept queue is full, so the kernel drops each new connection attempt and a connect
-     * gets no answer. Skips the test where the platform does not behave that way.
+     * gets no answer. Skips the test where the platform does not behave that way: some refuse the
+     * connection instead (Windows), others still open it.
      */
     private int listenerThatAcceptsNoMoreConnections() throws IOException {
         ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
@@ -158,6 +188,8 @@ class UserLocaleClientTest {
                 filler.connect(listener.getLocalSocketAddress(), 200);
             } catch (SocketTimeoutException queueFull) {
                 return listener.getLocalPort();
+            } catch (ConnectException refused) {
+                assumeTrue(false, "this platform refuses connections to a listener with a full accept queue");
             }
         }
         assumeTrue(false, "this platform still opens connections to a listener with a full accept queue");

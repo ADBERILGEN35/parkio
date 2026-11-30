@@ -112,8 +112,9 @@ Each notification is rendered in the recipient's `preferredLocale`, which this s
 user-service (`GET /internal/users/{userId}/preferred-locale`) while it creates the notification.
 That happens mostly in the Kafka listener's transaction, so the lookup is bounded (#721): a
 user-service that does not connect or answer in time must not hold the listener and its
-partition. Any failure, a timeout included, renders the notification in `tr`. `messageKey` is
-stored with it, so the apps can render it again in their own language.
+partition. Any failure, a timeout included, renders the notification in `tr` and logs a warning
+(the exception type, no stack trace). `messageKey` is stored with it, so the apps can render it
+again in their own language.
 
 | Property | Env var | Default | Meaning |
 |----------|---------|---------|---------|

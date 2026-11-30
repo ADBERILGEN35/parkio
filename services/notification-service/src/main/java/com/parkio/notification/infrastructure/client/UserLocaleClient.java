@@ -69,7 +69,9 @@ public class UserLocaleClient implements UserLocalePort {
             }
             return NotificationLocale.parseOrDefault(body.preferredLocale());
         } catch (RestClientException ex) {
-            log.debug("Could not resolve preferredLocale for {}: {}", userId, ex.getClass().getSimpleName());
+            // A warning without the stack trace, so a slow or failing user-service shows in the logs.
+            log.warn("Could not resolve preferredLocale for {}, rendering in {}: {}",
+                    userId, NotificationLocale.DEFAULT.code(), ex.getClass().getSimpleName());
             return NotificationLocale.DEFAULT;
         }
     }
