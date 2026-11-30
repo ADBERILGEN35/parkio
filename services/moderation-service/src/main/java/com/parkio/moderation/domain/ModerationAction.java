@@ -33,4 +33,16 @@ public enum ModerationAction {
         return this == SUSPEND_USER || this == RESTORE_USER
                 || this == REDUCE_TRUST || this == DEDUCT_POINTS;
     }
+
+    /**
+     * Whether a case resolved with this action is a decision its target can appeal (#667): a
+     * decision against them. {@code APPROVE} dismisses the case and {@code RESTORE_USER} decides
+     * in their favour, so neither can be appealed; {@code MARK_FILLED} never resolves a case.
+     */
+    public boolean isAppealable() {
+        return switch (this) {
+            case REJECT, MARK_RISKY, REDUCE_TRUST, DEDUCT_POINTS, SUSPEND_USER -> true;
+            case APPROVE, MARK_FILLED, RESTORE_USER -> false;
+        };
+    }
 }
