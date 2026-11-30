@@ -19,6 +19,8 @@ export interface ButtonProps {
   loading?: boolean;
   /** Stretch to the container width (default true for lg). */
   block?: boolean;
+  /** Screen-reader name when the visible label alone is ambiguous; defaults to `label`. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -37,6 +39,7 @@ export function Button({
   disabled,
   loading,
   block,
+  accessibilityLabel,
   accessibilityHint,
   testID,
   style,
@@ -60,7 +63,7 @@ export function Button({
       onPress={onPress}
       disabled={inactive}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(loading) }}
       testID={testID}

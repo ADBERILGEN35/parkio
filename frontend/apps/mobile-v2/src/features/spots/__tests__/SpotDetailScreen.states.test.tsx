@@ -1,0 +1,145 @@
+import { fireEvent } from '@testing-library/react-native';
+import {
+  NetworkError,
+  NotFoundError,
+  RateLimitError,
+  ServerError,
+  ValidationError,
+} from '@parkio/api-client';
+import { renderWithProviders } from '@/test/renderWithProviders';
+
+const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
+const mockParams = jest.fn(() => ({ id: mockSpotId }));
+const mockSpotQuery = jest.fn();
+const mockBack = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockParams(),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+}));
+
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  return {
+    ...actual,
+    useQuery: (options: { queryKey: readonly unknown[] }) => {
+      const key = options.queryKey.join('/');
+      if (key.endsWith('media-access-url')) return { data: undefined };
+      if (key.includes('my-spots')) return { data: [] };
+      return mockSpotQuery(options);
+    },
+  };
+});
+
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+jest.mock('@/features/spots/SpotActions', () => ({ SpotActions: () => null }));
+
+import SpotDetailScreen from '../../../../app/(main)/spots/[id]';
+
+const body = (code: string) => ({
+  code,
+  message: code,
+  traceId: 'trace-test',
+  timestamp: '2026-11-30T10:00:00Z',
+});
+
+function failed(error: unknown, refetch = jest.fn()) {
+  return {
+    data: undefined,
+    isError: true,
+    error,
+    isLoading: false,
+    isPending: false,
+    fetchStatus: 'idle',
+    refetch,
+  };
+}
+
+/** #683 (MAP-13): every error used to read "Bu yer artık mevcut değil." with no retry. */
+describe('SpotDetailScreen load states', () => {
+  beforeEach(() => {
+    mockParams.mockReturnValue({ id: mockSpotId });
+    mockSpotQuery.mockReset();
+  });
+
+  it('keeps "no longer exists" for a 404', () => {
+    mockSpotQuery.mockReturnValue(failed(new NotFoundError(body('SPOT_NOT_FOUND'))));
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Bu yer artık mevcut değil.')).toBeTruthy();
+    expect(queryByText('Tekrar deneyin')).toBeNull();
+  });
+
+  it('says the spot could not be loaded on a server error, and retries', () => {
+    const refetch = jest.fn();
+    mockSpotQuery.mockReturnValue(failed(new ServerError(503, body('SERVICE_UNAVAILABLE')), refetch));
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Bu yer şu anda yüklenemedi.')).toBeTruthy();
+    expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
+    fireEvent.press(getByText('Tekrar deneyin'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says to wait on a rate limit', () => {
+    mockSpotQuery.mockReturnValue(failed(new RateLimitError(body('RATE_LIMITED'))));
+    const { getByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.')).toBeTruthy();
+    expect(getByText('Tekrar deneyin')).toBeTruthy();
+  });
+
+  it('says the device is offline when the server cannot be reached', () => {
+    mockSpotQuery.mockReturnValue(failed(new NetworkError()));
+    const { getByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
+  });
+
+  it('says the device is offline instead of loading forever while the query is paused', () => {
+    mockSpotQuery.mockReturnValue({
+      data: undefined,
+      isError: false,
+      error: null,
+      isLoading: false,
+      isPending: true,
+      fetchStatus: 'paused',
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
+    expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
+  });
+
+  it('says the link is invalid when the client refuses the id', () => {
+    mockParams.mockReturnValue({ id: 'nearby' });
+    mockSpotQuery.mockReturnValue(failed(new ValidationError(400, body('INVALID_PATH_ID'))));
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Bu bağlantı geçersiz.')).toBeTruthy();
+    expect(queryByText('Tekrar deneyin')).toBeNull();
+  });
+
+  it('says the link is invalid for a missing id', () => {
+    mockParams.mockReturnValue({ id: '' });
+    mockSpotQuery.mockReturnValue({
+      data: undefined,
+      isError: false,
+      error: null,
+      isLoading: false,
+      isPending: true,
+      fetchStatus: 'idle',
+      refetch: jest.fn(),
+    });
+    const { getByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByText('Bu bağlantı geçersiz.')).toBeTruthy();
+  });
+
+  // #683 review: the error states offer a retry, and a way back.
+  it.each([
+    ['a server error', new ServerError(503, body('SERVICE_UNAVAILABLE'))],
+    ['a rate limit', new RateLimitError(body('RATE_LIMITED'))],
+    ['no connection', new NetworkError()],
+  ])('offers a visible back action after %s', (_reason, error) => {
+    mockBack.mockClear();
+    mockSpotQuery.mockReturnValue(failed(error));
+    const { getByLabelText } = renderWithProviders(<SpotDetailScreen />);
+    fireEvent.press(getByLabelText('Geri'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+});

@@ -8,6 +8,8 @@ import { createParkingApi } from './parking';
 import { MemoryTokenStorage } from './token-storage';
 
 const BASE = 'http://api.test/api/v1';
+// Spot ids are UUIDs; the client refuses anything else before sending (#683).
+const SPOT_ID = '00000000-0000-4000-8000-000000000001';
 
 const server = setupServer();
 
@@ -55,18 +57,18 @@ describe('Idempotency-Key header', () => {
 
   it('is sent by verifySpot', async () => {
     const seen = { key: null as string | null };
-    server.use(capture(http.post, `${BASE}/parking/spots/spot-1/verify`, seen));
+    server.use(capture(http.post, `${BASE}/parking/spots/${SPOT_ID}/verify`, seen));
 
-    await parkingApi.verifySpot('spot-1', { result: 'AVAILABLE' }, 'key-verify-1');
+    await parkingApi.verifySpot(SPOT_ID, { result: 'AVAILABLE' }, 'key-verify-1');
 
     expect(seen.key).toBe('key-verify-1');
   });
 
   it('is sent by claimSpot', async () => {
     const seen = { key: null as string | null };
-    server.use(capture(http.post, `${BASE}/parking/spots/spot-1/claim`, seen));
+    server.use(capture(http.post, `${BASE}/parking/spots/${SPOT_ID}/claim`, seen));
 
-    await parkingApi.claimSpot('spot-1', 'key-claim-1');
+    await parkingApi.claimSpot(SPOT_ID, 'key-claim-1');
 
     expect(seen.key).toBe('key-claim-1');
   });
