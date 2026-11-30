@@ -145,7 +145,7 @@ describe('error branch of each screen (#677)', () => {
 
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
-    expect(await screen.findByText('Bildirimleriniz yüklenemedi.')).toBeTruthy();
+    expect(await screen.findByText('Cezalarınız yüklenemedi.')).toBeTruthy();
     expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
   });
 

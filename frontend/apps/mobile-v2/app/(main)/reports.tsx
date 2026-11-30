@@ -159,7 +159,7 @@ export default function ReportsScreen() {
           <QueryFailureState
             state={notificationsState}
             error={notifications.error}
-            title={t('notifications.loadError')}
+            title={t('reports.penalties.loadError')}
             onRetry={() => void notifications.refetch()}
           />
         ) : penaltyNotifications.length === 0 ? (
