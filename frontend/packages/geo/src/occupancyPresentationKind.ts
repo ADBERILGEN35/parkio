@@ -1,21 +1,33 @@
-import type { MunicipalOccupancyFreshness } from '@parkio/types';
-import type { MunicipalOccupancyPresentationKind } from './municipalOccupancyPresentation';
+import type { CandidateAvailability } from '@parkio/types';
+import {
+  municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from './municipalOccupancyPresentation';
 
 /**
- * Presentation kind of an occupancy answer known only by its freshness and space count, such as
- * a recommendation candidate's `availability` (#679 review). It applies the rules of
- * `municipalOccupancyPresentationKind`: freshness wins over a retained number, so AGING reads as
- * aging, and STALE, UNAVAILABLE and INVALID never read as live.
+ * Presentation kind of an occupancy answer that is not a facility, such as a recommendation
+ * candidate's `availability` (#679 review). The answer is mapped onto the facility fields and
+ * classified by `municipalOccupancyPresentationKind`, so the same rules hold: freshness wins over
+ * a retained number, and STALE, UNAVAILABLE and INVALID never read as live.
+ *
+ * Pass the screen clock and the answer's receive time wherever the result is shown (#669): a
+ * cached LIVE or AGING answer is then aged exactly as a facility is. parking-service sends a
+ * municipal candidate's class as `freshness` and the facility's `lastUpdatedAt` as
+ * `observationTimestamp` (`ParkingCandidateMapper`), which is the timestamp a facility ages by.
  */
 export function occupancyPresentationKind(
-  freshness: MunicipalOccupancyFreshness | null | undefined,
-  availableSpaces: number | null | undefined,
+  availability: Pick<CandidateAvailability, 'freshness' | 'availableSpaces' | 'observationTimestamp'> | null | undefined,
+  clock?: MunicipalFreshnessClock,
 ): MunicipalOccupancyPresentationKind {
-  if (freshness === 'STALE') return 'stale_live';
-  if (freshness === 'INVALID') return 'invalid';
-  if (availableSpaces != null) {
-    if (freshness === 'LIVE') return 'live';
-    if (freshness === 'AGING') return 'aging';
-  }
-  return 'static';
+  return municipalOccupancyPresentationKind(
+    {
+      freshness: availability?.freshness ?? null,
+      availabilityFreshness: null,
+      availableSpaces: availability?.availableSpaces ?? null,
+      lastUpdatedAt: availability?.observationTimestamp ?? null,
+      availabilityObservationTimestamp: null,
+    },
+    clock,
+  );
 }
