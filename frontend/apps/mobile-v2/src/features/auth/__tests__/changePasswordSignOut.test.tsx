@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { UnauthorizedError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -20,6 +20,7 @@ const mockRegisterForPushNotifications = jest.fn(async () => {
   return null;
 });
 const mockToast = jest.fn((message: string) => mockCalls.push(`toast ${message}`));
+const mockHasPushRegistration = jest.fn(() => true);
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: mockReplace, push: jest.fn(), back: mockBack, canGoBack: () => true }),
@@ -34,6 +35,7 @@ jest.mock('@/services/auth', () => ({
 }));
 
 jest.mock('@/services/pushNotifications', () => ({
+  hasPushRegistration: () => mockHasPushRegistration(),
   unregisterPushToken: () => mockUnregisterPushToken(),
   registerForPushNotifications: () => mockRegisterForPushNotifications(),
 }));
@@ -59,7 +61,20 @@ describe('change password', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCalls.length = 0;
+    mockHasPushRegistration.mockReturnValue(true);
   });
+
+  function failChange() {
+    mockChangePassword.mockImplementation(async () => {
+      mockCalls.push('changePassword');
+      throw new UnauthorizedError({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
+        traceId: 'trace-test',
+        timestamp: '2026-11-30T10:00:00Z',
+      });
+    });
+  }
 
   it('explains the sign-out in Turkish (siz) and English', () => {
     expect(tr['profile.password.changed']).toBe(
@@ -95,15 +110,7 @@ describe('change password', () => {
   });
 
   it('keeps the session and takes the push token back when the change fails', async () => {
-    mockChangePassword.mockImplementation(async () => {
-      mockCalls.push('changePassword');
-      throw new UnauthorizedError({
-        code: 'INVALID_CREDENTIALS',
-        message: 'Invalid email or password.',
-        traceId: 'trace-test',
-        timestamp: '2026-11-30T10:00:00Z',
-      });
-    });
+    failChange();
     renderWithProviders(<ChangePasswordScreen />);
 
     submit();
@@ -113,5 +120,21 @@ describe('change password', () => {
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  // From the review of #697: with no registration to give back, a failed change (e.g. a mistyped
+  // current password) must not register: that can show the OS permission dialog again.
+  it('registers nothing after a failed change when no push token was registered', async () => {
+    mockHasPushRegistration.mockReturnValue(false);
+    failChange();
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(mockCalls).toEqual(['unregisterPushToken', 'changePassword']);
+    expect(mockRegisterForPushNotifications).not.toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
   });
 });

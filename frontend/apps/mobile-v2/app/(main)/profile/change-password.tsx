@@ -12,7 +12,11 @@ import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { signOut } from '@/services/auth';
-import { registerForPushNotifications, unregisterPushToken } from '@/services/pushNotifications';
+import {
+  hasPushRegistration,
+  registerForPushNotifications,
+  unregisterPushToken,
+} from '@/services/pushNotifications';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -30,14 +34,18 @@ export default function ChangePasswordScreen() {
 
   // A successful change revokes every session on the server, this one included (#672). Like
   // web, the app then signs out and says why. This device's push token is released first, while
-  // the session can still authorize that; a failed change takes it back.
+  // the session can still authorize that; a failed change takes back a registration it released
+  // (only that one: registering anew could show the OS permission dialog after a typo).
   const change = useMutation({
     mutationFn: async () => {
+      const released = hasPushRegistration();
       await unregisterPushToken();
       try {
         await authApi.changePassword({ currentPassword, newPassword });
       } catch (error) {
-        void registerForPushNotifications();
+        if (released) {
+          void registerForPushNotifications();
+        }
         throw error;
       }
     },
