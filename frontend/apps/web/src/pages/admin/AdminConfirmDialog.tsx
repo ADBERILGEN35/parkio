@@ -14,8 +14,14 @@ interface AdminConfirmDialogProps {
 }
 
 /** Modal confirmation for high-impact admin actions; reason is required by default. */
-export function AdminConfirmDialog({
-  open,
+export function AdminConfirmDialog({ open, ...dialog }: AdminConfirmDialogProps) {
+  // Mounted only while open, so every action starts with an empty reason. Kept mounted,
+  // the reason typed for one action would be prefilled, and recorded, for the next one.
+  if (!open) return null;
+  return <OpenAdminConfirmDialog {...dialog} />;
+}
+
+function OpenAdminConfirmDialog({
   title,
   description,
   confirmLabel,
@@ -23,10 +29,9 @@ export function AdminConfirmDialog({
   busy = false,
   onCancel,
   onConfirm,
-}: AdminConfirmDialogProps) {
+}: Omit<AdminConfirmDialogProps, 'open'>) {
   const { t } = useTranslation('admin');
   const [reason, setReason] = useState('');
-  if (!open) return null;
 
   const canSubmit = !busy && (!reasonRequired || reason.trim().length >= 3);
 
