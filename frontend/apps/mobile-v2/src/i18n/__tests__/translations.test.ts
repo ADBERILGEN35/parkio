@@ -52,6 +52,48 @@ describe('Turkish voice and glossary (#680)', () => {
     expect(senStrings).toEqual([]);
   });
 
+  // The en table showed English users 11 Turkish values, three of them in "sen".
+  it('keeps Turkish out of the en table', () => {
+    const turkishLetters = /[çğıöşüâÇĞİÖŞÜÂ]/u;
+    // English copy that names something Turkish on purpose: the language, a city, a provider,
+    // the letters themselves, and the Turkish half of the first-run language line.
+    const namesTurkish = new Set([
+      'onboarding.language.subtitle',
+      'onboarding.language.tr',
+      'publicExplore.location.denied',
+      'auth.passwordTooLong',
+      'apiError.PASSWORD_TOO_LONG',
+      'map.municipal.filters.hint',
+    ]);
+    // Words that read the same in both languages: the brand, vehicle classes and loanwords.
+    // Units and initialisms ("{km} km", "AI") are shorter than three letters.
+    const sameInBoth = new Set([
+      'Parkio',
+      'Sedan',
+      'Hatchback',
+      'SUV',
+      'English',
+      'Model',
+      'Spam',
+      'Beta',
+      '35 ABC 123',
+    ]);
+    const turkish = Object.entries(en).filter(([key, value]) => {
+      if (SEN_FORMS.test(value)) return true;
+      if (namesTurkish.has(key)) return false;
+      const copied =
+        value === tr[key as keyof typeof tr] && /\p{L}{3}/u.test(value.replace(/\{\w+\}/g, ''));
+      return turkishLetters.test(value) || (copied && !sameInBoth.has(value));
+    });
+    expect(turkish).toEqual([]);
+  });
+
+  it('shows the first-run language line in both languages, in "siz"', () => {
+    expect(tr['onboarding.language.title']).toBe('Dilinizi seçin');
+    expect(en['onboarding.language.subtitle']).toBe(tr['onboarding.language.title']);
+    expect(tr['onboarding.language.subtitle']).toBe(en['onboarding.language.title']);
+  });
+
   it.each([
     ['tabs.leaderboard', 'Sıralama'],
     ['leaderboard.title', 'Sıralama'],
