@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, server } from '@/test/server';
 import {
@@ -579,6 +579,17 @@ describe('ProfilePage', () => {
   describe('Smart Return with the time as user-service writes it (#675)', () => {
     // user-service serializes LocalTime as ISO "HH:mm:ss".
     const serverSettings: SmartReturnSettings = { ...enabledSmartReturn, defaultReturnTime: '18:30:00' };
+
+    // Today's plan must be later than now, so pin the wall clock to a morning: 18:30 is then always
+    // ahead, whenever CI runs. Only Date is faked; timers, user-event and MSW keep real time.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
     function captureSettingsSaves() {
       const saves: Array<Partial<SmartReturnSettings>> = [];
