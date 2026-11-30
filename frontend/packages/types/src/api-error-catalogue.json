@@ -39,6 +39,10 @@
     "tr": "Yönetici kurulumu devre dışı.",
     "en": "Admin setup is disabled."
   },
+  "CASE_NOT_APPEALABLE": {
+    "tr": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez.",
+    "en": "This decision is not against you, so it cannot be appealed."
+  },
   "CASE_NOT_FOUND": {
     "tr": "Moderasyon kaydı bulunamadı.",
     "en": "Moderation case not found."
