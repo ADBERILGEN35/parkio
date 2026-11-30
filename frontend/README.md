@@ -1291,16 +1291,20 @@ status field**; "serious" reasons (`ILLEGAL_OR_RISKY`, `FAKE_PHOTO`,
 report then carries a `caseId` — the UI shows "Case opened: <id>" vs "Recorded".
 Spot targets link back to `/spots/:spotId`.
 
-### Appeal limitations
+### Appeals
 
 The backend accepts an appeal only for a **RESOLVED case whose target is the
-appealing user** (`targetType = USER`, `targetId = you`). Two consequences:
+appealing user** (`targetType = USER`, `targetId = you`), once per case. So:
 
 - The `caseId` on your own reports cannot be appealed by you — that case targets the
-  *reported* spot/user, not you (`404 CASE_NOT_FOUND`).
-- There is **no user-facing endpoint to list cases against your own account**, so the
-  appeal form on `/reports` takes a manually entered case id (e.g. from a warning
-  notification). This is a documented backend gap, not worked around client-side.
+  *reported* spot/user, not you (`404 CASE_NOT_FOUND`). A rejected spot's case targets
+  the spot, so it cannot be appealed either.
+- `GET /moderation/cases/me` lists the cases you can appeal, with `appealable` and
+  `appealStatus`. `/reports` shows them as "Decisions about you": a decision you can
+  still appeal opens the appeal form with its case filled in; an appealed one shows the
+  appeal's status instead.
+- A decision notification (`moderationCaseResolved` for an upheld case) carries
+  `metadata.caseId`; its "View the decision" action opens `/reports?caseId=…`.
 
 Expected errors: `404 CASE_NOT_FOUND`, `409 CASE_NOT_RESOLVED`,
 `409 DUPLICATE_APPEAL` — all mapped to friendly messages with `code`/`traceId`.
