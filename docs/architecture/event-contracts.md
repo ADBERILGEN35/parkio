@@ -157,6 +157,38 @@ configured so the contracts above hold and evolve safely:
 - **Compatibility:** append-only. `authUserId` is the stable platform-wide join key;
   `userProfileId` is user-service-internal and should not be used as a cross-service key.
 
+## NotificationsSwitchChangedEvent
+
+- **Producer:** `user-service`. It is written to the outbox in the same transaction as the
+  change of `notificationsEnabled` (`PATCH /api/v1/users/me/preferences`), and only when the
+  value changes. The relay is `UserOutboxRelay` → `parkio.user.profile`. The one-time migration
+  `V22__backfill_notifications_switch_off.sql` queued one off event for each user who had already
+  turned the switch off (erased users excepted).
+- **Consumers:** `notification-service` (`UserProfileKafkaConsumer`, group `parkio.notification`).
+  It writes the flag to `notification_preferences.push_enabled`, which gates every push, both when
+  a push is enqueued and when it is sent (#666). It dedupes by `eventId` through the inbox, and the
+  latest `occurredAt` wins. It recreates nothing for an erased user, and it dead-letters a payload
+  without the flag instead of reading it as off or on.
+- **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key, so one
+  user's changes stay in order), `eventType=NotificationsSwitchChanged`.
+- **Shared fixture:** `docs/architecture/event-fixtures/NotificationsSwitchChanged.json`. The
+  producer test (`NotificationsSwitchEventContractTest`, user-service) checks the outbox payload
+  against its field names and JSON types, and the consumer tests (`UserProfileKafkaConsumerTest`,
+  `NotificationsSwitchConsumerFlowTest`, notification-service) read it. A rename on either side
+  fails a build.
+
+### Payload schema
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `authUserId` | UUID (string) | yes | The platform-wide user id (partition key). |
+| `notificationsEnabled` | boolean | yes | The notifications switch after the change: `false` stops every push for the user. |
+| `occurredAt` | timestamp (UTC, microseconds) | yes | When the switch changed; the latest wins. |
+
+- **Version:** 1.
+- **Compatibility:** append-only.
+
 ---
 
 # Media
