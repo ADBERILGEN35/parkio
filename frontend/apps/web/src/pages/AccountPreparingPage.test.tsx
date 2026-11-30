@@ -15,6 +15,7 @@ import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { createWebAppRuntime } from '@/app/runtime';
 import {
   clearPendingProfile,
+  pendingProfileStorageContainsPhoneForTests,
   resetPendingProfileMemoryForTests,
   setPendingProfile,
 } from '@/auth/pendingProfile';
@@ -249,6 +250,7 @@ describe('AccountPreparingPage', () => {
       needsPhoneReentry: true,
       savedAt: expect.any(Number),
     });
+    expect(pendingProfileStorageContainsPhoneForTests()).toBe(false);
 
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
@@ -266,6 +268,7 @@ describe('AccountPreparingPage', () => {
       phoneNumber: '5551234567',
     });
     expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
 

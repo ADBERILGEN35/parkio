@@ -17,7 +17,9 @@
  *   complete the non-sensitive profile field for its owner. The verification
  *   email's link usually opens a new tab, which `sessionStorage` never reaches
  *   (#688). The record expires {@link PENDING_PROFILE_MAX_AGE_MS} after it was
- *   written.
+ *   written, and every page load drops an expired record
+ *   ({@link prunePendingProfile}), so it does not stay on a browser where
+ *   nobody signs in again.
  * - `phoneNumber` is held in module memory only for the current JS realm, tagged
  *   with its owner. It is never written to sessionStorage, localStorage,
  *   IndexedDB, cookies, URLs, or logs. A full page reload, or another tab, drops
@@ -28,8 +30,11 @@
  */
 const STORAGE_KEY = 'parkio.pendingProfile';
 
-/** An unclaimed record is discarded one week after registration. */
-export const PENDING_PROFILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * An unclaimed record lives as long as the verification link it waits for:
+ * `PARKIO_EMAIL_VERIFICATION_TTL` defaults to 24 hours (auth-service `application.yml`).
+ */
+export const PENDING_PROFILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Persisted shape — never include phoneNumber. */
 interface PersistedPendingProfile {
@@ -223,6 +228,29 @@ export function clearPendingProfile(): void {
   } catch {
     // ignore
   }
+  removeLegacyTabCopy();
+}
+
+/**
+ * Drops an expired, ownerless or malformed record. The web app runs this on every page load
+ * (`AuthSession.bootstrap`), so the record ends with its expiry even when nobody signs in on this
+ * browser again, for example after the account was verified on another device (#688).
+ */
+export function prunePendingProfile(): void {
+  readAndScrubPersisted();
+  removeLegacyTabCopy();
+}
+
+/**
+ * Builds before #688 kept the record in the tab's sessionStorage, which nothing reads any more.
+ * This removal can go once those tabs are gone, a release after #688.
+ */
+function removeLegacyTabCopy(): void {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 /** Test-only: drop in-memory phone without touching localStorage (reload sim). */
@@ -230,18 +258,20 @@ export function resetPendingProfileMemoryForTests(): void {
   memoryPhone = undefined;
 }
 
-/** Test-only: whether localStorage still holds a phoneNumber key. */
+/** Test-only: whether localStorage or sessionStorage holds a phoneNumber key for this record. */
 export function pendingProfileStorageContainsPhoneForTests(): boolean {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return (
-      parsed != null &&
-      typeof parsed === 'object' &&
-      Object.prototype.hasOwnProperty.call(parsed, 'phoneNumber')
-    );
-  } catch {
-    return false;
-  }
+  return [localStorage, sessionStorage].some((storage) => {
+    try {
+      const raw = storage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return (
+        parsed != null &&
+        typeof parsed === 'object' &&
+        Object.prototype.hasOwnProperty.call(parsed, 'phoneNumber')
+      );
+    } catch {
+      return false;
+    }
+  });
 }

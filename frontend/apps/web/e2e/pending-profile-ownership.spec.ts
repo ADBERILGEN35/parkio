@@ -167,6 +167,11 @@ function pendingStorage(page: Page) {
   return page.evaluate(() => localStorage.getItem('parkio.pendingProfile'));
 }
 
+/** Everything this page keeps in localStorage and sessionStorage, as one string. */
+function browserStorageText(page: Page) {
+  return page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+}
+
 /** Bearer of a recorded request, as the account it authenticates. */
 function bearerOwner(authorization: string | undefined) {
   if (authorization?.startsWith(`Bearer access-${accountA.id}-`)) return 'A';
@@ -210,7 +215,7 @@ test('after a full reload, B gets neither A\'s name nor a phone prompt; storage 
   const api = await installMockApi(context);
   await register(page, accountA);
   const stored = await pendingStorage(page);
-  expect(stored).not.toContain('5551234567');
+  expect(await browserStorageText(page)).not.toContain('5551234567');
   expect(JSON.parse(stored!)).toMatchObject({ ownerUserId: accountA.id });
 
   await page.goto('/login'); // full reload: in-memory phone is gone

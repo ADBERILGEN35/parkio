@@ -614,17 +614,22 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 
-- The extra fields are **never** sent to `/auth/register`. After registration succeeds they
-  are stashed in `sessionStorage` (`auth/pendingProfile.ts`) through the
-  `/check-email` and post-verification login handoff.
+- The extra fields are **never** sent to `/auth/register`. After registration succeeds, the
+  display name is kept in `localStorage`, bound to the `user.id` the registration returned
+  (`auth/pendingProfile.ts`). The sign-in after verification can therefore happen in another tab,
+  where the email link usually opens. The phone stays in the registering tab's memory only;
+  another tab, or a reload, asks the owner to add it again from Profile.
+- The record expires 24 hours after registration, the verification link's default lifetime. Every
+  page load drops an expired record, so it does not stay on a browser where nobody signs in again.
 - Once provisioning completes, `AccountPreparingPage` shows **"Saving your profile details…"**
   and persists them via `PATCH /users/me` (`displayName`, `phoneNumber`).
 - A failed profile save is **non-fatal**: the pending data is cleared and a soft
   *"Your account is ready, but we couldn't save some profile details…"* notice is shown with a
   **Continue to Parkio** button — the account still works and details can be edited later from
   Profile.
-- Pending profile data is cleared on success, on the failure path, and on any
-  `clearSession()` (sign-out / session reset).
+- Pending profile data is cleared on success, on the failure path, and when a session ends
+  (sign-out, or a session reset). Another account's sign-in on this browser discards it. An
+  anonymous tab whose bootstrap finds no session leaves it for its owner.
 - **Phone is captured only — it is NOT SMS-verified.** The helper copy ("We'll use this later
   for account recovery and verification") does not imply verification. SMS verification is
   future backend/provider work. The **Continue with Google** button is disabled and labelled

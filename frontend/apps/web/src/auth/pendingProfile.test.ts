@@ -218,7 +218,7 @@ describe('pendingProfile', () => {
     expect(pendingProfileStorageContainsPhoneForTests()).toBe(false);
   });
 
-  it('drops an unclaimed record a week after registration', () => {
+  it('drops an unclaimed record a day after registration', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));
