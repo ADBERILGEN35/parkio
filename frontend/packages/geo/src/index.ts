@@ -67,6 +67,7 @@ export {
   municipalFreshnessCopyKey,
   summarizeMunicipalOccupancy,
 } from './municipalOccupancyPresentation';
+export { occupancyPresentationKind } from './occupancyPresentationKind';
 export {
   type Availability,
   type ConfidenceTier,

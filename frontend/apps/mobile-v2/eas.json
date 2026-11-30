@@ -60,8 +60,8 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://api.parkio.dev/api/v1",
         "EXPO_PUBLIC_SMART_RETURN_ENABLED": "true",
         "EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED": "true",
-        "EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED": "true",
-        "EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED": "false"
+        "EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED": "false",
+        "EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED": "true"
       }
     }
   }

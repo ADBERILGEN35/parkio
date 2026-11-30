@@ -85,14 +85,22 @@ export function PublicExploreScreen() {
     }
   }
 
-  const exploreQuery = useQuery(
-    publicExploreQueryOptions({
+  // Once the server says it does not offer Explore, that holds for this visit (#679): a late GPS
+  // fix moves the origin, and a new request could only fail again, showing the map in between.
+  const [serverOff, setServerOff] = useState(false);
+  const exploreQuery = useQuery({
+    ...publicExploreQueryOptions({
       lat: discoveryOrigin.lat,
       lng: discoveryOrigin.lng,
       radiusMeters: PUBLIC_EXPLORE_RADIUS_METERS,
       limit: PUBLIC_EXPLORE_LIMIT,
     }),
-  );
+    enabled: !serverOff,
+  });
+  const serverOffNow = exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error);
+  if (serverOffNow && !serverOff) {
+    setServerOff(true);
+  }
 
   const envelope = exploreQuery.data;
   const municipalHiddenCount = envelope?.municipalHiddenCount ?? 0;
@@ -276,7 +284,7 @@ export function PublicExploreScreen() {
     selectedDestination == null && userLocation != null ? 'user-location' : 'area';
 
   // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
-  if (exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error)) {
+  if (serverOff || serverOffNow) {
     return <PublicExploreUnavailable />;
   }
 

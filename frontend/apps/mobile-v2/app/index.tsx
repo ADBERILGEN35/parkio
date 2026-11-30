@@ -1,4 +1,5 @@
 import { Redirect } from 'expo-router';
+import { appConfig } from '@/config/env';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
 
@@ -19,6 +20,10 @@ export default function Index() {
   }
   if (!onboardingCompleted) {
     return <Redirect href="/(onboarding)/language" />;
+  }
+  // A build without anonymous Explore starts at sign-in, not at its unavailable screen (#679).
+  if (!appConfig.features.publicExplore) {
+    return <Redirect href="/(auth)/login" />;
   }
   return <Redirect href="/(public)/explore" />;
 }

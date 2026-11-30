@@ -46,17 +46,17 @@ rollout.
 
 Both apps bake their feature flags at build time: web from `VITE_*` build arguments, mobile from
 the `EXPO_PUBLIC_*` values of its EAS build profile (`frontend/apps/mobile-v2/eas.json`). Each
-mobile build profile enables the same features as the web build of the same environment (owner
-decision, 2026-11-30, #679).
+mobile build profile enables the same features as the web build that serves the same backend
+today (owner decision "align with web", 2026-11-30, applied in #679).
 
-| Environment | Web build | Mobile build profiles | API |
-| --- | --- | --- | --- |
-| development | `frontend/apps/web/.env.example` | `development` | local gateway: `localhost:8080` on web, `10.0.2.2:8080` from the Android emulator |
-| hosted-beta | `docker/web-hosted-beta.release-bake.env` | `preview`, `hosted-beta` | `https://api.parkio.dev/api/v1` |
-| invite-production | `docker/.env.invite-production.example` | `production` | `https://api.parkio.dev/api/v1` |
+| Mobile build profile | Mirrors web build | API |
+| --- | --- | --- |
+| `development` | development: `frontend/apps/web/.env.example` | local gateway: `localhost:8080` on web, `10.0.2.2:8080` from the Android emulator |
+| `preview`, `hosted-beta` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` |
+| `production` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` |
 
-Mobile has no `invite-production` app environment; its `production` store build
-(`EXPO_PUBLIC_APP_ENV=production`) is that environment's client.
+`api.parkio.dev` runs the hosted-beta compose set today, so the `production` store build
+(`EXPO_PUBLIC_APP_ENV=production`) uses the hosted-beta flags.
 
 | Feature | Web flag | Mobile flag | development | hosted-beta | invite-production |
 | --- | --- | --- | --- | --- | --- |
@@ -65,18 +65,41 @@ Mobile has no `invite-production` app environment; its `production` store build
 | Smart Parking Assistant | `VITE_SMART_PARKING_ASSISTANT_ENABLED` | `EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED` | off | off | on |
 | Public Explore | `VITE_PUBLIC_EXPLORE_ENABLED` | `EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED` | off | on | off |
 
+The invite-production column is web only; no mobile profile mirrors it yet.
+
+- **Build precondition: invite-production.** When invite-production replaces hosted-beta behind
+  `api.parkio.dev`, switch the mobile `production` profile to the invite-production column
+  before the next mobile build: in `eas.json`, in the `PROFILES` mapping of
+  `frontend/scripts/release/check-release-flags.mjs`, and in the first table above.
+  invite-production chooses Explore per deployment (`public_explore_mode`, see
+  `docs/releases/PUBLIC-EXPLORE-CUTOVER-INPUTS.md`; the example's default is off). A mobile build
+  follows that mode only through a new build.
+- **PROD-MUNI-01** rejects municipal discovery in a web bundle built with
+  `VITE_APP_ENV=production` (`scripts/prod-muni-01/`). No web build uses that environment today,
+  and the mobile `production` profile mirrors hosted-beta, where municipal discovery is allowed
+  on (WEB-MUNI-01A). Should a web `production` build be added, mirror its flags instead, municipal
+  off included.
 - **Public Explore also needs the server.** The gateway lists the anonymous Explore route as
   public only while `PARKIO_PUBLIC_EXPLORE_ENABLED=true`, and parking-service serves it only
   while its own flag is on.
   - With either off, both apps show Explore as unavailable. Mobile shows its "Herkese açık keşif
-    şu anda kullanılamıyor." screen with sign-in, instead of an error whose retry cannot succeed.
-  - A build with the client flag off makes no anonymous Explore request.
-- **invite-production Explore** is chosen per deployment (`public_explore_mode`, see
-  `docs/releases/PUBLIC-EXPLORE-CUTOVER-INPUTS.md`); the example's default is off. Turning it on
-  there is a web rebuild, and for mobile a new `production` build with the flag on.
+    şu anda kullanılamıyor." screen with sign-in, instead of an error whose retry cannot succeed,
+    and makes no further request until the screen is opened again.
+  - A build with the client flag off makes no anonymous Explore request, and its welcome, sign-in
+    and sign-up screens offer no Explore entry.
+- **Open defects these flags expose** (parity audit of 2026-11-30; check their state before a
+  build):
+  - #669: aged municipal occupancy stays "live" (municipal discovery; fix in review).
+  - #683: mobile map discovery shows load and location errors as "nothing found" (municipal
+    discovery; fix in review).
+  - #682: the mobile Smart Return morning prompt ignores the saved time (Smart Return).
+  - #677: mobile shows errors and offline as empty lists elsewhere in the app.
+  - #684: saved places cannot be managed. This needs the Smart Parking Assistant, which no mobile
+    profile enables; web invite-production does.
 - **Drift check.** `pnpm release:flags` (from `frontend/`, in Frontend CI) compares every mobile
-  profile with its web build, and this table with both. It fails on any difference, including a
-  profile that leaves a flag unset. Its tests are `pnpm release:flags:test`.
+  profile and the committed mobile env templates (`.env.example`, `.env.hosted-beta.example`)
+  with the web build they mirror, and this flag table with the web builds. It fails on any
+  difference, including a flag left unset. Its tests are `pnpm release:flags:test`.
 - **Releases.** Changing these flags does not build or publish a mobile release. Building and
   publishing the mobile app stays a separate owner decision.
 
