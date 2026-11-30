@@ -1,3 +1,4 @@
+import i18n from 'i18next';
 import { showWarning } from '@/lib/toast';
 import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
 import type { AuthSession } from './session';
@@ -15,6 +16,6 @@ export async function performLogout(authSession: AuthSession): Promise<void> {
   }
   const result = await authSession.logout();
   if (!result.backendSucceeded) {
-    showWarning('Could not reach the server, but this browser was signed out.');
+    showWarning(i18n.t('auth:signOut.offline'));
   }
 }

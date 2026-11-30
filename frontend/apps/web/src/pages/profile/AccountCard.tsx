@@ -76,11 +76,13 @@ export function AccountCard() {
     setLoggingOutAll(true);
     try {
       await authApi.logoutAll();
+      authSession.destroyLocalSession();
     } catch {
       showWarning(t('account.logoutAllOffline'));
-      // The local session is still cleared so this browser cannot keep using a stale token.
+      // This browser's refresh cookie is still valid: sign it out the way "Sign out" does, so the
+      // cookie is revoked, or the next visit does not restore the session (#672).
+      await authSession.logout();
     } finally {
-      authSession.destroyLocalSession();
       setLoggingOutAll(false);
       navigate('/login', { replace: true });
     }
