@@ -28,11 +28,9 @@ export function discoveryFailureKind(error: unknown): DiscoveryFailureKind {
   if (error instanceof ValidationError && error.code === 'INVALID_PATH_ID') {
     return 'invalid_link';
   }
+  // Only a missing response is offline. A response without an API error body (Caddy's empty 502
+  // while the gateway is down) came from the server, so the device is online (#683 review).
   if (error instanceof NetworkError) {
-    return 'offline';
-  }
-  // A transport failure without a backend envelope (no response, no trace id).
-  if (isParkioApiError(error) && error.code === 'UNKNOWN_ERROR' && !error.traceId) {
     return 'offline';
   }
   return 'error';
@@ -48,10 +46,14 @@ export function discoveryLoadState(query: {
   isError: boolean;
   error: unknown;
   fetchStatus: FetchStatus;
+  /** True while a new key shows the previous key's data (keepPreviousData). */
+  isPlaceholderData?: boolean;
 }): DiscoveryLoadState {
-  if (query.data !== undefined) return 'ready';
+  if (query.data !== undefined && !query.isPlaceholderData) return 'ready';
   if (query.isError) return discoveryFailureKind(query.error);
+  // A new area that waits for a connection shows the previous area's results (#683 review).
   if (query.fetchStatus === 'paused') return 'offline';
+  if (query.data !== undefined) return 'ready';
   return 'loading';
 }
 

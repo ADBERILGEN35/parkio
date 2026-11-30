@@ -9,6 +9,11 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { formatDistance } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
+import {
+  discoveryFailureCopyKey,
+  type DiscoveryFailureKind,
+  type DiscoveryLoadState,
+} from './discoveryQueryState';
 
 const OCCUPANCY_KEYS = {
   live: 'map.municipal.occupancy.live',
@@ -29,6 +34,14 @@ export interface MapListFallbackProps {
   onRetryMap: () => void;
   /** Space taken by the search overlay above the list. */
   topInset: number;
+  /**
+   * Where each layer's read stands (#683 review); null for a layer that is off. Only a search
+   * that answered with nothing reads "no results".
+   */
+  searched: boolean;
+  communityState: DiscoveryLoadState | null;
+  municipalState: DiscoveryLoadState | null;
+  onRetryLoad: () => void;
 }
 
 /**
@@ -44,6 +57,10 @@ export function MapListFallback({
   onOpenSpot,
   onRetryMap,
   topInset,
+  searched,
+  communityState,
+  municipalState,
+  onRetryLoad,
 }: MapListFallbackProps) {
   const t = useT();
   const { locale } = useLocale();
@@ -52,6 +69,14 @@ export function MapListFallback({
   const distanceTo = (point: LatLng): number | null =>
     distanceFrom ? haversineMeters(distanceFrom, point) : null;
   const line = (parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
+  const layerStates = [communityState, municipalState].filter(
+    (state): state is DiscoveryLoadState => state != null,
+  );
+  const failure = layerStates.find(
+    (state): state is DiscoveryFailureKind => state !== 'ready' && state !== 'loading',
+  );
+  const loading = layerStates.includes('loading');
+  const hasResults = facilities.length > 0 || spots.length > 0;
 
   return (
     <View
@@ -75,7 +100,28 @@ export function MapListFallback({
           />
         </View>
 
-        {facilities.length === 0 && spots.length === 0 ? (
+        {!searched ? (
+          <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
+            {t('map.list.idle')}
+          </AppText>
+        ) : failure ? (
+          <View style={styles.notice} accessibilityLiveRegion="polite">
+            <AppText variant="bodyMd" color={colors.onSurface}>
+              {t(discoveryFailureCopyKey(failure, 'map.list.error'))}
+            </AppText>
+            <Button
+              label={t('map.state.retry')}
+              variant="tonal"
+              size="sm"
+              testID="map-list-retry"
+              onPress={onRetryLoad}
+            />
+          </View>
+        ) : !hasResults && loading ? (
+          <AppText variant="bodyMd" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+            {t('map.list.loading')}
+          </AppText>
+        ) : !hasResults ? (
           <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
             {t('map.list.empty')}
           </AppText>
@@ -173,6 +219,7 @@ const styles = StyleSheet.create({
   host: { ...StyleSheet.absoluteFill },
   content: { paddingHorizontal: 16, paddingBottom: 32, gap: 16 },
   header: { gap: 8, alignItems: 'flex-start' },
+  notice: { gap: 8, alignItems: 'flex-start' },
   section: { gap: 8 },
   row: {
     flexDirection: 'row',

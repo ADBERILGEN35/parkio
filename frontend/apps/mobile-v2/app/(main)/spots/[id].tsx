@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -99,6 +100,8 @@ export default function SpotDetailScreen() {
     }
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        {/* The CTA retries; this is the way back (#683 review). */}
+        <ScreenHeader title="" onBack={() => router.back()} />
         <EmptyState
           title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
           ctaLabel={t('map.state.retry')}

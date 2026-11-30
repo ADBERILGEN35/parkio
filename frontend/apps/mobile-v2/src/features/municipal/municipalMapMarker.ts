@@ -54,7 +54,8 @@ function buildAccessibilityLabel(
   const occupancy = options.occupancyLabels[presented.occupancyKind];
   const access =
     presented.accessClassification && options.accessLabels
-      ? options.accessLabels[presented.accessClassification]
+      ? // A value this client does not know yet has no label (#683 review).
+        (options.accessLabels[presented.accessClassification] ?? '')
       : '';
   const source = presented.sourceLine ?? '';
   return [title, occupancy, access, source].filter((part) => part.length > 0).join(', ');

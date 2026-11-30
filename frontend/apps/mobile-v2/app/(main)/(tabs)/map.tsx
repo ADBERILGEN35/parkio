@@ -162,6 +162,9 @@ export default function MapScreen() {
   const [locateFailed, setLocateFailed] = useState(false);
   // The map could not render (no WebGL2, load failure): results are listed instead (#683).
   const [mapFailed, setMapFailed] = useState(false);
+  // Bumped on every map ready: a reloaded map document starts empty, so the marker effects
+  // below send everything again (#683 review).
+  const [mapRevision, setMapRevision] = useState(0);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
 
   const assistant = useSmartParkingAssistant({
@@ -263,7 +266,7 @@ export default function MapScreen() {
 
   useEffect(() => {
     mapRef.current?.setUserLocation(location.position);
-  }, [location.position]);
+  }, [location.position, mapRevision]);
 
   useEffect(() => {
     const markers: MapSpotMarker[] = spots.map((spot) => ({
@@ -277,7 +280,7 @@ export default function MapScreen() {
       accessibilityLabel: t('map.community.markerA11y'),
     }));
     mapRef.current?.setSpots(markers);
-  }, [spots, t]);
+  }, [spots, t, mapRevision]);
 
   useEffect(() => {
     if (!municipalDiscovery) {
@@ -300,7 +303,7 @@ export default function MapScreen() {
       accessLabels: municipalAccessLabels(t),
     });
     mapRef.current?.setMunicipalFacilities(markers);
-  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, t]);
+  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, t, mapRevision]);
 
   useEffect(() => {
     mapRef.current?.setSelected(selectedSpotId);
@@ -349,6 +352,7 @@ export default function MapScreen() {
     assistant.topCandidate,
     spaEnabled,
     t,
+    mapRevision,
   ]);
 
   // Active parked-car marker (ParkingSession) — independent of SPA destination.
@@ -367,7 +371,7 @@ export default function MapScreen() {
       lng: session.longitude,
       label: t('parkedCar.markerA11y'),
     });
-  }, [activeParkingSession.data, t]);
+  }, [activeParkingSession.data, t, mapRevision]);
 
   // Reframe map when destination is confirmed / hydrated.
   const lastFlownDestKey = useRef<string | null>(null);
@@ -533,8 +537,10 @@ export default function MapScreen() {
         })
       : null;
 
+  // After a refused request the location notice explains it instead (#683 review).
   const showPermissionCard =
     location.status !== 'granted' &&
+    location.error == null &&
     !permissionDismissed &&
     searchCenter === null &&
     !assistant.destination;
@@ -597,7 +603,12 @@ export default function MapScreen() {
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
         onReady={() => {
+          // A reloaded map document starts at the default center (#683 review).
+          if (mapFailed) {
+            mapRef.current?.flyTo({ ...viewCenter, zoom: LOCATED_ZOOM, silent: true });
+          }
           setMapFailed(false);
+          setMapRevision((revision) => revision + 1);
           trackProductEvent('map_ready');
         }}
         onError={(code) => {
@@ -617,6 +628,13 @@ export default function MapScreen() {
           spots={spots}
           distanceFrom={distanceFrom}
           topInset={insets.top + 16 + topOverlayHeight}
+          searched={effectiveSearchCenter !== null}
+          communityState={communityState}
+          municipalState={municipalLayerActive ? municipalState : null}
+          onRetryLoad={() => {
+            void nearby.refetch();
+            if (municipalLayerActive) void municipalNearby.refetch();
+          }}
           onRetryMap={() => mapRef.current?.retry()}
           onOpenSpot={(spotId) =>
             router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
