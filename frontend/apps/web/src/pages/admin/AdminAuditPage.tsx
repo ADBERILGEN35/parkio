@@ -12,17 +12,21 @@ export function AdminAuditPage() {
   const { t } = useTranslation('admin');
   const [params, setParams] = useSearchParams();
   const page = Number(params.get('page') ?? '0') || 0;
-  const correlationId = params.get('correlationId') ?? '';
+  const correlationInput = params.get('correlationId') ?? '';
+  const correlationId = correlationInput.trim();
   const result = (params.get('result') ?? '') as AdminAuditResult | '';
+  const filtered = Boolean(result || correlationId);
 
   const query = useQuery({
-    queryKey: adminKeys.audit(page, result),
+    queryKey: adminKeys.audit(page, result, correlationId),
     queryFn: () =>
       adminApi.listAuditEvents({
         page,
         size: 25,
         // Protocol enum SUCCESS/FAILURE stays as API filter value.
         result: result || undefined,
+        // auth-service matches it across the whole log before paging, not just this page.
+        correlationId: correlationId || undefined,
         sort: 'occurredAt,desc',
       }),
   });
@@ -53,11 +57,12 @@ export function AdminAuditPage() {
           <label className="min-w-0 flex-1">
             <span className="mb-xs block text-label-md font-semibold">{t('audit.correlationLabel')}</span>
             <Input
-              value={correlationId}
+              value={correlationInput}
               onChange={(e) => {
                 const next = new URLSearchParams(params);
                 if (e.target.value) next.set('correlationId', e.target.value);
                 else next.delete('correlationId');
+                next.set('page', '0');
                 setParams(next);
               }}
               placeholder={t('audit.correlationPlaceholder')}
@@ -72,12 +77,15 @@ export function AdminAuditPage() {
         ) : query.isError ? (
           <FriendlyApiErrorMessage error={query.error} />
         ) : query.data.content.length === 0 ? (
-          <EmptyState title={t('audit.emptyTitle')} description={t('audit.emptyDescription')} />
+          filtered ? (
+            <EmptyState title={t('audit.noMatchTitle')} description={t('audit.noMatchDescription')} />
+          ) : (
+            <EmptyState title={t('audit.emptyTitle')} description={t('audit.emptyDescription')} />
+          )
         ) : (
           <>
             <ul className="m-0 list-none space-y-sm p-0">
               {query.data.content
-                .filter((e) => !correlationId || e.correlationId?.includes(correlationId))
                 .map((event) => (
                   <li
                     key={event.id}

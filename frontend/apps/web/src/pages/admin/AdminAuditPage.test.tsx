@@ -1,0 +1,99 @@
+import type { AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/test/utils';
+import { AdminAuditPage } from './AdminAuditPage';
+
+const listAuditEvents = vi.fn();
+
+vi.mock('@/app/AppRuntimeContext', async () => {
+  const actual = await vi.importActual<typeof import('@/app/AppRuntimeContext')>(
+    '@/app/AppRuntimeContext',
+  );
+  return {
+    ...actual,
+    useParkioSdk: () => ({ adminApi: { listAuditEvents } }),
+  };
+});
+
+const MATCHING_ID = 'corr-older-suspension';
+
+function auditEvent(id: string, actionType: AdminAuditEvent['actionType'], correlationId: string): AdminAuditEvent {
+  return {
+    id,
+    occurredAt: '2026-11-20T09:00:00Z',
+    actorUserId: 'aaaaaaaa-0000-0000-0000-000000000001',
+    actorRoles: 'ADMIN',
+    actionType,
+    targetResourceType: 'AUTH_USER',
+    targetResourceId: null,
+    result: 'SUCCESS',
+    reason: null,
+    correlationId,
+  };
+}
+
+/** Newest event, on the first page of the unfiltered list. */
+const recentEvent = auditEvent('event-recent', 'ADMIN_USER_REACTIVATED', 'corr-recent');
+/** Older event that only a search across every page can find. */
+const olderEvent = auditEvent('event-older', 'ADMIN_USER_SUSPENDED', MATCHING_ID);
+
+function pageOf(content: AdminAuditEvent[]): AdminPage<AdminAuditEvent> {
+  return { content, page: 0, size: 25, totalElements: content.length, totalPages: 3 };
+}
+
+function renderPage(path: string) {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/admin/audit" element={<AdminAuditPage />} />
+    </Routes>,
+    { authRoles: ['ADMIN'], initialEntries: [path] },
+  );
+}
+
+describe('AdminAuditPage correlation search', () => {
+  beforeEach(() => {
+    // Like auth-service: the correlation filter applies to the whole log before paging.
+    listAuditEvents.mockReset().mockImplementation(async (params: AdminAuditListParams) => {
+      if (params.correlationId === undefined) return pageOf([recentEvent]);
+      return pageOf(params.correlationId === MATCHING_ID ? [olderEvent] : []);
+    });
+  });
+
+  it('asks the server for the correlation id instead of filtering the loaded page', async () => {
+    renderPage(`/admin/audit?correlationId=${MATCHING_ID}`);
+
+    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(screen.queryByText('ADMIN_USER_REACTIVATED')).not.toBeInTheDocument();
+    expect(listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ correlationId: MATCHING_ID, page: 0 }),
+    );
+  });
+
+  it('starts the search from the first page', async () => {
+    const user = userEvent.setup();
+    renderPage('/admin/audit?page=2');
+    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
+
+    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ correlationId: MATCHING_ID, page: 0 }),
+    );
+  });
+
+  it('says so when no event matches', async () => {
+    renderPage('/admin/audit?correlationId=corr-unknown');
+
+    expect(await screen.findByText('No matching audit events')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(listAuditEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ correlationId: 'corr-unknown' }),
+      ),
+    );
+    expect(screen.queryByText('ADMIN_USER_REACTIVATED')).not.toBeInTheDocument();
+  });
+});
