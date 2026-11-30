@@ -162,7 +162,8 @@ async function installMocks(page: Page) {
           legalStatus: 'LEGAL',
           violationReasons: [],
           status: 'ACTIVE',
-          expiresAt: '2026-06-11T12:00:00Z',
+          // The map drops spots past expiresAt (#669); this one must stay listed.
+          expiresAt: '2999-01-01T00:00:00Z',
           createdAt: '2026-06-11T09:00:00Z',
           updatedAt: '2026-06-11T09:00:00Z',
         },

@@ -11,6 +11,13 @@ import { parkingKeys, type NearbyParkingFilters } from '../keys';
 /** Default page size for ParkingSession history (backend allows 1–100). */
 export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
 
+/**
+ * Nearby discovery polls while the page is visible, as mobile does (#669): community
+ * spots die in minutes and municipal occupancy goes stale in 15. TanStack Query pauses
+ * the interval in a hidden tab, and refetchOnWindowFocus catches up on return.
+ */
+export const DISCOVERY_REFETCH_INTERVAL_MS = 30_000;
+
 export function mySpotsQueryOptions(sdk: ParkioSdk) {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
@@ -25,6 +32,7 @@ export function nearbySpotsQueryOptions(sdk: ParkioSdk, filters: NearbyParkingFi
       sdk.parkingApi.getNearbySpots(filters as NearbySearchParams, signal),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 
@@ -38,6 +46,7 @@ export function nearbyMunicipalFacilitiesQueryOptions(
     queryFn: ({ signal }) => sdk.parkingApi.getNearbyMunicipalFacilities(filters, signal),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 

@@ -135,3 +135,55 @@ describe('presentMunicipalFacility', () => {
     expect(presented.occupiedSpaces).toBeNull();
   });
 });
+
+describe('presentMunicipalFacility ages cached live occupancy (#669)', () => {
+  // Frozen clock: every case passes an explicit `nowMs` relative to one observation.
+  const OBSERVED_AT = '2026-11-30T10:00:00Z';
+  const OBSERVED_MS = Date.parse(OBSERVED_AT);
+  const live = makeFacility({
+    availableSpaces: 45,
+    occupiedSpaces: 55,
+    capacityTotal: 100,
+    freshness: 'LIVE',
+    availabilityFreshness: 'LIVE',
+    availabilitySource: 'istanbul-ispark-parks',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    lastUpdatedAt: OBSERVED_AT,
+    availabilityObservationTimestamp: OBSERVED_AT,
+  });
+
+  // Synced clocks: the response arrived as the reading was observed.
+  const at = (elapsedMs: number) => ({ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS });
+
+  it('keeps a fresh reading live', () => {
+    expect(presentMunicipalFacility(live, at(60_000)).occupancyKind).toBe('live');
+  });
+
+  it('presents a reading past the aging bound as aging', () => {
+    expect(presentMunicipalFacility(live, at(6 * 60_000)).occupancyKind).toBe('aging');
+  });
+
+  it('keeps a reading the server just called live, live on a device clock 20 min ahead', () => {
+    const receivedAtMs = OBSERVED_MS + 21 * 60_000;
+    expect(presentMunicipalFacility(live, { nowMs: receivedAtMs, receivedAtMs }).occupancyKind).toBe(
+      'live',
+    );
+  });
+
+  it('still ages on elapsed time with a device clock 20 min behind', () => {
+    const receivedAtMs = OBSERVED_MS - 19 * 60_000;
+    expect(
+      presentMunicipalFacility(live, { nowMs: receivedAtMs + 15 * 60_000, receivedAtMs })
+        .occupancyKind,
+    ).toBe('stale_live');
+  });
+
+  it('downgrades a reading past the freshness bound to stale', () => {
+    const presented = presentMunicipalFacility(live, at(16 * 60_000));
+    expect(presented.occupancyKind).toBe('stale_live');
+    expect(presented.statusRole).toBe('warning');
+    expect(presented.iconIntent).toBe('stale');
+    expect(presented.availabilityCopyKey).toBe('availabilityStaleLive');
+  });
+});

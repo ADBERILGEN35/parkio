@@ -1,4 +1,9 @@
-import type { MunicipalFacility, MunicipalOccupancyFreshness } from '@parkio/types';
+import {
+  municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from '@parkio/geo';
+import type { MunicipalFacility } from '@parkio/types';
 import { cn, Icon } from '@parkio/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,16 +19,18 @@ export interface MunicipalFacilityMarkerProps {
    * reaches stays clickable (Public Explore, Asana 1219147334320125).
    */
   inertHalo?: boolean;
+  /** Page clock and receive time (#669): an aged live reading loses the live ring. */
+  freshnessClock?: MunicipalFreshnessClock;
 }
 
-function freshnessTone(freshness: MunicipalOccupancyFreshness | null | undefined): string {
-  switch (freshness) {
-    case 'LIVE':
+function occupancyTone(kind: MunicipalOccupancyPresentationKind): string {
+  switch (kind) {
+    case 'live':
       return 'ring-secondary/40';
-    case 'AGING':
+    case 'aging':
       return 'ring-tertiary/40';
-    case 'STALE':
-    case 'INVALID':
+    case 'stale_live':
+    case 'invalid':
       return 'opacity-75';
     default:
       return '';
@@ -40,8 +47,10 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
   recommended = false,
   onSelect,
   inertHalo = false,
+  freshnessClock,
 }: MunicipalFacilityMarkerProps) {
   const { t } = useTranslation('map');
+  const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
@@ -56,6 +65,7 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
       aria-pressed={selected}
       data-testid="municipal-facility-marker"
       data-facility-id={facility.id}
+      data-occupancy={occupancyKind}
       data-recommended={recommended ? 'true' : undefined}
       onClick={(event) => {
         event.stopPropagation();
@@ -65,7 +75,7 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
         'group relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30 motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-secondary/25',
         recommended && !selected && 'ring-2 ring-tertiary/50',
-        freshnessTone(facility.freshness ?? facility.availabilityFreshness),
+        occupancyTone(occupancyKind),
       )}
     >
       {selected ? (

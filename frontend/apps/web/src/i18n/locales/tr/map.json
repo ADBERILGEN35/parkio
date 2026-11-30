@@ -76,7 +76,9 @@
     "filterResultsAria": "Sonuçları filtrele",
     "clear": "Temizle",
     "noMatchTitle": "Bu filtrelerle eşleşen park yeri yok",
-    "noMatchDescription": "Filtreleri temizlemeyi veya durum ve yasal seçenekleri değiştirmeyi deneyin."
+    "noMatchDescription": "Filtreleri temizlemeyi veya durum ve yasal seçenekleri değiştirmeyi deneyin.",
+    "refreshFailed": "Sonuçlar yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
+    "refreshRetry": "Tekrar deneyin"
   },
   "preview": {
     "viewDetails": "Detayları gör",
@@ -171,6 +173,7 @@
     "capacityOnly": "{{capacity}} kapasite",
     "summaryBreakdown": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi",
     "summaryBreakdownWithStale": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi · {{staleLive}} canlı veri güncel değil",
+    "refreshFailed": "Belediye otoparkları yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
     "provenance": "Alan kaynağı",
     "provenanceOnly": "Kaynak bilgisi var",
     "viewFacilityDetails": "Tesis detayını gör",

@@ -1,4 +1,4 @@
-import { isValidLatLng } from '@parkio/geo';
+import { isValidLatLng, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import {
   presentMunicipalFacility,
@@ -69,13 +69,15 @@ export interface MunicipalFacilityDetailFields {
 export interface BuildMunicipalDetailFieldsOptions {
   unnamedLabel: string;
   distanceMeters?: number | null;
+  /** Screen clock + receive time (#669): live metrics go once the reading is too old. */
+  clock?: MunicipalFreshnessClock;
 }
 
 export function buildMunicipalFacilityDetailFields(
   facility: MunicipalFacility,
   options: BuildMunicipalDetailFieldsOptions,
 ): MunicipalFacilityDetailFields {
-  const presented = presentMunicipalFacility(facility);
+  const presented = presentMunicipalFacility(facility, options.clock);
   const title = meaningfulText(presented.displayName) ?? options.unnamedLabel;
   const sourceLine = meaningfulText(presented.sourceLine);
   const addressText = meaningfulText(presented.addressText);

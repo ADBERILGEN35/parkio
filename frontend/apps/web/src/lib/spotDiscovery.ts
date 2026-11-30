@@ -17,6 +17,7 @@ export {
   haversineMeters,
   formatDistance,
   withDistance,
+  withoutExpiredSpots,
   filterSpots,
   sortSpots,
   availableSorts,
