@@ -44,6 +44,7 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA) |
 | `GET /reports/me` | The caller's own reports |
+| `GET /cases/me` | The newest 50 RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
 | `POST /appeals` | Appeal a resolved case that targeted the caller |
 
 ### Moderator (`MODERATOR` or `ADMIN`)
@@ -53,7 +54,7 @@ the application service (defense in depth, fail closed).
 | `GET /cases` (optional `?status=`) | List recent cases, or filter by status |
 | `GET /cases/{caseId}` | A single case |
 | `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`) |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_FILLED`/`MARK_RISKY`) |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`) |
 | `GET /appeals` | Read the appeal queue |
 
 ### Admin only (`ADMIN`)
@@ -75,9 +76,11 @@ the application service (defense in depth, fail closed).
   feed the one still-open case (no duplicate cases). Non-serious reports are recorded
   only (threshold-based opening is backlog).
 - A report is **unique** per `(reporter, target, reason)` → duplicates return `409`.
-- Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user;
-  unrelated cases return `404` (no information leak), un-resolved cases `409`, and a
-  duplicate appeal `409`.
+- Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user and
+  decided against them (`ModerationCase.isAppealableBy`); unrelated cases return `404` (no
+  information leak), un-resolved cases `409`, a decision in the user's favour
+  (`RESTORE_USER`) `409 CASE_NOT_APPEALABLE`, and a duplicate appeal `409`. The same rule
+  sets `appealable` in `GET /cases/me` and in the `ModerationCaseResolved` event.
 - `resolve` with `APPROVE` dismisses the case (`REJECTED` status); any other action
   upholds it (`RESOLVED`). Decisions and user violations are **append-only / auditable**.
 

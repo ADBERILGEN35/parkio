@@ -64,6 +64,24 @@ export const MODERATION_ACTIONS = [
 
 export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
 
+/**
+ * Actions that need the ADMIN role — mirrors `ModerationAction.requiresAdmin()`: account
+ * sanctions and trust/score overrides. moderation-service answers a moderator's request for
+ * one with 403 FORBIDDEN.
+ */
+export const ADMIN_MODERATION_ACTIONS: readonly ModerationAction[] = [
+  'REDUCE_TRUST',
+  'DEDUCT_POINTS',
+  'SUSPEND_USER',
+  'RESTORE_USER',
+];
+
+/**
+ * Actions moderation-service refuses for every role (409 INVALID_CASE_STATE): a filled spot is
+ * reported through community verification and claims, not by a moderator.
+ */
+export const UNSUPPORTED_MODERATION_ACTIONS: readonly ModerationAction[] = ['MARK_FILLED'];
+
 /** Backend `@Size(max = 2000)` on report description and appeal/resolution notes. */
 export const REPORT_DESCRIPTION_MAX_LENGTH = 2000;
 export const APPEAL_NOTE_MAX_LENGTH = 2000;
@@ -117,6 +135,20 @@ export interface ModerationAppeal {
 
 /** Backend DTO name alias. */
 export type AppealResponse = ModerationAppeal;
+
+/**
+ * Mirrors `CaseAboutMeResponse` (`GET /moderation/cases/me`): a RESOLVED case that
+ * targeted the caller's account. `appealable` is true until the caller appeals it;
+ * `appealStatus` is null until then. The moderator and their note are not exposed.
+ */
+export interface CaseAboutMe {
+  id: string;
+  reason: ModerationReason;
+  resolutionAction: ModerationAction;
+  resolvedAt: string;
+  appealable: boolean;
+  appealStatus: AppealStatus | null;
+}
 
 /**
  * Mirrors `CaseResponse` (moderator/admin only). `assignedModeratorId` is null

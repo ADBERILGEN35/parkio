@@ -105,6 +105,15 @@ public final class ModerationCase {
         return targetType == ModerationTargetType.USER && targetId.equals(userId);
     }
 
+    /**
+     * The one rule for which decisions a user can appeal (#667): a RESOLVED case about their
+     * account, resolved with an {@link ModerationAction#isAppealable() appealable} action. The
+     * list of decisions, {@code createAppeal} and the resolution event all use it.
+     */
+    public boolean isAppealableBy(UUID userId) {
+        return targetsUser(userId) && isResolved() && resolutionAction != null && resolutionAction.isAppealable();
+    }
+
     public UUID id() {
         return id;
     }

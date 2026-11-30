@@ -16,6 +16,7 @@ import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
 import { bootstrapSession } from '@/services/auth';
+import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
   initProductAnalytics,
   setAnalyticsFocused,
@@ -62,6 +63,7 @@ function RootNavigator() {
   const authStatus = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
   const onboardingHydrated = useOnboardingStore((s) => s.hydrated);
+  useSessionRestoreRetry();
 
   useEffect(() => {
     void bootstrapSession();
@@ -140,6 +142,7 @@ function RootNavigator() {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(public)" />
         <Stack.Screen name="(main)" />
+        <Stack.Screen name="session-restore" />
       </Stack>
       {/* Floating overlay pill — rendered after the Stack so it paints on top. */}
       <OfflineBanner />

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ParkioApiError } from '@parkio/api-client';
-import type { AppealStatus, ModerationAppeal, ModerationReport } from '@parkio/types';
+import type { AppealStatus, CaseAboutMe, ModerationAppeal, ModerationReport } from '@parkio/types';
 import {
   Button,
   Card,
@@ -13,16 +13,17 @@ import {
   type BadgeTone,
 } from '@parkio/ui';
 import { createAppealSchema, type CreateAppealFormValues } from '@parkio/validation';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { useMyReportsQuery } from '@/data/hooks/useReportsQueries';
+import { reportsKeys } from '@/data/keys';
+import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { enumLabel, formatRelativeAgo } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
 
@@ -37,17 +38,128 @@ const APPEAL_STATUS_TONE: Record<AppealStatus, BadgeTone> = {
 
 export function ReportsPage() {
   const { t } = useTranslation('parking');
+  const [searchParams] = useSearchParams();
+  const cases = useCasesAboutMeQuery();
+  // `null` until the user picks a case; a notification's `?caseId=` preselects it while it
+  // can still be appealed.
+  const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
+  const requestedCaseId = searchParams.get('caseId');
+  const requestedAppealable = cases.data?.some(
+    (item) => item.id === requestedCaseId && item.appealable,
+  )
+    ? requestedCaseId
+    : null;
+  const selectedCaseId = picked ? picked.caseId : requestedAppealable;
+  const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
+
   return (
     <PageShell title={t('reports.title')}>
       <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
-        <div className="lg:col-span-2">
+        <div className="flex flex-col gap-lg lg:col-span-2">
+          <CasesAboutMeCard
+            query={cases}
+            selectedCaseId={selectedCaseId}
+            onAppeal={(caseId) => {
+              setPicked({ caseId });
+              setSubmittedAppeal(null);
+            }}
+          />
           <MyReportsCard />
         </div>
         <div className="lg:col-span-1">
-          <AppealCard />
+          <AppealCard
+            caseId={selectedCaseId}
+            submittedAppeal={submittedAppeal}
+            onSubmitted={(appeal) => {
+              setPicked({ caseId: null });
+              setSubmittedAppeal(appeal);
+            }}
+          />
         </div>
       </div>
     </PageShell>
+  );
+}
+
+/** The decisions about the user (#667): an appeal button only where an appeal is possible. */
+function CasesAboutMeCard({
+  query,
+  selectedCaseId,
+  onAppeal,
+}: {
+  query: ReturnType<typeof useCasesAboutMeQuery>;
+  selectedCaseId: string | null;
+  onAppeal: (caseId: string) => void;
+}) {
+  const { t } = useTranslation('parking');
+
+  return (
+    <Card title={t('reports.casesTitle')}>
+      {query.isPending ? (
+        <LoadingState label={t('common:actions.loading')} />
+      ) : query.isError ? (
+        <FriendlyApiErrorMessage error={query.error} />
+      ) : query.data.length === 0 ? (
+        <EmptyState
+          icon="verified_user"
+          title={t('reports.casesEmptyTitle')}
+          description={t('reports.casesEmptyDescription')}
+        />
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-sm p-0">
+          {query.data.map((item) => (
+            <CaseItem
+              key={item.id}
+              item={item}
+              selected={item.id === selectedCaseId}
+              onAppeal={() => onAppeal(item.id)}
+            />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function CaseItem({
+  item,
+  selected,
+  onAppeal,
+}: {
+  item: CaseAboutMe;
+  selected: boolean;
+  onAppeal: () => void;
+}) {
+  const { t } = useTranslation(['parking', 'common']);
+  return (
+    <ProductCard as="li" className="rounded-xl">
+      <div className="flex flex-wrap items-center gap-xs">
+        <span className="text-body-md font-semibold text-on-surface">
+          {t(`reports.decision.${item.resolutionAction}`)}
+        </span>
+        <SoftBadge tone="neutral">{enumLabel(item.reason, t, ['reportReason', 'enums'])}</SoftBadge>
+      </div>
+      <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+        {t('reports.caseLabel')} <span className="break-all font-mono">{item.id}</span> ·{' '}
+        {formatRelativeAgo(item.resolvedAt)}
+      </p>
+      <div className="mt-sm">
+        {item.appealable ? (
+          <Button
+            variant={selected ? 'primary' : 'outline'}
+            aria-pressed={selected}
+            onClick={onAppeal}
+          >
+            <Icon name="balance" className="text-[16px] leading-none" />
+            {t('reports.appealThisDecision')}
+          </Button>
+        ) : item.appealStatus ? (
+          <SoftBadge tone={APPEAL_STATUS_TONE[item.appealStatus]} icon="balance">
+            {t(`reports.appealState.${item.appealStatus}`)}
+          </SoftBadge>
+        ) : null}
+      </div>
+    </ProductCard>
   );
 }
 
@@ -136,39 +248,18 @@ function ReportItem({ report }: { report: ModerationReport }) {
 /**
  * Appeals apply to a RESOLVED moderation case that targets *your own account* —
  * not to the cases opened by your reports (those target the reported spot/user).
- * The backend has no user-facing endpoint to list cases against you, so the case
- * id must be entered manually (e.g. from a warning notification).
+ * The form opens for the decision picked in "Decisions about you", with its case filled in.
  */
-function AppealCard() {
-  const { moderationApi } = useParkioSdk();
+function AppealCard({
+  caseId,
+  submittedAppeal,
+  onSubmitted,
+}: {
+  caseId: string | null;
+  submittedAppeal: ModerationAppeal | null;
+  onSubmitted: (appeal: ModerationAppeal) => void;
+}) {
   const { t } = useTranslation(['parking', 'common']);
-  const [createdAppeal, setCreatedAppeal] = useState<ModerationAppeal | null>(null);
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<CreateAppealFormValues>({
-    resolver: zodResolver(createAppealSchema),
-    defaultValues: { caseId: '', note: '' },
-  });
-
-  const appealMutation = useMutation({
-    mutationFn: (values: CreateAppealFormValues) =>
-      moderationApi.createAppeal({
-        caseId: values.caseId,
-        note: values.note === '' ? null : values.note,
-      }),
-    onSuccess: (appeal) => {
-      setCreatedAppeal(appeal);
-      reset();
-      showSuccess(t('reports.appealSuccess'));
-    },
-    onError: () => showError(t('reports.appealError')),
-  });
-
-  const onSubmit = handleSubmit((values) => appealMutation.mutate(values));
 
   return (
     <SettingsSectionCard
@@ -178,13 +269,67 @@ function AppealCard() {
     >
       <p className="m-0 mb-sm flex items-start gap-xs text-label-sm text-on-surface-variant">
         <Icon name="info" className="text-[14px] leading-none" />
-        {t('reports.appealHelp')}
+        {caseId ? t('reports.appealHelp') : t('reports.appealPickCase')}
       </p>
+      {caseId ? <AppealForm key={caseId} caseId={caseId} onSubmitted={onSubmitted} /> : null}
+      {submittedAppeal ? (
+        <div className="mt-sm flex items-center gap-xs">
+          <Icon name="check_circle" className="text-[16px] leading-none text-secondary" />
+          <span className="text-label-sm text-on-surface-variant">
+            {t('reports.appealSubmittedPrefix')}
+          </span>
+          <SoftBadge tone={APPEAL_STATUS_TONE[submittedAppeal.status]}>
+            {enumLabel(submittedAppeal.status, t, ['appealStatus', 'enums'])}
+          </SoftBadge>
+        </div>
+      ) : null}
+    </SettingsSectionCard>
+  );
+}
+
+function AppealForm({
+  caseId,
+  onSubmitted,
+}: {
+  caseId: string;
+  onSubmitted: (appeal: ModerationAppeal) => void;
+}) {
+  const { moderationApi } = useParkioSdk();
+  const { t } = useTranslation(['parking', 'common']);
+  const queryClient = useQueryClient();
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<CreateAppealFormValues>({
+    resolver: zodResolver(createAppealSchema),
+    defaultValues: { caseId, note: '' },
+  });
+
+  const appealMutation = useMutation({
+    mutationFn: (values: CreateAppealFormValues) =>
+      moderationApi.createAppeal({
+        caseId: values.caseId,
+        note: values.note === '' ? null : values.note,
+      }),
+    onSuccess: (appeal) => {
+      showSuccess(t('reports.appealSuccess'));
+      void queryClient.invalidateQueries({ queryKey: reportsKeys.casesAboutMe() });
+      onSubmitted(appeal);
+    },
+    onError: () => showError(t('reports.appealError')),
+  });
+
+  const onSubmit = handleSubmit((values) => appealMutation.mutate(values));
+
+  return (
+    <>
       <form onSubmit={onSubmit}>
         <fieldset disabled={appealMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
           <Input
             label={t('reports.caseId')}
-            placeholder="00000000-0000-0000-0000-000000000000"
+            readOnly
             className="font-mono"
             error={errors.caseId?.message}
             {...register('caseId')}
@@ -211,18 +356,7 @@ function AppealCard() {
           />
         </div>
       ) : null}
-      {createdAppeal ? (
-        <div className="mt-sm flex items-center gap-xs">
-          <Icon name="check_circle" className="text-[16px] leading-none text-secondary" />
-          <span className="text-label-sm text-on-surface-variant">
-            {t('reports.appealSubmittedPrefix')}
-          </span>
-          <SoftBadge tone={APPEAL_STATUS_TONE[createdAppeal.status]}>
-            {enumLabel(createdAppeal.status, t, ['appealStatus', 'enums'])}
-          </SoftBadge>
-        </div>
-      ) : null}
-    </SettingsSectionCard>
+    </>
   );
 }
 
@@ -235,9 +369,9 @@ function mapAppealError(
     return t('reports.caseNotFound');
   }
   if (error.status === 409) {
-    return error.code === 'DUPLICATE_APPEAL'
-      ? t('reports.duplicateAppeal')
-      : t('reports.caseNotResolved');
+    if (error.code === 'DUPLICATE_APPEAL') return t('reports.duplicateAppeal');
+    if (error.code === 'CASE_NOT_APPEALABLE') return t('reports.caseNotAppealable');
+    return t('reports.caseNotResolved');
   }
   return null;
 }

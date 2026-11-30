@@ -25,8 +25,8 @@ import reactor.core.publisher.Mono;
  *       headers for downstream services.</li>
  * </ol>
  *
- * <p>Runs just after {@code CorrelationIdGlobalFilter} so error responses carry the
- * correlation id, and well before the routing filter.
+ * <p>{@code CorrelationIdWebFilter} has already set the correlation id, so error responses
+ * carry it. Runs well before the routing filter.
  */
 @Component
 public class AuthenticationGlobalFilter implements GlobalFilter, Ordered {

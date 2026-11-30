@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isParkioApiError } from '@parkio/api-client';
+import { RateLimitError, isParkioApiError } from '@parkio/api-client';
 import { needsActiveConfirmation } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -123,7 +123,10 @@ export function ActiveParkingSessionBanner() {
               {t('parkingSession.error')}
             </AppText>
             <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-              {t('common.error.network')}
+              {/* A 429 from the gateway is rate limiting, not a lost connection (#688). */}
+              {query.error instanceof RateLimitError
+                ? t('common.error.rateLimited')
+                : t('common.error.network')}
             </AppText>
           </View>
           <Button

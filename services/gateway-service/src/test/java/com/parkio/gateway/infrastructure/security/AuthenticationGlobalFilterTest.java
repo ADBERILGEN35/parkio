@@ -192,6 +192,19 @@ class AuthenticationGlobalFilterTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    /** #667: the decisions about the caller need a signed-in caller, like every other own-data route. */
+    @Test
+    void casesAboutMeWithoutTokenIsRejected() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/v1/moderation/cases/me").build());
+        var chain = new CapturingChain();
+
+        filter().filter(exchange, chain).block();
+
+        assertThat(chain.wasInvoked()).isFalse();
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
     @Test
     void waitlistAdminAndExportRequireAuthentication() {
         for (String path : List.of(

@@ -57,6 +57,10 @@ export default function CheckEmailScreen() {
       <AppText variant="bodyLg" align="center" color={theme.colors.onSurfaceVariant}>
         {t('auth.checkEmail.body', { email })}
       </AppText>
+      {/* The email links to the web app only; there is no code to enter in this app. */}
+      <AppText variant="bodyMd" align="center" color={theme.colors.onSurfaceVariant}>
+        {t('auth.checkEmail.openLink')}
+      </AppText>
       <Button
         label={
           cooldown > 0
@@ -68,10 +72,7 @@ export default function CheckEmailScreen() {
         disabled={cooldown > 0}
         loading={sending}
       />
-      <Button
-        label={t('auth.verify.submit')}
-        onPress={() => router.push({ pathname: '/(auth)/verify-email', params: { email } })}
-      />
+      <Button label={t('onboarding.welcome.signIn')} onPress={() => router.replace('/(auth)/login')} />
       <Button
         label={t('auth.checkEmail.wrongEmail')}
         variant="ghost"

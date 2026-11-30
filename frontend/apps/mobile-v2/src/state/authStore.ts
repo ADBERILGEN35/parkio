@@ -4,8 +4,17 @@ import type { User } from '@parkio/types';
 /**
  * In-memory session state. Persistence lives in `secureStore`/`tokenStorage`;
  * this store is the single UI-facing source of truth for "who is signed in".
+ *
+ * `restorePending`: the cold-start restore failed transiently (offline, timeout,
+ * 5xx, 429). The stored session is kept, the app shows that it is waiting, and
+ * the restore is retried (#672).
  */
-export type AuthStatus = 'bootstrapping' | 'authenticated' | 'anonymous' | 'suspended';
+export type AuthStatus =
+  | 'bootstrapping'
+  | 'restorePending'
+  | 'authenticated'
+  | 'anonymous'
+  | 'suspended';
 
 export const STAFF_ROLES = ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as const;
 export const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'] as const;
@@ -22,6 +31,8 @@ interface AuthState {
   setSession: (user: User) => void;
   clearSession: () => void;
   markSuspended: () => void;
+  /** Cold start only: the restore failed transiently, but the stored session may be valid. */
+  markRestorePending: () => void;
   finishBootstrap: () => void;
 }
 
@@ -33,6 +44,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   clearSession: () =>
     set((state) => ({ user: null, status: 'anonymous', sessionEpoch: state.sessionEpoch + 1 })),
   markSuspended: () => set({ status: 'suspended' }),
+  markRestorePending: () =>
+    set((state) => (state.status === 'bootstrapping' ? { status: 'restorePending' } : {})),
   finishBootstrap: () =>
     set((state) => (state.status === 'bootstrapping' ? { status: 'anonymous' } : {})),
 }));

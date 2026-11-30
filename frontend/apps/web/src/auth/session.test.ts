@@ -1,15 +1,25 @@
 import {
   AccountNotVerifiedError,
   ForbiddenError,
+  NetworkError,
+  RateLimitError,
+  ServerError,
   setRefreshHandler,
+  TimeoutError,
   toParkioError,
+  UnauthorizedError,
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse, User } from '@parkio/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
 import type { CrossTabSessionSync } from './crossTabSync';
-import { getPendingProfile, setPendingProfile } from './pendingProfile';
+import {
+  PENDING_PROFILE_MAX_AGE_MS,
+  getPendingProfile,
+  getPendingProfileFor,
+  setPendingProfile,
+} from './pendingProfile';
 import { createAuthSession, type AuthSession } from './session';
 
 const user: User = {
@@ -94,6 +104,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * #688: the pending registration profile lives in localStorage, so it must not outlive its expiry on
+ * a browser where nobody signs in again, for example after the account was verified on a phone.
+ */
+describe('pending registration profile on every page load', () => {
+  it.each(['public', 'protected'] as const)('drops an expired record on a %s entry', async (entry) => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new Error('no session'));
+    localStorage.setItem(
+      'parkio.pendingProfile',
+      JSON.stringify({
+        ownerUserId: user.id,
+        displayName: 'New Driver',
+        savedAt: Date.now() - PENDING_PROFILE_MAX_AGE_MS - 1,
+      }),
+    );
+
+    await authSession.bootstrap(entry);
+
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
+  });
+
+  it('keeps a current record for its owner', async () => {
+    setPendingProfile({ displayName: 'New Driver' }, user.id);
+
+    await authSession.bootstrap('public');
+
+    expect(getPendingProfileFor(user.id)?.displayName).toBe('New Driver');
+  });
+
+  it("removes the record an earlier build kept in this tab's sessionStorage", async () => {
+    sessionStorage.setItem(
+      'parkio.pendingProfile',
+      JSON.stringify({ ownerUserId: user.id, displayName: 'New Driver' }),
+    );
+
+    await authSession.bootstrap('public');
+
+    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+  });
+});
+
 describe('deterministic authentication bootstrap', () => {
   it('settles public authentication entry as anonymous without restoration', async () => {
     await expect(authSession.bootstrap('public')).resolves.toBe('anonymous');
@@ -103,7 +154,9 @@ describe('deterministic authentication bootstrap', () => {
   });
 
   it('settles protected entry as anonymous when SDK restoration fails', async () => {
-    vi.mocked(authApi.refresh).mockRejectedValueOnce(new Error('no refresh cookie'));
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
 
     await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
 
@@ -136,7 +189,7 @@ describe('deterministic authentication bootstrap', () => {
 
     expect(authStore.getState().provisioning).toBe(false);
     expect(getPendingProfile()).toBeNull();
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
   });
 
   // The refresh endpoint answers a suspended account with auth-service's 403 USER_NOT_ACTIVE (#670).
@@ -198,7 +251,9 @@ describe('refresh convergence and stale-result protection', () => {
   it('tears down a refresh failure once and emits one invalidation', async () => {
     authStore.getState().setSession('stale-token', user);
     const epochBeforeFailure = authStore.getState().sessionEpoch;
-    vi.mocked(authApi.refresh).mockRejectedValueOnce(new Error('refresh failed'));
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
 
     await expect(authSession.refreshThroughSdk()).resolves.toBeNull();
     authSession.handleSdkUnauthorized();
@@ -206,6 +261,27 @@ describe('refresh convergence and stale-result protection', () => {
     expect(authStore.getState().lifecycle).toBe('anonymous');
     expect(authStore.getState().sessionEpoch).toBe(epochBeforeFailure + 1);
     expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+  });
+
+  // #672 (AUTH-06): only a definite 401 from the refresh endpoint ends the session.
+  it.each([
+    ['a 5xx', () => new ServerError(503, errorBody('SERVICE_UNAVAILABLE'))],
+    ['a 429', () => new RateLimitError(errorBody('RATE_LIMITED'))],
+    ['a timeout', () => new TimeoutError('Request timed out.', { timeoutMs: 30_000 })],
+    ['an offline network', () => new NetworkError('Network Error')],
+  ])('keeps the session, here and in other tabs, when the refresh fails with %s', async (_label, transient) => {
+    authStore.getState().setSession('valid-token', user);
+    const epochBefore = authStore.getState().sessionEpoch;
+    const failure = transient();
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(failure);
+
+    // The SDK fails the call that needed the refresh with this error, and refreshes again next time.
+    await expect(authSession.refreshThroughSdk()).rejects.toBe(failure);
+
+    expect(authStore.getState().lifecycle).toBe('authenticated');
+    expect(authStore.getState().accessToken).toBe('valid-token');
+    expect(authStore.getState().sessionEpoch).toBe(epochBefore);
+    expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
   });
 
   it('does not convert FORBIDDEN into anonymous state', async () => {
@@ -349,6 +425,174 @@ describe('logout and remote invalidation', () => {
     expect(authApi.logout).toHaveBeenCalledTimes(1);
     expect(authStore.getState().sessionEpoch).toBe(epochBeforeLogout + 1);
     expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+  });
+
+  // #672 (AUTH-07): the refresh cookie is HttpOnly, so only the server can revoke it. Until it
+  // has, this browser must not restore the session on its own.
+  describe('a sign-out the server has not confirmed', () => {
+    /** A later visit: a new runtime over the same browser storage and cookie. */
+    function nextVisit() {
+      authSession.dispose();
+      authStore = createAuthStore();
+      crossTab = new FakeCrossTabSync();
+      authSession = createAuthSession({ authApi, authStore, crossTabSync: crossTab });
+      setRefreshHandler(authSession.refreshThroughSdk);
+    }
+
+    it('is not restored silently on the next visit; the revoke is retried instead', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: false });
+
+      nextVisit();
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(authApi.refresh).not.toHaveBeenCalled();
+      expect(authApi.logout).toHaveBeenCalledTimes(2);
+      expect(authStore.getState().accessToken).toBeNull();
+
+      // Still unconfirmed: the visit after that does not restore it either.
+      nextVisit();
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(authApi.refresh).not.toHaveBeenCalled();
+      expect(authApi.logout).toHaveBeenCalledTimes(3);
+    });
+
+    it('stays pending when the tab closes before the server answers', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockReturnValueOnce(new Promise<void>(() => undefined));
+      void authSession.logout();
+
+      nextVisit();
+
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(authApi.refresh).not.toHaveBeenCalled();
+    });
+
+    it('ends once a retried revoke succeeds', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+      nextVisit();
+      await authSession.bootstrap('protected');
+      expect(authApi.logout).toHaveBeenCalledTimes(2);
+
+      nextVisit();
+      await authSession.bootstrap('protected');
+
+      expect(authApi.logout).toHaveBeenCalledTimes(2);
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends when the server answers that the cookie holds no session (401)', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+      nextVisit();
+      vi.mocked(authApi.logout).mockRejectedValueOnce(
+        new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+      );
+      await authSession.bootstrap('protected');
+
+      nextVisit();
+      await authSession.bootstrap('protected');
+
+      expect(authApi.logout).toHaveBeenCalledTimes(2);
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    // From the review of #697: a refresh another tab started before this sign-out must not
+    // restore the session (and so end the pending sign-out) when it resolves afterwards.
+    it('is not ended by a refresh that resolves after another tab signed out', async () => {
+      const refreshInTabB = deferred<AuthResponse>();
+      const authApiB: Pick<AuthApi, 'logout' | 'refresh'> = {
+        logout: vi.fn(async () => {
+          throw new NetworkError('Network Error');
+        }),
+        refresh: vi.fn(() => refreshInTabB.promise),
+      };
+      const storeB = createAuthStore();
+      const tabB = createAuthSession({
+        authApi: authApiB,
+        authStore: storeB,
+        crossTabSync: new FakeCrossTabSync(),
+      });
+      setRefreshHandler(tabB.refreshThroughSdk);
+      const bootstrapB = tabB.bootstrap('protected');
+      expect(authApiB.refresh).toHaveBeenCalledTimes(1);
+
+      // Tab A signs out; the server does not confirm.
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+
+      refreshInTabB.resolve(authResponse('rotated-in-tab-b'));
+
+      await expect(bootstrapB).resolves.toBe('anonymous');
+      expect(storeB.getState().accessToken).toBeNull();
+      // Tab B tries to revoke the cookie its refresh rotated, instead of restoring it.
+      expect(authApiB.logout).toHaveBeenCalledTimes(1);
+      tabB.dispose();
+
+      nextVisit();
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(authApi.refresh).not.toHaveBeenCalled();
+    });
+
+    it('sends no second revoke when this tab signs out while its own refresh is in flight', async () => {
+      authStore.getState().setSession('initial-token', user);
+      const refresh = deferred<AuthResponse>();
+      vi.mocked(authApi.refresh).mockReturnValueOnce(refresh.promise);
+      const refreshing = authSession.refreshThroughSdk();
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+
+      refresh.resolve(authResponse('late-token'));
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+      expect(authStore.getState().accessToken).toBeNull();
+    });
+
+    it('ends when the user signs in again', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
+      await authSession.logout();
+
+      authStore.getState().setSession('new-sign-in', user);
+      nextVisit();
+
+      await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats a 401 from logout as nothing to revoke, not as a failure', async () => {
+      authStore.getState().setSession('access', user);
+      vi.mocked(authApi.logout).mockRejectedValueOnce(
+        new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+      );
+
+      await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+      expect(authStore.getState().lifecycle).toBe('anonymous');
+
+      nextVisit();
+      await authSession.bootstrap('protected');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not left behind by a confirmed sign-out', async () => {
+      authStore.getState().setSession('access', user);
+      await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+
+      nextVisit();
+
+      await authSession.bootstrap('protected');
+      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('applies remote destruction locally without echoing it', () => {
