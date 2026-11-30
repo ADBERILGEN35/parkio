@@ -65,6 +65,15 @@ describe('useDraftUpload cancel (#676 SHARE-05)', () => {
 
     expect(uploadMedia).toHaveBeenCalledTimes(2);
     expect(useShareDraftStore.getState().uploadPhase).toBe('uploading');
+    // The same photo under the same key, so the server dedupes the retried upload.
+    const [[firstFile, firstKey], [secondFile, secondKey]] = uploadMedia.mock.calls as [
+      { uri: string },
+      string,
+    ][];
+    expect(secondFile.uri).toBe('file://draft/photo.jpg');
+    expect(secondFile.uri).toBe(firstFile.uri);
+    expect(typeof firstKey).toBe('string');
+    expect(secondKey).toBe(firstKey);
   });
 
   it('leaving the wizard mid-upload still resumes the upload when it reopens', async () => {
