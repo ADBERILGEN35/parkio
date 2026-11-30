@@ -131,10 +131,10 @@ The test profile disables this scheduler unless a test explicitly enables it.
 (`parkio.parking.search.default-*`) and are capped (`max-radius-meters`,
 `max-result-limit`); values `<= 0` or above the cap are rejected with `400`.
 
-Optional `refresh=true` marks a client's automatic refetch of results it already shows (polling,
-window focus). It is answered like any search but writes no `parking_spot_search_logs` row, so a
-map left open stores no location trail (#669). It defaults to `false`, and a search the user makes
-is logged as before.
+Each search writes a `parking_spot_search_logs` row, except a repeat: when the same user searched
+within 100 m of the same center in the last 5 minutes, the search is answered but not logged again
+(#669). A map left open refetches every 30 s, so it adds at most one row per area every 5 minutes;
+a new area is always logged. The server decides; no client parameter turns the log off.
 
 ## Public vs. owner views
 

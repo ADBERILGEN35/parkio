@@ -1,4 +1,3 @@
-import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
@@ -55,12 +54,10 @@ describe('me and parking query options', () => {
     const sdk = createSdkMock();
     const nearby = nearbySpotsQueryOptions(sdk, { lat: 41, lng: 29, radius: 1000 });
     const signal = new AbortController().signal;
-    const client = new QueryClient();
-    await nearby.queryFn!({ signal, client, queryKey: nearby.queryKey } as never);
+    await nearby.queryFn!({ signal } as never);
     expect(sdk.parkingApi.getNearbySpots).toHaveBeenCalledWith(
       { lat: 41, lng: 29, radius: 1000 },
       signal,
-      { refresh: false },
     );
   });
 
@@ -78,18 +75,6 @@ describe('me and parking query options', () => {
     // Polling pauses in a hidden tab (TanStack's default); refetchOnWindowFocus catches up.
     expect(spots.refetchIntervalInBackground).not.toBe(true);
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
-  });
-
-  it('marks an automatic refetch of cached spots so it is not logged as a search (#669)', async () => {
-    const sdk = createSdkMock();
-    const nearby = nearbySpotsQueryOptions(sdk, { lat: 41, lng: 29 });
-    const signal = new AbortController().signal;
-    const client = new QueryClient();
-    client.setQueryData(nearby.queryKey, []);
-    await nearby.queryFn!({ signal, client, queryKey: nearby.queryKey } as never);
-    expect(sdk.parkingApi.getNearbySpots).toHaveBeenCalledWith({ lat: 41, lng: 29 }, signal, {
-      refresh: true,
-    });
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

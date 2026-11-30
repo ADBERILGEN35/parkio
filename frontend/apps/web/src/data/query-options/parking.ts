@@ -28,12 +28,8 @@ export function mySpotsQueryOptions(sdk: ParkioSdk) {
 export function nearbySpotsQueryOptions(sdk: ParkioSdk, filters: NearbyParkingFilters) {
   return queryOptions({
     queryKey: parkingKeys.nearby(filters),
-    // A refetch of a key that already has data (polling, window focus) is not a new search:
-    // the server answers it without writing a search-log row (#669).
-    queryFn: ({ signal, client, queryKey }) =>
-      sdk.parkingApi.getNearbySpots(filters as NearbySearchParams, signal, {
-        refresh: client.getQueryData(queryKey) !== undefined,
-      }),
+    queryFn: ({ signal }) =>
+      sdk.parkingApi.getNearbySpots(filters as NearbySearchParams, signal),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,

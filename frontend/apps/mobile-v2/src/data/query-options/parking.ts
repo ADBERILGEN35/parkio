@@ -66,12 +66,8 @@ export function parkingSessionHistoryInfiniteQueryOptions(
 export function nearbySpotsQueryOptions(filters: NearbyParkingFilters) {
   return queryOptions({
     queryKey: parkingKeys.nearby(filters),
-    queryFn: async ({ signal, client, queryKey }) => {
-      // The 30 s poll and focus refetches are not new searches: the server answers them
-      // without writing a search-log row (#669).
-      const spots = await parkingApi.getNearbySpots(filters as NearbySearchParams, signal, {
-        refresh: client.getQueryData(queryKey) !== undefined,
-      });
+    queryFn: async ({ signal }) => {
+      const spots = await parkingApi.getNearbySpots(filters as NearbySearchParams, signal);
       return spots.filter(isUsableSpot);
     },
     placeholderData: keepPreviousData,

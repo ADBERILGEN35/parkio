@@ -1322,6 +1322,7 @@ class ParkingApplicationServiceTest {
             return searchLog;
         }
 
+        @Override
         public List<ParkingSpotSearchLog> findBySearcherSince(UUID searcherUserId, Instant since) {
             return all.stream()
                     .filter(entry -> entry.searcherUserId().equals(searcherUserId) && entry.createdAt().isAfter(since))

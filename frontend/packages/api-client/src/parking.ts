@@ -60,21 +60,9 @@ function toDefinedParams(
 
 export function createParkingApi(client: AxiosInstance) {
   return {
-    /**
-     * Community spots near a point. Pass `refresh` for an automatic refetch of results the user
-     * already has (polling, window focus): the server answers it like any search but does not
-     * log it as one, so polling stores no location trail (#669).
-     */
-    getNearbySpots(
-      params: NearbySearchParams,
-      signal?: AbortSignal,
-      options?: { refresh?: boolean },
-    ): Promise<PublicSpot[]> {
+    getNearbySpots(params: NearbySearchParams, signal?: AbortSignal): Promise<PublicSpot[]> {
       return client
-        .get<PublicSpot[]>('/parking/spots/nearby', {
-          params: options?.refresh ? { ...params, refresh: true } : params,
-          signal,
-        })
+        .get<PublicSpot[]>('/parking/spots/nearby', { params, signal })
         .then((r) => r.data);
     },
 
