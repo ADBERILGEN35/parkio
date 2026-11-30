@@ -65,5 +65,12 @@ app/
     moderation/ index [id] analytics
 ```
 
+`(auth)/verify-email` and `(auth)/reset-password` are kept as targets for app links,
+which do not exist yet (#688). The verification and reset emails link to the web app
+only, so no screen in this app navigates to them, and they ask for no code: they act
+on a `parkio-v2://verify-email?token=…` or `parkio-v2://reset-password?token=…` link,
+and without a token they explain the email link and sign-in. Check-email and a sent
+forgot-password lead to sign-in instead.
+
 Tab bar is custom (`AppTabBar`): 5 slots, center "Paylaş" raised primary circle
 opens the share source sheet, matching the pen design.

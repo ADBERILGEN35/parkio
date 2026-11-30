@@ -57,6 +57,26 @@ export function withDistance(spots: PublicSpot[], center: LatLng | null): SpotWi
   }));
 }
 
+/**
+ * Drop spots that expired after their response arrived (#669): `expiresAt` is at or before
+ * `nowMs` but after `receivedAtMs` (device clock; TanStack's `dataUpdatedAt`). The server only
+ * returns spots that are valid by its own clock, so a device that already sees one as expired on
+ * receipt is ahead of the server: that spot stays until the next refresh decides. A spot without a
+ * usable expiry is kept. Returns the input array itself when nothing expired, so a ticking clock
+ * does not change the list identity between expiries.
+ */
+export function withoutExpiredSpots<T extends Pick<PublicSpot, 'expiresAt'>>(
+  spots: T[],
+  clock: { nowMs: number; receivedAtMs: number },
+): T[] {
+  const isExpired = (spot: T) => {
+    if (!spot.expiresAt) return false;
+    const expiresMs = Date.parse(spot.expiresAt);
+    return Number.isFinite(expiresMs) && expiresMs <= clock.nowMs && expiresMs > clock.receivedAtMs;
+  };
+  return spots.some(isExpired) ? spots.filter((spot) => !isExpired(spot)) : spots;
+}
+
 /** Apply presentation filters; returns a new array. */
 export function filterSpots<T extends PublicSpot>(spots: T[], filters: SpotFilters): T[] {
   if (!hasActiveFilters(filters)) return spots;

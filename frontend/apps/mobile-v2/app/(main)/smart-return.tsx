@@ -16,10 +16,11 @@ import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
 import { useT } from '@/i18n/LocaleProvider';
-import { formatClock, parseTimeOfDay } from '@/lib/time';
+import { parseTimeOfDay } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -96,9 +97,6 @@ export default function SmartReturnScreen() {
     save({ defaultReturnTime: `${timeLabel}:00` });
   };
 
-  const todayActive =
-    data?.todayStatus === 'LEFT_BY_CAR' || data?.todayStatus === 'RETURN_CHECK_IN_PROGRESS';
-
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader
@@ -139,30 +137,8 @@ export default function SmartReturnScreen() {
             </View>
           </Card>
 
-          {/* Today card */}
-          {todayActive && data.todayExpectedReturnAt && (
-            <Card tone={3} shadow={false} style={styles.rowCard}>
-              <View style={styles.rowBetween}>
-                <View style={styles.rowLabels}>
-                  <AppText variant="titleMd" tabular>
-                    {t('smartReturn.today.title', { time: formatClock(data.todayExpectedReturnAt) })}
-                  </AppText>
-                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                    {data.todayStatus === 'RETURN_CHECK_IN_PROGRESS'
-                      ? t('smartReturn.today.checking')
-                      : t('smartReturn.today.lead', { m: data.reminderLeadMinutes })}
-                  </AppText>
-                </View>
-                <Button
-                  label={t('smartReturn.today.cancel')}
-                  variant="ghost"
-                  size="sm"
-                  block={false}
-                  onPress={() => mutations.cancelToday.mutate()}
-                />
-              </View>
-            </Card>
-          )}
+          {/* Today: plan, change, "not by car" or cancel (#682). The SMART_RETURN_PROMPT push opens here. */}
+          {data.enabled && data.homeLatitude != null ? <SmartReturnTodayCard settings={data} /> : null}
 
           {/* Home location */}
           <Card style={styles.sectionCard}>

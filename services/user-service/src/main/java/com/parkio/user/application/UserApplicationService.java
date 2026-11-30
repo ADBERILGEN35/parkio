@@ -36,6 +36,7 @@ import com.parkio.user.domain.UserStatus;
 import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -377,8 +378,14 @@ public class UserApplicationService {
 
     public UserPreference updateMyPreferences(UUID authUserId, UpdatePreferencesCommand command) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
+        boolean notificationsWereEnabled = preference.notificationsEnabled();
         preference.update(command.preferredRadiusMeters(), command.notificationsEnabled(), command.preferredLocale());
-        return preferences.save(preference);
+        UserPreference saved = preferences.save(preference);
+        if (saved.notificationsEnabled() != notificationsWereEnabled) {
+            // notification-service gates every push on this switch (#666): tell it, in this transaction.
+            outbox.append(NotificationsSwitchChangedEvent.of(authUserId, saved.notificationsEnabled(), clock.instant()));
+        }
+        return saved;
     }
 
     @Transactional(readOnly = true)

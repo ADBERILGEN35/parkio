@@ -17,11 +17,16 @@ import type {
   MunicipalFacility,
   ParkingCandidate,
 } from '@parkio/types';
+import { useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
-import { LocationPermissionCard, ViewLimitCard } from '@/features/map/MapCards';
+import {
+  LocationPermissionCard,
+  MapRefreshFailedCard,
+  ViewLimitCard,
+} from '@/features/map/MapCards';
 import { MapAreaStatusSheet } from '@/features/map/MapAreaStatusSheet';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { SpotSheet } from '@/features/map/SpotSheet';
@@ -139,6 +144,8 @@ export default function MapScreen() {
 
   const location = useLocation();
   const policy = useAccessPolicy();
+  // Screen clock (#669): a cached live answer is re-aged between refetches, and when they fail.
+  const nowMs = useNowTick(30_000);
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
   const [viewCenter, setViewCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
@@ -216,6 +223,12 @@ export default function MapScreen() {
     assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
     resultLimit,
   );
+  // Cached occupancy ages from the device time the facilities arrived, so device clock skew
+  // moves a transition by at most one class width (#669).
+  const municipalFreshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: municipalNearby.dataUpdatedAt }),
+    [nowMs, municipalNearby.dataUpdatedAt],
+  );
   const municipalFacilitiesRaw = useMemo(
     () => (municipalDiscovery ? (municipalNearby.data ?? []) : []),
     [municipalDiscovery, municipalNearby.data],
@@ -226,8 +239,9 @@ export default function MapScreen() {
       applyMunicipalMapFilters(municipalFacilitiesRaw, municipalFilters, {
         selectedId: selectedMunicipalId,
         resultLimit,
+        clock: municipalFreshnessClock,
       }),
-    [municipalFacilitiesRaw, municipalFilters, selectedMunicipalId, resultLimit],
+    [municipalFacilitiesRaw, municipalFilters, selectedMunicipalId, resultLimit, municipalFreshnessClock],
   );
   const municipalFacilities = municipalPipeline.facilities;
 
@@ -280,9 +294,10 @@ export default function MapScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
+      clock: municipalFreshnessClock,
     });
     mapRef.current?.setMunicipalFacilities(markers);
-  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, t]);
+  }, [municipalDiscovery, municipalFilters.layerEnabled, municipalFacilities, municipalFreshnessClock, t]);
 
   useEffect(() => {
     mapRef.current?.setSelected(selectedSpotId);
@@ -487,6 +502,15 @@ export default function MapScreen() {
 
   const nearbyErrorCode = nearby.isError ? apiErrorCode(nearby.error) : null;
   const viewLimited = isViewLimitCode(nearbyErrorCode);
+  // A failed background refetch keeps the cached results (TanStack keeps `data`), so the map
+  // still shows them: say they could not be refreshed and offer a retry (#669).
+  const spotsRefreshFailed = nearby.isError && nearby.data !== undefined && !viewLimited;
+  const municipalRefreshFailed =
+    municipalLayerActive && municipalNearby.isError && municipalNearby.data !== undefined;
+  const retryRefresh = () => {
+    if (spotsRefreshFailed) void nearby.refetch();
+    if (municipalRefreshFailed) void municipalNearby.refetch();
+  };
 
   const distanceFrom = location.position ?? effectiveSearchCenter;
   const selectedDistance =
@@ -624,6 +648,9 @@ export default function MapScreen() {
             onDismiss={() => setPermissionDismissed(true)}
           />
         ) : null}
+        {spotsRefreshFailed || municipalRefreshFailed ? (
+          <MapRefreshFailedCard onRetry={retryRefresh} />
+        ) : null}
         {viewLimited && policy.data ? (
           <ViewLimitCard
             level={policy.data.currentLevel}
@@ -688,6 +715,7 @@ export default function MapScreen() {
         <MunicipalFacilitySheet
           facility={selectedMunicipal}
           distanceMeters={selectedMunicipalDistance}
+          freshnessClock={municipalFreshnessClock}
           onClose={() => setSelectedMunicipalId(null)}
           parkHereEnabled={
             Boolean(activeParkingSession.data?.status !== 'ACTIVE') &&
@@ -741,12 +769,11 @@ export default function MapScreen() {
         submitting={
           smartReturnMutations.leftByCar.isPending || smartReturnMutations.notByCar.isPending
         }
-        onYes={(hours, minutes) => {
-          smartReturnMutations.leftByCar.mutate(todayAt(hours, minutes), {
-            onSettled: dismissPrompt,
-          });
-        }}
-        onNo={() => smartReturnMutations.notByCar.mutate(undefined, { onSettled: dismissPrompt })}
+        // Marked as shown only once the answer is saved; the modal shows a failure (#682).
+        onYes={(hours, minutes) =>
+          smartReturnMutations.leftByCar.mutateAsync(todayAt(hours, minutes)).then(dismissPrompt)
+        }
+        onNo={() => smartReturnMutations.notByCar.mutateAsync().then(dismissPrompt)}
         onDismiss={dismissPrompt}
       />
     </View>

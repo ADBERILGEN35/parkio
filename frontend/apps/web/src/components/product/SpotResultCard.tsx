@@ -46,6 +46,11 @@ export interface SpotResultCardProps {
   selected?: boolean;
   /** When provided, renders a "Show on map" control that selects this spot. */
   onSelect?: () => void;
+  /**
+   * Clock for the remaining-time and freshness labels (#669). Discovery passes a ticking
+   * clock so "4 dk kaldı" counts down; without it the labels use the time of render.
+   */
+  nowMs?: number;
 }
 
 function SpotResultCardImpl({
@@ -57,9 +62,11 @@ function SpotResultCardImpl({
   distanceMeters = null,
   selected = false,
   onSelect,
+  nowMs,
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
+  const now = nowMs === undefined ? new Date() : new Date(nowMs);
+  const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
   const discovery = typeof onSelect === 'function';
@@ -99,12 +106,15 @@ function SpotResultCardImpl({
       <p className={cn('m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold', freshness.className)}>
         <Icon name={freshness.icon} className="text-[14px] leading-none" />
         {freshnessLabel(freshness.freshness, t)} ·{' '}
-        {t('spotDetail.updatedAgo', { ns: 'parking', time: formatRelativeAgo(spot.updatedAt) })}
+        {t('spotDetail.updatedAgo', {
+          ns: 'parking',
+          time: formatRelativeAgo(spot.updatedAt, undefined, now),
+        })}
       </p>
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
-        {spot.expiresAt ? formatRemaining(spot.expiresAt) : '—'} ·{' '}
+        {spot.expiresAt ? formatRemaining(spot.expiresAt, undefined, now) : '—'} ·{' '}
         {t('spotDetail.expiresAt', {
           ns: 'parking',
           time: spot.expiresAt ? formatInstant(spot.expiresAt) : '—',

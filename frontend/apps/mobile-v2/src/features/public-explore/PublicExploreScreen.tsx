@@ -11,6 +11,7 @@ import {
   type LatLng,
 } from '@parkio/geo';
 import type { GeocodeResult, MunicipalFacility } from '@parkio/types';
+import { useNowTick } from '@/components/spots/FreshnessRing';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
@@ -52,6 +53,8 @@ export function PublicExploreScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const location = useLocation();
+  // Screen clock (#669): ages cached live occupancy on the markers and the sheet.
+  const nowMs = useNowTick(30_000);
   const mapRef = useRef<MapSurfaceHandle>(null);
   const framedRevisionRef = useRef<string | null>(null);
 
@@ -92,6 +95,12 @@ export function PublicExploreScreen() {
     }),
   );
 
+  // Cached occupancy ages from the device time the snapshot arrived (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: exploreQuery.dataUpdatedAt }),
+    [nowMs, exploreQuery.dataUpdatedAt],
+  );
+
   const envelope = exploreQuery.data;
   const municipalHiddenCount = envelope?.municipalHiddenCount ?? 0;
   const communitySpotCountInScope = envelope?.communitySpotCountInScope ?? null;
@@ -117,8 +126,9 @@ export function PublicExploreScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
+      clock: freshnessClock,
     }),
-    [t],
+    [freshnessClock, t],
   );
 
   const markers = useMemo(
@@ -371,6 +381,7 @@ export function PublicExploreScreen() {
       <MunicipalFacilitySheet
         facility={selectedFacility}
         distanceMeters={selectedDistance}
+        freshnessClock={freshnessClock}
         onClose={clearSelection}
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}

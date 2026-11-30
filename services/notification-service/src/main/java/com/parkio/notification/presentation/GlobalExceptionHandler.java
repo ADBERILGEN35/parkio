@@ -75,6 +75,7 @@ public class GlobalExceptionHandler {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case NOTIFICATION_NOT_FOUND, DEVICE_TOKEN_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case PUSH_FOLLOWS_NOTIFICATIONS_SWITCH -> HttpStatus.BAD_REQUEST;
         };
     }
 }

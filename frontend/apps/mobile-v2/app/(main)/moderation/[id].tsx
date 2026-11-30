@@ -5,9 +5,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
-  MODERATION_ACTIONS,
-  hasAdminRole,
+  ADMIN_MODERATION_ACTIONS,
   hasPrivilegedRole,
+  moderationActionsFor,
   type ModerationAction,
 } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
@@ -24,6 +24,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { describeResolutionError } from '@/features/moderation/moderationError';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -32,13 +33,6 @@ import { moderationApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-
-const ADMIN_ACTIONS: ModerationAction[] = [
-  'REDUCE_TRUST',
-  'DEDUCT_POINTS',
-  'SUSPEND_USER',
-  'RESTORE_USER',
-];
 
 const ACTION_ICONS: Record<ModerationAction, React.ComponentProps<typeof MaterialCommunityIcons>['name']> = {
   APPROVE: 'check-circle-outline',
@@ -69,7 +63,6 @@ export default function ModerationCaseScreen() {
   const { colors } = theme;
 
   const staff = hasPrivilegedRole(user?.roles ?? []);
-  const admin = hasAdminRole(user?.roles ?? []);
 
   const caseQuery = useQuery({
     queryKey: moderationKeys.caseDetail(caseId),
@@ -108,9 +101,9 @@ export default function ModerationCaseScreen() {
       void queryClient.invalidateQueries({ queryKey: [...moderationKeys.all, 'cases'] });
       setPendingAction(null);
     },
-    onError: (error) => {
+    onError: (error, action) => {
       setPendingAction(null);
-      toast.show(describeApiError(error, t).message, 'error');
+      toast.show(describeResolutionError(error, t, ADMIN_MODERATION_ACTIONS.includes(action)), 'error');
     },
   });
 
@@ -120,9 +113,9 @@ export default function ModerationCaseScreen() {
 
   const terminal =
     moderationCase?.status === 'RESOLVED' || moderationCase?.status === 'REJECTED';
-  const availableActions = MODERATION_ACTIONS.filter((action) =>
-    admin ? true : !ADMIN_ACTIONS.includes(action),
-  );
+  // Only the actions moderation-service accepts from this caller: no MARK_FILLED, and the
+  // account-level ones for admins only (#678).
+  const availableActions = moderationActionsFor(user?.roles ?? []);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>

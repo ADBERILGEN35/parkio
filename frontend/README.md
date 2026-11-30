@@ -614,17 +614,22 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 
-- The extra fields are **never** sent to `/auth/register`. After registration succeeds they
-  are stashed in `sessionStorage` (`auth/pendingProfile.ts`) through the
-  `/check-email` and post-verification login handoff.
+- The extra fields are **never** sent to `/auth/register`. After registration succeeds, the
+  display name is kept in `localStorage`, bound to the `user.id` the registration returned
+  (`auth/pendingProfile.ts`). The sign-in after verification can therefore happen in another tab,
+  where the email link usually opens. The phone stays in the registering tab's memory only;
+  another tab, or a reload, asks the owner to add it again from Profile.
+- The record expires 24 hours after registration, the verification link's default lifetime. Every
+  page load drops an expired record, so it does not stay on a browser where nobody signs in again.
 - Once provisioning completes, `AccountPreparingPage` shows **"Saving your profile details…"**
   and persists them via `PATCH /users/me` (`displayName`, `phoneNumber`).
 - A failed profile save is **non-fatal**: the pending data is cleared and a soft
   *"Your account is ready, but we couldn't save some profile details…"* notice is shown with a
   **Continue to Parkio** button — the account still works and details can be edited later from
   Profile.
-- Pending profile data is cleared on success, on the failure path, and on any
-  `clearSession()` (sign-out / session reset).
+- Pending profile data is cleared on success, on the failure path, and when a session ends
+  (sign-out, or a session reset). Another account's sign-in on this browser discards it. An
+  anonymous tab whose bootstrap finds no session leaves it for its owner.
 - **Phone is captured only — it is NOT SMS-verified.** The helper copy ("We'll use this later
   for account recovery and verification") does not imply verification. SMS verification is
   future backend/provider work. The **Continue with Google** button is disabled and labelled
@@ -731,7 +736,7 @@ presentation and section layout are new.
 | Impact summary (always visible) | `GET /users/me`, `GET /users/me/stats`, auth store | initials avatar, display name (falls back to email prefix), city, status, roles + four stat metrics |
 | Profile & Account | `GET /users/me`, `PATCH /users/me`, auth store | editable `displayName` (2–50), `phoneNumber` (≤32), `city` (≤100); read-only email/status/roles; `authUserId` technical detail; sign out |
 | Vehicle | `GET /users/me/vehicle`, `PUT /users/me/vehicle` | `vehicleType` (MOTORCYCLE/SMALL_CAR/SEDAN/SUV/VAN/TRUCK) selection cards + `plate` (≤16, private); "None" + empty plate clears the vehicle (PUT replaces wholesale) |
-| Notifications | `GET /users/me/preferences`, `PATCH /users/me/preferences` | `preferredRadiusMeters` (100–50000) via slider + number, `notificationsEnabled` toggle |
+| Notifications | `GET /users/me/preferences`, `PATCH /users/me/preferences` | `preferredRadiusMeters` (100–50000) via slider + number, `notificationsEnabled` toggle: off stops every push, Smart Return included (user-service publishes each change; notification-service gates every push on it) |
 | Trust & Progress | `GET /users/me/stats` | read-only points/level/trust score/trust band + link to `/gamification` |
 
 `GET /users/{userId}/public-profile` is also available as `usersApi.getPublicProfile`
@@ -1324,9 +1329,9 @@ replacement-navigation compatibility alias. Endpoints (all via gateway):
 | List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`) is the only supported filter |
 | Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]` |
 | Assign case | `POST /moderation/cases/{caseId}/assign` | No body — assigns to the caller, status → `IN_REVIEW` |
-| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_FILLED`, `MARK_RISKY`, `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER`, `RESTORE_USER` (others → `RESOLVED`) |
+| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_RISKY` (others → `RESOLVED`). `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` are ADMIN-only (403 `FORBIDDEN` for a moderator); `MARK_FILLED` is refused for every role (409). The form offers `moderationActionsFor(roles)` only |
 | List appeals | `GET /moderation/appeals` | Key `['moderation','appeals']`; recent appeals in **every** status — no filter params |
-| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals |
+| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals; ADMIN-only (403 `FORBIDDEN` for a moderator), so the form is shown to admins only |
 
 Beta design (DS V2): a **queue-first master/detail** layout — the case queue (with a
 status filter, `SoftBadge`s for severity + status, and unassigned/assigned hints) sits
@@ -1335,7 +1340,7 @@ on the left; selecting a case opens a detail panel on the right with a structure
 reason, severity, status, report count, assigned moderator, opened/updated). The panel
 hosts the **Assign to me** action and the **resolve form** (action + optional note);
 the **appeals** section below lists recent appeals with inline accept/reject + note
-forms on `OPEN` ones. Severity/status use tone-mapped `SoftBadge`s, and
+forms on `OPEN` ones for admins (moderators read the queue). Severity/status use tone-mapped `SoftBadge`s, and
 `EmptyState`/`LoadingState`/`FriendlyApiErrorMessage` cover the no-cases, no-appeals,
 loading and error states. A `CaseResponse` carries `targetType`, `targetId`, `reason`,
 `severity`, `status`, `assignedModeratorId`, `reportCount`, resolution fields and
