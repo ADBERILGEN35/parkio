@@ -8,16 +8,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
+import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
+import com.parkio.notification.application.port.NotificationSwitchPort;
 import com.parkio.notification.application.port.OutboxEventAppender;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushSendResult;
@@ -69,6 +72,7 @@ class NotificationApplicationServiceTest {
     private FakeDeliveryAttemptRepository deliveryAttempts;
     private FakeUserLocalePort userLocales;
     private FakeOwnerFence ownerFence;
+    private FakeNotificationSwitch notificationSwitch;
     private NotificationApplicationService service;
 
     @BeforeEach
@@ -81,10 +85,61 @@ class NotificationApplicationServiceTest {
         deliveryAttempts = new FakeDeliveryAttemptRepository();
         userLocales = new FakeUserLocalePort();
         ownerFence = new FakeOwnerFence();
-        NotificationDeliveryService delivery =
-                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock);
+        notificationSwitch = new FakeNotificationSwitch();
+        NotificationDeliveryService delivery = new NotificationDeliveryService(
+                preferences, deviceTokens, deliveryAttempts, notificationSwitch, clock);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
-                inbox, outbox, delivery, userLocales, ownerFence, clock);
+                inbox, outbox, delivery, userLocales, ownerFence, notificationSwitch, clock);
+    }
+
+    /**
+     * #666: the app's notifications switch stops every push, Smart Return included, and turning
+     * it back on restores them. The in-app notifications are still created.
+     */
+    @Test
+    void notificationsSwitchStopsEveryPushAndTurningItOnRestoresThem() {
+        UUID user = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-abc", DevicePlatform.ANDROID));
+        notificationSwitch.off.add(user);
+
+        service.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+        service.handlePointsEarned(new PointsEarnedEvent(
+                UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSessionReminderRequested(new ParkingSessionReminderRequestedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, "FIRST", NOW, NOW, NOW));
+        service.createSmartReturnPrompt(user);
+        service.createSmartReturnParkingAvailable(user, "Ev");
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(6);
+        assertThat(deliveryAttempts.byId).isEmpty();
+
+        notificationSwitch.off.remove(user);
+        service.createSmartReturnPrompt(user);
+
+        assertThat(deliveryAttempts.byId.values()).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
+            assertThat(a.userId()).isEqualTo(user);
+        });
+    }
+
+    /** The switch has one source: notification-service neither stores nor accepts a push on/off of its own. */
+    @Test
+    void pushPreferenceFollowsTheNotificationsSwitchAndCannotBeSetHere() {
+        UUID user = UUID.randomUUID();
+        notificationSwitch.off.add(user);
+
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
+        assertThatThrownBy(() -> service.updateMyPreferences(user, new UpdatePreferencesCommand(true, null, null)))
+                .isInstanceOf(NotificationException.class)
+                .extracting(e -> ((NotificationException) e).errorCode())
+                .isEqualTo(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH);
+        assertThat(preferences.byUser).isEmpty();
+
+        notificationSwitch.off.remove(user);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
     }
 
     @Test
@@ -415,10 +470,11 @@ class NotificationApplicationServiceTest {
         assertThat(preferences.byUser).isEmpty(); // read did not persist
 
         NotificationPreference updated = service.updateMyPreferences(user,
-                new UpdatePreferencesCommand(false, null, null));
+                new UpdatePreferencesCommand(null, false, null));
 
-        assertThat(updated.pushEnabled()).isFalse();
-        assertThat(updated.emailEnabled()).isTrue(); // unchanged
+        assertThat(updated.emailEnabled()).isFalse();
+        assertThat(updated.pushEnabled()).isTrue(); // the notifications switch, unchanged
+        assertThat(updated.inAppEnabled()).isTrue(); // unchanged
         assertThat(preferences.byUser).containsKey(user);
     }
 
@@ -475,6 +531,15 @@ class NotificationApplicationServiceTest {
         @Override
         public void holdForErasure(UUID userId) {
             // Locking is an adapter concern; the fake only models the erased set.
+        }
+    }
+
+    private static final class FakeNotificationSwitch implements NotificationSwitchPort {
+        private final Set<UUID> off = new HashSet<>();
+
+        @Override
+        public boolean notificationsEnabled(UUID userId) {
+            return !off.contains(userId);
         }
     }
 

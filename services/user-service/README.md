@@ -32,6 +32,9 @@ This service follows clean architecture. Source lives under
 
 ## Internal endpoints (service-to-service only)
 
+- `GET /internal/users/{authUserId}/notification-settings` → `{ notificationsEnabled }`.
+  notification-service reads the notifications switch here before every push (#666); a
+  missing profile reports the default, `true`.
 - `GET /internal/users/{authUserId}/status` → `{ userId, status }`. Used by the
   **gateway** for per-request account-status enforcement (a JWT proves identity, not
   that the account is still active). It returns only the id + account `status`

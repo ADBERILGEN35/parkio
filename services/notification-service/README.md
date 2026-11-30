@@ -39,8 +39,8 @@ device tokens (another user's id is treated as `404`).
 | `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
-| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset) |
-| `PATCH /api/v1/notifications/me/preferences` | Update channel preferences |
+| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset); `pushEnabled` reports the notifications switch |
+| `PATCH /api/v1/notifications/me/preferences` | Update the email/in-app channel preferences; `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`) |
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
 re-registering a deactivated token reactivates it. A push token is **active for at most
@@ -90,6 +90,7 @@ with no Firebase/APNS/SMTP credentials.
   `GET /api/v1/notifications/me` API serves these.
 - **Push**: when a notification is created, `NotificationDeliveryService` enqueues
   delivery attempts in `notification_delivery_attempts`:
+  - the user's **notifications switch is off** → **no** attempt is created (see below);
   - push allowed + **active device token(s)** → one `PENDING` attempt per active
     token (due immediately via `next_attempt_at`);
   - push **explicitly enabled** + **no active token** → one `SKIPPED` attempt
@@ -100,6 +101,23 @@ with no Firebase/APNS/SMTP credentials.
     opt-in signal (it requires OS-level push permission); with no preference and no
     token, nothing is recorded.
 - **Email**: intentionally **not** implemented (see backlog).
+
+### The notifications switch (#666)
+
+The apps' "Bildirimler" switch is user-service's `notificationsEnabled`
+(`PATCH /api/v1/users/me/preferences`). It is the **one on/off source for push**:
+notification-service keeps no copy. Before it enqueues a push, `NotificationDeliveryService`
+reads the switch through `NotificationSwitchPort` (`UserNotificationSwitchClient`,
+`GET /internal/users/{id}/notification-settings` on user-service). It asks only when a push
+would otherwise be enqueued. Off → no push for any notification, Smart Return included
+(user-service also stops claiming Smart Return prompts for that user). On again → pushes
+resume with the next notification. The client **fails closed**: when user-service cannot
+answer, the push is not sent, and the in-app notification is still created.
+
+So that the two cannot disagree, this service's own preference API no longer sets push:
+`PATCH /me/preferences` refuses `pushEnabled`, and `GET /me/preferences` reports it as the
+switch (AND a legacy stored `push_enabled`, which no client ever wrote). An attempt that was
+already queued, or is waiting for a retry, when the switch turns off is still sent.
 
 ### Push preference default (product decision)
 

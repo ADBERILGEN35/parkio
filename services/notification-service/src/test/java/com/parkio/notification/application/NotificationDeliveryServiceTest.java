@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
+import com.parkio.notification.application.port.NotificationSwitchPort;
 import com.parkio.notification.domain.DeliveryStatus;
 import com.parkio.notification.domain.DevicePlatform;
 import com.parkio.notification.domain.DeviceToken;
@@ -36,6 +37,7 @@ class NotificationDeliveryServiceTest {
     private FakePreferenceRepository preferences;
     private FakeDeviceTokenRepository deviceTokens;
     private FakeDeliveryAttemptRepository attempts;
+    private FakeNotificationSwitch notificationSwitch;
     private NotificationDeliveryService service;
 
     @BeforeEach
@@ -43,8 +45,46 @@ class NotificationDeliveryServiceTest {
         preferences = new FakePreferenceRepository();
         deviceTokens = new FakeDeviceTokenRepository();
         attempts = new FakeDeliveryAttemptRepository();
-        service = new NotificationDeliveryService(preferences, deviceTokens, attempts,
+        notificationSwitch = new FakeNotificationSwitch();
+        service = new NotificationDeliveryService(preferences, deviceTokens, attempts, notificationSwitch,
                 Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /** #666: the user's notifications switch is the one on/off source for push. */
+    @Test
+    void switchOffStopsThePushEvenWithAnActiveTokenAndAnExplicitPushPreference() {
+        UUID user = UUID.randomUUID();
+        deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
+        preferences.save(new NotificationPreference(user, true, true, true, NOW, NOW, null));
+        notificationSwitch.off.add(user);
+
+        List<NotificationDeliveryAttempt> created = service.enqueuePushDelivery(notificationFor(user));
+
+        assertThat(created).isEmpty();
+        assertThat(attempts.byId).isEmpty();
+    }
+
+    @Test
+    void switchBackOnRestoresThePush() {
+        UUID user = UUID.randomUUID();
+        deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
+        notificationSwitch.off.add(user);
+        service.enqueuePushDelivery(notificationFor(user));
+
+        notificationSwitch.off.remove(user);
+        List<NotificationDeliveryAttempt> created = service.enqueuePushDelivery(notificationFor(user));
+
+        assertThat(created).singleElement()
+                .satisfies(a -> assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING));
+    }
+
+    @Test
+    void doesNotAskForTheSwitchWhenThereIsNothingToPush() {
+        UUID user = UUID.randomUUID();
+
+        service.enqueuePushDelivery(notificationFor(user));
+
+        assertThat(notificationSwitch.asked).isEmpty();
     }
 
     @Test
@@ -140,6 +180,17 @@ class NotificationDeliveryServiceTest {
     }
 
     // --- Fakes -----------------------------------------------------------
+
+    private static final class FakeNotificationSwitch implements NotificationSwitchPort {
+        private final java.util.Set<UUID> off = new java.util.HashSet<>();
+        private final List<UUID> asked = new java.util.ArrayList<>();
+
+        @Override
+        public boolean notificationsEnabled(UUID userId) {
+            asked.add(userId);
+            return !off.contains(userId);
+        }
+    }
 
     private static final class FakePreferenceRepository implements NotificationPreferenceRepository {
         private final Map<UUID, NotificationPreference> byUser = new HashMap<>();

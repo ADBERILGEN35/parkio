@@ -134,7 +134,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint |
 |---|---|
 | Profile | `GET /users/me` · `PATCH /users/me` `{displayName?, phoneNumber?, city?}` |
-| Preferences | `GET /users/me/preferences` · `PATCH /users/me/preferences` `{preferredRadiusMeters?, notificationsEnabled?, preferredLocale?}` |
+| Preferences | `GET /users/me/preferences` · `PATCH /users/me/preferences` `{preferredRadiusMeters?, notificationsEnabled?, preferredLocale?}`; `notificationsEnabled: false` stops every push |
 | Stats | `GET /users/me/stats` → `{trustScore, trustBand, totalPoints, currentLevel}` |
 | Vehicle | `GET /users/me/vehicle` · `PUT /users/me/vehicle` `{vehicleType?, plate?}` |
 | Public profile | `GET /users/{userId}/public-profile` → `{userId, displayName, city, trustBand, currentLevel, memberSince}`; no email, phone, vehicle or account status (the owner reads `status` from `GET /users/me`) |

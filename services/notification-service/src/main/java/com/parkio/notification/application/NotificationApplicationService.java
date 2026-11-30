@@ -20,6 +20,7 @@ import com.parkio.notification.application.port.NotificationOwnerFence;
 import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
+import com.parkio.notification.application.port.NotificationSwitchPort;
 import com.parkio.notification.application.port.OutboxEventAppender;
 import com.parkio.notification.application.port.UserLocalePort;
 import com.parkio.notification.domain.DeviceToken;
@@ -70,6 +71,7 @@ public class NotificationApplicationService {
     private final NotificationDeliveryService delivery;
     private final UserLocalePort userLocales;
     private final NotificationOwnerFence ownerFence;
+    private final NotificationSwitchPort notificationSwitch;
     private final Clock clock;
 
     public NotificationApplicationService(NotificationRepository notifications,
@@ -81,6 +83,7 @@ public class NotificationApplicationService {
                                           NotificationDeliveryService delivery,
                                           UserLocalePort userLocales,
                                           NotificationOwnerFence ownerFence,
+                                          NotificationSwitchPort notificationSwitch,
                                           Clock clock) {
         this.notifications = notifications;
         this.deviceTokens = deviceTokens;
@@ -91,6 +94,7 @@ public class NotificationApplicationService {
         this.delivery = delivery;
         this.userLocales = userLocales;
         this.ownerFence = ownerFence;
+        this.notificationSwitch = notificationSwitch;
         this.clock = clock;
     }
 
@@ -270,21 +274,37 @@ public class NotificationApplicationService {
         deviceTokens.save(token);
     }
 
+    /** The user's channel preferences; {@code pushEnabled} reports the notifications switch (#666). */
     @Transactional(readOnly = true)
     public NotificationPreference getMyPreferences(UUID userId) {
-        return preferences.findByUserId(userId)
-                .orElseGet(() -> NotificationPreference.createDefault(userId, clock.instant()));
+        return withPushFromSwitch(preferences.findByUserId(userId)
+                .orElseGet(() -> NotificationPreference.createDefault(userId, clock.instant())));
     }
 
+    /**
+     * Updates the email/in-app channel preferences. Push on/off is the notifications switch in
+     * user preferences ({@code PATCH /api/v1/users/me/preferences}), its one source (#666), so a
+     * {@code pushEnabled} here is refused instead of creating a second on/off that could disagree.
+     */
     public NotificationPreference updateMyPreferences(UUID userId, UpdatePreferencesCommand command) {
+        if (command.pushEnabled() != null) {
+            throw new NotificationException(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH,
+                    "Push notifications follow notificationsEnabled in PATCH /api/v1/users/me/preferences.");
+        }
         if (!ownerFence.admitWrite(userId)) {
             throw new NotificationException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
         }
         Instant now = clock.instant();
         NotificationPreference preference = preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, now));
-        preference.update(command.pushEnabled(), command.emailEnabled(), command.inAppEnabled(), now);
-        return preferences.save(preference);
+        preference.update(null, command.emailEnabled(), command.inAppEnabled(), now);
+        return withPushFromSwitch(preferences.save(preference));
+    }
+
+    private NotificationPreference withPushFromSwitch(NotificationPreference preference) {
+        boolean pushEnabled = preference.pushEnabled() && notificationSwitch.notificationsEnabled(preference.userId());
+        return new NotificationPreference(preference.userId(), pushEnabled, preference.emailEnabled(),
+                preference.inAppEnabled(), preference.createdAt(), preference.updatedAt(), preference.version());
     }
 
     public Notification createSmartReturnPrompt(UUID userId) {
