@@ -142,6 +142,24 @@ class AdminAuditCorrelationSearchHttpTest {
         assertThat(found.path("content").get(0).path("correlationId").asText()).isEqualTo(longest);
     }
 
+    /**
+     * #726 review: a caller that bypasses the gateway gets the gateway's 64-character rule too. A
+     * longer id is replaced with a generated one, so the admin action is audited instead of failing
+     * on the {@code VARCHAR(64)} audit columns.
+     */
+    @Test
+    void aCorrelationIdTooLongForTheAuditColumnsIsReplacedAndTheActionIsAudited() throws Exception {
+        UUID target = registeredUser();
+        String tooLong = "corr-too-long-" + "x".repeat(51);
+        assertThat(tooLong).hasSize(65);
+        revokeSessions(target, tooLong);
+
+        JsonNode events = audit(get("/api/v1/admin/audit-events").param("targetResourceId", target.toString()));
+        assertThat(events.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(events.path("content").get(0).path("correlationId").asText())
+                .matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+    }
+
     private void revokeSessions(UUID target, String correlationId) throws Exception {
         MockHttpServletResponse response = mockMvc.perform(admin(post("/api/v1/admin/users/{id}/revoke-sessions", target))
                         .header("X-Correlation-Id", correlationId)
