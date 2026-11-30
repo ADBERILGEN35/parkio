@@ -35,6 +35,8 @@ import {
 } from '@/features/public-explore/fitDiscoveryFrame';
 import { PublicExploreContributeCta } from '@/features/public-explore/PublicExploreContributeCta';
 import { PublicExploreSummary } from '@/features/public-explore/PublicExploreSummary';
+import { PublicExploreUnavailable } from '@/features/public-explore/PublicExploreUnavailable';
+import { isPublicExploreOffError } from '@/features/public-explore/publicExploreAvailability';
 import { PublicMapSearchOverlay } from '@/features/public-explore/PublicMapSearchOverlay';
 import { toRenderablePublicFacilities } from '@/features/public-explore/renderablePublicFacilities';
 import { toMunicipalFacilityFromPublicExplore } from '@/features/public-explore/toMunicipalFacilityFromPublicExplore';
@@ -272,6 +274,11 @@ export function PublicExploreScreen() {
   // Truthful summary origin: never label destination/default as "near you".
   const summaryOrigin =
     selectedDestination == null && userLocation != null ? 'user-location' : 'area';
+
+  // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
+  if (exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error)) {
+    return <PublicExploreUnavailable />;
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
