@@ -42,6 +42,8 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
         return { icon: 'alert-circle-outline' as const, label: t('share.upload.failed'), tone: colors.error };
       case 'offline':
         return { icon: 'wifi-off' as const, label: t('share.upload.offline'), tone: colors.tertiary };
+      case 'cancelled':
+        return { icon: 'close-circle-outline' as const, label: t('share.upload.cancelled'), tone: colors.onSurfaceVariant };
       default:
         return { icon: 'progress-upload' as const, label: t('share.upload.preparing'), tone: colors.onSurfaceVariant };
     }
@@ -82,7 +84,7 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
             {phase === 'uploading' && (
               <Button label={t('common.cancel')} variant="ghost" size="sm" block={false} onPress={onCancelUpload} />
             )}
-            {phase === 'failed' && (
+            {(phase === 'failed' || phase === 'cancelled') && (
               <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
             )}
           </View>

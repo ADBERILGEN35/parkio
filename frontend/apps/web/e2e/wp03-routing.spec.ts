@@ -654,9 +654,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
     page,
   }) => {
     await page.addInitScript((ownerUserId) => {
-      sessionStorage.setItem(
+      localStorage.setItem(
         'parkio.pendingProfile',
-        JSON.stringify({ ownerUserId, displayName: 'Pending Driver' }),
+        JSON.stringify({ ownerUserId, displayName: 'Pending Driver', savedAt: Date.now() }),
       );
     }, USER_ID);
     await installMockApi(page, {
@@ -1030,9 +1030,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
       if (route.path === '/preparing') {
         backend.setProfileReady(false);
         await page.evaluate((ownerUserId) => {
-          sessionStorage.setItem(
+          localStorage.setItem(
             'parkio.pendingProfile',
-            JSON.stringify({ ownerUserId, displayName: 'Bypass Preparing Driver' }),
+            JSON.stringify({ ownerUserId, displayName: 'Bypass Preparing Driver', savedAt: Date.now() }),
           );
         }, USER_ID);
         await callRuntimeAuth(page, 'beginProvisioning');
@@ -1061,9 +1061,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
     });
     await markUploadDirty(page);
     await page.evaluate((ownerUserId) => {
-      sessionStorage.setItem(
+      localStorage.setItem(
         'parkio.pendingProfile',
-        JSON.stringify({ ownerUserId, displayName: 'Dirty Provisioning Driver' }),
+        JSON.stringify({ ownerUserId, displayName: 'Dirty Provisioning Driver', savedAt: Date.now() }),
       );
     }, USER_ID);
     void backend;
@@ -1075,6 +1075,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
       page.getByRole('heading', { name: 'Preparing your account' }),
     ).toBeVisible();
 
+    // The pending profile is shared by the context's pages (localStorage, #688). This second
+    // scenario is about the not-verified redirect, so it starts without one.
+    await page.evaluate(() => localStorage.removeItem('parkio.pendingProfile'));
     const verifiedPage = await page.context().newPage();
     await installMockApi(verifiedPage, {
       user: users.user,
@@ -1164,9 +1167,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
 
     const provisioning = await page.context().newPage();
     await provisioning.addInitScript((ownerUserId) => {
-      sessionStorage.setItem(
+      localStorage.setItem(
         'parkio.pendingProfile',
-        JSON.stringify({ ownerUserId, displayName: 'History Driver' }),
+        JSON.stringify({ ownerUserId, displayName: 'History Driver', savedAt: Date.now() }),
       );
     }, USER_ID);
     await installMockApi(provisioning, {
