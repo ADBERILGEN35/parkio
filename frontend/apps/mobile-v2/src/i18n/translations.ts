@@ -760,6 +760,11 @@ export const tr = {
   'profile.about.stage': 'Kapalı beta',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
+  // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
+  'legal.terms': 'Kullanım Koşulları',
+  'legal.privacy': 'Gizlilik Politikası',
+  'legal.opensInBrowser': 'Tarayıcıda açılır.',
+  'legal.openFailed': 'Bağlantı açılamadı. Lütfen daha sonra yeniden deneyin.',
   'profile.trust.title': 'Güven & ilerleme',
   'profile.trust.explain':
     'Güven puanı 100 ile başlar; doğrulanan katkılarla artar, moderasyon kararlarıyla azalır.',
@@ -1709,6 +1714,10 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.stage': 'Closed beta',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
+  'legal.terms': 'Terms of Service',
+  'legal.privacy': 'Privacy Policy',
+  'legal.opensInBrowser': 'Opens in your browser.',
+  'legal.openFailed': 'The link could not be opened. Please try again later.',
   'profile.trust.title': 'Trust & progress',
   'profile.trust.explain':
     'Trust starts at 100; it grows with verified contributions and drops with moderation decisions.',
