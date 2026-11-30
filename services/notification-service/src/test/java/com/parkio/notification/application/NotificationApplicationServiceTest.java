@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
+import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
@@ -481,6 +482,48 @@ class NotificationApplicationServiceTest {
                     assertThat(n.metadata()).containsEntry("deeplink", "/spots/" + spotId)
                             .containsEntry("messageKey", "spotRejectedByModerator");
                 });
+    }
+
+    /** #667: the decision about the user names its case, which is what the appeal form needs. */
+    @Test
+    void upheldCaseAboutTheUserCarriesTheCaseIdForAnAppeal() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", user, "DEDUCT_POINTS", UUID.randomUUID(), NOW, true));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata())
+                        .containsEntry("messageKey", "moderationCaseResolved")
+                        .containsEntry("caseId", caseId.toString())
+                        .containsEntry("deeplink", "/reports"));
+    }
+
+    /**
+     * A decision the user cannot appeal (a dismissal, or RESTORE_USER in their favour) names no
+     * case, and neither does an event from before moderation-service sent {@code appealable}.
+     */
+    @Test
+    void decisionTheUserCannotAppealCarriesNoCaseId() {
+        UUID dismissed = UUID.randomUUID();
+        UUID restored = UUID.randomUUID();
+        UUID legacy = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", dismissed, "APPROVE", UUID.randomUUID(), NOW, false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", restored, "RESTORE_USER", UUID.randomUUID(), NOW,
+                false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", legacy, "REDUCE_TRUST", UUID.randomUUID(), NOW, null));
+
+        for (UUID user : List.of(dismissed, restored, legacy)) {
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.metadata())
+                            .containsEntry("messageKey", "moderationCaseResolved")
+                            .doesNotContainKey("caseId"));
+        }
     }
 
     @Test
