@@ -12,12 +12,30 @@
     },
     {
       "method": "get",
+      "path": "/api/v1/parking/sessions/lifecycle-config",
+      "operationId": "getParkingSessionLifecycleConfig",
+      "requestSchema": null,
+      "responses": {
+        "200": "ParkingSessionLifecycleConfigResponse"
+      }
+    },
+    {
+      "method": "get",
       "path": "/api/v1/parking/sessions/active",
       "operationId": "getActiveParkingSession",
       "requestSchema": null,
       "responses": {
         "200": "ParkingSessionResponse",
         "204": null
+      }
+    },
+    {
+      "method": "post",
+      "path": "/api/v1/parking/sessions/{sessionId}/confirm-active",
+      "operationId": "confirmActiveParkingSession",
+      "requestSchema": null,
+      "responses": {
+        "200": "ParkingSessionResponse"
       }
     },
     {
@@ -45,6 +63,24 @@
       "requestSchema": null,
       "responses": {
         "200": "ParkingSessionHistoryResponse"
+      }
+    },
+    {
+      "method": "delete",
+      "path": "/api/v1/parking/sessions/history",
+      "operationId": "deleteParkingSessionHistory",
+      "requestSchema": null,
+      "responses": {
+        "204": null
+      }
+    },
+    {
+      "method": "delete",
+      "path": "/api/v1/parking/sessions/{sessionId}",
+      "operationId": "deleteParkingSession",
+      "requestSchema": null,
+      "responses": {
+        "204": null
       }
     },
     {
@@ -84,12 +120,26 @@
         "endedAt",
         "latitude",
         "longitude",
-        "estimatedFee"
+        "estimatedFee",
+        "lastConfirmedAt",
+        "completionType"
       ],
-      "required": ["id", "status", "parkingSource", "startedAt", "endedAt", "latitude", "longitude", "estimatedFee"],
+      "required": [
+        "id",
+        "status",
+        "parkingSource",
+        "startedAt",
+        "endedAt",
+        "latitude",
+        "longitude",
+        "estimatedFee",
+        "lastConfirmedAt",
+        "completionType"
+      ],
       "enums": {
         "status": ["ACTIVE", "COMPLETED", "CANCELLED"],
-        "parkingSource": ["MANUAL", "FACILITY", "CURB", "COMMUNITY", "AUTO"]
+        "parkingSource": ["MANUAL", "FACILITY", "CURB", "COMMUNITY", "AUTO"],
+        "completionType": ["MANUAL", "AUTO"]
       },
       "representations": {
         "id": { "type": "string", "format": "uuid", "nullable": false },
@@ -103,7 +153,9 @@
           "type": "string",
           "nullable": true,
           "pattern": "^\\d{1,10}\\.\\d{2}$"
-        }
+        },
+        "lastConfirmedAt": { "type": "string", "format": "date-time", "nullable": true },
+        "completionType": { "type": "string", "nullable": true }
       }
     },
     "ParkingSessionHistoryResponse": {
@@ -113,6 +165,29 @@
       "representations": {
         "items": { "type": "array", "nullable": false, "items": { "ref": "ParkingSessionResponse" } },
         "nextCursor": { "type": "string", "nullable": true, "maxLength": 512 }
+      }
+    },
+    "ParkingSessionLifecycleConfigResponse": {
+      "mode": "response",
+      "properties": [
+        "confirmAfterMs",
+        "reminder2AfterMs",
+        "autoCompleteAfterMs",
+        "confirmAfter",
+        "reminder2After",
+        "autoCompleteAfter",
+        "remindersEnabled",
+        "autoCompleteEnabled"
+      ],
+      "representations": {
+        "confirmAfterMs": { "type": "integer", "format": "int64", "nullable": false },
+        "reminder2AfterMs": { "type": "integer", "format": "int64", "nullable": false },
+        "autoCompleteAfterMs": { "type": "integer", "format": "int64", "nullable": false },
+        "confirmAfter": { "type": "string", "nullable": false },
+        "reminder2After": { "type": "string", "nullable": false },
+        "autoCompleteAfter": { "type": "string", "nullable": false },
+        "remindersEnabled": { "type": "boolean", "nullable": false },
+        "autoCompleteEnabled": { "type": "boolean", "nullable": false }
       }
     },
     "PublicSpotResponse": {
