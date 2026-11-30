@@ -87,10 +87,8 @@ The invite-production column is web only; no mobile profile mirrors it yet.
     and makes no further request until the screen is opened again.
   - A build with the client flag off makes no anonymous Explore request, and its welcome, sign-in
     and sign-up screens offer no Explore entry.
-- **Open defects these flags expose** (parity audit of 2026-11-30; check their state before a
-  build):
-  - #684: saved places cannot be managed (fix in PR #714). This needs the Smart Parking
-    Assistant, which no mobile profile enables; web invite-production does.
+- **Open defects these flags expose:** none from the parity audit of 2026-11-30 is still open.
+  Check for new ones before a build.
 - **Drift check.** `pnpm release:flags` (from `frontend/`, in Frontend CI) compares every mobile
   profile and the committed mobile env templates (`.env.example`, `.env.hosted-beta.example`)
   with the web build they mirror, and this flag table with the web builds. It fails on any
