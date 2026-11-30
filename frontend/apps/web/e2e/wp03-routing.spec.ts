@@ -214,10 +214,11 @@ class MockWp03Backend {
           return json(authResponse(this.currentUser));
         }
         if (this.bootstrap === 'account-not-active') {
+          // What auth-service answers a suspended account's refresh with (#670).
           return json(
             {
-              code: 'ACCOUNT_NOT_ACTIVE',
-              message: 'Account is not active',
+              code: 'USER_NOT_ACTIVE',
+              message: 'Account is not active.',
               traceId: 'wp03-account-not-active',
               timestamp: '2026-07-23T09:00:00Z',
             },

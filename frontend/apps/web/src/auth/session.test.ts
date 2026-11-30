@@ -1,8 +1,8 @@
 import {
-  AccountNotActiveError,
   AccountNotVerifiedError,
   ForbiddenError,
   setRefreshHandler,
+  toParkioError,
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse, User } from '@parkio/types';
@@ -185,9 +185,10 @@ describe('deterministic authentication bootstrap', () => {
     expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
   });
 
-  it('settles ACCOUNT_NOT_ACTIVE as account-restricted', async () => {
+  // The refresh endpoint answers a suspended account with auth-service's 403 USER_NOT_ACTIVE (#670).
+  it('settles USER_NOT_ACTIVE as account-restricted', async () => {
     vi.mocked(authApi.refresh).mockRejectedValueOnce(
-      new AccountNotActiveError(errorBody('ACCOUNT_NOT_ACTIVE')),
+      toParkioError(403, errorBody('USER_NOT_ACTIVE')),
     );
 
     await expect(authSession.bootstrap('protected')).resolves.toBe('account-restricted');

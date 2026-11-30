@@ -262,7 +262,9 @@
     "showingTop": "Showing top {{limit}}",
     "footerNote": "Leaderboard is based on lifetime points. Weekly/monthly rankings require backend support.",
     "levelLabel": "Level {{level}}",
-    "you": "(you)"
+    "you": "(you)",
+    "anonymous": "Driver {{id}}",
+    "pointsValue": "{{points}} pts"
   },
   "notifications": {
     "title": "Notifications",

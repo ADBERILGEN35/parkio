@@ -1237,12 +1237,11 @@ backend default limit 20, max 100). The **Top Contributors** P1 pass renders:
 
 - A **podium** for the top 3 ranks (gold/silver/bronze medal discs, 1st centred/largest) and a
   **ranking table** for ranks 4+.
-- **Public-profile enrichment** — each visible row is enriched with
-  `GET /users/{userId}/public-profile` (query key `['public-profile', userId]`, cached 5 min via
-  `useQueries`). When a `displayName` is present it is shown; otherwise the row falls back to a
-  shortened user id. `trustBand` (when present) renders as a `SoftBadge`. Profile fetches that
-  fail are tolerated per-row — the page keeps rendering with the id fallback.
-- An **initials avatar** derived from the resolved label (no avatar images — the backend exposes
+- **Anonymous rows** — the leaderboard is anonymous on web and mobile (owner decision,
+  2026-11-30). Every row, the caller's included, is labelled *"Sürücü ABCD"* / *"Driver ABCD"*:
+  the first four hex digits of its user id, upper-cased, as on mobile-v2. No public profile is
+  requested, so no display name or trust band is shown; the caller's own row is marked *"(siz)"*.
+- An **initials avatar** derived from that label (no avatar images — the backend exposes
   none).
 - A **"Your standing"** card (rank / points / level) when the caller's `['progress']` `userId`
   matches a visible row (the leaderboard response has no "is me" flag); their row is also
