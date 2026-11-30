@@ -51,12 +51,13 @@ public final class NotificationPersistenceMapper {
 
     public static NotificationPreference toDomain(NotificationPreferenceEntity e) {
         return new NotificationPreference(e.getUserId(), e.isPushEnabled(), e.isEmailEnabled(),
-                e.isInAppEnabled(), e.getCreatedAt(), e.getUpdatedAt(), e.getVersion());
+                e.isInAppEnabled(), e.getNotificationsSwitchChangedAt(), e.getCreatedAt(), e.getUpdatedAt(),
+                e.getVersion());
     }
 
     public static NotificationPreferenceEntity toEntity(NotificationPreference p) {
         return new NotificationPreferenceEntity(p.userId(), p.pushEnabled(), p.emailEnabled(),
-                p.inAppEnabled(), p.createdAt(), p.updatedAt(), p.version());
+                p.inAppEnabled(), p.notificationsSwitchChangedAt(), p.createdAt(), p.updatedAt(), p.version());
     }
 
     public static NotificationTemplate toDomain(NotificationTemplateEntity e) {

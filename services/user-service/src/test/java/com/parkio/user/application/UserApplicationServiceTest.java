@@ -33,6 +33,7 @@ import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.VehicleType;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -357,6 +358,29 @@ class UserApplicationServiceTest {
         assertThat(updated.preferredRadiusMeters()).isEqualTo(2500);
         assertThat(updated.notificationsEnabled()).isFalse();
         assertThat(updated.preferredLocale()).isEqualTo(PreferredLocale.EN);
+    }
+
+    /**
+     * #666: notification-service gates every push on the switch, so each change is queued in the
+     * outbox with the preference write. A change only: a repeat or a change of another field sends nothing.
+     */
+    @Test
+    void eachNotificationsSwitchChangeIsQueuedForNotificationService() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(2500, null, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, false, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, false, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, true, null));
+
+        assertThat(outbox.switchEvents).extracting(NotificationsSwitchChangedEvent::notificationsEnabled)
+                .containsExactly(false, true);
+        assertThat(outbox.switchEvents).allSatisfy(event -> {
+            assertThat(event.authUserId()).isEqualTo(authUserId);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.eventId()).isNotNull();
+        });
     }
 
     @Test
@@ -948,10 +972,16 @@ class UserApplicationServiceTest {
 
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserProfileCreatedEvent> events = new ArrayList<>();
+        private final List<NotificationsSwitchChangedEvent> switchEvents = new ArrayList<>();
 
         @Override
         public void append(UserProfileCreatedEvent event) {
             events.add(event);
+        }
+
+        @Override
+        public void append(NotificationsSwitchChangedEvent event) {
+            switchEvents.add(event);
         }
     }
 

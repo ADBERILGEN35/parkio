@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.infrastructure.config.KafkaTopicsConfig;
@@ -232,7 +233,8 @@ public class UserOutboxRelay {
      * to the auth-owned {@code parkio.privacy.erasure} topic, where the coordinator consumes them.
      */
     static String topicFor(String aggregateType) {
-        if (UserProfileCreatedEvent.AGGREGATE_TYPE.equals(aggregateType)) {
+        if (UserProfileCreatedEvent.AGGREGATE_TYPE.equals(aggregateType)
+                || NotificationsSwitchChangedEvent.AGGREGATE_TYPE.equals(aggregateType)) {
             return KafkaTopicsConfig.USER_PROFILE;
         }
         if (UserErasureAcknowledgedEvent.AGGREGATE_TYPE.equals(aggregateType)) {
