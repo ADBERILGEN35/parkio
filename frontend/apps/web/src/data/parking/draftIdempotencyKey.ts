@@ -1,9 +1,10 @@
 import { createIdempotencyKey } from '@parkio/api-client';
 
 /**
- * One idempotency key per draft (#676). A retry of an unchanged request reuses the key, so a
- * create whose response was lost is replayed by the server instead of creating a duplicate.
- * An edit changes the request and gets a new key; `reset` drops the key after a success.
+ * One idempotency key per request body of a draft (#676). Every body the draft has sent keeps
+ * its key, so a create whose response was lost is replayed by the server instead of duplicated:
+ * on a plain retry, and also after an edit that is reverted (the server may have committed the
+ * earlier body). An edit to a new body gets a new key; `reset` forgets all keys after a success.
  */
 export interface DraftIdempotencyKey {
   keyFor(request: unknown): string;
@@ -11,17 +12,19 @@ export interface DraftIdempotencyKey {
 }
 
 export function createDraftIdempotencyKey(): DraftIdempotencyKey {
-  let current: { key: string; request: string } | null = null;
+  let keys = new Map<string, string>();
   return {
     keyFor(request) {
       const fingerprint = JSON.stringify(request);
-      if (current?.request !== fingerprint) {
-        current = { key: createIdempotencyKey(), request: fingerprint };
+      let key = keys.get(fingerprint);
+      if (key === undefined) {
+        key = createIdempotencyKey();
+        keys.set(fingerprint, key);
       }
-      return current.key;
+      return key;
     },
     reset() {
-      current = null;
+      keys = new Map();
     },
   };
 }

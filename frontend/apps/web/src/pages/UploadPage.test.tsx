@@ -574,6 +574,57 @@ describe('UploadPage', () => {
       expect(committed.size).toBe(1);
     });
 
+    it('reverting an edit after a lost response reuses the first key, so no second spot is created', async () => {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, async ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          const body = (await request.json()) as { description?: string };
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          if (keys.length === 1) {
+            // The first create commits, but its response is lost.
+            committed.set(key, createdSpot);
+            return HttpResponse.error();
+          }
+          if (body.description) {
+            // The edited create fails before it commits.
+            return HttpResponse.json(
+              { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 't', timestamp: '2026-11-30T09:00:00Z' },
+              { status: 503 },
+            );
+          }
+          committed.set(key, { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}9` });
+          return HttpResponse.json(committed.get(key), { status: 201 });
+        }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findAllByText(/Your photo was uploaded successfully/);
+      await clickBack(user);
+      await user.clear(screen.getByLabelText('Description (optional)'));
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(3);
+      expect(keys[1]).not.toBe(keys[0]);
+      expect(keys[2]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
     it('an edit after a failed create starts a new key', async () => {
       const { keys } = lostFirstResponse();
       renderUpload();
