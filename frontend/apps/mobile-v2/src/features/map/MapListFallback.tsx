@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { haversineMeters, type LatLng } from '@parkio/geo';
+import { haversineMeters, type LatLng, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -26,6 +26,8 @@ const OCCUPANCY_KEYS = {
 export interface MapListFallbackProps {
   /** Municipal facilities after the map's filters. */
   facilities: readonly MunicipalFacility[];
+  /** Screen clock and the facilities' receive time (#669): ages cached live occupancy. */
+  freshnessClock?: MunicipalFreshnessClock;
   spots: readonly PublicSpot[];
   /** Origin for distances (the user's position, else the search center). */
   distanceFrom: LatLng | null;
@@ -51,6 +53,7 @@ export interface MapListFallbackProps {
  */
 export function MapListFallback({
   facilities,
+  freshnessClock,
   spots,
   distanceFrom,
   onOpenFacility,
@@ -133,7 +136,7 @@ export function MapListFallback({
               {t('map.list.municipalSection')}
             </AppText>
             {facilities.map((facility) => {
-              const presented = presentMunicipalFacility(facility);
+              const presented = presentMunicipalFacility(facility, freshnessClock);
               const distance = distanceTo({ lat: facility.latitude, lng: facility.longitude });
               const title = presented.displayName?.trim() || t('map.municipal.unnamed');
               const subtitle = line([

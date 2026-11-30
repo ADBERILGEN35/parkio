@@ -660,6 +660,7 @@ export default function MapScreen() {
       {mapFailed ? (
         <MapListFallback
           facilities={municipalFacilities}
+          freshnessClock={municipalFreshnessClock}
           spots={spots}
           distanceFrom={distanceFrom}
           topInset={insets.top + 16 + topOverlayHeight}
