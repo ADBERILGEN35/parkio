@@ -94,4 +94,59 @@ describe('RecommendationCard', () => {
     expect(screen.getByText('3. seçenek')).toBeInTheDocument();
     expect(screen.getByRole('button', { pressed: true })).toBeInTheDocument();
   });
+
+  // #718: a card ages a cached answer as the facility it points to does (#701, #713).
+  describe('occupancy ageing', () => {
+    const OBSERVED_AT = '2026-11-30T10:00:00Z';
+    const OBSERVED_MS = Date.parse(OBSERVED_AT);
+    const observed: ParkingCandidate = {
+      ...candidate,
+      availability: { ...candidate.availability!, observationTimestamp: OBSERVED_AT },
+    };
+
+    /** A frozen clock: the answer arrived as the reading was observed. */
+    function renderAt(elapsedMs: number) {
+      return render(
+        <RecommendationCard
+          candidate={observed}
+          rankIndex={0}
+          selected={false}
+          onSelect={vi.fn()}
+          clock={{ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS }}
+        />,
+      );
+    }
+
+    it('keeps a fresh answer live, with its count and reason', () => {
+      renderAt(60_000);
+      expect(screen.getByText('Canlı doluluk · 12 / 100 boş')).toBeInTheDocument();
+      expect(screen.getByText('Canlı doluluk verisi var')).toBeInTheDocument();
+    });
+
+    it('reads aging past the aging bound, still with its count', () => {
+      renderAt(6 * 60_000);
+      expect(screen.getByText('assistant.freshnessAging · 12 / 100 boş')).toBeInTheDocument();
+    });
+
+    it('downgrades an answer past the freshness bound, without its count or live reason', () => {
+      renderAt(16 * 60_000);
+      expect(screen.getByText('assistant.freshnessStale')).toBeInTheDocument();
+      expect(screen.queryByText(/12 \/ 100 boş/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Canlı doluluk verisi var')).not.toBeInTheDocument();
+      expect(screen.getByText('Hedefe yakın')).toBeInTheDocument();
+    });
+
+    it('shows no count for an answer the server already called stale', () => {
+      render(
+        <RecommendationCard
+          candidate={{ ...candidate, availability: { ...candidate.availability!, freshness: 'STALE' } }}
+          rankIndex={0}
+          selected={false}
+          onSelect={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('assistant.freshnessStale')).toBeInTheDocument();
+      expect(screen.queryByText(/12 \/ 100 boş/)).not.toBeInTheDocument();
+    });
+  });
 });
