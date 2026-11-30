@@ -119,6 +119,20 @@ export interface ModerationAppeal {
 export type AppealResponse = ModerationAppeal;
 
 /**
+ * Mirrors `CaseAboutMeResponse` (`GET /moderation/cases/me`): a RESOLVED case that
+ * targeted the caller's account. `appealable` is true until the caller appeals it;
+ * `appealStatus` is null until then. The moderator and their note are not exposed.
+ */
+export interface CaseAboutMe {
+  id: string;
+  reason: ModerationReason;
+  resolutionAction: ModerationAction;
+  resolvedAt: string;
+  appealable: boolean;
+  appealStatus: AppealStatus | null;
+}
+
+/**
  * Mirrors `CaseResponse` (moderator/admin only). `assignedModeratorId` is null
  * until assigned; resolution fields are null until the case is closed.
  */

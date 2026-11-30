@@ -229,7 +229,7 @@ logging:
   pattern:
     # Reactive edge: Micrometer propagates traceId/spanId through the Reactor context so
     # gateway log lines carry the same OTel trace ids the downstream services emit (the
-    # correlation id stays the response/echo header, see CorrelationIdGlobalFilter).
+    # correlation id stays the response/echo header, see CorrelationIdWebFilter).
     level: "%5p [${spring.application.name:-},traceId=%X{traceId:-},spanId=%X{spanId:-}]"
 
 management:

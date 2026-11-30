@@ -33,6 +33,7 @@ jest.mock('@/services/api', () => ({
   notificationsApi: { getMyNotifications: jest.fn(), markRead: jest.fn() },
   moderationApi: {
     getMyReports: jest.fn(),
+    getCasesAboutMe: jest.fn(),
     getModerationCases: jest.fn(),
     getModerationAppeals: jest.fn(),
     getModerationCase: jest.fn(),
@@ -130,7 +131,7 @@ describe('error branch of each screen (#677)', () => {
 
   it('reports, sent tab', async () => {
     (moderationApi.getMyReports as jest.Mock).mockRejectedValue(failure());
-    (notificationsApi.getMyNotifications as jest.Mock).mockResolvedValue([]);
+    (moderationApi.getCasesAboutMe as jest.Mock).mockResolvedValue([]);
     renderScreen(<ReportsScreen />);
 
     expect(await screen.findByText('Gönderdiğiniz bildirimler yüklenemedi.')).toBeTruthy();
@@ -138,15 +139,16 @@ describe('error branch of each screen (#677)', () => {
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
-  it('reports, penalties tab', async () => {
+  it('reports, penalties tab (the decisions about the user)', async () => {
     (moderationApi.getMyReports as jest.Mock).mockResolvedValue([]);
-    (notificationsApi.getMyNotifications as jest.Mock).mockRejectedValue(failure());
+    (moderationApi.getCasesAboutMe as jest.Mock).mockRejectedValue(failure());
     renderScreen(<ReportsScreen />);
 
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
-    expect(await screen.findByText('Cezalarınız yüklenemedi.')).toBeTruthy();
+    expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
     expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
+    expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
   it('moderation queue, cases', async () => {
@@ -236,6 +238,17 @@ describe('offline start (#677)', () => {
     act(() => onlineManager.setOnline(true));
 
     expect(await screen.findByText('Bildirim yok — her şey sakin.')).toBeTruthy();
+  });
+
+  it('the decisions about the user show offline instead of "no penalties"', async () => {
+    (moderationApi.getMyReports as jest.Mock).mockResolvedValue([]);
+    (moderationApi.getCasesAboutMe as jest.Mock).mockResolvedValue([]);
+    renderScreen(<ReportsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+
+    expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
+    expect(screen.queryByText('Cezan yok — böyle devam!')).toBeNull();
   });
 
   it('my spots show offline instead of "no spots yet"', async () => {
