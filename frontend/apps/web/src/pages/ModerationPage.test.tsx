@@ -1,10 +1,10 @@
 import type { ModerationAppeal, ModerationCase } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { ModerationPage } from './ModerationPage';
 
 const CASE_ID = '0b8f6c3a-0000-0000-0000-0000000000c1';
@@ -43,6 +43,10 @@ function useModerationHandlers() {
     http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([openCase])),
     http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(openCase)),
     http.get(`${API_BASE}/moderation/appeals`, () => HttpResponse.json([openAppeal])),
+    // The case detail also loads the targeted spot; these tests do not need it.
+    http.get(`${API_BASE}/parking/spots/:spotId`, () =>
+      HttpResponse.json({ code: 'SPOT_NOT_FOUND', message: 'Not found', traceId: 't' }, { status: 404 }),
+    ),
   );
 }
 
@@ -72,15 +76,90 @@ describe('ModerationPage', () => {
     expect(screen.getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
   });
 
-  it('renders appeal resolve controls for an open appeal', async () => {
+  it('renders appeal resolve controls for an open appeal to an admin', async () => {
     useModerationHandlers();
     renderWithProviders(<ModerationPage />, {
-      authRoles: ['MODERATOR'],
+      authRoles: ['ADMIN'],
       initialEntries: ['/moderation'],
     });
 
     expect(await screen.findByRole('button', { name: 'Resolve appeal' })).toBeInTheDocument();
     expect(screen.getByText('Accept')).toBeInTheDocument();
     expect(screen.getByText('Reject')).toBeInTheDocument();
+  });
+
+  // #678: moderation-service resolves appeals for ADMIN only; a moderator reads the queue.
+  it('shows a moderator the appeal queue without resolve controls', async () => {
+    useModerationHandlers();
+    renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+
+    expect(await screen.findByText('Please reconsider.')).toBeInTheDocument();
+    expect(screen.getByText('Only an admin can resolve an appeal.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resolve appeal' })).not.toBeInTheDocument();
+  });
+});
+
+/** The resolve action list a role gets for an open case (#678). */
+async function offeredActions(roles: string[]): Promise<string[]> {
+  renderWithProviders(<ModerationPage />, { authRoles: roles, initialEntries: ['/moderation'] });
+  await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
+  const select = await screen.findByLabelText(/Resolve with action/);
+  return within(select)
+    .getAllByRole('option')
+    .map((option) => option.textContent ?? '')
+    .filter((label) => label !== 'Select an action…');
+}
+
+describe('ModerationPage resolve actions', () => {
+  it('offers a moderator only the content actions moderation-service allows them', async () => {
+    useModerationHandlers();
+    expect(await offeredActions(['MODERATOR'])).toEqual(['Approve', 'Reject', 'Mark risky']);
+  });
+
+  it('offers an admin the account-level actions too', async () => {
+    useModerationHandlers();
+    expect(await offeredActions(['ADMIN'])).toEqual([
+      'Approve',
+      'Reject',
+      'Mark risky',
+      'Reduce trust',
+      'Deduct points',
+      'Suspend user',
+      'Restore user',
+    ]);
+  });
+
+  it('never offers MARK_FILLED, which moderation-service refuses for every role', async () => {
+    useModerationHandlers();
+    expect(await offeredActions(['SUPER_ADMIN'])).not.toContain('Mark filled');
+  });
+
+  it('shows a refused admin action as needing the admin role, in Turkish', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(
+          {
+            code: 'FORBIDDEN',
+            message: 'Admin role required to suspend, restore, or apply trust/score penalties.',
+            traceId: 'trace-forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
+    expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
   });
 });

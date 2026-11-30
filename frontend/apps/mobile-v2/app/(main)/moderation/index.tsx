@@ -23,8 +23,8 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { moderationKeys } from '@/data/keys';
+import { describeResolutionError } from '@/features/moderation/moderationError';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
 import { formatRelative } from '@/lib/time';
 import { moderationApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
@@ -77,7 +77,7 @@ export default function ModerationQueueScreen() {
       toast.show(t('mod.appeals.resolved'), 'success');
       void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
     },
-    onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
+    onError: (error) => toast.show(describeResolutionError(error, t), 'error'),
   });
 
   if (!staff) {

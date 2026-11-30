@@ -53,7 +53,7 @@ the application service (defense in depth, fail closed).
 | `GET /cases` (optional `?status=`) | List recent cases, or filter by status |
 | `GET /cases/{caseId}` | A single case |
 | `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`) |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_FILLED`/`MARK_RISKY`) |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`) |
 | `GET /appeals` | Read the appeal queue |
 
 ### Admin only (`ADMIN`)

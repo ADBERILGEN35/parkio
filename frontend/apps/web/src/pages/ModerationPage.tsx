@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ParkioApiError } from '@parkio/api-client';
 import {
-  MODERATION_ACTIONS,
   MODERATION_STATUSES,
+  hasAdminRole,
+  moderationActionsFor,
   type AppealStatus,
   type ModerationAppeal,
   type ModerationCase,
@@ -32,6 +33,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
@@ -225,6 +227,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const { moderationApi, parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
+  // Only the actions moderation-service accepts from this caller (#678).
+  const actions = moderationActionsFor(useAuthStore((s) => s.roles));
 
   const query = useQuery({
     queryKey: moderationKeys.caseDetail(caseId),
@@ -416,7 +420,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   </span>
                   <select defaultValue="" className={SELECT_CLASS} {...register('action')}>
                     <option value="">{t('detail.selectAction')}</option>
-                    {MODERATION_ACTIONS.map((action) => (
+                    {actions.map((action) => (
                       <option key={action} value={action}>
                         {moderationLabel(t, 'action', action)}
                       </option>
@@ -443,7 +447,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
             {resolveMutation.isError ? (
               <FriendlyApiErrorMessage
                 error={resolveMutation.error}
-                mapper={(error) => mapModerationError(t, error)}
+                mapper={(error) => mapModerationError(t, error, 'admin')}
               />
             ) : null}
           </>
@@ -490,6 +494,8 @@ function AppealsCard() {
 
 function AppealItem({ appeal }: { appeal: ModerationAppeal }) {
   const { t } = useTranslation('moderation');
+  // Resolving an appeal reverses a sanction, so moderation-service allows it to ADMIN only.
+  const admin = hasAdminRole(useAuthStore((s) => s.roles));
 
   return (
     <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
@@ -510,7 +516,14 @@ function AppealItem({ appeal }: { appeal: ModerationAppeal }) {
       </p>
       {appeal.note ? <p className="m-0 mt-xs text-body-md text-on-surface">{appeal.note}</p> : null}
       {appeal.status === 'OPEN' ? (
-        <ResolveAppealForm appealId={appeal.id} />
+        admin ? (
+          <ResolveAppealForm appealId={appeal.id} />
+        ) : (
+          <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
+            <Icon name="lock" className="text-[14px] leading-none" />
+            {t('appeals.adminOnly')}
+          </p>
+        )
       ) : (
         <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
           {appeal.resolvedAt
@@ -583,7 +596,7 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
         <div className="mt-sm">
           <FriendlyApiErrorMessage
             error={resolveMutation.error}
-            mapper={(error) => mapModerationError(t, error)}
+            mapper={(error) => mapModerationError(t, error, 'admin')}
           />
         </div>
       ) : null}
@@ -600,10 +613,17 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-/** Friendly wording for expected moderation failures; null falls back to the raw ApiError. */
-function mapModerationError(t: TFunction<'moderation'>, error: ParkioApiError): string | null {
+/**
+ * Friendly wording for expected moderation failures; null falls back to the raw ApiError.
+ * `admin`: the request was an admin-only one, so a 403 means the caller lacks ADMIN.
+ */
+function mapModerationError(
+  t: TFunction<'moderation'>,
+  error: ParkioApiError,
+  needs: 'staff' | 'admin' = 'staff',
+): string | null {
   if (error.status === 403) {
-    return t('errors.forbidden');
+    return needs === 'admin' ? t('errors.adminRequired') : t('errors.forbidden');
   }
   if (error.status === 404) {
     return t('errors.notFound');

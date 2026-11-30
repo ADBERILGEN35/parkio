@@ -1316,9 +1316,9 @@ replacement-navigation compatibility alias. Endpoints (all via gateway):
 | List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`) is the only supported filter |
 | Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]` |
 | Assign case | `POST /moderation/cases/{caseId}/assign` | No body — assigns to the caller, status → `IN_REVIEW` |
-| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_FILLED`, `MARK_RISKY`, `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER`, `RESTORE_USER` (others → `RESOLVED`) |
+| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_RISKY` (others → `RESOLVED`). `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` are ADMIN-only (403 `FORBIDDEN` for a moderator); `MARK_FILLED` is refused for every role (409). The form offers `moderationActionsFor(roles)` only |
 | List appeals | `GET /moderation/appeals` | Key `['moderation','appeals']`; recent appeals in **every** status — no filter params |
-| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals |
+| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals; ADMIN-only (403 `FORBIDDEN` for a moderator), so the form is shown to admins only |
 
 Beta design (DS V2): a **queue-first master/detail** layout — the case queue (with a
 status filter, `SoftBadge`s for severity + status, and unassigned/assigned hints) sits
@@ -1327,7 +1327,7 @@ on the left; selecting a case opens a detail panel on the right with a structure
 reason, severity, status, report count, assigned moderator, opened/updated). The panel
 hosts the **Assign to me** action and the **resolve form** (action + optional note);
 the **appeals** section below lists recent appeals with inline accept/reject + note
-forms on `OPEN` ones. Severity/status use tone-mapped `SoftBadge`s, and
+forms on `OPEN` ones for admins (moderators read the queue). Severity/status use tone-mapped `SoftBadge`s, and
 `EmptyState`/`LoadingState`/`FriendlyApiErrorMessage` cover the no-cases, no-appeals,
 loading and error states. A `CaseResponse` carries `targetType`, `targetId`, `reason`,
 `severity`, `status`, `assignedModeratorId`, `reportCount`, resolution fields and
