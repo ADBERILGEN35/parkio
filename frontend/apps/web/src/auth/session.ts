@@ -52,29 +52,66 @@ export interface AuthSession {
  * is HttpOnly, so only the server can revoke it: until it has, this browser never restores the
  * session on its own, on this visit or a later one, and retries the revoke instead. A new
  * sign-in ends it.
+ *
+ * It holds a value of the sign-out's own, and a revoke ends only the sign-out it was sent for: its
+ * answer can arrive after a sign-in and a newer sign-out, whose flag must stay (#751). Any value
+ * counts as pending, including the `'1'` that earlier versions stored.
  */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 
-function isSignOutPending(): boolean {
+/** The pending sign-out's value, or null when none is pending (or storage cannot be read). */
+function pendingSignOut(): string | null {
   try {
-    return window.localStorage.getItem(SIGN_OUT_PENDING_KEY) === '1';
+    return window.localStorage.getItem(SIGN_OUT_PENDING_KEY);
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** Returns whether the flag could be written. */
-function setSignOutPending(pending: boolean): boolean {
+function isSignOutPending(): boolean {
+  return pendingSignOut() !== null;
+}
+
+/** A value that no other sign-out has, in any tab or visit. */
+function newSignOutValue(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Marks a new sign-out pending. Returns its value, or null if the flag could not be written. */
+function markSignOutPending(): string | null {
+  const value = newSignOutValue();
   try {
-    if (pending) {
-      window.localStorage.setItem(SIGN_OUT_PENDING_KEY, '1');
-    } else {
-      window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
-    }
-    return true;
+    window.localStorage.setItem(SIGN_OUT_PENDING_KEY, value);
+    return value;
   } catch {
     // Storage unavailable (private mode, blocked): the sign-out still applies to this page.
-    return false;
+    return null;
+  }
+}
+
+/** Ends the pending sign-out `value`, unless a newer sign-out has taken its place. */
+function endSignOutPending(value: string | null) {
+  if (value === null) {
+    return;
+  }
+  try {
+    if (window.localStorage.getItem(SIGN_OUT_PENDING_KEY) === value) {
+      window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+    }
+  } catch {
+    // Storage unavailable: there is no flag to end.
+  }
+}
+
+/** Ends whichever sign-out is pending: a sign-in supersedes them all. */
+function clearSignOutPending() {
+  try {
+    window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+  } catch {
+    // Storage unavailable: there is no flag to clear.
   }
 }
 
@@ -205,7 +242,7 @@ export function createAuthSession({
   const unsubscribeSignIn = authStore.subscribe((state, previous) => {
     if (state.accessToken && !previous.accessToken) {
       signIns += 1;
-      setSignOutPending(false);
+      clearSignOutPending();
     }
   });
 
@@ -301,16 +338,18 @@ export function createAuthSession({
 
   /** Revokes the cookie in the browser for a pending sign-out. Call it only while holding the lock. */
   const retryPendingRevoke = (): Promise<void> => {
+    // It ends only the sign-out it is sent for: a newer one may be pending when it answers (#751).
+    const signOut = pendingSignOut();
     pendingRevoke ??= authApi
       .logout()
       .then(
         () => {
-          setSignOutPending(false);
+          endSignOutPending(signOut);
         },
         (error: unknown) => {
           if (error instanceof UnauthorizedError) {
             // The cookie no longer holds a session: nothing is left to revoke.
-            setSignOutPending(false);
+            endSignOutPending(signOut);
           }
         },
       )
@@ -366,8 +405,11 @@ export function createAuthSession({
       // been confirmed already, with the cookie this refresh rotated, which revokes nothing (#735).
       // Under the lock every revoke waits its turn, so a sign-out that is no longer pending was
       // ended by a sign-in, whose session must be left alone.
-      if (isSignOutPending() || (!holdsLock && signedOutSince(epochAtStart))) {
-        setSignOutPending(true);
+      const signOutPending = isSignOutPending();
+      if (signOutPending || (!holdsLock && signedOutSince(epochAtStart))) {
+        if (!signOutPending) {
+          markSignOutPending();
+        }
         await retryPendingRevoke();
         if (authStore.getState().sessionEpoch !== epochAtStart) {
           preserveCurrentSessionFromSdkTeardown();
@@ -380,7 +422,7 @@ export function createAuthSession({
         // sign-in could not take its turn (no Web Locks). Revoke the cookie, and keep that pending
         // until it is confirmed: the new session then ends at its next refresh, instead of turning
         // into the other account.
-        setSignOutPending(true);
+        markSignOutPending();
         await retryPendingRevoke();
         preserveCurrentSessionFromSdkTeardown();
         return null;
@@ -511,7 +553,7 @@ export function createAuthSession({
       const signingOut: Promise<LogoutResult> = (async () => {
         // Before the request: a tab closed while it waits or is in flight must not restore the
         // session.
-        const flagged = setSignOutPending(true);
+        const signOut = markSignOutPending();
         // Invalidate synchronously so an already in-flight refresh cannot win the race.
         teardown(true);
         try {
@@ -520,23 +562,24 @@ export function createAuthSession({
           const revoked = await oneTabAtATime(async () => {
             // While it waited, a sign-in here or in another tab may have ended this sign-out, and
             // its revoke would then present the new session's cookie. Or a refresh revoked the
-            // cookie for it already. Where the flag could not be written, only a sign-in in this
-            // tab can tell.
-            if (signIns !== signInsAtSignOut || (flagged && !isSignOutPending())) {
+            // cookie for it already, or a newer sign-out took its place and revokes it next. Where
+            // the flag could not be written, only a sign-in in this tab can tell.
+            if (signIns !== signInsAtSignOut || (signOut !== null && pendingSignOut() !== signOut)) {
               return false;
             }
             await authApi.logout();
             return true;
           });
+          // Only this sign-out ends: its answer may arrive after a newer one (#751).
           if (revoked) {
-            setSignOutPending(false);
+            endSignOutPending(signOut);
           }
           return Object.freeze({ backendSucceeded: true });
         } catch (error) {
           if (error instanceof UnauthorizedError) {
             // No refresh cookie, or one the server no longer accepts (e.g. after a refused
             // login): there is no session to revoke, so the sign-out is complete.
-            setSignOutPending(false);
+            endSignOutPending(signOut);
             return Object.freeze({ backendSucceeded: true });
           }
           return Object.freeze({ backendSucceeded: false });
