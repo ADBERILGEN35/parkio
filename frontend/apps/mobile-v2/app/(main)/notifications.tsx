@@ -15,8 +15,12 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { notificationsKeys } from '@/data/keys';
-import { myNotificationsQueryOptions } from '@/data/query-options/notifications';
+import {
+  NOTIFICATIONS_REFRESH_MS,
+  myNotificationsQueryOptions,
+} from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRelative } from '@/lib/time';
 import { notificationsApi } from '@/services/api';
@@ -80,8 +84,10 @@ export default function NotificationsScreen() {
 
   const query = useQuery({
     ...myNotificationsQueryOptions(),
-    refetchInterval: 60_000,
+    refetchInterval: NOTIFICATIONS_REFRESH_MS,
   });
+  // The badge's count, fetched with the list. It also covers notifications older than the list's 50.
+  const unreadCount = useUnreadNotificationCount({ withList: true });
 
   const markRead = useMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
@@ -89,7 +95,18 @@ export default function NotificationsScreen() {
       queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
+      // The count comes from the server, which now counts one fewer.
+      void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
     },
+  });
+
+  /**
+   * One request marks every unread notification read on the server, the older ones beyond the
+   * list's 50 included, so the count reaches zero. Then the list and the count are fetched again.
+   */
+  const markAllRead = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
 
   const state = queryScreenState(query);
@@ -107,17 +124,19 @@ export default function NotificationsScreen() {
     }
   }, [notifications, unread, filter]);
 
-  const markAllRead = () => {
-    for (const item of unread) {
-      markRead.mutate(item.id);
-    }
-  };
+  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  const canMarkAllRead = (unreadCount ?? 0) > 0 || unread.length > 0;
 
   const open = (notification: AppNotification) => {
     if (isUnreadNotification(notification)) {
       markRead.mutate(notification.id);
     }
     router.push(routeFor(notification));
+  };
+
+  const refresh = () => {
+    void query.refetch();
+    void queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() });
   };
 
   const filters: { key: Filter; label: string }[] = [
@@ -141,14 +160,15 @@ export default function NotificationsScreen() {
           />
         ))}
       </View>
-      {unread.length > 0 && (
+      {canMarkAllRead && (
         <View style={styles.markAll}>
           <Button
             label={t('notifications.markAllRead')}
             variant="ghost"
             size="sm"
             block={false}
-            onPress={markAllRead}
+            loading={markAllRead.isPending}
+            onPress={() => markAllRead.mutate()}
           />
         </View>
       )}
@@ -174,7 +194,7 @@ export default function NotificationsScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
           refreshing={query.isRefetching}
-          onRefresh={() => void query.refetch()}
+          onRefresh={refresh}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);
             return (

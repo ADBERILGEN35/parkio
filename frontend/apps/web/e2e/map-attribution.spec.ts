@@ -80,6 +80,7 @@ async function installMocks(page: Page) {
     }
     if (method === 'GET' && path.endsWith('/nearby')) return json([]);
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     return json({});
   });
 }

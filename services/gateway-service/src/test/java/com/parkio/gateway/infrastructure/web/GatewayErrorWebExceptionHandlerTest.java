@@ -27,6 +27,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 
@@ -145,6 +147,64 @@ class GatewayErrorWebExceptionHandlerTest {
                 .doesNotContain("page=2");
     }
 
+    /** #734: an ErrorResponse that is not a ResponseStatusException gives its status and headers. */
+    @Test
+    void anErrorResponseGivesItsStatusAndHeaders() throws Exception {
+        MockServerWebExchange exchange = exchange("corr-error-response");
+        ErrorResponseException conflict = new ErrorResponseException(HttpStatus.CONFLICT);
+        conflict.getHeaders().set(HttpHeaders.RETRY_AFTER, "30");
+
+        handler.handle(exchange, conflict).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(exchange.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("30");
+        ApiError body = readBody(exchange);
+        assertThat(body.code()).isEqualTo("CONFLICT");
+        assertThat(body.traceId()).isEqualTo("corr-error-response");
+    }
+
+    /**
+     * #734: without an ErrorResponse, a {@code @ResponseStatus} on the exception's class, or on a
+     * superclass, gives the status, as Spring Boot's default handler honoured it.
+     */
+    @Test
+    void aResponseStatusAnnotationGivesTheStatusAlsoToASubclass() throws Exception {
+        MockServerWebExchange annotated = exchange("corr-annotated");
+        handler.handle(annotated, new QuotaExceededException()).block();
+        assertThat(annotated.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(readBody(annotated).code()).isEqualTo("RATE_LIMITED");
+
+        MockServerWebExchange inherited = exchange("corr-inherited");
+        handler.handle(inherited, new DailyQuotaExceededException()).block();
+        assertThat(inherited.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        ApiError body = readBody(inherited);
+        assertThat(body.code()).isEqualTo("RATE_LIMITED");
+        assertThat(body.message()).doesNotContain("quota");
+    }
+
+    /** #734: a 5xx the exception declares is a warning without a stack, like a ResponseStatusException 5xx. */
+    @Test
+    void aDeclaredServerErrorIsAWarningWithoutAStack() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(GatewayErrorWebExceptionHandler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        MockServerWebExchange exchange = exchange("corr-declared-502");
+        try {
+            handler.handle(exchange, new UpstreamRefusedException()).block();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(readBody(exchange).code()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(appender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).contains("502", "corr-declared-502");
+        });
+    }
+
     @Test
     void anAlreadyCommittedResponseIsLeftAlone() {
         MockServerWebExchange exchange = exchange("corr-committed");
@@ -152,6 +212,23 @@ class GatewayErrorWebExceptionHandlerTest {
         IllegalStateException failure = new IllegalStateException("after the body was sent");
 
         assertThatThrownBy(() -> handler.handle(exchange, failure).block()).isSameAs(failure);
+    }
+
+    @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+    private static class QuotaExceededException extends RuntimeException {
+        QuotaExceededException() {
+            super("quota exceeded");
+        }
+    }
+
+    private static final class DailyQuotaExceededException extends QuotaExceededException {
+    }
+
+    @ResponseStatus(HttpStatus.BAD_GATEWAY)
+    private static final class UpstreamRefusedException extends RuntimeException {
+        UpstreamRefusedException() {
+            super("upstream refused");
+        }
     }
 
     private static MockServerWebExchange exchange(String correlationId) {

@@ -1,5 +1,6 @@
 import type { AuthResponse, User } from '@parkio/types';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { lazy, Suspense, type ComponentType } from 'react';
 import { axe } from 'jest-axe';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -530,6 +531,68 @@ describe('RoutePolicyBoundary cold-start restore', () => {
 
     const restored = await screen.findByRole('heading', { name: 'Profile route' });
     await waitFor(() => expect(restored).toHaveFocus());
+  });
+
+  // #740: the protected pages are lazy. After the restore, the first frame can find only the route's
+  // Suspense fallback, and focus must still end on the page once its chunk arrives.
+  it('moves focus to a lazy page whose chunk arrives after the restore', async () => {
+    let deliver: (module: { default: ComponentType }) => void = () => undefined;
+    const chunk = new Promise<{ default: ComponentType }>((resolve) => {
+      deliver = resolve;
+    });
+    const LazyProfile = lazy(() => chunk);
+    const runtime = createWebAppRuntime({
+      baseURL: 'http://api.test/api/v1',
+      createRouter: () =>
+        createMemoryRouter(
+          [
+            {
+              id: ROUTE_IDS.ROOT,
+              path: '/',
+              element: <Outlet />,
+              children: [
+                {
+                  id: ROUTE_IDS.PROTECTED_BOUNDARY,
+                  element: <RoutePolicyBoundary />,
+                  children: [
+                    {
+                      id: ROUTE_IDS.PROFILE,
+                      path: getRoutePath(ROUTE_IDS.PROFILE),
+                      element: (
+                        <Suspense fallback={<h1>Loading profile…</h1>}>
+                          <LazyProfile />
+                        </Suspense>
+                      ),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          { initialEntries: [getRoutePath(ROUTE_IDS.PROFILE)] },
+        ),
+    });
+    renderRuntimeRouter(runtime);
+    refreshAnswers(503);
+    await act(() => runtime.authSession.bootstrap('protected'));
+    server.use(http.post(REFRESH_URL, () => HttpResponse.json(restoredSession())));
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
+
+    fireEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Loading profile…' });
+    await act(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+    await act(async () => {
+      deliver({
+        default: function LoadedProfile() {
+          return <h1>Your profile</h1>;
+        },
+      });
+      await chunk;
+    });
+
+    const page = await screen.findByRole('heading', { name: 'Your profile' });
+    await waitFor(() => expect(page).toHaveFocus());
   });
 
   it('takes focus, announces a retry, and says when it fails', async () => {

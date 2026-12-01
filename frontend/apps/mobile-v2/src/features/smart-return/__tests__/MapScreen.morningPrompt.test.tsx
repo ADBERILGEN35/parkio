@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppState, Modal, type AppStateStatus } from 'react-native';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import type { SmartReturnSettings } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -342,5 +343,122 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
       jest.advanceTimersByTime(2 * 60 * 60 * 1000);
     });
     expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+});
+
+describe('MapScreen morning prompt after the app was away (#737)', () => {
+  // Storage that keeps what the screen writes, so a dismissal is remembered.
+  let stored: Map<string, unknown>;
+  let appStateListeners: ((state: AppStateStatus) => void)[];
+
+  // Yesterday (the 29th) the prompt was shown, so its mark is for the 29th.
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stored = new Map<string, unknown>([['sr-prompt-shown', '2026-11-29']]);
+    (readJson as jest.Mock).mockImplementation(async (key: string) => stored.get(key) ?? null);
+    (writeJson as jest.Mock).mockImplementation(async (key: string, value: unknown) => {
+      stored.set(key, value);
+    });
+    appStateListeners = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: jest.fn() } as never;
+    });
+    signIn();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    (writeJson as jest.Mock).mockImplementation(async () => undefined);
+  });
+
+  /** The app goes to the background, the phone sleeps until `wakeAt` (no timer runs), and the app returns. */
+  async function sleepUntil(wakeAt: Date) {
+    act(() => appStateListeners.forEach((listener) => listener('background')));
+    jest.setSystemTime(wakeAt);
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('active'));
+    });
+  }
+
+  async function settle() {
+    for (let step = 0; step < 3; step += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+    }
+  }
+
+  it('asks the first time the app is back at or after 05:00, also when the day rolled over before the phone slept', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
+    serveSmartReturn({
+      ...mockSettings,
+      lastPromptDate: '2026-11-29',
+      todayStatus: 'LEFT_BY_CAR',
+      todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+      todayDate: '2026-11-29',
+    });
+    const view = renderWithProviders(<MapScreen />);
+    expect(await view.findByText('Akıllı Dönüş 18:30')).toBeTruthy();
+
+    // The day rolls over with the app open, then the phone sleeps.
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+    });
+    expect(view.queryByText('Akıllı Dönüş 18:30')).toBeNull();
+
+    // Back at 04:30: still too early.
+    await sleepUntil(new Date(2026, 10, 30, 4, 30, 0));
+    await settle();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // Back at 07:00: asks at once.
+    await sleepUntil(new Date(2026, 10, 30, 7, 0, 0));
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+
+  it('asks from 05:00 when yesterday ended without an answer, on a map left open across midnight', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
+    // Dismissed yesterday without an answer: UNKNOWN on both days.
+    serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-29' });
+    const view = renderWithProviders(<MapScreen />);
+    await settle();
+    expect(usersApi.getSmartReturn).toHaveBeenCalled();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // From 23:59:33 to 04:59:59: still nothing.
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60 * 60 * 1000 + 26_000);
+    });
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // The first check at or after 05:00 asks.
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+    });
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+  });
+
+  it('stays closed for the rest of the day once dismissed', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 7, 0, 0) });
+    serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-29' });
+    const view = renderWithProviders(<MapScreen />);
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+
+    await act(async () => {
+      view.UNSAFE_getByType(Modal).props.onRequestClose();
+    });
+    expect(stored.get('sr-prompt-shown')).toBe('2026-11-30');
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    // Back in the app at 09:00, and the settings refetch with a change.
+    await sleepUntil(new Date(2026, 10, 30, 9, 0, 0));
+    serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-30' });
+    await act(async () => {
+      await view.queryClient.refetchQueries();
+    });
+    await settle();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
   });
 });

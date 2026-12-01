@@ -69,10 +69,29 @@ describe('describeLocalizedApiError with the shared error catalogue', () => {
   });
 
   it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
-    // RequestRateLimiter answers with no body, so the error has no code (#688).
+    // A 429 without a body has no code (#688). The gateway's limiter sends an envelope since #733,
+    // but another hop, or an older gateway, may not.
     const t = i18n.getFixedT('tr');
 
     expect(describeLocalizedApiError(toParkioError(429, ''), t).message).toBe(t('errors:common.rateLimited'));
+  });
+
+  it('describes the gateway limiter\'s RATE_LIMITED 429 as rate limiting, with its trace id', () => {
+    // #733: the limiter's 429 is the gateway's ApiError, with the request's trace id.
+    const t = i18n.getFixedT('tr');
+    const described = describeLocalizedApiError(
+      toParkioError(429, {
+        code: 'RATE_LIMITED',
+        message: 'Too many requests. Try again later.',
+        traceId: 'corr-rate-limited',
+        timestamp: '2026-12-01T10:00:00Z',
+      }),
+      t,
+    );
+
+    expect(described.message).toBe(t('errors:common.rateLimited'));
+    expect(described.code).toBe('RATE_LIMITED');
+    expect(described.traceId).toBe('corr-rate-limited');
   });
 
   it('describes a catalogued 5xx code from the catalogue, not as an unavailable service', () => {

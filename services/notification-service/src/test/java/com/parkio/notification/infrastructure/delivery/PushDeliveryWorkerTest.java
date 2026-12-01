@@ -16,6 +16,7 @@ import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationChannel;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
 import com.parkio.notification.domain.NotificationPreference;
+import com.parkio.notification.domain.NotificationStatus;
 import com.parkio.notification.domain.NotificationType;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -369,6 +370,16 @@ class PushDeliveryWorkerTest {
             public List<Notification> findRecentByUserId(UUID userId, int limit) {
                 return notifications.findRecentByUserId(userId, limit);
             }
+
+            @Override
+            public long countUnreadByUserId(UUID userId) {
+                return notifications.countUnreadByUserId(userId);
+            }
+
+            @Override
+            public int markAllReadByUserId(UUID userId, Instant readAt) {
+                return notifications.markAllReadByUserId(userId, readAt);
+            }
         };
         AtomicInteger sends = new AtomicInteger();
         // Like the Expo sender: a send started on an interrupted thread fails at once as an unknown outcome.
@@ -644,6 +655,22 @@ class PushDeliveryWorkerTest {
                     .filter(n -> n.userId().equals(userId))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public long countUnreadByUserId(UUID userId) {
+            return byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .count();
+        }
+
+        @Override
+        public int markAllReadByUserId(UUID userId, Instant readAt) {
+            List<Notification> unread = byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .toList();
+            unread.forEach(n -> n.markRead(readAt));
+            return unread.size();
         }
     }
 

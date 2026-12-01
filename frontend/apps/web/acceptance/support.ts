@@ -209,6 +209,7 @@ export async function installMockApi(
     }
     if (method === 'GET' && apiPath === '/users/me/vehicle') return json({ vehicleType: 'SEDAN', plate: '34CXF11' });
     if (method === 'GET' && apiPath === '/notifications/me') return json([]);
+    if (method === 'GET' && apiPath === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && apiPath === '/parking/sessions/active') return route.fulfill({ status: 204 });
     if (method === 'GET' && apiPath === '/parking/spots/nearby') return json([]);
     if (method === 'GET' && apiPath === '/parking/facilities/nearby') return json([]);

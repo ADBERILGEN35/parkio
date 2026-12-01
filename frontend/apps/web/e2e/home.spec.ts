@@ -40,6 +40,7 @@ async function installMockApi(page: Page, { hasSession }: { hasSession: boolean 
     }
     if (method === 'POST' && path === '/auth/login') return json(authResponse());
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }
