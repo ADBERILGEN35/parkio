@@ -3,6 +3,7 @@ import {
   PENDING_PROFILE_MAX_AGE_MS,
   claimPendingProfileFor,
   clearPendingProfile,
+  clearPendingProfileOf,
   getPendingProfile,
   getPendingProfileFor,
   hasPendingProfile,
@@ -247,5 +248,43 @@ describe('pendingProfile', () => {
       displayName: 'Other',
       phoneNumber: undefined,
     });
+  });
+});
+
+describe('clearPendingProfileOf', () => {
+  /** What another tab of this browser leaves in the shared storage. */
+  function storeAsAnotherTab(ownerUserId: string, displayName: string) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ownerUserId, displayName, savedAt: Date.now() }));
+  }
+
+  it("clears the record of the account whose session ended, phone included", () => {
+    setPendingProfile({ displayName: 'Driver A', phoneNumber: '5551234567' }, OWNER);
+
+    clearPendingProfileOf(OWNER);
+
+    expect(getPendingProfile()).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("keeps another account's record", () => {
+    setPendingProfile({ displayName: 'Driver B' }, OTHER);
+
+    clearPendingProfileOf(OWNER);
+
+    expect(getPendingProfile()).toMatchObject({ ownerUserId: OTHER, displayName: 'Driver B' });
+  });
+
+  // #778: another tab stored another account's record meanwhile, so this tab's memory still holds
+  // the ended account's phone. It goes with that account's session.
+  it("drops the ended account's phone from this tab's memory when the stored record is another's", () => {
+    setPendingProfile({ displayName: 'Driver A', phoneNumber: '5551234567' }, OWNER);
+    storeAsAnotherTab(OTHER, 'Driver B');
+
+    clearPendingProfileOf(OWNER);
+
+    expect(getPendingProfile()).toMatchObject({ ownerUserId: OTHER, displayName: 'Driver B' });
+    // Should a record of the ended account come back, it no longer finds that phone here.
+    storeAsAnotherTab(OWNER, 'Driver A');
+    expect(getPendingProfile()).toEqual({ ownerUserId: OWNER, displayName: 'Driver A', phoneNumber: undefined });
   });
 });

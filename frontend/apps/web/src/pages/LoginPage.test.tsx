@@ -13,13 +13,23 @@ import i18n from '@/i18n';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { createTestAppRuntimeWithAppRouter, renderWithProviders } from '@/test/utils';
+import {
+  createTestAppRuntime,
+  createTestAppRuntimeWithAppRouter,
+  renderWithProviders,
+} from '@/test/utils';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { LoginPage } from './LoginPage';
 
 // The real app router lazy-loads MapPage for /map, which pulls in maplibre (jsdom cannot render it).
 vi.mock('@/pages/MapPage', () => ({
   MapPage: () => <div>Map page stub</div>,
+}));
+
+const trackProductEvent = vi.hoisted(() => vi.fn());
+vi.mock('@/services/productAnalytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/productAnalytics')>()),
+  trackProductEvent,
 }));
 
 const authResponse = {
@@ -128,7 +138,10 @@ async function fillAndSubmit(email: string, password: string) {
 }
 
 describe('LoginPage', () => {
-  beforeEach(() => clearPendingProfile());
+  beforeEach(() => {
+    clearPendingProfile();
+    trackProductEvent.mockClear();
+  });
   afterEach(() => {
     delete (navigator as { locks?: LockManager }).locks;
   });
@@ -232,6 +245,9 @@ describe('LoginPage', () => {
       expect(loginsSent).toBe(0);
       expect(runtime.authStore.getState().isAuthenticated).toBe(false);
       expect(screen.getByText('Explore page stub')).toBeInTheDocument();
+      // The attempt ends as cancelled, not as a failed login (#778).
+      await waitFor(() => expect(trackProductEvent).toHaveBeenCalledWith('auth_login_cancelled'));
+      expect(trackProductEvent.mock.calls.map(([name]) => name)).not.toContain('auth_login_failed');
     } finally {
       lock.release();
     }
@@ -260,6 +276,55 @@ describe('LoginPage', () => {
       expect(screen.queryByText('Map page stub')).not.toBeInTheDocument();
     } finally {
       login.answer();
+    }
+  });
+
+  // #778: the session such a late sign-in adopts is the visitor's now. Its pending profile starts
+  // provisioning, which their next protected page shows, and the success is recorded.
+  it('begins provisioning and records the success for a sign-in that finishes after the visitor left', async () => {
+    setPendingProfile({ displayName: 'Tester' }, authResponse.user.id);
+    const login = holdLogin();
+
+    try {
+      const { runtime } = renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(login.handled.count).toBe(1));
+      await userEvent.setup().click(screen.getByRole('link', { name: 'Explore without an account' }));
+      expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+
+      login.answer();
+
+      await waitFor(() => expect(runtime.authStore.getState().provisioning).toBe(true));
+      expect(trackProductEvent).toHaveBeenCalledWith('auth_login_api_succeeded');
+      expect(screen.getByText('Explore page stub')).toBeInTheDocument();
+    } finally {
+      login.answer();
+    }
+  });
+
+  // #778: a tab that signed out because another account signed in on this browser says so.
+  it.each([
+    ['says so after another account signed in on this browser', true],
+    ['says nothing after an ordinary sign-out', false],
+  ])('%s', (_label, forAnotherAccount) => {
+    const runtime = createTestAppRuntime(undefined, ['/login']);
+    runtime.authStore.getState().setSession('access-1', authResponse.user);
+    runtime.authStore.getState().clearSession({ forAnotherAccount });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    const notice = screen.queryByText(
+      'Another account signed in on this browser, so this tab was signed out. Sign in again to continue.',
+    );
+    if (forAnotherAccount) {
+      expect(notice).toBeInTheDocument();
+    } else {
+      expect(notice).not.toBeInTheDocument();
     }
   });
 

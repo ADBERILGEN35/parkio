@@ -253,13 +253,6 @@ export function createAuthSession({
   let generation = 0;
   /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
   let logoutSignIns = -1;
-  /**
-   * Set when this tab signed out because its refresh answered for another account (#767), until it
-   * signs in again. Meanwhile its refreshes send nothing: a later 401 here, of a request still under
-   * way with the old account's token, would otherwise refresh again, adopt the other account and
-   * replay the request as it. A page load starts without it.
-   */
-  let signedOutForAnotherAccount = false;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
@@ -267,7 +260,7 @@ export function createAuthSession({
 
   const teardown = (
     broadcast: boolean,
-    options?: { readonly keepOtherAccountsPendingProfile?: boolean },
+    options?: { readonly forAnotherAccount?: boolean },
   ): boolean => {
     const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
@@ -298,7 +291,6 @@ export function createAuthSession({
   const unsubscribeSignIn = authStore.subscribe((state, previous) => {
     if (state.accessToken && !previous.accessToken) {
       signIns += 1;
-      signedOutForAnotherAccount = false;
       clearSignOutPending();
     }
   });
@@ -443,9 +435,12 @@ export function createAuthSession({
     generationAtStart: number,
     holdsLock: boolean,
   ): Promise<string | null> => {
-    if (signedOutForAnotherAccount) {
+    if (authStore.getState().signedOutForAnotherAccount) {
       // The browser's cookie is another account's, and this tab signed out for it (#767). It stays
-      // out until it signs in again: a refresh now could only turn it into that account.
+      // out until a session starts here again, a sign-in: a refresh now could only turn it into
+      // that account. A later 401 of a request still under way with the old account's token would
+      // otherwise refresh again, adopt the other account and replay the request as it. The store
+      // keeps the reason, and a page load starts without it.
       preserveCurrentSessionFromSdkTeardown();
       return null;
     }
@@ -504,8 +499,7 @@ export function createAuthSession({
         // out until the visitor signs in again. Only here: the cookie is that other tab's live
         // session, so it is not revoked, and no other tab is told to sign out. A pending registration
         // profile stays too, unless it is this account's: it may be the other account's.
-        signedOutForAnotherAccount = true;
-        teardown(false, { keepOtherAccountsPendingProfile: true });
+        teardown(false, { forAnotherAccount: true });
         preserveCurrentSessionFromSdkTeardown();
         return null;
       }

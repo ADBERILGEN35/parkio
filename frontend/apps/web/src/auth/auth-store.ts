@@ -64,16 +64,23 @@ export interface AuthState {
    * Whatever settles the bootstrap ends it.
    */
   restorePending: boolean;
+  /**
+   * True once this tab signed out because another account signed in on this browser (#767), until
+   * a session starts here again. Meanwhile the tab refreshes nothing, and the sign-in page says
+   * why (#778).
+   */
+  signedOutForAnotherAccount: boolean;
   /** Monotonic generation that prevents a late refresh from restoring a cleared session. */
   sessionEpoch: number;
   setSession: (accessToken: string, user: User) => void;
   restoreSession: (sessionEpoch: number, accessToken: string, user: User) => boolean;
   /**
    * Ends this tab's session. An ending session takes the browser's pending registration profile
-   * along: any owner's, or with `keepOtherAccountsPendingProfile` only the one of the account that
-   * ended (#767).
+   * along, whoever owns it. With `forAnotherAccount`, the session ends because another account
+   * signed in on this browser (#767): only the ended account's profile goes, since the record may
+   * be the other account's, and `signedOutForAnotherAccount` says so (#778).
    */
-  clearSession: (options?: { readonly keepOtherAccountsPendingProfile?: boolean }) => boolean;
+  clearSession: (options?: { readonly forAnotherAccount?: boolean }) => boolean;
   setUser: (user: User) => void;
   markAccountRestricted: (restriction: AuthRestriction) => void;
   markSuspended: () => void;
@@ -156,6 +163,7 @@ function sessionFields(
       provisioning: false,
       bootstrapPending: false,
       restorePending: false,
+      signedOutForAnotherAccount: false,
     };
   }
 
@@ -172,6 +180,7 @@ function sessionFields(
     provisioning: lifecycle === 'provisioning',
     bootstrapPending: false,
     restorePending: false,
+    signedOutForAnotherAccount: false,
   };
 }
 
@@ -255,6 +264,7 @@ export function createAuthStore(): AuthStore {
     provisioning: false,
     bootstrapPending: true,
     restorePending: false,
+    signedOutForAnotherAccount: false,
     sessionEpoch: 0,
 
     setSession(accessToken, user) {
@@ -275,7 +285,7 @@ export function createAuthStore(): AuthStore {
       return restored;
     },
 
-    clearSession({ keepOtherAccountsPendingProfile = false } = {}) {
+    clearSession({ forAnotherAccount = false } = {}) {
       let cleared = false;
       let sessionEnded = false;
       let endedUserId: string | null = null;
@@ -308,6 +318,7 @@ export function createAuthStore(): AuthStore {
             provisioning: false,
             bootstrapPending: false,
             restorePending: false,
+            signedOutForAnotherAccount: forAnotherAccount,
           },
           true,
         );
@@ -324,7 +335,7 @@ export function createAuthStore(): AuthStore {
         // session takes it along; an anonymous tab whose bootstrap found no session leaves it
         // for the account that registered it (#688).
         if (sessionEnded) {
-          if (keepOtherAccountsPendingProfile && endedUserId !== null) {
+          if (forAnotherAccount && endedUserId !== null) {
             clearPendingProfileOf(endedUserId);
           } else {
             clearPendingProfile();
