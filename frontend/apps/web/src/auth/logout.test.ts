@@ -24,7 +24,8 @@ describe('performLogout', () => {
     await withLocale(locale);
     const warn = vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
 
-    await performLogout(sessionWhoseLogout(false));
+    const { confirmed } = await performLogout(sessionWhoseLogout(false));
+    await confirmed;
 
     expect(warn).toHaveBeenCalledWith(expected);
   });
@@ -32,7 +33,8 @@ describe('performLogout', () => {
   it('does not warn when the server confirmed the sign-out', async () => {
     const warn = vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
 
-    await performLogout(sessionWhoseLogout(true));
+    const { confirmed } = await performLogout(sessionWhoseLogout(true));
+    await confirmed;
 
     expect(warn).not.toHaveBeenCalled();
   });
@@ -51,10 +53,45 @@ describe('performLogout', () => {
     const runtime = createTestAppRuntime();
     signInAs(runtime, ['USER']);
 
-    await performLogout(runtime.authSession);
+    const { confirmed } = await performLogout(runtime.authSession);
+    await confirmed;
 
     expect(warn).not.toHaveBeenCalled();
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+    runtime.dispose();
+  });
+
+  // #735: the server's revoke can wait for a refresh in flight in any tab. The tab is signed out at
+  // once, so the caller's own steps (a toast, the way to sign-in) must not wait for that answer.
+  it('signs this tab out without waiting for the server', async () => {
+    const warn = vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post(`${API_BASE}/auth/logout`, async () => {
+        await answered;
+        return HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Down.'), { status: 503 });
+      }),
+    );
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    let returned = false;
+    const performing = performLogout(runtime.authSession).then((performed) => {
+      returned = true;
+      return performed;
+    });
+
+    try {
+      await vi.waitFor(() => expect(returned).toBe(true));
+      expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      answer();
+    }
+    await (await performing).confirmed;
+    expect(warn).toHaveBeenCalledWith('Could not reach the server, but this browser was signed out.');
     runtime.dispose();
   });
 });

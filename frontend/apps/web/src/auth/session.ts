@@ -51,15 +51,18 @@ function isSignOutPending(): boolean {
   }
 }
 
-function setSignOutPending(pending: boolean): void {
+/** Returns whether the flag could be written. */
+function setSignOutPending(pending: boolean): boolean {
   try {
     if (pending) {
       window.localStorage.setItem(SIGN_OUT_PENDING_KEY, '1');
     } else {
       window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
     }
+    return true;
   } catch {
     // Storage unavailable (private mode, blocked): the sign-out still applies to this page.
+    return false;
   }
 }
 
@@ -85,28 +88,34 @@ const SLOW_RESTORE_MS = 5_000;
  * other out. And a sign-out that presents the cookie a refresh is rotating revokes nothing, so the
  * refresh's answer would leave a live cookie behind (#735). With the lock the tabs take turns, and
  * each request presents the newest cookie.
+ *
+ * The lock has no time limit of its own. A request that stalls holds it until the request timeout
+ * (30 s; a refresh may also make the CSRF retry), so the other tabs' refreshes, and the calls that
+ * wait for them, wait as long. That is still better than presenting the same cookie twice, which
+ * the server answers by ending the session on every device.
  */
 const RESTORE_LOCK = 'parkio.auth.restore';
 
-async function oneTabAtATime<T>(run: () => Promise<T>): Promise<T> {
+/** Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not). */
+async function oneTabAtATime<T>(run: (holdsLock: boolean) => Promise<T>): Promise<T> {
   const locks = (typeof navigator === 'undefined' ? undefined : navigator.locks) as
     | LockManager
     | undefined;
   if (!locks) {
-    return run();
+    return run(false);
   }
   let ran = false;
   try {
     return await locks.request(RESTORE_LOCK, () => {
       ran = true;
-      return run();
+      return run(true);
     });
   } catch (error) {
     if (ran) {
       throw error;
     }
     // The browser refused the lock itself (e.g. an opaque origin): restore without it.
-    return run();
+    return run(false);
   }
 }
 
@@ -134,6 +143,10 @@ export function createAuthSession({
   let slowRestoreTimer: ReturnType<typeof setTimeout> | null = null;
   let restoreRetries = 0;
   let disposed = false;
+  /** Sessions that appeared in this tab: sign-ins, and restores. */
+  let signIns = 0;
+  /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
+  let logoutSignIns = -1;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
@@ -158,6 +171,7 @@ export function createAuthSession({
   // sign-in: it ends the pending sign-out.
   const unsubscribeSignIn = authStore.subscribe((state, previous) => {
     if (state.accessToken && !previous.accessToken) {
+      signIns += 1;
       setSignOutPending(false);
     }
   });
@@ -257,7 +271,9 @@ export function createAuthSession({
     pendingRevoke ??= authApi
       .logout()
       .then(
-        () => setSignOutPending(false),
+        () => {
+          setSignOutPending(false);
+        },
         (error: unknown) => {
           if (error instanceof UnauthorizedError) {
             // The cookie no longer holds a session: nothing is left to revoke.
@@ -278,7 +294,10 @@ export function createAuthSession({
   };
 
   /** A refresh, run while this tab holds the lock that every tab's refreshes and sign-outs share. */
-  const refreshHoldingLock = async (epochAtStart: number): Promise<string | null> => {
+  const refreshHoldingLock = async (
+    epochAtStart: number,
+    holdsLock: boolean,
+  ): Promise<string | null> => {
     if (authStore.getState().sessionEpoch !== epochAtStart) {
       // This tab settled or changed its session while it waited for the lock (a sign-out here or in
       // another tab, say). A refresh now could only sign it back in.
@@ -297,11 +316,13 @@ export function createAuthSession({
       if (!result.accessToken) {
         throw new Error('Refresh response did not include an access token.');
       }
-      if (isSignOutPending() || signedOutSince(epochAtStart)) {
-        // A sign-out, here or in another tab, overlapped this refresh, and the answer just put a
-        // newly rotated cookie in the browser. Where the sign-out's revoke went out before this
-        // refresh's answer, it presented the cookie this refresh rotated, which revokes nothing
-        // (#735). So revoke this one, and keep the sign-out pending until that is confirmed.
+      // A sign-out, here or in another tab, overlapped this refresh, and the answer just put a newly
+      // rotated cookie in the browser: revoke it, and keep the sign-out pending until that is
+      // confirmed. Without the lock, the sign-out's revoke may have gone out before this answer and
+      // been confirmed already, with the cookie this refresh rotated, which revokes nothing (#735).
+      // Under the lock every revoke waits its turn, so a sign-out that is no longer pending was
+      // ended by a sign-in, whose session must be left alone.
+      if (isSignOutPending() || (!holdsLock && signedOutSince(epochAtStart))) {
         setSignOutPending(true);
         await retryPendingRevoke();
         if (authStore.getState().sessionEpoch !== epochAtStart) {
@@ -381,7 +402,7 @@ export function createAuthSession({
     refreshThroughSdk() {
       const epochAtStart = authStore.getState().sessionEpoch;
       preservedRefreshEpoch = null;
-      return oneTabAtATime(() => refreshHoldingLock(epochAtStart));
+      return oneTabAtATime((holdsLock) => refreshHoldingLock(epochAtStart, holdsLock));
     },
 
     handleSdkUnauthorized() {
@@ -413,17 +434,36 @@ export function createAuthSession({
         return Promise.resolve(Object.freeze({ backendSucceeded: true }));
       }
 
-      logoutPromise ??= (async () => {
+      // A sign-out after a newer sign-in is a sign-out of its own: joining the earlier one would
+      // leave the new session in place, since the sign-in superseded that one's revoke (#735).
+      if (logoutPromise && logoutSignIns === signIns) {
+        return logoutPromise;
+      }
+      const signInsAtSignOut = signIns;
+      logoutSignIns = signIns;
+      const signingOut: Promise<LogoutResult> = (async () => {
         // Before the request: a tab closed while it waits or is in flight must not restore the
         // session.
-        setSignOutPending(true);
+        const flagged = setSignOutPending(true);
         // Invalidate synchronously so an already in-flight refresh cannot win the race.
         teardown(true);
         try {
           // The revoke takes its turn with every tab's refreshes, so it presents the newest refresh
           // cookie: one in flight may be rotating the cookie this tab holds now (#735).
-          await oneTabAtATime(() => authApi.logout());
-          setSignOutPending(false);
+          const revoked = await oneTabAtATime(async () => {
+            // While it waited, a sign-in here or in another tab may have ended this sign-out, and
+            // its revoke would then present the new session's cookie. Or a refresh revoked the
+            // cookie for it already. Where the flag could not be written, only a sign-in in this
+            // tab can tell.
+            if (signIns !== signInsAtSignOut || (flagged && !isSignOutPending())) {
+              return false;
+            }
+            await authApi.logout();
+            return true;
+          });
+          if (revoked) {
+            setSignOutPending(false);
+          }
           return Object.freeze({ backendSucceeded: true });
         } catch (error) {
           if (error instanceof UnauthorizedError) {
@@ -435,9 +475,12 @@ export function createAuthSession({
           return Object.freeze({ backendSucceeded: false });
         }
       })().finally(() => {
-        logoutPromise = null;
+        if (logoutPromise === signingOut) {
+          logoutPromise = null;
+        }
       });
-      return logoutPromise;
+      logoutPromise = signingOut;
+      return signingOut;
     },
 
     dispose() {
