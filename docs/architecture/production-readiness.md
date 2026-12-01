@@ -936,7 +936,9 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
   wait out its 2s read timeout, so a batch of 100 can take about 200s.
 - **Once a day.** user-service marks each user it hands out for the day, in the claim's
   transaction, so a later run, a retried one or a second replica never prompts a user twice on a
-  day.
+  day. It also skips a user who has already answered for that day, in the app or on web ("left by
+  car", "not by car" or a cancel), so the push does not ask what is already answered (#757). An
+  answer of an earlier day does not count.
 - **Late users.** A user who becomes eligible during the window is prompted at the next run.
 - **Lost prompts.** user-service commits the day mark before it answers, so these users get no
   prompt that day, and none of them gets a duplicate:
