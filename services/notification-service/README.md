@@ -37,7 +37,7 @@ device tokens (another user's id is treated as `404`).
 |---------------|---------|
 | `GET /api/v1/notifications/me` | The caller's recent notifications: the 50 most recent |
 | `GET /api/v1/notifications/me/unread-count` | `{"count": n}`: how many of the caller's notifications are unread, all of them |
-| `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ |
+| `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ; idempotent: `200` with the notification, also when it races read-all or another mark-read |
 | `PATCH /api/v1/notifications/me/read-all` | `{"markedRead": n}`: mark every unread notification of the caller READ, all of them; idempotent |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
@@ -53,10 +53,15 @@ entries, since notifications are kept with no retention.
 
 **Mark all read** is one `UPDATE` of the caller's unread rows, found through the same index: each
 becomes `READ` with the read time, and its `version` goes up by one, as a single mark-read would do.
-A single mark-read that loaded one of those rows before is then refused as stale rather than writing
-over it. It covers notifications older than the 50 that `GET /me` lists, which the apps cannot reach
-one by one, so it brings the unread count to 0. Rows already `READ` keep their read time, and a
-second call marks none.
+It covers notifications older than the 50 that `GET /me` lists, which the apps cannot reach one by
+one, so it brings the unread count to 0. Rows already `READ` keep their read time, and a second call
+marks none.
+
+**A mark-read that races** (#753). A single mark-read that loaded a row before read-all marked it
+is refused as stale rather than writing over it. The mark-read endpoint then reads the row once
+more, in a new transaction: it finds the row `READ`, writes nothing and answers `200` with the read
+notification. So the client sees it read, not an error. The same holds when two mark-reads of one
+notification race.
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
 re-registering a deactivated token reactivates it. A push token is **active for at most

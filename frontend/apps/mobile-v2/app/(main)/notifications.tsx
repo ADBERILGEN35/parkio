@@ -22,6 +22,7 @@ import {
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { describeApiError } from '@/lib/apiErrors';
 import { formatRelative } from '@/lib/time';
 import { notificationsApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -103,6 +104,7 @@ export default function NotificationsScreen() {
   /**
    * One request marks every unread notification read on the server, the older ones beyond the
    * list's 50 included, so the count reaches zero. Then the list and the count are fetched again.
+   * When it fails, the screen says why under the action, which stays to try again (#753).
    */
   const markAllRead = useMutation({
     mutationFn: () => notificationsApi.markAllRead(),
@@ -170,6 +172,16 @@ export default function NotificationsScreen() {
             loading={markAllRead.isPending}
             onPress={() => markAllRead.mutate()}
           />
+          {markAllRead.isError ? (
+            <AppText
+              variant="bodySm"
+              color={colors.error}
+              accessibilityRole="alert"
+              style={styles.markAllError}
+            >
+              {`${t('notifications.markAllReadError')} ${describeApiError(markAllRead.error, t).message}`.trim()}
+            </AppText>
+          ) : null}
         </View>
       )}
 
@@ -244,7 +256,8 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 6 },
-  markAll: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 14 },
+  markAll: { alignItems: 'flex-end', paddingHorizontal: 14 },
+  markAllError: { paddingHorizontal: 6, paddingBottom: 4, textAlign: 'right' },
   loading: { padding: 20, gap: 10 },
   list: { padding: 20, paddingTop: 8, gap: 10 },
   card: {
