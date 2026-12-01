@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
@@ -164,6 +164,33 @@ describe('PublicExplorePage', () => {
         HttpResponse.json({ mode: 'CLOSED' }),
       ),
     );
+  });
+
+  // #739: the waiting page's "Explore without an account" leaves the restore running. When it then
+  // succeeds, this tab is signed in, so the header offers the app, not sign-in.
+  it('offers the map instead of sign-in once the session is back', async () => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse()),
+      ),
+    );
+    const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const header = await screen.findByRole('banner');
+    expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+
+    // What a successful refresh does with the restored session.
+    act(() => {
+      const store = runtime.authStore.getState();
+      store.restoreSession(store.sessionEpoch, 'restored-token', {
+        id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+        email: 'driver@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      });
+    });
+
+    expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
+    expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
   it('shows contribution CTA that opens AuthGate without private route fetches', async () => {
