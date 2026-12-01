@@ -476,8 +476,8 @@ describe('ActiveParkingSessionCard', () => {
 });
 
 /**
- * #674: the gateway answers a rate-limited parking-session call with RATE_LIMITED and English text
- * (ParkingSessionResponsePolicyGlobalFilter). The toasts take the shared catalogue's message.
+ * #674: the gateway answers a rate-limited call with RATE_LIMITED and English text, on every route
+ * (RateLimitedResponseGlobalFilter, #733). The toasts take the shared catalogue's message.
  */
 describe('ActiveParkingSessionCard error toasts', () => {
   const backendText = 'Too many requests. Try again later.';

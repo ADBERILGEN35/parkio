@@ -936,7 +936,9 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
   wait out its 2s read timeout, so a batch of 100 can take about 200s.
 - **Once a day.** user-service marks each user it hands out for the day, in the claim's
   transaction, so a later run, a retried one or a second replica never prompts a user twice on a
-  day.
+  day. It also skips a user who has already answered for that day, in the app or on web ("left by
+  car", "not by car" or a cancel), so the push does not ask what is already answered (#757). An
+  answer of an earlier day does not count.
 - **Late users.** A user who becomes eligible during the window is prompted at the next run.
 - **Lost prompts.** user-service commits the day mark before it answers, so these users get no
   prompt that day, and none of them gets a duplicate:
@@ -960,9 +962,11 @@ maps the four variables from the host `.env` into the container, with the same d
 `scripts/slack_biz/deploy/civo/validate-compose-integration.sh` fails if the two drift apart.
 
 `parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped with users
-possibly left, by `reason`: `batches` at the batch bound, `time` at the time budget. If runs still
-stop late in the window, it may end before everyone is prompted: raise the batch size or the
-bound, or set a longer budget.
+possibly left, by `reason`: `batches` at the batch bound, `time` at the time budget. A capped run
+that the schedule follows the same day logs at INFO, since the next run goes on with the rest. A
+capped run with no run left that day logs a WARN (#756): the users it leaves get no prompt today.
+Then raise the batch size or the bound, or set a longer budget. A run also stops, and counts a
+failure, when a claim hands out a user it has already seen; it never prompts that user twice.
 
 #### Smart Return real-stack smoke procedure
 

@@ -272,8 +272,8 @@ describe('ParkHereStartControl', () => {
     expect(toast.showSuccess).not.toHaveBeenCalled();
   });
 
-  // #674: the gateway answers a rate-limited parking-session call with RATE_LIMITED and English text
-  // (ParkingSessionResponsePolicyGlobalFilter). The toast takes the shared catalogue's message.
+  // #674: the gateway answers a rate-limited call with RATE_LIMITED and English text, on every route
+  // (RateLimitedResponseGlobalFilter, #733). The toast takes the shared catalogue's message.
   it('toasts a rate-limited start from the error catalogue, never the backend text', async () => {
     await withLocale('tr');
     server.use(

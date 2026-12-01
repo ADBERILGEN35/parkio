@@ -12,6 +12,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.parkio.notification.application.NotificationApplicationService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -27,28 +31,40 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class SmartReturnSchedulerTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
     private static final String CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
     private static final Duration BUDGET = Duration.ofSeconds(60);
+    private static final String CRON = "0 */5 8-10 * * *";
 
     private SmartReturnUserClient users;
     private SmartReturnParkingClient parking;
     private NotificationApplicationService notifications;
     private SmartReturnScheduler scheduler;
 
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+
+    @AfterEach
+    void detachLog() {
+        ((Logger) LoggerFactory.getLogger(SmartReturnScheduler.class)).detachAppender(logged);
+    }
+
     @BeforeEach
     void setUp() {
+        logged.start();
+        ((Logger) LoggerFactory.getLogger(SmartReturnScheduler.class)).addAppender(logged);
         users = mock(SmartReturnUserClient.class);
         parking = mock(SmartReturnParkingClient.class);
         notifications = mock(NotificationApplicationService.class);
         scheduler = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                true, true, "UTC", 100, 10, BUDGET);
+                true, true, "UTC", 100, 10, BUDGET, CRON);
     }
 
     @Test
@@ -177,7 +193,7 @@ class SmartReturnSchedulerTest {
         }).when(notifications).createSmartReturnPrompt(any());
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         SmartReturnScheduler slow = new SmartReturnScheduler(users, parking, notifications, clock, registry,
-                true, true, "UTC", 2, 10, BUDGET);
+                true, true, "UTC", 2, 10, BUDGET, CRON);
 
         SmartReturnSchedulerTickSummary first = slow.sendMorningPrompts();
 
@@ -192,6 +208,97 @@ class SmartReturnSchedulerTest {
         for (UUID user : eligible) {
             verify(notifications, times(1)).createSmartReturnPrompt(user);
         }
+    }
+
+    /**
+     * #756: a run that stops at a bound with no run left that day (10:55, the window's last) warns: the
+     * users it leaves get no prompt today. Earlier caps, which the next run goes on from, stay at INFO.
+     */
+    @Test
+    void aCappedLastRunOfTheDayWarnsThatUsersMayGoWithoutThePrompt() {
+        eligibleUsers(5);
+
+        scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 2, new SimpleMeterRegistry()).sendMorningPrompts();
+
+        assertThat(warnings()).singleElement().satisfies(message -> assertThat(message)
+                .contains("last run of the day")
+                .contains("batches"));
+    }
+
+    /**
+     * The 08:00 and 10:50 runs are capped with a run left that day, and the 10:55 run, the day's last, ends with a
+     * short batch: no user is left, so none of the three warns.
+     */
+    @Test
+    void cappedRunsWithARunLeftThatDayAndAShortLastRunStayQuiet() {
+        eligibleUsers(9);
+        SimpleMeterRegistry at0800 = new SimpleMeterRegistry();
+        SimpleMeterRegistry at1050 = new SimpleMeterRegistry();
+        SimpleMeterRegistry at1055 = new SimpleMeterRegistry();
+
+        scheduler(Instant.parse("2026-06-06T08:00:00Z"), 2, 2, at0800).sendMorningPrompts();
+        scheduler(Instant.parse("2026-06-06T10:50:00Z"), 2, 2, at1050).sendMorningPrompts();
+        SmartReturnSchedulerTickSummary last =
+                scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 2, at1055).sendMorningPrompts();
+
+        assertThat(at0800.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(at1050.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(at1055.counter(CAPPED, "reason", "batches").count()).isZero();
+        assertThat(last.notificationsCreated()).isEqualTo(1);
+        assertThat(warnings()).isEmpty();
+    }
+
+    /** {@code -} is Spring's "no schedule": the service still starts, and every capped run is the last one. */
+    @Test
+    void aDisabledScheduleStartsAndACappedRunWarns() {
+        eligibleUsers(5);
+
+        new SmartReturnScheduler(users, parking, notifications, Clock.fixed(Instant.parse("2026-06-06T08:00:00Z"),
+                ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 2, 2, BUDGET, "-").sendMorningPrompts();
+
+        assertThat(warnings()).singleElement().satisfies(message -> assertThat(message).contains("last run of the day"));
+    }
+
+    /**
+     * #756: the run relies on user-service's day mark to stop and to prompt once a day. If a claim hands
+     * out a user the run has already seen, the run prompts that user no second time, counts a failure and
+     * stops, so one run can prompt a user at most once even if the mark is lost.
+     */
+    @Test
+    void aClaimThatHandsOutAUserAgainStopsTheRunAndCountsAFailure() {
+        List<UUID> users = sameUsersOnEveryClaim(5);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        SmartReturnSchedulerTickSummary summary = scheduler(NOW, 2, 10, registry).sendMorningPrompts();
+
+        verify(this.users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(notifications, times(1)).createSmartReturnPrompt(users.get(0));
+        verify(notifications, times(1)).createSmartReturnPrompt(users.get(1));
+        verify(notifications, never()).createSmartReturnPrompt(users.get(2));
+        assertThat(summary.notificationsCreated()).isEqualTo(2);
+        assertThat(summary.failures()).isEqualTo(2);
+        assertThat(registry.counter("parkio.smart_return.scheduler_failures_total").count()).isEqualTo(2.0);
+    }
+
+    /** A batch with a repeated user and a new one: the new one is prompted (user-service marked it), then the run stops. */
+    @Test
+    void aBatchWithARepeatedAndANewUserPromptsTheNewOneAndStops() {
+        List<UUID> all = List.of(UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                UUID.fromString("00000000-0000-4000-8000-000000000002"),
+                UUID.fromString("00000000-0000-4000-8000-000000000003"));
+        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenReturn(
+                List.of(new SmartReturnUserClient.PromptCandidate(all.get(0)), new SmartReturnUserClient.PromptCandidate(all.get(1))),
+                List.of(new SmartReturnUserClient.PromptCandidate(all.get(1)), new SmartReturnUserClient.PromptCandidate(all.get(2))));
+
+        SmartReturnSchedulerTickSummary summary = scheduler(NOW, 2, 10, new SimpleMeterRegistry()).sendMorningPrompts();
+
+        for (UUID user : all) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        assertThat(summary.eligibleUsers()).isEqualTo(3);
+        assertThat(summary.notificationsCreated()).isEqualTo(3);
+        assertThat(summary.failures()).isEqualTo(1);
     }
 
     @Test
@@ -209,7 +316,7 @@ class SmartReturnSchedulerTest {
         Duration[] outOfBounds = {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMinutes(5).plusSeconds(1)};
         for (Duration budget : outOfBounds) {
             assertThatThrownBy(() -> new SmartReturnScheduler(users, parking, notifications,
-                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 100, 10, budget))
+                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 100, 10, budget, CRON))
                     .as("budget " + budget)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("morning-prompt-run-budget");
@@ -253,7 +360,7 @@ class SmartReturnSchedulerTest {
     void featureFlagOffPreventsSchedulerWork() {
         SmartReturnScheduler disabled = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                false, true, "UTC", 100, 10, BUDGET);
+                false, true, "UTC", 100, 10, BUDGET, CRON);
 
         SmartReturnSchedulerTickSummary morningSummary = disabled.sendMorningPrompts();
         SmartReturnSchedulerTickSummary returnSummary = disabled.runReturnChecks();
@@ -340,7 +447,7 @@ class SmartReturnSchedulerTest {
     private SmartReturnScheduler scheduler(Instant now, int batchSize, int maxBatches, MeterRegistry registry) {
         return new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(now, ZoneOffset.UTC), registry,
-                true, true, "UTC", batchSize, maxBatches, BUDGET);
+                true, true, "UTC", batchSize, maxBatches, BUDGET, CRON);
     }
 
     /**
@@ -377,6 +484,26 @@ class SmartReturnSchedulerTest {
             return claimed;
         });
         return List.copyOf(promptedOn.keySet());
+    }
+
+    /** user-service without its day mark: every claim hands out the first {@code limit} users again. */
+    private List<UUID> sameUsersOnEveryClaim(int count) {
+        List<UUID> all = new ArrayList<>();
+        for (int n = 1; n <= count; n++) {
+            all.add(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)));
+        }
+        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> all.stream()
+                .limit(invocation.<Integer>getArgument(1))
+                .map(SmartReturnUserClient.PromptCandidate::new)
+                .toList());
+        return List.copyOf(all);
+    }
+
+    private List<String> warnings() {
+        return logged.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     /** A clock the test moves forward. */
