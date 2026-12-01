@@ -86,7 +86,8 @@ describe('AccountCard log out of all devices, when it fails', () => {
 
     await logOutOfAllDevices();
 
-    expect(singleLogouts).toBe(1);
+    // The page leaves before the revoke, which goes on in the background (#752).
+    await waitFor(() => expect(singleLogouts).toBe(1));
     expect(toast.showWarning).toHaveBeenCalledWith(i18n.t('settings:account.logoutAllOffline'));
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
   });
@@ -134,17 +135,17 @@ describe('AccountCard log out of all devices, when it fails', () => {
 
   // #752: one warning says that this browser was signed out; the plain sign-out adds none of its own.
   it('shows one warning when the plain sign-out cannot reach the server either', async () => {
-    let singleLogouts = 0;
+    const revoke = vi.spyOn(runtime.sdk.authApi, 'logout');
     server.use(
       http.post(`${API_BASE}/auth/logout-all`, () => HttpResponse.error()),
-      http.post(`${API_BASE}/auth/logout`, () => {
-        singleLogouts += 1;
-        return HttpResponse.error();
-      }),
+      http.post(`${API_BASE}/auth/logout`, () => HttpResponse.error()),
     );
 
     await logOutOfAllDevices();
-    await waitFor(() => expect(singleLogouts).toBe(1));
+    // Once the revoke has failed, the sign-out finishes in microtasks: a task later it is done, and a
+    // warning of its own would have been shown.
+    await waitFor(() => expect(revoke).toHaveBeenCalledTimes(1));
+    await expect(revoke.mock.results[0]?.value).rejects.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(toast.showWarning).toHaveBeenCalledTimes(1);
