@@ -428,6 +428,18 @@ export function createAuthSession({
         return null;
       }
 
+      const heldUser = authStore.getState().user;
+      if (heldUser && heldUser.id !== result.user.id) {
+        // The browser's refresh cookie holds another account's session now: that account signed in
+        // in another tab (#767). This tab must not turn into it silently, since anything still open
+        // here (a half-filled form, say) would go out as that account. It signs out instead, and the
+        // visitor signs in again. Only here: the cookie is that other tab's live session, so it is not
+        // revoked, and no other tab is told to sign out.
+        teardown(false);
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+
       const restored = authStore
         .getState()
         .restoreSession(epochAtStart, result.accessToken, result.user);

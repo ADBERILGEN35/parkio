@@ -210,8 +210,8 @@ describe('pending profile PATCH identity through the SDK transport (CX-F04)', ()
     expect(backend.attempts[0]).toEqual({ authorization: 'Bearer token-A', body: A_FIELDS });
     expect(sentUnder(backend.attempts, 'token-B2')).toEqual([]);
     expect(backend.attempts).toHaveLength(1);
-    // The tab now legitimately holds B's restored session; A's data is gone.
-    expect(runtime.authStore.getState().user?.id).toBe(ACCOUNT_B.id);
+    // The tab signs out instead of turning into B (#767), and A's data goes with A's session.
+    expect(runtime.authStore.getState().user).toBeNull();
     expect(getPendingProfile()).toBeNull();
   });
 

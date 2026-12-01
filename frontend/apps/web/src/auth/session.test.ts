@@ -971,6 +971,8 @@ describe('a sign-out while a refresh is in flight', () => {
     readonly sent: string[] = [];
     private readonly accepted = new Set(['cookie-1']);
     private readonly issued = new Set(['cookie-1']);
+    /** The account each cookie's session belongs to: a refresh answers for it. */
+    private readonly owners = new Map<string, User>([['cookie-1', user]]);
     private rotations = 1;
     private readonly holding: Record<Kind, number> = { refresh: 0, logout: 0, login: 0 };
     private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [], login: [] };
@@ -988,9 +990,14 @@ describe('a sign-out while a refresh is in flight', () => {
             this.accepted.delete(cookie);
             this.rotations += 1;
             const rotated = `cookie-${this.rotations}`;
+            const owner = this.owners.get(cookie) ?? user;
             this.accepted.add(rotated);
             this.issued.add(rotated);
-            return { setCookie: rotated, value: authResponse(`access-${this.rotations}`) };
+            this.owners.set(rotated, owner);
+            return {
+              setCookie: rotated,
+              value: { ...authResponse(`access-${this.rotations}`), user: owner },
+            };
           }
           if (cookie && this.issued.has(cookie)) {
             // Reuse of a rotated cookie revokes the whole session.
@@ -1019,16 +1026,21 @@ describe('a sign-out while a refresh is in flight', () => {
         const cookie = `login-${this.logins}`;
         this.accepted.add(cookie);
         this.issued.add(cookie);
+        this.owners.set(cookie, replacementUser);
         return { setCookie: cookie, value: { ...authResponse('access-b'), user: replacementUser } };
       });
     }
 
-    /** A sign-in that does not take its turn with the cookie: its cookie lands in the browser at once. */
+    /**
+     * A sign-in, of the first account again, that does not take its turn with the cookie: its cookie
+     * lands in the browser at once.
+     */
     login() {
       this.logins += 1;
       const cookie = `login-${this.logins}`;
       this.accepted.add(cookie);
       this.issued.add(cookie);
+      this.owners.set(cookie, user);
       this.jar = cookie;
     }
 
@@ -1782,6 +1794,36 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.sent.at(-1)).toBe('logout cookie-2');
       expect(server.liveCookieInBrowser).toBe(false);
       expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+    });
+  });
+
+  // #767: a browser holds one refresh cookie. After another account signs in, in another tab, a tab
+  // still on the first account would get the other account's session at its next refresh.
+  describe('a refresh that answers for another account (#767)', () => {
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('signs this tab out instead of switching it to that account (%s)', async (_label, withLocks) => {
+      if (withLocks) {
+        installLocks();
+      }
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      // What the SDK does with the failed call that wanted the refresh.
+      tabA.session.handleSdkUnauthorized();
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      // The other account's session stays: its cookie is not revoked, and no tab is told to sign out.
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+      // A refresh for the account a tab holds works as before.
+      await expect(tabB.session.refreshThroughSdk()).resolves.toBe('access-3');
+      expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: replacementUser.id } });
     });
   });
 
