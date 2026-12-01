@@ -7,6 +7,7 @@ import {
   UnauthorizedError,
   type AuthApi,
 } from '@parkio/api-client';
+import type { AuthResponse } from '@parkio/types';
 import type { AuthLifecycle, AuthStore } from './auth-store';
 import {
   createCrossTabSessionSync,
@@ -27,6 +28,17 @@ export interface AuthSession {
    * instead of at its next scheduled attempt. Does nothing unless a restore is waiting.
    */
   retryRestore(): Promise<AuthLifecycle>;
+  /**
+   * Signs in with `login`, which sends the request that sets the new session's refresh cookie, and
+   * adopts the session it answers with (#750). The sign-in takes its turn with every tab's refreshes
+   * and sign-out revokes, so its cookie lands after theirs. `onWaiting` runs once when the turn does
+   * not come at once, so the form can say why it waits. Resolves with the login's answer, adopted
+   * only when it carries an access token.
+   */
+  signIn(
+    login: () => Promise<AuthResponse>,
+    options?: { readonly onWaiting?: () => void },
+  ): Promise<AuthResponse>;
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
   handleAccountNotActive(): void;
@@ -96,8 +108,16 @@ const SLOW_RESTORE_MS = 5_000;
  */
 const RESTORE_LOCK = 'parkio.auth.restore';
 
-/** Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not). */
-async function oneTabAtATime<T>(run: (holdsLock: boolean) => Promise<T>): Promise<T> {
+const NO_TURN_YET = Symbol('no turn yet');
+
+/**
+ * Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not).
+ * `onQueued` runs once when another request holds the lock, before this one waits for it.
+ */
+async function oneTabAtATime<T>(
+  run: (holdsLock: boolean) => Promise<T>,
+  onQueued?: () => void,
+): Promise<T> {
   const locks = (typeof navigator === 'undefined' ? undefined : navigator.locks) as
     | LockManager
     | undefined;
@@ -106,6 +126,19 @@ async function oneTabAtATime<T>(run: (holdsLock: boolean) => Promise<T>): Promis
   }
   let ran = false;
   try {
+    if (onQueued) {
+      const atOnce = await locks.request(RESTORE_LOCK, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          return NO_TURN_YET;
+        }
+        ran = true;
+        return run(true);
+      });
+      if (atOnce !== NO_TURN_YET) {
+        return atOnce as T;
+      }
+      onQueued();
+    }
     return await locks.request(RESTORE_LOCK, () => {
       ran = true;
       return run(true);
@@ -287,6 +320,17 @@ export function createAuthSession({
     return pendingRevoke;
   };
 
+  /** Whether a session of an account other than `userId` began in this tab after `epoch`. */
+  const anotherAccountSignedInSince = (epoch: number, userId: string) => {
+    const state = authStore.getState();
+    return (
+      state.sessionEpoch !== epoch &&
+      Boolean(state.accessToken) &&
+      state.user !== null &&
+      state.user.id !== userId
+    );
+  };
+
   /** Whether this tab's session ended (signed out, here or by another tab) after `epoch`. */
   const signedOutSince = (epoch: number) => {
     const state = authStore.getState();
@@ -328,6 +372,17 @@ export function createAuthSession({
         if (authStore.getState().sessionEpoch !== epochAtStart) {
           preserveCurrentSessionFromSdkTeardown();
         }
+        return null;
+      }
+      if (anotherAccountSignedInSince(epochAtStart, result.user.id)) {
+        // Another account signed in while this refresh was in flight, and the answer just put this
+        // refresh's account's cookie in place of the new one (#750). That happens only where the
+        // sign-in could not take its turn (no Web Locks). Revoke the cookie, and keep that pending
+        // until it is confirmed: the new session then ends at its next refresh, instead of turning
+        // into the other account.
+        setSignOutPending(true);
+        await retryPendingRevoke();
+        preserveCurrentSessionFromSdkTeardown();
         return null;
       }
 
@@ -397,6 +452,18 @@ export function createAuthSession({
         return Promise.resolve(authStore.getState().lifecycle);
       }
       return restore();
+    },
+
+    signIn(login, { onWaiting } = {}) {
+      return oneTabAtATime(async () => {
+        const result = await login();
+        // Adopted before the turn ends: a revoke queued for an earlier sign-out then sees the
+        // sign-in and skips, instead of presenting the new session's cookie.
+        if (result.accessToken) {
+          authStore.getState().setSession(result.accessToken, result.user);
+        }
+        return result;
+      }, onWaiting);
     },
 
     refreshThroughSdk() {

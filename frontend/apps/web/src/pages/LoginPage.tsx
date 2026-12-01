@@ -13,7 +13,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
 import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
@@ -37,6 +37,7 @@ function mapLoginFailureReason(error: unknown): 'invalid_credentials' | 'not_ver
 
 export function LoginPage() {
   const { authApi } = useParkioSdk();
+  const { authSession } = useAppRuntime();
   const { t } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const location = useLocation();
   const navigate = useNavigate();
@@ -44,9 +45,9 @@ export function LoginPage() {
   // A login link with &lang= renders in that language, as register and verify links do (CL-F21).
   useLinkLocale();
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
-  const setSession = useAuthStore((s) => s.setSession);
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
   const registrationMode = useRegistrationMode();
 
@@ -68,11 +69,14 @@ export function LoginPage() {
     setTraceId(undefined);
     trackProductEvent('auth_login_attempted');
     try {
-      const result = await authApi.login(values);
+      // The sign-in takes its turn with this browser's session refreshes and sign-out revokes, so
+      // its refresh cookie is the one that stays (#750), and adopts the session it answers with.
+      const result = await authSession.signIn(() => authApi.login(values), {
+        onWaiting: () => setWaitingForTurn(true),
+      });
       if (!result.accessToken) {
         throw new Error(t('auth:login.missingToken'));
       }
-      setSession(result.accessToken, result.user);
       trackProductEvent('auth_login_api_succeeded');
       showSuccess(t('auth:login.success'));
       // Only the account that registered the pending fields may resume preparation;
@@ -102,6 +106,8 @@ export function LoginPage() {
           setError(fe.field, { message: fe.message });
         }
       });
+    } finally {
+      setWaitingForTurn(false);
     }
   });
 
@@ -137,10 +143,21 @@ export function LoginPage() {
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting} className="w-full">
-          {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
-          {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
-        </Button>
+        <div>
+          <Button type="submit" disabled={isSubmitting} className="w-full">
+            {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
+            {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
+          </Button>
+          {/* In place before it speaks, so screen readers announce the wait. */}
+          <p
+            role="status"
+            className={
+              waitingForTurn ? 'm-0 mt-sm text-center text-body-sm text-on-surface-variant' : 'm-0'
+            }
+          >
+            {waitingForTurn ? t('auth:login.waitingForSession') : null}
+          </p>
+        </div>
       </form>
 
       <p className="m-0 mt-md text-center text-body-md text-on-surface-variant">
