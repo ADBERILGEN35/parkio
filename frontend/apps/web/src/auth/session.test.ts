@@ -950,7 +950,7 @@ describe('logout and remote invalidation', () => {
  * hold no refresh cookie that the server still accepts, whatever the order of the answers.
  */
 describe('a sign-out while a refresh is in flight', () => {
-  type Kind = 'refresh' | 'logout';
+  type Kind = 'refresh' | 'logout' | 'login';
 
   interface Exchange {
     /** The server handles the request. */
@@ -972,8 +972,8 @@ describe('a sign-out while a refresh is in flight', () => {
     private readonly accepted = new Set(['cookie-1']);
     private readonly issued = new Set(['cookie-1']);
     private rotations = 1;
-    private readonly holding: Record<Kind, number> = { refresh: 0, logout: 0 };
-    private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [] };
+    private readonly holding: Record<Kind, number> = { refresh: 0, logout: 0, login: 0 };
+    private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [], login: [] };
     private unavailable = 0;
     private logins = 0;
 
@@ -1009,7 +1009,21 @@ describe('a sign-out while a refresh is in flight', () => {
         }),
     };
 
-    /** The user signs in: the login's answer puts a new session's cookie in the browser. */
+    /**
+     * Account B's sign-in, as `LoginPage` sends it: the answer puts B's new session cookie in the
+     * browser. It can be held like any other request.
+     */
+    signInAsB(): Promise<AuthResponse> {
+      return this.request<AuthResponse>('login', () => {
+        this.logins += 1;
+        const cookie = `login-${this.logins}`;
+        this.accepted.add(cookie);
+        this.issued.add(cookie);
+        return { setCookie: cookie, value: { ...authResponse('access-b'), user: replacementUser } };
+      });
+    }
+
+    /** A sign-in that does not take its turn with the cookie: its cookie lands in the browser at once. */
     login() {
       this.logins += 1;
       const cookie = `login-${this.logins}`;
@@ -1079,13 +1093,64 @@ describe('a sign-out while a refresh is in flight', () => {
     }
   }
 
-  /** The Web Locks of one browser, shared by its tabs: one holder at a time, in request order. */
-  function installLocks() {
-    let queue: Promise<unknown> = Promise.resolve();
-    const request = (_name: string, callback: () => unknown) => {
-      const turn = queue.then(() => callback());
-      queue = turn.catch(() => undefined);
-      return turn;
+  /**
+   * The Web Locks of one browser, shared by its tabs: one holder at a time, in request order. With
+   * `ifAvailable`, a request that would have to wait gets no lock (`null`) at once instead.
+   *
+   * As in the browser, the next holder starts a task after the release, so the releasing caller goes
+   * on first, as it does when both are in one tab. With `nextHolderFirst` the next holder starts
+   * before that caller goes on, as one in another tab can, which runs in a process of its own:
+   * whatever a holder must do before others get the cookie then has to happen in its turn.
+   */
+  function installLocks({ nextHolderFirst = false } = {}) {
+    const waiting: Array<() => void> = [];
+    let held = false;
+    const releaseToNext = () => {
+      const next = waiting.shift();
+      if (!next) {
+        held = false;
+      } else if (nextHolderFirst) {
+        queueMicrotask(next);
+      } else {
+        setTimeout(next, 0);
+      }
+    };
+    const request = (
+      name: string,
+      optionsOrCallback: LockOptions | ((lock: Lock | null) => unknown),
+      maybeCallback?: (lock: Lock | null) => unknown,
+    ) => {
+      const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
+      const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+      if (options.ifAvailable && held) {
+        return Promise.resolve().then(() => callback(null));
+      }
+      return new Promise<unknown>((resolve, reject) => {
+        const start = () => {
+          let turn: Promise<unknown>;
+          try {
+            turn = Promise.resolve(callback({ name, mode: 'exclusive' } as Lock));
+          } catch (error) {
+            turn = Promise.reject(error);
+          }
+          turn.then(
+            (value) => {
+              releaseToNext();
+              resolve(value);
+            },
+            (error: unknown) => {
+              releaseToNext();
+              reject(error);
+            },
+          );
+        };
+        if (held) {
+          waiting.push(start);
+        } else {
+          held = true;
+          queueMicrotask(start);
+        }
+      });
     };
     Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
   }
@@ -1278,7 +1343,7 @@ describe('a sign-out while a refresh is in flight', () => {
     await settle();
     await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
     await refreshing;
-    expect(localStorage.getItem('parkio.signOutPending')).toBe('1');
+    expect(localStorage.getItem('parkio.signOutPending')).not.toBeNull();
 
     // The next visit revokes cookie-2 instead of restoring the session from it.
     const nextVisit = openTab(false);
@@ -1317,6 +1382,8 @@ describe('a sign-out while a refresh is in flight', () => {
 
   // From the review of #745: the revoke waits for the lock, and the user may sign in again before it
   // gets it. The sign-in ends the sign-out, so its revoke must not present the new session's cookie.
+  // Since #750 the app's sign-in takes its turn as well, so it now comes after the revoke; most tests
+  // here keep a sign-in that does not (`signIn`), so the revoke's own check stays covered.
   describe('when the user signs in again while the revoke waits for the lock (Web Locks)', () => {
     /** A refresh in `tab` that holds the lock and stalls, as one does until the request timeout. */
     async function stallRefresh(tab: Tab) {
@@ -1326,7 +1393,10 @@ describe('a sign-out while a refresh is in flight', () => {
       return { refreshing, timeOut: () => server.take('refresh').fail(new TimeoutError('Request timed out.', { timeoutMs: 30_000 })) };
     }
 
-    /** The user signs in, in `tab`: the login sets the new cookie, and the app adopts its session. */
+    /**
+     * The user signs in, in `tab`, without taking a turn: the login sets the new cookie at once, and
+     * the store adopts its session. `AuthSession.signIn` is the sign-in that takes its turn (#750).
+     */
     function signIn(tab: Tab) {
       server.login();
       tab.store.getState().setSession('access-new', user);
@@ -1374,7 +1444,42 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
     });
 
-    it('does not mark the sign-out pending again over a sign-in in another tab', async () => {
+    // #750: the sign-in takes its turn too, so the refresh's answer can no longer land after it and
+    // put the signed-out account's cookie back.
+    it('keeps the new account and its cookie when it signs in in another tab', async () => {
+      installLocks();
+      const tabA = openTab(true);
+      const tabB = openTab(true);
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+      const signingOut = tabB.session.logout();
+      deliverSignOut(tabA);
+      await settle();
+      const signingIn = tabB.session.signIn(() => server.signInAsB());
+      await settle();
+      expect(server.sent).toEqual(['refresh cookie-1']);
+
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await settle();
+
+      await expect(refreshing).resolves.toBeNull();
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await expect(signingIn).resolves.toMatchObject({ user: { id: replacementUser.id } });
+      // The refresh's answer came first, and its cookie was revoked for the sign-out; the login's last.
+      expect(server.sent).toEqual(['refresh cookie-1', 'logout cookie-2', 'login without a cookie']);
+      expect(server.jar).toBe('login-1');
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    // A guard for a sign-in that did not take its turn (the store adopted it directly): under the lock
+    // a sign-out that is no longer pending was ended by a sign-in, so it is not marked pending again.
+    // The refresh's cookie then replaces the sign-in's, which is why `signIn` takes the lock (#750).
+    it('does not mark the sign-out pending again over a sign-in that did not take its turn', async () => {
       installLocks();
       const tabA = openTab(true);
       const tabB = openTab(true);
@@ -1395,7 +1500,7 @@ describe('a sign-out while a refresh is in flight', () => {
       await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
       expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
       expect(server.sent.filter((request) => request.startsWith('logout'))).toEqual([]);
-      expect(server.liveCookieInBrowser).toBe(true);
+      expect(server.jar).toBe('cookie-2');
       expect(tabB.store.getState().accessToken).toBe('access-new');
     });
 
@@ -1443,7 +1548,7 @@ describe('a sign-out while a refresh is in flight', () => {
 
       // It signs this tab out again at once, instead of joining the first one's revoke.
       expect(tab.store.getState().accessToken).toBeNull();
-      expect(localStorage.getItem('parkio.signOutPending')).toBe('1');
+      expect(localStorage.getItem('parkio.signOutPending')).not.toBeNull();
       timeOut();
       await settle();
       await expect(firstSignOut).resolves.toEqual({ backendSucceeded: true });
@@ -1451,6 +1556,232 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.sent.filter((request) => request.startsWith('logout'))).toEqual(['logout login-1']);
       expect(server.liveCookieInBrowser).toBe(false);
       expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+  });
+
+  // #751: a revoke's answer can arrive after the user signed in and out again, and it ends only the
+  // sign-out it belongs to. Here the older revoke goes out without a cookie (it has expired), so its
+  // answer is a 401 with no Set-Cookie, and the new session's cookie stays in the browser.
+  describe('when an older revoke ends after a newer sign-out (#751)', () => {
+    it("sends the newer sign-out's revoke (Web Locks)", async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.jar = null;
+      server.hold('logout');
+      const firstSignOut = tab.session.logout();
+      await settle();
+      const firstRevoke = server.take('logout');
+      firstRevoke.handle();
+      // A sign-in that does not wait for the revoke (the app's does since #750), then a second
+      // sign-out, whose revoke waits for the lock.
+      server.login();
+      tab.store.getState().setSession('access-new', user);
+      const secondSignOut = tab.session.logout();
+      await settle();
+
+      firstRevoke.answer();
+      await settle();
+
+      await expect(firstSignOut).resolves.toEqual({ backendSucceeded: true });
+      await expect(secondSignOut).resolves.toEqual({ backendSucceeded: true });
+      expect(server.sent).toEqual(['logout without a cookie', 'logout login-1']);
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    it('keeps the newer sign-out pending, and the next visit sends its revoke (no Web Locks)', async () => {
+      const tab = openTab(true);
+      server.jar = null;
+      server.hold('logout');
+      const firstSignOut = tab.session.logout();
+      await settle();
+      const firstRevoke = server.take('logout');
+      firstRevoke.handle();
+      await tab.session.signIn(() => server.signInAsB());
+      server.hold('logout');
+      const secondSignOut = tab.session.logout();
+      await settle();
+      expect(server.sent).toEqual(['logout without a cookie', 'login without a cookie', 'logout login-1']);
+
+      firstRevoke.answer();
+      await settle();
+      await expect(firstSignOut).resolves.toEqual({ backendSucceeded: true });
+      expect(localStorage.getItem('parkio.signOutPending')).not.toBeNull();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await expect(secondSignOut).resolves.toEqual({ backendSucceeded: false });
+
+      // The next visit revokes the new session's cookie instead of restoring the session from it.
+      const nextVisit = openTab(false);
+      setRefreshHandler(nextVisit.session.refreshThroughSdk);
+      await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(server.sent.at(-1)).toBe('logout login-1');
+      expect(server.sent.filter((request) => request.startsWith('refresh'))).toEqual([]);
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    it('keeps the newer sign-out pending when the older revoke is a retry (no Web Locks)', async () => {
+      // A sign-out that the server never confirmed: the browser was offline.
+      const firstVisit = openTab(true);
+      server.jar = null;
+      server.hold('logout');
+      const firstSignOut = firstVisit.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await expect(firstSignOut).resolves.toEqual({ backendSucceeded: false });
+
+      // The next visit retries the revoke. Before its 401 arrives, the user signs in and out again in
+      // another tab, and that sign-out's revoke fails.
+      const retryingTab = openTab(false);
+      setRefreshHandler(retryingTab.session.refreshThroughSdk);
+      server.hold('logout');
+      const restoring = retryingTab.session.bootstrap('protected');
+      await settle();
+      const retry = server.take('logout');
+      retry.handle();
+      const signingInTab = openTab(false);
+      await signingInTab.session.signIn(() => server.signInAsB());
+      server.hold('logout');
+      const secondSignOut = signingInTab.session.logout();
+      await settle();
+      retry.answer();
+      await expect(restoring).resolves.toBe('anonymous');
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await expect(secondSignOut).resolves.toEqual({ backendSucceeded: false });
+      expect(server.sent).toEqual([
+        'logout without a cookie',
+        'logout without a cookie',
+        'login without a cookie',
+        'logout login-1',
+      ]);
+
+      // The visit after that retries the newer sign-out's revoke.
+      const nextVisit = openTab(false);
+      setRefreshHandler(nextVisit.session.refreshThroughSdk);
+      await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(server.sent.at(-1)).toBe('logout login-1');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    // Versions before #751 stored '1'. A sign-out that one left pending is still retried.
+    it('still retries the revoke of a sign-out that an earlier version left pending', async () => {
+      localStorage.setItem('parkio.signOutPending', '1');
+      const nextVisit = openTab(false);
+      setRefreshHandler(nextVisit.session.refreshThroughSdk);
+
+      await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('anonymous');
+
+      expect(server.sent).toEqual(['logout cookie-1']);
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+  });
+
+  /**
+   * #750: on a shared device, account A signs out while a refresh is in flight, and account B signs
+   * in. If the refresh's answer lands after the login's, its Set-Cookie puts A's rotated cookie in
+   * place of B's, and B's tabs would restore A's account at their next refresh.
+   */
+  describe('a sign-in while a refresh is in flight', () => {
+    it('lands its cookie last when it signs in in the same tab (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const signingOut = tab.session.logout();
+      const signingIn = tab.session.signIn(() => server.signInAsB());
+      await settle();
+      // The sign-in waits for its turn, behind the refresh and the revoke.
+      expect(server.sent).toEqual(['refresh cookie-1']);
+
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await settle();
+
+      await refreshing;
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await expect(signingIn).resolves.toMatchObject({ user: { id: replacementUser.id } });
+      expect(server.sent).toEqual(['refresh cookie-1', 'logout cookie-2', 'login without a cookie']);
+      expect(server.jar).toBe('login-1');
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    // The sign-in adopts its session before its turn ends, so a sign-out queued behind it (here, in
+    // another tab still on the old account) sees the sign-in and does not revoke the new cookie.
+    it('keeps its session from a sign-out queued behind it (Web Locks)', async () => {
+      installLocks({ nextHolderFirst: true });
+      const tabB = openTab(false);
+      const tabY = openTab(true);
+      server.hold('login');
+      const signingIn = tabB.session.signIn(() => server.signInAsB());
+      await settle();
+      const signingOut = tabY.session.logout();
+      await settle();
+      expect(server.sent).toEqual(['login cookie-1']);
+
+      const login = server.take('login');
+      login.handle();
+      login.answer();
+      await settle();
+
+      await expect(signingIn).resolves.toMatchObject({ user: { id: replacementUser.id } });
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      expect(server.sent).toEqual(['login cookie-1']);
+      expect(server.jar).toBe('login-1');
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabB.store.getState().accessToken).toBe('access-b');
+    });
+
+    it('says when it has to wait for another request, and not otherwise (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      const waiting = vi.fn();
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      void tab.session.logout();
+
+      const signingIn = tab.session.signIn(() => server.signInAsB(), { onWaiting: waiting });
+      await settle();
+      expect(waiting).toHaveBeenCalledTimes(1);
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+      await signingIn;
+
+      // A sign-in that gets its turn at once says nothing.
+      await tab.session.logout();
+      await tab.session.signIn(() => server.signInAsB(), { onWaiting: waiting });
+      expect(waiting).toHaveBeenCalledTimes(1);
+    });
+
+    // Without Web Locks the sign-in cannot wait for the refresh. When the refresh's answer replaces
+    // the new account's cookie with the signed-out account's, that cookie is revoked instead of kept:
+    // the new session then ends at its next refresh, and never turns into the other account.
+    it('revokes the signed-out account\'s cookie when it replaces the new one (no Web Locks)', async () => {
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      await tab.session.logout();
+      await tab.session.signIn(() => server.signInAsB());
+      expect(server.jar).toBe('login-1');
+
+      refresh.answer();
+      await settle();
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(server.sent.at(-1)).toBe('logout cookie-2');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
     });
   });
 
