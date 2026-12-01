@@ -33,9 +33,10 @@ import org.springframework.stereotype.Component;
  * lookup can wait out its read timeout. user-service marks each claimed user for the day, so a later run,
  * or a retried one, reaches only the users not prompted yet, and no user is prompted twice on a day.
  *
- * <p>A capped run with no run left that day warns: the users it leaves get no prompt today (#756). A run
- * also never prompts a user twice itself: a claim that hands out a user the run has already seen counts
- * as a failure and stops the run, even if user-service's day mark were lost.
+ * <p>A capped run with no run left that day warns: the users it leaves get no prompt today (#756). With the
+ * schedule disabled ({@code -}), no run is left on any day, so every capped run warns. A run also never prompts
+ * a user twice itself: a claim that hands out a user the run has already seen counts as a failure and stops the
+ * run, even if user-service's day mark were lost.
  */
 @Component
 public class SmartReturnScheduler {
@@ -48,6 +49,8 @@ public class SmartReturnScheduler {
     /** At most the 5 minutes between two runs of the default schedule. */
     static final Duration MAX_PROMPT_RUN_BUDGET = Duration.ofMinutes(5);
     static final String PROMPT_RUNS_CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
+    /** The default schedule, for {@code @Value} and {@code @Scheduled} alike: every 5 minutes from 08:00 to 10:55. */
+    static final String DEFAULT_MORNING_PROMPT_CRON = "0 */5 8-10 * * *";
 
     private final SmartReturnUserClient userClient;
     private final SmartReturnParkingClient parkingClient;
@@ -58,6 +61,7 @@ public class SmartReturnScheduler {
     private final int batchSize;
     private final int maxPromptBatchesPerRun;
     private final Duration promptRunBudget;
+    /** Null when the schedule is disabled ({@code -}). */
     private final CronExpression promptSchedule;
     private final Counter promptsSent;
     private final Counter promptRunsCappedByBatches;
@@ -80,7 +84,8 @@ public class SmartReturnScheduler {
             @Value("${parkio.smart-return.scheduler.batch-size:100}") int batchSize,
             @Value("${parkio.smart-return.scheduler.morning-prompt-max-batches:10}") int maxPromptBatchesPerRun,
             @Value("${parkio.smart-return.scheduler.morning-prompt-run-budget:60s}") Duration promptRunBudget,
-            @Value("${parkio.smart-return.scheduler.morning-prompt-cron:0 */5 8-10 * * *}") String promptCron) {
+            @Value("${parkio.smart-return.scheduler.morning-prompt-cron:" + DEFAULT_MORNING_PROMPT_CRON + "}")
+                    String promptCron) {
         if (batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("parkio.smart-return.scheduler.batch-size must be from 1 to "
                     + MAX_BATCH_SIZE + ", the claim sizes user-service accepts, got " + batchSize);
@@ -103,7 +108,7 @@ public class SmartReturnScheduler {
         this.batchSize = batchSize;
         this.maxPromptBatchesPerRun = maxPromptBatchesPerRun;
         this.promptRunBudget = promptRunBudget;
-        this.promptSchedule = CronExpression.parse(promptCron);
+        this.promptSchedule = Scheduled.CRON_DISABLED.equals(promptCron) ? null : CronExpression.parse(promptCron);
         this.promptsSent = Counter.builder("parkio.smart_return.morning_prompts_sent_total").register(registry);
         this.promptRunsCappedByBatches = promptRunsCapped(registry, "batches");
         this.promptRunsCappedByTime = promptRunsCapped(registry, "time");
@@ -114,7 +119,7 @@ public class SmartReturnScheduler {
         this.failures = Counter.builder("parkio.smart_return.scheduler_failures_total").register(registry);
     }
 
-    @Scheduled(cron = "${parkio.smart-return.scheduler.morning-prompt-cron:0 */5 8-10 * * *}",
+    @Scheduled(cron = "${parkio.smart-return.scheduler.morning-prompt-cron:" + DEFAULT_MORNING_PROMPT_CRON + "}",
             zone = "${parkio.smart-return.scheduler.zone:Europe/Istanbul}")
     public SmartReturnSchedulerTickSummary sendMorningPrompts() {
         if (!enabled) {
@@ -139,7 +144,6 @@ public class SmartReturnScheduler {
                 }
                 List<SmartReturnUserClient.PromptCandidate> candidates = userClient.claimDuePrompts(promptDate, batchSize);
                 batches++;
-                claimed += candidates.size();
                 for (SmartReturnUserClient.PromptCandidate candidate : candidates) {
                     if (!seen.add(candidate.userId())) {
                         // Handed out again in this run: never prompt twice; the failure stops the run.
@@ -149,6 +153,7 @@ public class SmartReturnScheduler {
                                 + " the run stops", candidate.userId());
                         continue;
                     }
+                    claimed++;
                     // A claimed user is marked for the day: one failure must not drop the rest of the batch.
                     try {
                         notifications.createSmartReturnPrompt(candidate.userId());
@@ -190,6 +195,9 @@ public class SmartReturnScheduler {
 
     /** No run of the morning schedule is left on {@code promptDate}, counted from now, as Spring schedules it. */
     private boolean isLastRunOfTheDay(LocalDate promptDate) {
+        if (promptSchedule == null) {
+            return true;
+        }
         ZonedDateTime next = promptSchedule.next(ZonedDateTime.ofInstant(clock.instant(), promptZone));
         return next == null || !next.toLocalDate().equals(promptDate);
     }
@@ -234,7 +242,7 @@ public class SmartReturnScheduler {
     private static Counter promptRunsCapped(MeterRegistry registry, String reason) {
         return Counter.builder(PROMPT_RUNS_CAPPED)
                 .description("Morning prompt runs that stopped at their batch bound or time budget with users"
-                        + " possibly left; the next run goes on")
+                        + " possibly left; a later run that day goes on, and after the day's last run they get no prompt")
                 .tag("reason", reason)
                 .register(registry);
     }

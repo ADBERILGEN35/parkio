@@ -225,14 +225,38 @@ class SmartReturnSchedulerTest {
                 .contains("batches"));
     }
 
+    /**
+     * The 08:00 and 10:50 runs are capped with a run left that day, and the 10:55 run, the day's last, ends with a
+     * short batch: no user is left, so none of the three warns.
+     */
     @Test
-    void aCappedRunWithARunLeftThatDayStaysQuiet() {
+    void cappedRunsWithARunLeftThatDayAndAShortLastRunStayQuiet() {
+        eligibleUsers(9);
+        SimpleMeterRegistry at0800 = new SimpleMeterRegistry();
+        SimpleMeterRegistry at1050 = new SimpleMeterRegistry();
+        SimpleMeterRegistry at1055 = new SimpleMeterRegistry();
+
+        scheduler(Instant.parse("2026-06-06T08:00:00Z"), 2, 2, at0800).sendMorningPrompts();
+        scheduler(Instant.parse("2026-06-06T10:50:00Z"), 2, 2, at1050).sendMorningPrompts();
+        SmartReturnSchedulerTickSummary last =
+                scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 2, at1055).sendMorningPrompts();
+
+        assertThat(at0800.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(at1050.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(at1055.counter(CAPPED, "reason", "batches").count()).isZero();
+        assertThat(last.notificationsCreated()).isEqualTo(1);
+        assertThat(warnings()).isEmpty();
+    }
+
+    /** {@code -} is Spring's "no schedule": the service still starts, and every capped run is the last one. */
+    @Test
+    void aDisabledScheduleStartsAndACappedRunWarns() {
         eligibleUsers(5);
 
-        scheduler(Instant.parse("2026-06-06T08:00:00Z"), 2, 2, new SimpleMeterRegistry()).sendMorningPrompts();
-        scheduler(Instant.parse("2026-06-06T10:50:00Z"), 2, 2, new SimpleMeterRegistry()).sendMorningPrompts();
+        new SmartReturnScheduler(users, parking, notifications, Clock.fixed(Instant.parse("2026-06-06T08:00:00Z"),
+                ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 2, 2, BUDGET, "-").sendMorningPrompts();
 
-        assertThat(warnings()).isEmpty();
+        assertThat(warnings()).singleElement().satisfies(message -> assertThat(message).contains("last run of the day"));
     }
 
     /**
@@ -254,6 +278,27 @@ class SmartReturnSchedulerTest {
         assertThat(summary.notificationsCreated()).isEqualTo(2);
         assertThat(summary.failures()).isEqualTo(2);
         assertThat(registry.counter("parkio.smart_return.scheduler_failures_total").count()).isEqualTo(2.0);
+    }
+
+    /** A batch with a repeated user and a new one: the new one is prompted (user-service marked it), then the run stops. */
+    @Test
+    void aBatchWithARepeatedAndANewUserPromptsTheNewOneAndStops() {
+        List<UUID> all = List.of(UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                UUID.fromString("00000000-0000-4000-8000-000000000002"),
+                UUID.fromString("00000000-0000-4000-8000-000000000003"));
+        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenReturn(
+                List.of(new SmartReturnUserClient.PromptCandidate(all.get(0)), new SmartReturnUserClient.PromptCandidate(all.get(1))),
+                List.of(new SmartReturnUserClient.PromptCandidate(all.get(1)), new SmartReturnUserClient.PromptCandidate(all.get(2))));
+
+        SmartReturnSchedulerTickSummary summary = scheduler(NOW, 2, 10, new SimpleMeterRegistry()).sendMorningPrompts();
+
+        for (UUID user : all) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        assertThat(summary.eligibleUsers()).isEqualTo(3);
+        assertThat(summary.notificationsCreated()).isEqualTo(3);
+        assertThat(summary.failures()).isEqualTo(1);
     }
 
     @Test
