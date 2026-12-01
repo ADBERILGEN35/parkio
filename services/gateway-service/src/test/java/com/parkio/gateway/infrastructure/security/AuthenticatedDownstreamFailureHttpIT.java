@@ -195,14 +195,35 @@ class AuthenticatedDownstreamFailureHttpIT {
                 .containsEntry(GatewayHeaders.GATEWAY_AUTH, internalSecret);
     }
 
+    /**
+     * A service's own error passes through as the service wrote it. That includes a 429: the
+     * gateway rewrites only its rate limiter's bodiless denial (RateLimitedResponseGlobalFilter,
+     * #733), never a downstream's 429 (#754). The body gains no gateway text and no traceId.
+     */
     @ParameterizedTest(name = "downstream {0} {1} passes through")
-    @CsvSource({"403, BADGE_NOT_OWNED", "404, BADGE_NOT_FOUND", "500, INTERNAL_ERROR", "503, SERVICE_UNAVAILABLE"})
+    @CsvSource({"403, BADGE_NOT_OWNED", "404, BADGE_NOT_FOUND", "429, RATE_LIMITED", "500, INTERNAL_ERROR",
+            "503, SERVICE_UNAVAILABLE"})
     void downstreamErrorResponsesPassThroughUnchanged(int status, String code) {
         get("/api/v1/gamification/respond/" + status + "/" + code, token(userId, 0, RoleName.USER))
                 .expectStatus().isEqualTo(status)
                 .expectBody()
                 .jsonPath("$.code").isEqualTo(code)
-                .jsonPath("$.message").isEqualTo("Downstream business response.");
+                .jsonPath("$.message").isEqualTo("Downstream business response.")
+                .jsonPath("$.traceId").doesNotExist();
+
+        assertThat(downstreamCalls).hasValue(1);
+    }
+
+    /**
+     * #754: a downstream's own 429 without a body passes through as it came, too: still without a
+     * body, and without the Content-Type that the gateway's error writer would add.
+     */
+    @Test
+    void aDownstream429WithoutABodyPassesThroughWithoutOne() {
+        get("/api/v1/gamification/respond-empty/429", token(userId, 0, RoleName.USER))
+                .expectStatus().isEqualTo(429)
+                .expectHeader().doesNotExist(HttpHeaders.CONTENT_TYPE)
+                .expectBody().isEmpty();
 
         assertThat(downstreamCalls).hasValue(1);
     }
@@ -381,6 +402,10 @@ class AuthenticatedDownstreamFailureHttpIT {
                 Thread.currentThread().interrupt();
             }
             respond(exchange, 200, "{}");
+        } else if (path.startsWith("/api/v1/gamification/respond-empty/")) {
+            // /respond-empty/{status}: an error the service itself answers, with no body and no Content-Type.
+            exchange.sendResponseHeaders(Integer.parseInt(segments[5]), -1);
+            exchange.close();
         } else if (path.startsWith("/api/v1/gamification/respond/")) {
             // /respond/{status}/{code}: an error the service itself answers (business outcome).
             respond(exchange, Integer.parseInt(segments[5]),
