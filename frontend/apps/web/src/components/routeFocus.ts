@@ -46,9 +46,13 @@ export function stopFollowingRouteFocus() {
  *
  * Then focus follows the page while it loads (#740): whenever the DOM changes and focus has fallen
  * to `<body>`, for example because the Suspense fallback it was on gave way to the loaded page, the
- * page's target takes it. Focus on any other element is never taken: following stops as soon as
- * focus is on an element other than the page's target, the user presses a key or a pointer, another
- * call takes over, or after {@link FOLLOW_LOADING_PAGE_MS}.
+ * page's target takes it. Focus on any other element is never taken: following stops once focus is
+ * on an element other than the page's target, the user presses a pointer, another call takes over,
+ * or after {@link FOLLOW_LOADING_PAGE_MS}.
+ *
+ * A key press alone does not stop it (#755). Tab, or any key that moves focus, ends following
+ * through that focus check; Shift, another modifier or a shortcut that does not must not leave
+ * focus on `<body>` when the chunk arrives.
  */
 export function focusRouteTarget() {
   stopFollowingRouteFocus();
@@ -74,12 +78,10 @@ export function focusRouteTarget() {
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(timer);
-    document.removeEventListener('keydown', stop, true);
     document.removeEventListener('pointerdown', stop, true);
     if (stopFollowing === stop) stopFollowing = null;
   };
   observer.observe(document.body, { childList: true, subtree: true });
-  document.addEventListener('keydown', stop, true);
   document.addEventListener('pointerdown', stop, true);
   stopFollowing = stop;
 }
