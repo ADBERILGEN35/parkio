@@ -18,6 +18,12 @@ import org.springframework.stereotype.Component;
  * Smart Return V1 scheduler. It stores no home location locally: due work is claimed
  * from user-service, parking availability is read from parking-service, and normal
  * notifications are created only when real nearby spots exist.
+ *
+ * <p>The morning prompt runs every 5 minutes through the morning (#732). Each run claims due users in
+ * batches until a batch comes back short, at most {@code morning-prompt-max-batches} batches, so one run
+ * does not hold the default scheduler thread, which the outbox relay and the return checks share.
+ * user-service marks each claimed user for the day, so a later run, or a retried one, reaches only the
+ * users not prompted yet, and no user is prompted twice on a day.
  */
 @Component
 public class SmartReturnScheduler {
@@ -31,7 +37,9 @@ public class SmartReturnScheduler {
     private final boolean enabled;
     private final ZoneId promptZone;
     private final int batchSize;
+    private final int maxPromptBatchesPerRun;
     private final Counter promptsSent;
+    private final Counter promptRunsCapped;
     private final Counter checksStarted;
     private final Counter notificationsSent;
     private final Counter noSpots;
@@ -47,7 +55,13 @@ public class SmartReturnScheduler {
             @Value("${parkio.smart-return.enabled:false}") boolean featureEnabled,
             @Value("${parkio.smart-return.scheduler.enabled:false}") boolean schedulerEnabled,
             @Value("${parkio.smart-return.scheduler.zone:Europe/Istanbul}") String zone,
-            @Value("${parkio.smart-return.scheduler.batch-size:100}") int batchSize) {
+            @Value("${parkio.smart-return.scheduler.batch-size:100}") int batchSize,
+            @Value("${parkio.smart-return.scheduler.morning-prompt-max-batches:10}") int maxPromptBatchesPerRun) {
+        if (maxPromptBatchesPerRun < 1) {
+            throw new IllegalArgumentException(
+                    "parkio.smart-return.scheduler.morning-prompt-max-batches must be at least 1, got "
+                            + maxPromptBatchesPerRun);
+        }
         this.userClient = userClient;
         this.parkingClient = parkingClient;
         this.notifications = notifications;
@@ -55,7 +69,12 @@ public class SmartReturnScheduler {
         this.enabled = featureEnabled && schedulerEnabled;
         this.promptZone = ZoneId.of(zone);
         this.batchSize = batchSize;
+        this.maxPromptBatchesPerRun = maxPromptBatchesPerRun;
         this.promptsSent = Counter.builder("parkio.smart_return.morning_prompts_sent_total").register(registry);
+        this.promptRunsCapped = Counter.builder("parkio.smart_return.morning_prompt_runs_capped_total")
+                .description("Morning prompt runs that stopped at their batch bound with users possibly left;"
+                        + " the next run continues")
+                .register(registry);
         this.checksStarted = Counter.builder("parkio.smart_return.return_checks_started_total").register(registry);
         this.notificationsSent = Counter.builder("parkio.smart_return.return_notifications_sent_total").register(registry);
         this.noSpots = Counter.builder("parkio.smart_return.return_checks_no_spots_total").register(registry);
@@ -63,7 +82,7 @@ public class SmartReturnScheduler {
         this.failures = Counter.builder("parkio.smart_return.scheduler_failures_total").register(registry);
     }
 
-    @Scheduled(cron = "${parkio.smart-return.scheduler.morning-prompt-cron:0 0 8 * * *}",
+    @Scheduled(cron = "${parkio.smart-return.scheduler.morning-prompt-cron:0 */5 8-10 * * *}",
             zone = "${parkio.smart-return.scheduler.zone:Europe/Istanbul}")
     public SmartReturnSchedulerTickSummary sendMorningPrompts() {
         if (!enabled) {
@@ -71,24 +90,44 @@ public class SmartReturnScheduler {
             log.info("Smart Return morning prompt tick skipped: {}", summary);
             return summary;
         }
+        LocalDate promptDate = LocalDate.now(clock.withZone(promptZone));
+        int claimed = 0;
+        int notificationsCreated = 0;
+        int failed = 0;
+        int batches = 0;
+        boolean fullBatch = true;
         try {
-            LocalDate promptDate = LocalDate.now(clock.withZone(promptZone));
-            List<SmartReturnUserClient.PromptCandidate> candidates = userClient.claimDuePrompts(promptDate, batchSize);
-            int notificationsCreated = 0;
-            for (SmartReturnUserClient.PromptCandidate candidate : candidates) {
-                notifications.createSmartReturnPrompt(candidate.userId());
-                notificationsCreated++;
-                promptsSent.increment();
+            while (fullBatch && failed == 0 && batches < maxPromptBatchesPerRun) {
+                List<SmartReturnUserClient.PromptCandidate> candidates = userClient.claimDuePrompts(promptDate, batchSize);
+                batches++;
+                claimed += candidates.size();
+                for (SmartReturnUserClient.PromptCandidate candidate : candidates) {
+                    // A claimed user is marked for the day: one failure must not drop the rest of the batch.
+                    try {
+                        notifications.createSmartReturnPrompt(candidate.userId());
+                        notificationsCreated++;
+                        promptsSent.increment();
+                    } catch (RuntimeException ex) {
+                        failed++;
+                        failures.increment();
+                        log.warn("Smart Return morning prompt failed for {}", candidate.userId(), ex);
+                    }
+                }
+                fullBatch = candidates.size() >= batchSize;
             }
-            SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
-                    true, candidates.size(), candidates.size(), 0, 0, 0, notificationsCreated, 0);
-            log.info("Smart Return morning prompt tick completed: {}", summary);
-            return summary;
         } catch (RuntimeException ex) {
+            failed++;
             failures.increment();
             log.warn("Smart Return morning prompt tick failed", ex);
-            return new SmartReturnSchedulerTickSummary(true, 0, 0, 0, 0, 0, 0, 1);
         }
+        boolean capped = failed == 0 && fullBatch && batches >= maxPromptBatchesPerRun;
+        if (capped) {
+            promptRunsCapped.increment();
+        }
+        SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
+                true, claimed, claimed, 0, 0, 0, notificationsCreated, failed);
+        log.info("Smart Return morning prompt tick completed: {}, batches={}, capped={}", summary, batches, capped);
+        return summary;
     }
 
     @Scheduled(fixedDelayString = "${parkio.smart-return.scheduler.return-check-fixed-delay-ms:60000}")

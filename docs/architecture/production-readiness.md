@@ -921,6 +921,32 @@ support is intentionally a future enhancement. Production follow-up: add field-l
 coordinates before broad public launch if the deployment does not already provide
 equivalent database encryption controls.
 
+#### Smart Return morning prompt (#732)
+
+notification-service's `SmartReturnScheduler` sends each Smart Return user one morning prompt a
+day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDULER_ZONE`:
+- **Batches.** Each run claims due users from user-service in batches until a batch comes back
+  short, at most `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000 users with the
+  defaults). So one run does not hold notification-service's default scheduler thread, which the
+  outbox relay and the return checks share, for long; the next run goes on with the rest.
+- **Once a day.** user-service marks each user it hands out for the day, in the claim's
+  transaction, so a later run, a retried one or a second replica never prompts a user twice on a
+  day.
+- **Late users.** A user who becomes eligible during the window is prompted at the next run.
+- **Failures.** A prompt that fails counts in `parkio_smart_return_scheduler_failures_total`. That
+  user was already marked for the day and gets no prompt that day. The run prompts the rest of the
+  batch, then claims no more; the next run goes on.
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.smart-return.scheduler.morning-prompt-cron` | `PARKIO_SMART_RETURN_MORNING_PROMPT_CRON` | `0 */5 8-10 * * *` | When the morning prompt runs |
+| `parkio.smart-return.scheduler.batch-size` | `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` | `100` | Users per claim, for the prompt and the return checks; at most 500 |
+| `parkio.smart-return.scheduler.morning-prompt-max-batches` | `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` | `10` | Claims per morning run; at least 1 |
+
+`parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped at that bound
+with users possibly left. If runs still stop there late in the window, it may end before everyone
+is prompted: raise the batch size or the bound.
+
 #### Smart Return real-stack smoke procedure
 
 Run this before enabling Smart Return for a hosted-beta cohort:
