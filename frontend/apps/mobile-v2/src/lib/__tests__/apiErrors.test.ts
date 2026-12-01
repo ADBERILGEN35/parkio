@@ -56,18 +56,21 @@ describe('describeApiError', () => {
     expect(described.traceId).toBe('trc_403');
   });
 
-  // #688: the gateway's rate limiter answers 429 with an empty body on every route except the
-  // parking session and claim routes, so the SDK sees UNKNOWN_ERROR without a trace id there.
+  // #733: the gateway's rate limiter answers 429 with the RATE_LIMITED envelope and the request's
+  // trace id on every route. A 429 without a body (#688), from another hop or an older gateway, is
+  // UNKNOWN_ERROR without a trace id, and is rate limiting too.
   it.each([
-    ['an empty body', ''],
+    ['an empty body', '', null],
     [
-      'the parking RATE_LIMITED envelope',
+      "the gateway's RATE_LIMITED envelope",
       { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.', traceId: 'trc_429', timestamp: new Date().toISOString() },
+      'trc_429',
     ],
-  ])('describes a 429 with %s as rate limiting, not as a network failure', (_label, body) => {
+  ])('describes a 429 with %s as rate limiting, not as a network failure', (_label, body, traceId) => {
     const described = describeApiError(toParkioError(429, body), t);
     expect(described.message).toBe(tr['common.error.rateLimited']);
     expect(described.message).not.toBe(tr['common.error.network']);
+    expect(described.traceId).toBe(traceId);
   });
 
   it('describes the 72-byte password bound in the app language, not the backend text', () => {
