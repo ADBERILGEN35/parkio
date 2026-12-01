@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RouteAccessibility } from './RouteAccessibility';
@@ -77,5 +78,93 @@ describe('RouteAccessibility', () => {
 
     const heading = await screen.findByRole('heading', { name: 'Find parking' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+});
+
+/**
+ * #740: the protected pages are lazy, so the first frame after a navigation can find only the
+ * Suspense fallback. React replaces the fallback when the chunk arrives, and focus on it would fall
+ * back to <body>.
+ */
+describe('RouteAccessibility on a lazy route', () => {
+  function LoadedProfile() {
+    return (
+      <main>
+        <h1>Your profile</h1>
+      </main>
+    );
+  }
+
+  function renderLazyProfile(fallback: ReactNode) {
+    let deliver: (module: { default: ComponentType }) => void = () => undefined;
+    const chunk = new Promise<{ default: ComponentType }>((resolve) => {
+      deliver = resolve;
+    });
+    const LazyProfile = lazy(() => chunk);
+    render(
+      <MemoryRouter initialEntries={['/profile']}>
+        <Routes>
+          <Route element={<RouteAccessibility />}>
+            <Route
+              path="/profile"
+              element={
+                <>
+                  <nav>
+                    <a href="/map">Map</a>
+                  </nav>
+                  <Suspense fallback={fallback}>
+                    <LazyProfile />
+                  </Suspense>
+                </>
+              }
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    return {
+      /** The route's chunk arrives. */
+      deliverChunk: () =>
+        act(async () => {
+          deliver({ default: LoadedProfile });
+          await chunk;
+        }),
+    };
+  }
+
+  /** Waits for the frame in which the route takes focus. */
+  async function nextFrame() {
+    await act(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+  }
+
+  it.each([
+    ['with a heading', <h1 key="fallback">Loading…</h1>],
+    ['without one', <p key="fallback">Loading…</p>],
+  ])(
+    'moves focus to the page when its chunk arrives after the first frame (fallback %s)',
+    async (_label, fallback) => {
+      const { deliverChunk } = renderLazyProfile(fallback);
+      await nextFrame();
+      expect(screen.queryByRole('heading', { name: 'Your profile' })).not.toBeInTheDocument();
+
+      await deliverChunk();
+
+      const page = await screen.findByRole('heading', { name: 'Your profile' });
+      await waitFor(() => expect(page).toHaveFocus());
+    },
+  );
+
+  it('leaves focus where the user moved it while the chunk loads', async () => {
+    const { deliverChunk } = renderLazyProfile(<h1>Loading…</h1>);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Loading…' })).toHaveFocus());
+    const map = screen.getByRole('link', { name: 'Map' });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
+    map.focus();
+
+    await deliverChunk();
+    await screen.findByRole('heading', { name: 'Your profile' });
+    await nextFrame();
+
+    expect(map).toHaveFocus();
   });
 });
