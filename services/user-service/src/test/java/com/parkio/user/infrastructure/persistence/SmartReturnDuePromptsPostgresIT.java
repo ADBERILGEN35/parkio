@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
+import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
+import com.parkio.user.domain.SmartReturnTodayStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -126,6 +128,44 @@ class SmartReturnDuePromptsPostgresIT {
         CLOCK.set(Instant.parse("2026-12-01T05:00:00Z"));
         assertThat(claim(DAY, 10)).containsExactlyInAnyOrder(unanswered, answeredTheDayBefore);
         assertThat(claim(DAY, 10)).as("a retried claim on the same day").isEmpty();
+    }
+
+    @Test
+    void anOvernightPlanAnswersItsOwnDayAndItsReturnDayOpensOnceTheCheckCompletes() {
+        // 1 December, 07:30 in Istanbul, before the first morning run.
+        CLOCK.set(Instant.parse("2026-12-01T04:30:00Z"));
+        UUID backAfterMidnight = user(1, true, true);
+        UUID backNextEvening = user(2, true, true);
+        UUID backInTwoDays = user(3, true, true);
+        UUID unanswered = user(4, true, true);
+        // Returns at 00:30 on the 2nd, 18:00 on the 2nd and 18:00 on the 3rd.
+        users.markSmartReturnLeftByCar(backAfterMidnight,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T21:30:00Z")));
+        users.markSmartReturnLeftByCar(backNextEvening,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-12-02T15:00:00Z")));
+        users.markSmartReturnLeftByCar(backInTwoDays,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-12-03T15:00:00Z")));
+
+        // The day they left: each answered it, whatever the return time.
+        CLOCK.set(Instant.parse("2026-12-01T05:00:00Z"));
+        assertThat(claim(DAY, 10)).containsExactly(unanswered);
+
+        // 00:15 on the 2nd: the return check of the plan back at 00:30 runs and completes.
+        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T21:15:00Z"), 10))
+                .extracting(SmartReturnCheckCandidate::userId)
+                .containsExactly(backAfterMidnight);
+        users.completeSmartReturnCheck(backAfterMidnight, false, Instant.parse("2026-12-01T21:16:00Z"));
+
+        // 08:00 on the 2nd: that trip is over, so its return day is open. The other plans are still
+        // active, so their users are not asked, in the push or in the apps.
+        CLOCK.set(Instant.parse("2026-12-02T05:00:00Z"));
+        assertThat(claim(DAY.plusDays(1), 10)).containsExactlyInAnyOrder(backAfterMidnight, unanswered);
+        assertThat(users.getMySmartReturn(backAfterMidnight).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(users.getMySmartReturn(backNextEvening).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(users.getMySmartReturn(backInTwoDays).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
     }
 
     private List<UUID> claim(LocalDate day, int limit) {
