@@ -107,6 +107,7 @@ async function installMocks(page: Page) {
         : json({ code: 'UNAUTHORIZED', message: 'Unauthorized', traceId: 'trace-anon' }, 401);
     }
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }

@@ -69,6 +69,7 @@ async function installMocks(page: Page) {
       return json(user);
     }
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/smart-return') {
       smartReturnRequests += 1;
       return json({

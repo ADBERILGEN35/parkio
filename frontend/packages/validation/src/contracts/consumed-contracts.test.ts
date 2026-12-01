@@ -48,8 +48,10 @@ import {
 } from './moderation';
 import {
   deviceTokenResponseSchema,
+  markAllNotificationsReadResponseSchema,
   notificationListResponseSchema,
   registerDeviceTokenRequestSchema,
+  unreadNotificationCountResponseSchema,
 } from './notification';
 import {
   createSpotRequestSchema,
@@ -187,6 +189,16 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
         readAt: null,
       },
     ],
+  },
+  {
+    name: 'unread notification count',
+    schema: unreadNotificationCountResponseSchema,
+    payload: { count: 120 },
+  },
+  {
+    name: 'mark all notifications read',
+    schema: markAllNotificationsReadResponseSchema,
+    payload: { markedRead: 120 },
   },
   {
     name: 'device token',

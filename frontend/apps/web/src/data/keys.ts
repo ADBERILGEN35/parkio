@@ -92,6 +92,8 @@ export const parkingKeys = {
 
 export const notificationsKeys = {
   all: ['notifications'] as const,
+  /** The nav badge's count. Under `all`, so invalidating or clearing notifications covers it too. */
+  unreadCount: () => [...notificationsKeys.all, 'unread-count'] as const,
 };
 
 export const reportsKeys = {

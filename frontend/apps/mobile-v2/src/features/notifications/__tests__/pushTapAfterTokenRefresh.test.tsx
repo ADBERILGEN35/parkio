@@ -7,7 +7,6 @@
 import { act, render, waitFor } from '@testing-library/react-native';
 import { QueryClient } from '@tanstack/react-query';
 import { refreshSession } from '@parkio/api-client';
-import type { AppNotification } from '@parkio/types';
 import { createMobileQueryClient } from '@/providers/query-client';
 import {
   __resetSecureStoreCoordinatorForTests,
@@ -138,20 +137,6 @@ const user = {
   emailVerified: true,
 };
 
-function notification(id: string, status: AppNotification['status']): AppNotification {
-  return {
-    id,
-    type: 'SYSTEM',
-    channel: 'PUSH',
-    title: 'Parkio',
-    body: 'Parkio',
-    metadata: {},
-    status,
-    createdAt: '2026-11-30T09:00:00Z',
-    readAt: status === 'READ' ? '2026-11-30T09:30:00Z' : null,
-  };
-}
-
 /** A tap on a push whose payload targets `route`, as expo-notifications reports it. */
 function tapOn(identifier: string, route: string) {
   return {
@@ -197,10 +182,7 @@ describe('a push that started the app (#686)', () => {
           data: { accessToken: `access-${refreshes}`, refreshToken: `refresh-${refreshes}`, user: { ...user } },
         };
       },
-      'GET /notifications/me': () => ({
-        status: 200,
-        data: [notification('n-1', 'SENT'), notification('n-2', 'SENT'), notification('n-3', 'READ')],
-      }),
+      'GET /notifications/me/unread-count': () => ({ status: 200, data: { count: 2 } }),
     }).uninstall;
     mockLastResponse = tapOn('launch', '/(main)/reports');
   });
@@ -279,7 +261,7 @@ describe('a push tapped outside a session, or before a restart (#686)', () => {
         status: 200,
         data: { accessToken: 'access-1', refreshToken: 'refresh-1', user: { ...user } },
       }),
-      'GET /notifications/me': () => ({ status: 200, data: [] }),
+      'GET /notifications/me/unread-count': () => ({ status: 200, data: { count: 0 } }),
     }).uninstall;
     mockLastResponse = null;
   });
@@ -321,7 +303,7 @@ describe('a push tapped outside a session, or before a restart (#686)', () => {
         refreshUnavailable
           ? { status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') }
           : { status: 200, data: { accessToken: 'access-1', refreshToken: 'refresh-1', user: { ...user } } },
-      'GET /notifications/me': () => ({ status: 200, data: [] }),
+      'GET /notifications/me/unread-count': () => ({ status: 200, data: { count: 0 } }),
     }).uninstall;
     mockLastResponse = tapOn('launch-while-restoring', '/(main)/reports');
 

@@ -51,6 +51,7 @@ async function installMocks(page: Page) {
         },
       ]);
     }
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 1 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }

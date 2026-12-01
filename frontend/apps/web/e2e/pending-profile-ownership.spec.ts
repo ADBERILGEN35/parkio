@@ -129,6 +129,7 @@ async function installMockApi(context: BrowserContext) {
       return json(request.postDataJSON());
     }
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     if (method === 'GET' && path === '/parking/spots/nearby') return json([]);
     if (method === 'GET' && path === '/geocoding/search') return json({ results: [] });
