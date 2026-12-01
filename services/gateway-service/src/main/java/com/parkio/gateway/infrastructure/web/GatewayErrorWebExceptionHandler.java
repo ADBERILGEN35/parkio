@@ -5,12 +5,14 @@ import com.parkio.gateway.shared.GatewayHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.webflux.error.ErrorWebExceptionHandler;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -22,15 +24,17 @@ import reactor.core.publisher.Mono;
  * a {@code code} nor a {@code traceId}, so the apps could neither read it nor quote its id.
  *
  * <p>It replaces that handler: Boot defines its own only when no {@link ErrorWebExceptionHandler}
- * bean exists, and this one runs first anyway (order -2; Boot's is -1). The status is kept, and so
- * are the exception's headers, such as a 405's {@code Allow}. The code comes from the status and is
- * in the shared error catalogue. The message never carries the exception's text. Every 5xx is
- * SERVICE_UNAVAILABLE: the apps showed "service temporarily unavailable" for a gateway 5xx before,
- * and the catalogue's text for that code says the same.
+ * bean exists, and this one runs first anyway (order -2; Boot's is -1). The status is the one the
+ * exception declares, as Boot's handler took it (#734): an {@link ErrorResponse}'s, with its
+ * headers (every {@code ResponseStatusException} is one, and a 405 carries {@code Allow}); else a
+ * {@link ResponseStatus} on the exception's class or a superclass; else 500. The code comes from
+ * the status and is in the shared error catalogue. The message never carries the exception's text.
+ * Every 5xx is SERVICE_UNAVAILABLE: the apps showed "service temporarily unavailable" for a gateway
+ * 5xx before, and the catalogue's text for that code says the same.
  *
- * <p>A 5xx status, such as a Spring Cloud Gateway response timeout, is logged at WARN without a
- * stack trace; only a failure without a status, an unexpected one, is logged at ERROR with its
- * stack. Both name the method and the path, without the query.
+ * <p>A declared 5xx status, such as a Spring Cloud Gateway response timeout, is logged at WARN
+ * without a stack trace; only a failure that declares no status, an unexpected one, is logged at
+ * ERROR with its stack. Both name the method and the path, without the query.
  */
 @Component
 @Order(-2)
@@ -49,12 +53,11 @@ public class GatewayErrorWebExceptionHandler implements ErrorWebExceptionHandler
         if (exchange.getResponse().isCommitted()) {
             return Mono.error(ex);
         }
-        HttpStatusCode status = ex instanceof ResponseStatusException responseStatus
-                ? responseStatus.getStatusCode()
-                : HttpStatus.INTERNAL_SERVER_ERROR;
+        HttpStatusCode declared = declaredStatus(ex);
+        HttpStatusCode status = declared != null ? declared : HttpStatus.INTERNAL_SERVER_ERROR;
         Object traceId = exchange.getAttributes().get(GatewayHeaders.CORRELATION_ID_ATTRIBUTE);
         String request = exchange.getRequest().getMethod() + " " + exchange.getRequest().getPath().value();
-        if (!(ex instanceof ResponseStatusException)) {
+        if (declared == null) {
             log.error("Gateway error {} for {} (traceId {})", status.value(), request, traceId, ex);
         } else if (status.is5xxServerError()) {
             log.warn("Gateway error {} for {} (traceId {}): {}", status.value(), request, traceId, ex.toString());
@@ -65,10 +68,22 @@ public class GatewayErrorWebExceptionHandler implements ErrorWebExceptionHandler
         // A proxied response whose body failed before its first byte still has the downstream's
         // Content-Length and Content-Encoding; they do not describe the error body (#726 review).
         headers.clearContentHeaders();
-        if (ex instanceof ResponseStatusException responseStatus) {
-            headers.addAll(responseStatus.getHeaders());
+        if (ex instanceof ErrorResponse errorResponse) {
+            headers.addAll(errorResponse.getHeaders());
         }
         return errorWriter.write(exchange, status, codeFor(status), messageFor(status));
+    }
+
+    /**
+     * The status the exception declares: an {@link ErrorResponse}'s, else a {@link ResponseStatus}
+     * on its class or a superclass. Null when it declares none.
+     */
+    private static HttpStatusCode declaredStatus(Throwable ex) {
+        if (ex instanceof ErrorResponse errorResponse) {
+            return errorResponse.getStatusCode();
+        }
+        ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(ex.getClass(), ResponseStatus.class);
+        return responseStatus == null ? null : responseStatus.code();
     }
 
     static String codeFor(HttpStatusCode status) {

@@ -1,27 +1,40 @@
 package com.parkio.notification.infrastructure.smartreturn;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.parkio.notification.application.NotificationApplicationService;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class SmartReturnSchedulerTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
+    private static final String CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
+    private static final Duration BUDGET = Duration.ofSeconds(60);
 
     private SmartReturnUserClient users;
     private SmartReturnParkingClient parking;
@@ -35,7 +48,7 @@ class SmartReturnSchedulerTest {
         notifications = mock(NotificationApplicationService.class);
         scheduler = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                true, true, "UTC", 100);
+                true, true, "UTC", 100, 10, BUDGET);
     }
 
     @Test
@@ -65,11 +78,182 @@ class SmartReturnSchedulerTest {
         verify(notifications, never()).createSmartReturnPrompt(any());
     }
 
+    /**
+     * #732: one run claims batch after batch until one comes back short, so the 250 eligible users all get
+     * the prompt with the default batch of 100, not the first 100 only.
+     */
+    @Test
+    void morningPromptReachesEveryEligibleUserBeyondOneBatch() {
+        List<UUID> eligible = eligibleUsers(250);
+
+        SmartReturnSchedulerTickSummary summary = scheduler.sendMorningPrompts();
+
+        assertThat(summary.eligibleUsers()).isEqualTo(250);
+        assertThat(summary.notificationsCreated()).isEqualTo(250);
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+        verify(users, times(3)).claimDuePrompts(LocalDate.of(2026, 6, 6), 100);
+    }
+
+    /** #732: user-service marks each claimed user for the day, so a repeated or retried run prompts no one twice. */
+    @Test
+    void aRepeatedOrRetriedRunPromptsNoUserTwiceOnTheSameDay() {
+        List<UUID> eligible = eligibleUsers(5);
+        SmartReturnScheduler smallBatches = scheduler(NOW, 2);
+
+        smallBatches.sendMorningPrompts();
+        smallBatches.sendMorningPrompts();
+        smallBatches.sendMorningPrompts();
+
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+        scheduler(NOW.plusSeconds(86_400), 2).sendMorningPrompts();
+        for (UUID user : eligible) {
+            verify(notifications, times(2)).createSmartReturnPrompt(user);
+        }
+    }
+
+    /**
+     * #732: the claimed users are marked for the day, so a prompt that fails must not drop the rest of
+     * its batch. The run then claims no more, and the next one goes on.
+     */
+    @Test
+    void aFailedPromptDoesNotDropTheRestOfItsClaimedBatch() {
+        List<UUID> eligible = eligibleUsers(5);
+        doThrow(new IllegalStateException("synthetic failure"))
+                .when(notifications).createSmartReturnPrompt(eligible.get(0));
+        SmartReturnScheduler smallBatches = scheduler(NOW, 2);
+
+        SmartReturnSchedulerTickSummary first = smallBatches.sendMorningPrompts();
+
+        assertThat(first.failures()).isEqualTo(1);
+        assertThat(first.notificationsCreated()).isEqualTo(1);
+        verify(notifications).createSmartReturnPrompt(eligible.get(1));
+        verify(notifications, never()).createSmartReturnPrompt(eligible.get(2));
+
+        smallBatches.sendMorningPrompts();
+
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+    }
+
+    /** #732: a run stops at its batch bound, counts it, and the next run goes on with the rest. */
+    @Test
+    void aRunStopsAtItsBatchBoundAndTheNextRunContinues() {
+        List<UUID> eligible = eligibleUsers(5);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler bounded = scheduler(NOW, 2, 2, registry);
+
+        SmartReturnSchedulerTickSummary first = bounded.sendMorningPrompts();
+
+        assertThat(first.notificationsCreated()).isEqualTo(4);
+        assertThat(registry.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        verify(notifications, never()).createSmartReturnPrompt(eligible.get(4));
+
+        SmartReturnSchedulerTickSummary second = bounded.sendMorningPrompts();
+
+        assertThat(second.notificationsCreated()).isEqualTo(1);
+        assertThat(registry.counter(CAPPED, "reason", "batches").count()).isEqualTo(1.0);
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+    }
+
+    /**
+     * #732 review: a run stops claiming once it has used its time budget (60 s by default), so a slow
+     * user-service, where each prompt's locale lookup waits out its timeout, cannot hold the scheduler
+     * thread for all its batches. The next run goes on with the rest.
+     */
+    @Test
+    void aRunStopsClaimingOnceItHasUsedItsTimeBudget() {
+        List<UUID> eligible = eligibleUsers(5);
+        MutableClock clock = new MutableClock(NOW);
+        doAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(30));
+            return null;
+        }).when(notifications).createSmartReturnPrompt(any());
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler slow = new SmartReturnScheduler(users, parking, notifications, clock, registry,
+                true, true, "UTC", 2, 10, BUDGET);
+
+        SmartReturnSchedulerTickSummary first = slow.sendMorningPrompts();
+
+        // The first batch's two prompts use the 60 s: no second batch is claimed.
+        assertThat(first.notificationsCreated()).isEqualTo(2);
+        verify(users, times(1)).claimDuePrompts(any(LocalDate.class), anyInt());
+        assertThat(registry.counter(CAPPED, "reason", "time").count()).isEqualTo(1.0);
+
+        slow.sendMorningPrompts();
+        slow.sendMorningPrompts();
+
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+    }
+
+    @Test
+    void aBatchBoundOutsideOneToOneHundredIsRefused() {
+        for (int bound : new int[] {0, 101}) {
+            assertThatThrownBy(() -> scheduler(NOW, 2, bound, new SimpleMeterRegistry()))
+                    .as("max batches " + bound)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("morning-prompt-max-batches");
+        }
+    }
+
+    @Test
+    void aTimeBudgetOutsideItsBoundsIsRefused() {
+        Duration[] outOfBounds = {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMinutes(5).plusSeconds(1)};
+        for (Duration budget : outOfBounds) {
+            assertThatThrownBy(() -> new SmartReturnScheduler(users, parking, notifications,
+                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 100, 10, budget))
+                    .as("budget " + budget)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("morning-prompt-run-budget");
+        }
+    }
+
+    /** user-service accepts a claim of 1 to 500 users; a batch size outside that fails at startup. */
+    @Test
+    void aBatchSizeOutsideWhatUserServiceAcceptsIsRefused() {
+        for (int batchSize : new int[] {0, 501}) {
+            assertThatThrownBy(() -> scheduler(NOW, batchSize, 10, new SimpleMeterRegistry()))
+                    .as("batch size " + batchSize)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("batch-size");
+        }
+    }
+
+    /** A claim that fails after an earlier batch ends the run with what it did; the next run goes on. */
+    @Test
+    void aClaimThatFailsAfterAnEarlierBatchEndsTheRunWithWhatItDid() {
+        List<UUID> eligible = eligibleUsers(5, 2);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler smallBatches = scheduler(NOW, 2, 10, registry);
+
+        SmartReturnSchedulerTickSummary first = smallBatches.sendMorningPrompts();
+
+        assertThat(first.eligibleUsers()).isEqualTo(2);
+        assertThat(first.notificationsCreated()).isEqualTo(2);
+        assertThat(first.failures()).isEqualTo(1);
+        assertThat(registry.counter(CAPPED, "reason", "batches").count()).isZero();
+        assertThat(registry.counter(CAPPED, "reason", "time").count()).isZero();
+
+        smallBatches.sendMorningPrompts();
+
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+    }
+
     @Test
     void featureFlagOffPreventsSchedulerWork() {
         SmartReturnScheduler disabled = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                false, true, "UTC", 100);
+                false, true, "UTC", 100, 10, BUDGET);
 
         SmartReturnSchedulerTickSummary morningSummary = disabled.sendMorningPrompts();
         SmartReturnSchedulerTickSummary returnSummary = disabled.runReturnChecks();
@@ -147,6 +331,80 @@ class SmartReturnSchedulerTest {
 
         verify(notifications, times(1)).createSmartReturnParkingAvailable(user, "Konak");
         verify(users, times(1)).completeReturnCheck(user, true, NOW);
+    }
+
+    private SmartReturnScheduler scheduler(Instant now, int batchSize) {
+        return scheduler(now, batchSize, 10, new SimpleMeterRegistry());
+    }
+
+    private SmartReturnScheduler scheduler(Instant now, int batchSize, int maxBatches, MeterRegistry registry) {
+        return new SmartReturnScheduler(users, parking, notifications,
+                Clock.fixed(now, ZoneOffset.UTC), registry,
+                true, true, "UTC", batchSize, maxBatches, BUDGET);
+    }
+
+    /**
+     * Eligible users behind user-service's claim: each claim returns up to {@code limit} users not yet
+     * prompted on that day, in a fixed order, and marks them for the day.
+     */
+    private List<UUID> eligibleUsers(int count) {
+        return eligibleUsers(count, 0);
+    }
+
+    /** As {@link #eligibleUsers(int)}; claim number {@code failingCall} (from 1; 0 for none) fails. */
+    private List<UUID> eligibleUsers(int count, int failingCall) {
+        Map<UUID, LocalDate> promptedOn = new LinkedHashMap<>();
+        for (int n = 1; n <= count; n++) {
+            promptedOn.put(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)), null);
+        }
+        AtomicInteger calls = new AtomicInteger();
+        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> {
+            if (calls.incrementAndGet() == failingCall) {
+                throw new IllegalStateException("synthetic claim failure");
+            }
+            LocalDate day = invocation.getArgument(0);
+            int limit = invocation.getArgument(1);
+            List<SmartReturnUserClient.PromptCandidate> claimed = new ArrayList<>();
+            for (Map.Entry<UUID, LocalDate> user : promptedOn.entrySet()) {
+                if (claimed.size() == limit) {
+                    break;
+                }
+                if (!day.equals(user.getValue())) {
+                    user.setValue(day);
+                    claimed.add(new SmartReturnUserClient.PromptCandidate(user.getKey()));
+                }
+            }
+            return claimed;
+        });
+        return List.copyOf(promptedOn.keySet());
+    }
+
+    /** A clock the test moves forward. */
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        void advance(Duration step) {
+            now = now.plus(step);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 
     private static SmartReturnUserClient.ReturnCheckCandidate candidate(UUID user, boolean claimRetried) {

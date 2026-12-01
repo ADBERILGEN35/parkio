@@ -86,7 +86,10 @@ import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTel
 import { useAuthStore } from '@/state/authStore';
 
 const SEARCH_AREA_THRESHOLD_M = 250;
-/** The in-map morning prompt opens from this local hour, not when the day rolls over at midnight (#717). */
+/**
+ * The in-map morning prompt opens from this local hour, not when the day rolls over at midnight (#717):
+ * the first time the map is in the foreground at or after it on each day (#737).
+ */
 const MORNING_PROMPT_FROM_HOUR = 5;
 
 function mapBridgeErrorToCode(
@@ -421,32 +424,27 @@ export default function MapScreen() {
     setViewCenter(target);
   }, [assistant.destination, spaEnabled]);
 
+  // `nowMs` ticks every 30 s and is read again when the app is active, so the prompt is checked on each
+  // new day and at the morning hour without a long timer: a backgrounded app or a sleeping phone does
+  // not delay it, and a day that starts as `UNKNOWN`, like the one before, is asked too (#737).
+  const promptDay = todayKey(new Date(nowMs));
+  const promptHourReached = new Date(nowMs).getHours() >= MORNING_PROMPT_FROM_HOUR;
   useEffect(() => {
     const settings = smartReturn.data;
     if (
+      !promptHourReached ||
       !settings?.enabled ||
       settings.homeLatitude === null ||
       settings.todayStatus !== 'UNKNOWN'
     ) {
-      return undefined;
+      return;
     }
-    const ask = () => {
-      void readJson<string>('sr-prompt-shown').then((shown) => {
-        if (shown !== todayKey()) {
-          setPromptVisible(true);
-        }
-      });
-    };
-    const now = new Date();
-    const opensAt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), MORNING_PROMPT_FROM_HOUR);
-    if (now >= opensAt) {
-      ask();
-      return undefined;
-    }
-    // A map left open past midnight asks from the morning hour, not at 00:00.
-    const timer = setTimeout(ask, opensAt.getTime() - now.getTime());
-    return () => clearTimeout(timer);
-  }, [smartReturn.data]);
+    void readJson<string>('sr-prompt-shown').then((shown) => {
+      if (shown !== todayKey()) {
+        setPromptVisible(true);
+      }
+    });
+  }, [smartReturn.data, promptDay, promptHourReached]);
 
   const dismissPrompt = useCallback(() => {
     setPromptVisible(false);

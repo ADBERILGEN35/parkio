@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockSignedInSession } from './fixtures/session';
 
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 
@@ -75,12 +76,19 @@ async function installMunicipalMocks(page: Page) {
 test.describe('WEB-MUNI-01 municipal discovery flag default', () => {
   test('map search remains usable without municipal UI when flag is off', async ({ page }) => {
     await installMunicipalMocks(page);
+    await mockSignedInSession(page);
     await page.goto('/map?lat=38.4237&lng=27.1428');
+
+    // The map, not the sign-in page (#736): its results panel, its URL and its place search.
+    await expect(page.getByRole('complementary', { name: 'Search results', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page).toHaveURL((url) => url.pathname === '/map');
+    await expect(
+      page.getByRole('search', { name: 'Search by place', exact: true }).getByRole('combobox'),
+    ).toBeEditable();
 
     // Default builds leave VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED unset/false.
     await expect(page.getByTestId('municipal-facility-results')).toHaveCount(0);
-    await expect(page.getByRole('complementary').or(page.getByLabel('Search results'))).toBeVisible({
-      timeout: 15_000,
-    });
   });
 });

@@ -37,8 +37,9 @@ export function describeApiError(error: unknown, t: Translator): FriendlyApiErro
     if (isCataloguedErrorCode(error.code)) {
       return { message: t(`apiError.${error.code}`), traceId: error.traceId || null, code: error.code };
     }
-    // The gateway's rate limiter answers 429 without a body on most routes (UNKNOWN_ERROR, no trace
-    // id), so this comes before the network heuristic below: it is rate limiting, not a lost server.
+    // The gateway's rate limiter sends the RATE_LIMITED envelope (#733), caught above. A 429 without a
+    // body (UNKNOWN_ERROR, no trace id), from another hop or an older gateway, comes here, before the
+    // network heuristic below: it is rate limiting, not a lost server.
     if (error instanceof RateLimitError) {
       return { message: t('common.error.rateLimited'), traceId: error.traceId || null, code: error.code };
     }
