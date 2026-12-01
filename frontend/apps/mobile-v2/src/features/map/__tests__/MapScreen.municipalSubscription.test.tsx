@@ -23,6 +23,10 @@ jest.mock('@/config/env', () => ({
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  // The map reads the return-notification param (#780).
+  useLocalSearchParams: () => ({}),
+  useNavigation: () => ({ setParams: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('expo-linking', () => ({

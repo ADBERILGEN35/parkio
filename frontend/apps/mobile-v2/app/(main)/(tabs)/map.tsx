@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DEFAULT_MAP_CENTER,
@@ -60,7 +60,8 @@ import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
 import { useActiveParkingSession } from '@/features/parking/useActiveParkingSession';
-import { SmartReturnBanner } from '@/features/smart-return/SmartReturnBanner';
+import { SmartReturnBanner, SmartReturnOutcomeBanner } from '@/features/smart-return/SmartReturnBanner';
+import { SMART_RETURN_OUTCOME_PARAM } from '@/features/smart-return/returnOutcome';
 import {
   todayAt,
   todayKey,
@@ -275,17 +276,63 @@ export default function MapScreen() {
   const municipalFacilities = municipalPipeline.facilities;
 
   const smartReturn = useSmartReturn();
+
+  // Opened from the return notification (#780): the return outcome, parking around the saved home, comes
+  // first. The morning prompt waits until the visitor dismisses it or leaves the map; a later open asks.
+  const navigation = useNavigation();
+  const searchParams = useLocalSearchParams<{ smartReturn?: string }>();
+  const returnOutcome = searchParams[SMART_RETURN_OUTCOME_PARAM] === '1';
+  const homeLatitude = smartReturn.data?.homeLatitude ?? null;
+  const homeLongitude = smartReturn.data?.homeLongitude ?? null;
+  const showReturnOutcome =
+    returnOutcome && Boolean(smartReturn.data?.enabled) && homeLatitude !== null && homeLongitude !== null;
+  // Read through refs, so the focus effect below is stable and its cleanup runs only on leaving the map.
+  const navigationRef = useRef(navigation);
+  const returnOutcomeRef = useRef(returnOutcome);
+  useEffect(() => {
+    navigationRef.current = navigation;
+    returnOutcomeRef.current = returnOutcome;
+  }, [navigation, returnOutcome]);
+  const endReturnOutcome = useCallback(() => {
+    navigationRef.current.setParams({ [SMART_RETURN_OUTCOME_PARAM]: undefined } as never);
+  }, []);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (returnOutcomeRef.current) {
+          endReturnOutcome();
+        }
+      },
+      [endReturnOutcome],
+    ),
+  );
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
   useEffect(() => {
-    if (location.position && !located.current && !assistant.destination) {
+    if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
       located.current = true;
       mapRef.current?.flyTo({ ...location.position, zoom: LOCATED_ZOOM, silent: true });
       setSearchCenter(location.position);
       setViewCenter(location.position);
     }
-  }, [assistant.destination, location.position]);
+  }, [assistant.destination, location.position, showReturnOutcome]);
+
+  const centredReturnHome = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showReturnOutcome || homeLatitude === null || homeLongitude === null) {
+      if (!returnOutcome) centredReturnHome.current = null;
+      return;
+    }
+    const key = `${homeLatitude}:${homeLongitude}`;
+    if (centredReturnHome.current === key) return;
+    centredReturnHome.current = key;
+    located.current = true;
+    const home = { lat: homeLatitude, lng: homeLongitude };
+    mapRef.current?.flyTo({ ...home, zoom: LOCATED_ZOOM, silent: true });
+    setSearchCenter(home);
+    setViewCenter(home);
+  }, [showReturnOutcome, returnOutcome, homeLatitude, homeLongitude]);
 
   useEffect(() => {
     mapRef.current?.setUserLocation(location.position);
@@ -432,6 +479,7 @@ export default function MapScreen() {
   useEffect(() => {
     const settings = smartReturn.data;
     if (
+      showReturnOutcome ||
       !promptHourReached ||
       !settings?.enabled ||
       settings.homeLatitude === null ||
@@ -444,7 +492,7 @@ export default function MapScreen() {
         setPromptVisible(true);
       }
     });
-  }, [smartReturn.data, promptDay, promptHourReached]);
+  }, [smartReturn.data, promptDay, promptHourReached, showReturnOutcome]);
 
   const dismissPrompt = useCallback(() => {
     setPromptVisible(false);
@@ -746,7 +794,12 @@ export default function MapScreen() {
             />
           </View>
         ) : null}
-        {showBanner && smartReturn.data ? (
+        {showReturnOutcome ? (
+          <SmartReturnOutcomeBanner
+            onPress={() => router.push('/(main)/smart-return')}
+            onDismiss={endReturnOutcome}
+          />
+        ) : showBanner && smartReturn.data ? (
           <SmartReturnBanner
             settings={smartReturn.data}
             onPress={() => router.push('/(main)/smart-return')}

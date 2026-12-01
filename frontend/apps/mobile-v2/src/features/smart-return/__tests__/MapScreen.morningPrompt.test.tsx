@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppState, Modal, type AppStateStatus } from 'react-native';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import type { SmartReturnSettings } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { ValidationError } from '@parkio/api-client';
@@ -33,9 +33,33 @@ jest.mock('@/config/env', () => ({
   },
 }));
 
-jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
-}));
+// Route params live in a small store, so a screen's setParams re-renders it. A focus effect runs as an
+// effect: its cleanup, as on leaving the screen, runs on unmount.
+const mockRoute = { params: {} as Record<string, string | undefined>, listeners: new Set<() => void>() };
+
+jest.mock('expo-router', () => {
+  const ReactLocal = jest.requireActual<typeof import('react')>('react');
+  const setParams = (params: Record<string, string | undefined>) => {
+    mockRoute.params = { ...mockRoute.params, ...params };
+    mockRoute.listeners.forEach((listener) => listener());
+  };
+  const navigation = { setParams };
+  return {
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), setParams }),
+    useNavigation: () => navigation,
+    useLocalSearchParams: () =>
+      ReactLocal.useSyncExternalStore(
+        (listener: () => void) => {
+          mockRoute.listeners.add(listener);
+          return () => mockRoute.listeners.delete(listener);
+        },
+        () => mockRoute.params,
+      ),
+    useFocusEffect: (effect: () => void | (() => void)) => ReactLocal.useEffect(effect, [effect]),
+  };
+});
+
+const mockFlyTo = jest.fn();
 
 jest.mock('expo-linking', () => ({
   openSettings: jest.fn(async () => undefined),
@@ -79,7 +103,7 @@ jest.mock('@/features/map/MapSurface', () => {
   return {
     MapSurface: ReactLocal.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
       ReactLocal.useImperativeHandle(ref, () => ({
-        flyTo: jest.fn(),
+        flyTo: mockFlyTo,
         setUserLocation: jest.fn(),
         setSpots: jest.fn(),
         setSelected: jest.fn(),
@@ -460,5 +484,66 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
     });
     await settle();
     expect(view.queryByText('Evet, arabayla')).toBeNull();
+  });
+});
+
+describe('MapScreen opened from the Smart Return return notification (#780)', () => {
+  // The day reopened once the plan's check completed: today is not answered yet.
+  const reopened: SmartReturnSettings = { ...mockSettings, lastPromptDate: '2026-12-01' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date(2026, 11, 2, 8, 0, 0) });
+    (readJson as jest.Mock).mockImplementation(async (key: string) =>
+      key === 'sr-prompt-shown' ? '2026-12-01' : null,
+    );
+    mockRoute.params = { smartReturn: '1' };
+    serveSmartReturn(reopened);
+    signIn();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    mockRoute.params = {};
+  });
+
+  async function settle() {
+    for (let step = 0; step < 3; step += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+    }
+  }
+
+  it('shows parking around home first, and holds the morning prompt', async () => {
+    const view = renderWithProviders(<MapScreen />);
+
+    expect(await view.findByText('Kayıtlı evinizin yakınındaki park yerleri gösteriliyor.')).toBeTruthy();
+    await settle();
+    expect(mockFlyTo).toHaveBeenCalledWith(expect.objectContaining({ lat: 38.4237, lng: 27.1428 }));
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+  });
+
+  it('asks once the visitor dismisses the return outcome', async () => {
+    const view = renderWithProviders(<MapScreen />);
+    const outcome = await view.findByTestId('smart-return-outcome');
+    await settle();
+
+    fireEvent.press(within(outcome).getByLabelText('Kapat'));
+
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+  });
+
+  it('ends the return outcome when the visitor leaves the map, so a later open asks', async () => {
+    const view = renderWithProviders(<MapScreen />);
+    await view.findByTestId('smart-return-outcome');
+    view.unmount();
+    expect(mockRoute.params.smartReturn).toBeUndefined();
+
+    const later = renderWithProviders(<MapScreen />);
+    expect(await later.findByText('Evet, arabayla')).toBeTruthy();
+    expect(later.queryByTestId('smart-return-outcome')).toBeNull();
   });
 });
