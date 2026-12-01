@@ -144,9 +144,17 @@ PARKING_FEED_DEFAULTS = {
 }
 PARKING_ALLOWED |= set(PARKING_FEED_DEFAULTS)
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
+# #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
+SMART_RETURN_PROMPT_KEYS = (
+    "PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_CRON",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET",
+)
 NOTIFICATION_ALLOWED = {
     "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT",
     "PARKIO_EXPO_PUSH_READ_TIMEOUT",
+    *SMART_RETURN_PROMPT_KEYS,
 }
 AUTH_ALLOWED = {
     "PARKIO_REGISTRATION_MODE",
@@ -311,6 +319,19 @@ nenv = dis["services"].get("notification-service", {}).get("environment", {})
 check("notification Expo push bounds 2s/5s by example/default",
       nenv.get("PARKIO_EXPO_PUSH_CONNECT_TIMEOUT") == "2s" and nenv.get("PARKIO_EXPO_PUSH_READ_TIMEOUT") == "5s",
       f"{nenv.get('PARKIO_EXPO_PUSH_CONNECT_TIMEOUT')}/{nenv.get('PARKIO_EXPO_PUSH_READ_TIMEOUT')}")
+# #732: Compose's own defaults would override application.yml, so they must stay the same values.
+notification_yml = open(f"{root}/services/notification-service/src/main/resources/application.yml",
+                        encoding="utf-8").read()
+yml_defaults = {
+    k: (m.group(1) if (m := re.search(r"\$\{" + k + r":([^}]*)\}", notification_yml)) else None)
+    for k in SMART_RETURN_PROMPT_KEYS
+}
+prompt_drift = {k: (nenv.get(k), yml_defaults[k]) for k in SMART_RETURN_PROMPT_KEYS
+                if yml_defaults[k] is None or nenv.get(k) != yml_defaults[k]}
+check("notification Smart Return morning prompt defaults match application.yml by example/default",
+      not prompt_drift,
+      ", ".join(f"{k}: compose={c!r} yml={y!r}" for k, (c, y) in sorted(prompt_drift.items()))
+      or f"{len(SMART_RETURN_PROMPT_KEYS)} keys")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:
