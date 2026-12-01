@@ -27,6 +27,14 @@ export interface ApiClientOptions {
    * refresh-token transport. Web omits it and keeps the cookie flow.
    */
   defaultHeaders?: Record<string, string>;
+  /**
+   * The app's session generation: a value that changes whenever its session starts or ends (a
+   * sign-in, a sign-out), and stays when a refresh only rotates the token. A request records it
+   * when it is sent. After a 401 and a refresh, it is replayed only while the value is still the
+   * one it was sent under, so it never goes out under another session (#777).
+   * Without it, a request is replayed under whatever session the refresh returns, as before.
+   */
+  sessionGeneration?: () => number;
 }
 
 type RefreshHandler = () => Promise<string | null>;
@@ -52,6 +60,9 @@ export interface RequestAuthBinding {
 }
 
 type AuthBoundConfig = { authBinding?: RequestAuthBinding };
+
+/** The session generation a request was sent under. */
+type SessionBoundConfig = { sessionGenerationAtSend?: number };
 
 /** Axios config carrying a {@link RequestAuthBinding} through the interceptors. */
 export function withAuthBinding(
@@ -147,7 +158,8 @@ function isFailedPasswordCheck(error: { readonly code: string }): boolean {
 }
 
 export function createApiClient(options: ApiClientOptions): AxiosInstance {
-  const { tokenStorage, onAuthFailure, onAccountNotActive, defaultHeaders } = options;
+  const { tokenStorage, onAuthFailure, onAccountNotActive, defaultHeaders, sessionGeneration } =
+    options;
   const { baseURL } = options;
 
   const client = axios.create({
@@ -158,6 +170,11 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
 
   client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.set(CORRELATION_HEADER, createCorrelationId());
+
+    if (sessionGeneration) {
+      (config as InternalAxiosRequestConfig & SessionBoundConfig).sessionGenerationAtSend =
+        sessionGeneration();
+    }
 
     const binding = (config as InternalAxiosRequestConfig & AuthBoundConfig).authBinding;
     const token = binding ? binding.accessToken : tokenStorage.getAccessToken();
@@ -172,7 +189,8 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     (response) => response,
     async (error) => {
       const original = error.config as InternalAxiosRequestConfig &
-        AuthBoundConfig & { _retry?: boolean };
+        AuthBoundConfig &
+        SessionBoundConfig & { _retry?: boolean };
       const parkioError = getAxiosParkioError(error);
 
       if (parkioError instanceof AccountNotActiveError) {
@@ -205,6 +223,12 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
         }
 
         if (newToken) {
+          if (sessionGeneration && original.sessionGenerationAtSend !== sessionGeneration()) {
+            // The session this request was sent under has ended or been replaced meanwhile, by a
+            // sign-in in this tab, say. Its payload belongs to that session, so it is never
+            // replayed under another one (#777). The current session is fine: no hard logout.
+            throw parkioError;
+          }
           // Sync storage before retry — the request interceptor always stamps
           // Authorization from tokenStorage and would otherwise use the stale token.
           tokenStorage.setTokens({ accessToken: newToken });

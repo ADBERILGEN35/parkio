@@ -1954,6 +1954,35 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: user.id } });
     });
 
+    // #777: an identity change in this tab while the refresh is out, such as provisioning beginning,
+    // is no sign-in. With the answer for the account signed in in another tab, this tab signs out as
+    // above, and that account's live cookie is not revoked.
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('does not take an identity change during the refresh for a sign-in (%s)', async (_label, withLocks) => {
+      if (withLocks) {
+        installLocks();
+      }
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+
+      tabA.store.getState().beginProvisioning();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null });
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
     // B may have registered in this browser: its preparing page then still has B's details to claim.
     it("keeps the other account's pending registration profile when it signs this tab out", async () => {
       const tabA = openTab(true);

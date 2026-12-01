@@ -733,6 +733,97 @@ describe('per-request auth binding', () => {
   });
 });
 
+// #777: an app that tells the client its session generation gets every replay bound to the session
+// the request was sent under. A refresh that rotates the token keeps the generation; a sign-in or a
+// sign-out in the app changes it.
+describe('replays bound to the session generation', () => {
+  interface Attempt {
+    authorization: string | null;
+    body: unknown;
+  }
+
+  /** PATCH /users/me accepted only for `validToken`; every attempt is recorded. */
+  function patchEndpoint(validToken: string) {
+    const attempts: Attempt[] = [];
+    server.use(
+      http.patch(`${BASE}/users/me`, async ({ request }) => {
+        const authorization = request.headers.get('authorization');
+        attempts.push({ authorization, body: await request.json() });
+        if (authorization !== `Bearer ${validToken}`) {
+          return HttpResponse.json(apiErrorBody('INVALID_TOKEN'), { status: 401 });
+        }
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    return attempts;
+  }
+
+  function makeClientWithGeneration() {
+    const storage = new MemoryTokenStorage();
+    const onAuthFailure = vi.fn();
+    let generation = 1;
+    const client = createApiClient({
+      baseURL: BASE,
+      tokenStorage: storage,
+      onAuthFailure,
+      sessionGeneration: () => generation,
+    });
+    const startAnotherSession = () => {
+      generation += 1;
+    };
+    return { client, storage, onAuthFailure, startAnotherSession };
+  }
+
+  it('replays a request once after a refresh within the same session', async () => {
+    const attempts = patchEndpoint('token-a2');
+    const { client, storage } = makeClientWithGeneration();
+    storage.setTokens({ accessToken: 'token-a' });
+    setRefreshHandler(async () => 'token-a2');
+
+    await expect(createUsersApi(client).updateMyProfile({ displayName: 'A' })).resolves.toEqual({
+      ok: true,
+    });
+
+    expect(attempts.map((a) => a.authorization)).toEqual(['Bearer token-a', 'Bearer token-a2']);
+  });
+
+  it('does not replay a request sent under an earlier session', async () => {
+    const attempts = patchEndpoint('token-b');
+    const { client, storage, onAuthFailure, startAnotherSession } = makeClientWithGeneration();
+    storage.setTokens({ accessToken: 'token-a' });
+    // By the time the refresh answers, the app has a session other than the request's.
+    setRefreshHandler(async () => {
+      startAnotherSession();
+      return 'token-b';
+    });
+
+    await expect(createUsersApi(client).updateMyProfile({ displayName: 'A' })).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+
+    expect(attempts.map((a) => a.authorization)).toEqual(['Bearer token-a']);
+    // That other session is fine: this is not a hard logout.
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it('does not replay a bound request sent under an earlier session either', async () => {
+    const attempts = patchEndpoint('token-a2');
+    const { client, storage, startAnotherSession } = makeClientWithGeneration();
+    storage.setTokens({ accessToken: 'token-a' });
+    setRefreshHandler(async () => {
+      startAnotherSession();
+      return 'token-a2';
+    });
+    const allowRetry = vi.fn(() => true);
+
+    await expect(
+      createUsersApi(client).updateMyProfileAs({ accessToken: 'token-a', allowRetry }, { displayName: 'A' }),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+
+    expect(attempts.map((a) => a.authorization)).toEqual(['Bearer token-a']);
+  });
+});
+
 describe('refreshSession single-flight coordinator', () => {
   it('resolves null when no handler is configured', async () => {
     setRefreshHandler(null);
