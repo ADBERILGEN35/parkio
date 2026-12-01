@@ -78,6 +78,28 @@ are recorded once per published row / per poll in the relay (no extra query).
 | `parkio.notification.delivery.worker.success.count` | counter | Sends handed off by this worker instance since start. |
 | `parkio.notification.delivery.worker.failure.count` | counter | Failed sends (retried or terminal) by this worker instance. |
 
+### Smart Return morning prompt (notification-service)
+
+Micrometer component: `SmartReturnScheduler` (#732, #756, #769). Never tagged by user. A run claims
+due users in batches until a batch comes back short; see the "Smart Return morning prompt" part of
+[production-readiness.md](./production-readiness.md).
+
+| Metric (Prometheus) | Type | Meaning |
+|---|---|---|
+| `parkio_smart_return_morning_prompts_sent_total` | counter | Morning prompts created. |
+| `parkio_smart_return_morning_prompt_runs_capped_total{reason}` | counter | Runs that stopped at their batch bound (`batches`) or time budget (`time`) with users possibly left. A later run that day goes on. |
+| `parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason}` | counter | The day's last runs that stopped at a bound (`batches`, `time`) or on a failure (`failure`) with users possibly left; those users get no prompt that day. |
+| `parkio_smart_return_morning_prompt_runs_failed_total` | counter | Runs with a failure (a failed claim or prompt, or a user handed out twice), once per run. |
+| `parkio_smart_return_scheduler_failures_total` | counter | Each morning-prompt failure, and each failed return-check run. |
+
+Alerts (`docker/prometheus/alerts.yml` group `parkio-smart-return`):
+
+- `SmartReturnMorningPromptUsersLeft`: a day's last run stopped early, in the last 24h. A run earlier
+  in the window that stops early does not fire it.
+- `SmartReturnMorningPromptFailuresRepeated`: at least two runs with a failure within 2 days.
+
+Ops: [alert-response-runbook.md](../operations/alert-response-runbook.md#smartreturnmorningpromptusersleft).
+
 ### Parking (parking-service)
 
 | Metric | Type | Meaning |
