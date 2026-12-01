@@ -16,6 +16,10 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
 
     void deleteByUserProfileId(UUID userProfileId);
 
+    /**
+     * Users due the morning prompt on {@code promptDate}: not yet prompted that day, and with no answer for
+     * that day yet ("left by car", "not by car" or a cancel). An answer of an earlier day is not one (#757).
+     */
     @Query(value = """
             SELECT * FROM user_preferences
             WHERE smart_return_enabled = true
@@ -23,6 +27,9 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
               AND (last_smart_return_prompt_date IS NULL OR last_smart_return_prompt_date <> :promptDate)
+              AND (smart_return_today_status = 'UNKNOWN'
+                   OR smart_return_today_date IS NULL
+                   OR smart_return_today_date <> :promptDate)
             ORDER BY user_profile_id
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
