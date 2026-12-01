@@ -737,6 +737,38 @@ groups:
           description: "{{ $value }} erasure request(s) still incomplete after 1h SLA. Check auth-service erasure_requests and participant ACKs, then look for dead-lettered erasure messages (OutboxDeadlettered rows with event type UserErasure*, DLT records from parkio.privacy.erasure): retry them once the cause is fixed and never acknowledge them. Do not reverse completed deletions."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/dlq-redrive-runbook.md#erasure-messages"
 
+  # Smart Return morning prompt (notification-service, #769). A run claims due users in batches until a
+  # batch comes back short. Its batch bound, its time budget or a failure can stop it first; the next run
+  # goes on with the rest, so a run that stops early is no alert. The day's last run has no next run: the
+  # users it leaves get no prompt that day. See the "Smart Return morning prompt" part of
+  # docs/architecture/production-readiness.md.
+  - name: parkio-smart-return
+    rules:
+      - alert: SmartReturnMorningPromptUsersLeft
+        # Counted only for the day's last run, when it stopped before a batch came back short: at its batch
+        # bound or time budget (reason batches or time), or on a failure (reason failure). A capped last run
+        # means the backlog outlasted every run of the morning. Capped runs earlier in the window, which the
+        # next run goes on from, count only in ..._runs_capped_total and never fire this.
+        expr: sum by (service, reason) (increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total[1d])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Smart Return morning prompt left users without the day's prompt"
+          description: "The day's last morning-prompt run in {{ $labels.service }} stopped early (reason: {{ $labels.reason }}) with users possibly left, in the last 24h; they got no prompt that day. For batches or time, raise PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE, PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES or PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET. For failure, fix the failure logged before that run's WARN."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptusersleft"
+
+      - alert: SmartReturnMorningPromptFailuresRepeated
+        # Runs with a failure (a failed claim or prompt, or a user handed out twice), counted once per run.
+        # One failed run is a blip that the next run goes on from. Two in 2 days repeat across the runs of
+        # a morning or across mornings.
+        expr: sum by (service) (increase(parkio_smart_return_morning_prompt_runs_failed_total[2d])) >= 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "Smart Return morning prompt runs keep failing"
+          description: "Morning-prompt runs in {{ $labels.service }} failed at least twice in 2 days. A failed claim leaves its users to the next run; a failed prompt costs that user the day's prompt. Check the Smart Return morning prompt WARN lines in the {{ $labels.service }} logs."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptfailuresrepeated"
+
   # Alert delivery itself (U06, CL-F04). These alerts travel the same Prometheus -> Alertmanager ->
   # receiver path they watch. While the only integration is the failing one they show in the
   # Prometheus and Alertmanager UIs, not in the operator channel; see docs/operations/alerting.md.
