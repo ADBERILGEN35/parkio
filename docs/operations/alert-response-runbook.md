@@ -194,12 +194,13 @@ sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civ
 
 ## SmartReturnMorningPromptUsersLeft
 
-The day's last Smart Return morning-prompt run in notification-service stopped before a batch came back short, in the last 24 hours (#769). Users may have been left: they got no prompt that day, and none of them gets a duplicate. A run earlier in the window that stops early never fires this, since the next run goes on with its users. The `reason` label says what stopped the run:
+The day's last Smart Return morning-prompt run in notification-service stopped before a batch came back short, in the last 24 hours (#769). With the default schedule (`PARKIO_SMART_RETURN_MORNING_PROMPT_CRON`), the day's last run is the 10:55 one. Users may have been left: they got no prompt that day, and none of them gets a duplicate. A run earlier in the window that stops early never fires this, since the next run goes on with its users. The `reason` label says what stopped the run:
 
 - `batches` or `time`: the run reached its claim bound (`PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES`) or its time budget (`PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`). The backlog outlasted every run of the morning. Raise `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` (at most 500), the bound (at most 100) or the budget (at most 5m) in the host `.env`, then recreate notification-service; `docker/docker-compose.apps.yml` passes the four Smart Return variables through. `time` after a few batches points at a slow user-service: each prompt's locale lookup can wait out its 2s read timeout.
 - `failure`: the run stopped on a failed claim, a failed prompt or a user handed out twice. The failure's own WARN line comes before the run's "last run of the day" WARN. Fix that cause; see [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated).
 
-  If that WARN shows `batches=0` and `eligibleUsers=0`, the run's first claim failed, for example while user-service restarted at 10:55. No batch showed users still due, so possibly no one was left: the alert fires all the same.
+  A `failure` WARN with `batches=0` and `eligibleUsers=0` means the run's first claim failed after an earlier run that day had stopped with users due (#779). Those users are still due.
+- `first_claim` never fires this alert (#779). It means that the day's last run failed on its first claim, for example while user-service restarted at that run, and that no earlier run that day had stopped with users due. The run saw no user, so possibly no one was due. The counter and the run's "last run of the day" WARN still record it, and the failed run counts towards [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated). notification-service keeps what earlier runs found in memory only, so after a restart of notification-service, a failed first claim at the day's last run counts as `first_claim` even if users were due.
 
 Settings and bounds: the "Smart Return morning prompt" part of [production-readiness.md](../architecture/production-readiness.md).
 

@@ -749,7 +749,11 @@ groups:
         # bound or time budget (reason batches or time), or on a failure (reason failure). A capped last run
         # means the backlog outlasted every run of the morning. Capped runs earlier in the window, which the
         # next run goes on from, count only in ..._runs_capped_total and never fire this.
-        expr: sum by (service, reason) (increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total[1d])) > 0
+        # Left out: reason first_claim (#779), a last run whose first claim failed while no earlier run that
+        # day had left users due. It saw no user, so nobody may have been due. A failed first claim after a
+        # run that did leave users due counts as failure, and fires. Repeated failures fire
+        # SmartReturnMorningPromptFailuresRepeated.
+        expr: sum by (service, reason) (increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason!="first_claim"}[1d])) > 0
         labels:
           severity: warning
         annotations:

@@ -972,6 +972,10 @@ with no run left that day logs a WARN when it stops before a batch comes back sh
 `parkio_smart_return_morning_prompt_last_runs_stopped_early_total`, by `reason` (`batches`, `time`
 or `failure`), and the `SmartReturnMorningPromptUsersLeft` alert fires for the next 24 hours. After
 a bound, raise the batch size or the bound, or set a longer budget; after a failure, fix its cause.
+A last run whose first claim fails saw no user (#779). It counts as `failure` only if an earlier run
+that day stopped with users due, and otherwise as `first_claim`, which the alert leaves out: possibly
+no one was due. notification-service keeps that in memory, so after a restart it knows of no earlier
+run.
 `parkio_smart_return_morning_prompt_runs_failed_total` counts the runs with a failure, once per run,
 and `SmartReturnMorningPromptFailuresRepeated` fires when two runs fail within 2 days. Neither alert
 fires for a capped run earlier in the window; the [alert response
