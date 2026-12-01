@@ -58,6 +58,12 @@ export interface AuthState {
   provisioning: boolean;
   /** True until public entry settles or protected entry completes SDK restoration. */
   bootstrapPending: boolean;
+  /**
+   * True while a protected entry's restore waits to be retried after a transient failure
+   * (offline, timeout, 5xx, 429): the refresh cookie may still hold the session (#720).
+   * Whatever settles the bootstrap ends it.
+   */
+  restorePending: boolean;
   /** Monotonic generation that prevents a late refresh from restoring a cleared session. */
   sessionEpoch: number;
   setSession: (accessToken: string, user: User) => void;
@@ -69,6 +75,7 @@ export interface AuthState {
   beginProvisioning: () => void;
   endProvisioning: () => void;
   endBootstrap: () => void;
+  markRestorePending: () => void;
 }
 
 export interface AuthStore extends StoreApi<AuthState> {
@@ -143,6 +150,7 @@ function sessionFields(
       suspended: restriction === 'ACCOUNT_NOT_ACTIVE',
       provisioning: false,
       bootstrapPending: false,
+      restorePending: false,
     };
   }
 
@@ -158,6 +166,7 @@ function sessionFields(
     suspended: false,
     provisioning: lifecycle === 'provisioning',
     bootstrapPending: false,
+    restorePending: false,
   };
 }
 
@@ -170,6 +179,7 @@ function settledFields(state: AuthState): IdentityTransitionFields {
       suspended: state.restriction === 'ACCOUNT_NOT_ACTIVE',
       provisioning: false,
       bootstrapPending: false,
+      restorePending: false,
     };
   }
 
@@ -189,6 +199,7 @@ function settledFields(state: AuthState): IdentityTransitionFields {
     suspended: false,
     provisioning: false,
     bootstrapPending: false,
+    restorePending: false,
   };
 }
 
@@ -238,6 +249,7 @@ export function createAuthStore(): AuthStore {
     suspended: false,
     provisioning: false,
     bootstrapPending: true,
+    restorePending: false,
     sessionEpoch: 0,
 
     setSession(accessToken, user) {
@@ -288,6 +300,7 @@ export function createAuthStore(): AuthStore {
             suspended: false,
             provisioning: false,
             bootstrapPending: false,
+            restorePending: false,
           },
           true,
         );
@@ -351,6 +364,7 @@ export function createAuthStore(): AuthStore {
           suspended: restriction === 'ACCOUNT_NOT_ACTIVE',
           provisioning: false,
           bootstrapPending: false,
+          restorePending: false,
         });
       });
     },
@@ -368,6 +382,7 @@ export function createAuthStore(): AuthStore {
           suspended: true,
           provisioning: false,
           bootstrapPending: false,
+          restorePending: false,
         });
       });
     },
@@ -400,6 +415,12 @@ export function createAuthStore(): AuthStore {
         }
         return withSessionGeneration(state, settledFields(state));
       });
+    },
+
+    markRestorePending() {
+      set((state) =>
+        state.bootstrapPending && !state.restorePending ? { restorePending: true } : state,
+      );
     },
   })) as AuthStore;
 
