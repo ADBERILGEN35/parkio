@@ -687,6 +687,7 @@ export const tr = {
   'notifications.emptyUnread': 'Okunmamış bildiriminiz yok.',
   'notifications.unreadCount': '{count} okunmamış bildirim',
   'notifications.loadError': 'Bildirimleriniz yüklenemedi.',
+  'notifications.markAllReadError': 'Bildirimleriniz okundu olarak işaretlenemedi.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -1768,6 +1769,7 @@ export const en: Record<TranslationKey, string> = {
   'notifications.emptyUnread': 'No unread notifications.',
   'notifications.unreadCount': 'Unread notifications: {count}',
   'notifications.loadError': 'Your notifications could not be loaded.',
+  'notifications.markAllReadError': 'Your notifications could not be marked as read.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',

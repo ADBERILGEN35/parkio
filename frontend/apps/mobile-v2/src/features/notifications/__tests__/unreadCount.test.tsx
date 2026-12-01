@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClientProvider, focusManager, type QueryClient } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { NetworkError } from '@parkio/api-client';
 import type { AppNotification } from '@parkio/types';
 import { AppTabBar } from '@/components/navigation/AppTabBar';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
@@ -282,6 +283,32 @@ describe('unread notification count', () => {
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
     expect(markAllRead).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).toBeNull());
+  });
+
+  it('says why mark all read failed and keeps the action, as web does (#753)', async () => {
+    serve(3);
+    markAllRead.mockRejectedValueOnce(new NetworkError());
+    renderWithClient(<Harness withList />);
+    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    expect(
+      await screen.findByText(
+        'Bildirimleriniz okundu olarak işaretlenemedi. Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Tümünü okundu işaretle')).toBeTruthy();
+    expect(screen.getByLabelText('Profil, 3 okunmamış bildirim')).toBeTruthy();
+
+    // The action is still there: pressing it again tries again, and the error goes once it works.
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    expect(await screen.findByLabelText('Profil')).toBeTruthy();
+    expect(markAllRead).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(screen.queryByText(/Bildirimleriniz okundu olarak işaretlenemedi/)).toBeNull(),
+    );
   });
 
   it('brings the count up to date with a list the notifications screen loads', async () => {
