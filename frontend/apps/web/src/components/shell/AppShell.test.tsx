@@ -108,21 +108,25 @@ describe('AppShell navigation', () => {
     expect(within(morePanel!).queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument();
   });
 
-  it('shows the unread count past the 50 notifications the list holds, in both navs', async () => {
+  it('shows the unread count past the 50 notifications the list holds, capped at 99+, in both navs', async () => {
     const requests = useNavHandlers(120);
     renderShell();
     const user = userEvent.setup();
 
     const desktopHeader = screen.getByRole('link', { name: 'Parkio home' }).closest('header');
     expect(desktopHeader).not.toBeNull();
-    expect(await within(desktopHeader!).findByText('120')).toBeInTheDocument();
+    // "99+" on the pill, as on mobile; the exact count for screen readers, in the link's name.
+    expect(await within(desktopHeader!).findByText('99+')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(desktopHeader!).getByText('120')).toHaveClass('sr-only');
+    expect(within(desktopHeader!).getByRole('link', { name: 'Notifications 120' })).toBeInTheDocument();
     // The count alone: the shell no longer fetches the notifications list for its badge.
     expect(requests).toEqual({ unreadCount: 1, list: 0 });
 
     await user.click(screen.getByRole('button', { name: 'More' }));
     const morePanel = document.getElementById('mobile-nav-more');
     expect(morePanel).not.toBeNull();
-    expect(await within(morePanel!).findByText('120')).toBeInTheDocument();
+    expect(await within(morePanel!).findByText('99+')).toBeInTheDocument();
+    expect(within(morePanel!).getByText('120')).toHaveClass('sr-only');
   });
 
   it('shows privileged links in the mobile overflow menu for moderators', async () => {

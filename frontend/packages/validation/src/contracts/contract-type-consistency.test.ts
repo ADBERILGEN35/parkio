@@ -38,6 +38,7 @@ import type {
   LevelRule,
   LevelStanding,
   LoginRequest,
+  MarkAllNotificationsReadResponse,
   LogoutRequest,
   MediaAccessUrl,
   MediaMetadata,
@@ -206,6 +207,7 @@ import {
 } from './moderation';
 import {
   deviceTokenResponseSchema,
+  markAllNotificationsReadResponseSchema,
   notificationResponseSchema,
   registerDeviceTokenRequestSchema,
   unreadNotificationCountResponseSchema,
@@ -294,6 +296,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof registerDeviceTokenRequestSchema, RegisterDeviceTokenRequest>>,
   Assert<SchemaMatches<typeof notificationResponseSchema, AppNotification>>,
   Assert<SchemaMatches<typeof unreadNotificationCountResponseSchema, UnreadNotificationCountResponse>>,
+  Assert<SchemaMatches<typeof markAllNotificationsReadResponseSchema, MarkAllNotificationsReadResponse>>,
   Assert<SchemaMatches<typeof deviceTokenResponseSchema, DeviceToken>>,
   Assert<SchemaMatches<typeof claimedRegionResponseSchema, ClaimedRegion>>,
   Assert<SchemaMatches<typeof uploadMediaResponseSchema, UploadMediaResponse>>,

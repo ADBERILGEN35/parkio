@@ -375,6 +375,11 @@ class PushDeliveryWorkerTest {
             public long countUnreadByUserId(UUID userId) {
                 return notifications.countUnreadByUserId(userId);
             }
+
+            @Override
+            public int markAllReadByUserId(UUID userId, Instant readAt) {
+                return notifications.markAllReadByUserId(userId, readAt);
+            }
         };
         AtomicInteger sends = new AtomicInteger();
         // Like the Expo sender: a send started on an interrupted thread fails at once as an unknown outcome.
@@ -657,6 +662,15 @@ class PushDeliveryWorkerTest {
             return byId.values().stream()
                     .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
                     .count();
+        }
+
+        @Override
+        public int markAllReadByUserId(UUID userId, Instant readAt) {
+            List<Notification> unread = byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .toList();
+            unread.forEach(n -> n.markRead(readAt));
+            return unread.size();
         }
     }
 

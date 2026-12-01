@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notificationsKeys } from '@/data/keys';
-import { unreadNotificationCountQueryOptions } from '@/data/query-options/notifications';
+import {
+  NOTIFICATIONS_REFRESH_MS,
+  unreadNotificationCountQueryOptions,
+} from '@/data/query-options/notifications';
 import { addNotificationReceivedListener, setAppIconBadgeCount } from '@/services/pushNotifications';
 import { useAuthStore, type AuthStatus } from '@/state/authStore';
 
@@ -9,16 +12,21 @@ import { useAuthStore, type AuthStatus } from '@/state/authStore';
  * The signed-in user's unread notification count (#686). notification-service counts all of them
  * (`GET /notifications/me/unread-count`); the notifications list holds only the 50 most recent.
  * It is fetched again each time the app comes back to the foreground, even within the default
- * 15-second stale time, after a mark-as-read, and with each notifications list the app loads.
+ * 15-second stale time, and after a mark-as-read or "mark all read".
+ * `withList`: the notifications screen shows the list, so the count is fetched with it, when the
+ * screen opens and every minute while it is open.
  * `undefined` until it loads, and while no one is signed in.
  */
-export function useUnreadNotificationCount(): number | undefined {
+export function useUnreadNotificationCount({ withList = false }: { withList?: boolean } = {}):
+  | number
+  | undefined {
   const signedIn = useAuthStore((s) => s.status === 'authenticated');
   const unread = useQuery({
     ...unreadNotificationCountQueryOptions(),
     select: (response) => response.count,
     enabled: signedIn,
     refetchOnWindowFocus: 'always',
+    ...(withList ? { refetchOnMount: 'always' as const, refetchInterval: NOTIFICATIONS_REFRESH_MS } : {}),
   });
   return signedIn ? unread.data : undefined;
 }

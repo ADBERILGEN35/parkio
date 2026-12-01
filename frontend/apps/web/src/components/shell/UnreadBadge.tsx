@@ -1,22 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { notificationsKeys } from '@/data/keys';
+import { unreadNotificationCountQueryOptions } from '@/data/query-options/notifications';
+
+/** Above this the pill reads "99+", as on mobile; screen readers still get the exact count. */
+const MAX_SHOWN = 99;
 
 /**
  * The caller's unread notification count, which notification-service counts in full
  * (`GET /notifications/me/unread-count`); the notifications list holds only the 50 most recent.
- * `NotificationsPage` fetches it again after a mark-as-read and with each list it loads.
+ * `NotificationsPage` fetches it again when it opens and after a mark-as-read.
  */
 export function UnreadBadge({ className }: { className?: string }) {
-  const { notificationsApi } = useParkioSdk();
-  const unreadCount = useQuery({
-    queryKey: notificationsKeys.unreadCount(),
-    queryFn: notificationsApi.getMyUnreadCount,
-    select: (response) => response.count,
-  });
+  const sdk = useParkioSdk();
+  const unreadCount = useQuery(unreadNotificationCountQueryOptions(sdk));
 
   if (!unreadCount.isSuccess || unreadCount.data === 0) return null;
 
+  const count = unreadCount.data;
   return (
     <span
       className={
@@ -24,7 +24,14 @@ export function UnreadBadge({ className }: { className?: string }) {
         'ml-xs rounded-full bg-primary px-1.5 py-px text-label-sm text-on-primary'
       }
     >
-      {unreadCount.data}
+      {count > MAX_SHOWN ? (
+        <>
+          <span aria-hidden="true">{`${MAX_SHOWN}+`}</span>
+          <span className="sr-only">{count}</span>
+        </>
+      ) : (
+        count
+      )}
     </span>
   );
 }

@@ -205,36 +205,51 @@ class AuthenticationGlobalFilterTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
-    /** The unread count is the caller's own data, so it needs a signed-in caller, like the list it counts. */
+    /**
+     * The unread count and "mark all read" act on the caller's own notifications, so they need a signed-in caller,
+     * like the list.
+     */
     @Test
-    void ownNotificationsAndTheirUnreadCountWithoutTokenAreRejected() {
-        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
-            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+    void ownNotificationEndpointsWithoutTokenAreRejected() {
+        for (var request : List.of(
+                MockServerHttpRequest.get("/api/v1/notifications/me").build(),
+                MockServerHttpRequest.get("/api/v1/notifications/me/unread-count").build(),
+                MockServerHttpRequest.method(HttpMethod.PATCH, "/api/v1/notifications/me/read-all").build())) {
+            String call = request.getMethod() + " " + request.getPath();
+            var exchange = MockServerWebExchange.from(request);
             var chain = new CapturingChain();
 
             filter().filter(exchange, chain).block();
 
-            assertThat(chain.wasInvoked()).as(path).isFalse();
-            assertThat(exchange.getResponse().getStatusCode()).as(path).isEqualTo(HttpStatus.UNAUTHORIZED);
-            assertThat(errorCode(exchange)).as(path).isEqualTo("MISSING_TOKEN");
+            assertThat(chain.wasInvoked()).as(call).isFalse();
+            assertThat(exchange.getResponse().getStatusCode()).as(call).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(errorCode(exchange)).as(call).isEqualTo("MISSING_TOKEN");
         }
     }
 
-    /** notification-service counts for the X-User-Id it receives, so that is the token's user, never the client's. */
+    /**
+     * notification-service counts, and marks all read, for the X-User-Id it receives, so that is the token's user,
+     * never the client's.
+     */
     @Test
-    void unreadCountIsForwardedForTheTokensUserNotAClientSuppliedOne() {
+    void unreadCountAndReadAllAreForwardedForTheTokensUserNotAClientSuppliedOne() {
         UUID userId = UUID.randomUUID();
         String token = validToken(userId, "rider@parkio.test", List.of("USER"));
-        var request = MockServerHttpRequest.get("/api/v1/notifications/me/unread-count")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .header(GatewayHeaders.USER_ID, UUID.randomUUID().toString())
-                .build();
-        var chain = new CapturingChain();
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PATCH)) {
+            String path = method == HttpMethod.GET
+                    ? "/api/v1/notifications/me/unread-count"
+                    : "/api/v1/notifications/me/read-all";
+            var request = MockServerHttpRequest.method(method, path)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .header(GatewayHeaders.USER_ID, UUID.randomUUID().toString())
+                    .build();
+            var chain = new CapturingChain();
 
-        filter().filter(MockServerWebExchange.from(request), chain).block();
+            filter().filter(MockServerWebExchange.from(request), chain).block();
 
-        assertThat(chain.wasInvoked()).isTrue();
-        assertThat(forwardedHeader(chain, GatewayHeaders.USER_ID)).isEqualTo(userId.toString());
+            assertThat(chain.wasInvoked()).as(path).isTrue();
+            assertThat(forwardedHeader(chain, GatewayHeaders.USER_ID)).as(path).isEqualTo(userId.toString());
+        }
     }
 
     @Test

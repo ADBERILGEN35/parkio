@@ -54,6 +54,14 @@ export interface UnreadNotificationCountResponse {
   count: number;
 }
 
+/**
+ * `PATCH /notifications/me/read-all` — mirrors `MarkAllReadResponse`. `markedRead` is how many of the caller's
+ * notifications it marked read, all the unread ones, not only the 50 that `GET /notifications/me` returns.
+ */
+export interface MarkAllNotificationsReadResponse {
+  markedRead: number;
+}
+
 /** Push platforms accepted by `POST /notifications/device-token` — mirrors `DevicePlatform`. */
 export const DEVICE_PLATFORMS = ['IOS', 'ANDROID', 'WEB'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];

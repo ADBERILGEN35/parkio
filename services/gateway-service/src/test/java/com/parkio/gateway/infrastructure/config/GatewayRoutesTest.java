@@ -195,19 +195,25 @@ class GatewayRoutesTest {
         }
     }
 
-    /** The unread count reaches notification-service through the same route, and so rate limit, as the list. */
+    /**
+     * The unread count and "mark all read" reach notification-service through the same route, and so rate limit,
+     * as the list.
+     */
     @Test
-    void ownNotificationsAndTheirUnreadCountAreRoutedToNotificationServiceAndProtected() {
-        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
-            MockServerHttpRequest request = MockServerHttpRequest.get(path).build();
+    void ownNotificationEndpointsAreRoutedToNotificationServiceAndProtected() {
+        for (MockServerHttpRequest request : List.of(
+                MockServerHttpRequest.get("/api/v1/notifications/me").build(),
+                MockServerHttpRequest.get("/api/v1/notifications/me/unread-count").build(),
+                MockServerHttpRequest.method(HttpMethod.PATCH, "/api/v1/notifications/me/read-all").build())) {
+            String call = request.getMethod() + " " + request.getPath();
 
             Route route = routeLocator.getRoutes()
                     .filterWhen(candidate -> candidate.getPredicate().apply(MockServerWebExchange.from(request)))
                     .blockFirst();
 
-            assertThat(route).as(path).isNotNull();
-            assertThat(route.getId()).as(path).isEqualTo("notification-service");
-            assertThat(publicEndpoints.isPublic(request)).as(path).isFalse();
+            assertThat(route).as(call).isNotNull();
+            assertThat(route.getId()).as(call).isEqualTo("notification-service");
+            assertThat(publicEndpoints.isPublic(request)).as(call).isFalse();
         }
     }
 

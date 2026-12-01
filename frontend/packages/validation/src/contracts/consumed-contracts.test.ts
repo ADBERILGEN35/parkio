@@ -48,6 +48,7 @@ import {
 } from './moderation';
 import {
   deviceTokenResponseSchema,
+  markAllNotificationsReadResponseSchema,
   notificationListResponseSchema,
   registerDeviceTokenRequestSchema,
   unreadNotificationCountResponseSchema,
@@ -193,6 +194,11 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     name: 'unread notification count',
     schema: unreadNotificationCountResponseSchema,
     payload: { count: 120 },
+  },
+  {
+    name: 'mark all notifications read',
+    schema: markAllNotificationsReadResponseSchema,
+    payload: { markedRead: 120 },
   },
   {
     name: 'device token',

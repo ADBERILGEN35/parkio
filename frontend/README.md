@@ -1176,6 +1176,7 @@ the presentation is the "Beta" treatment.
 | List | `GET /notifications/me` | returns the most recent **50** notifications — the backend has **no pagination params** |
 | Unread count | `GET /notifications/me/unread-count` | `{count}`: every unread notification (status other than `READ`), not capped at 50 |
 | Mark read | `PATCH /notifications/{notificationId}/read` | idempotent; returns the updated notification |
+| Mark all read | `PATCH /notifications/me/read-all` | `{markedRead}`: every unread notification, the ones older than the list's 50 included; idempotent |
 
 Design:
 
@@ -1192,11 +1193,16 @@ Behavior preserved:
 
 - Mark-as-read updates the `['notifications']` list from the PATCH response, without
   fetching the list again, and fetches the nav badge's count again.
+- **Mark all as read** (page header): one `PATCH /notifications/me/read-all`, which marks
+  every unread notification, the ones older than the list's 50 included, then fetches the
+  list and the count again. It shows while the count is above 0, even when every
+  notification in the list is read.
 - **Unread badge in the nav**: it reads `GET /notifications/me/unread-count`
   (`['notifications', 'unread-count']`), which counts every unread notification, so it is
-  right past the 50 the list holds. **No polling/websocket** — the count refreshes on
-  reload, on window focus once stale, after mark-as-read, and with each list the page
-  loads. **No pagination, no push** (push delivery is a backend placeholder).
+  right past the 50 the list holds. Above 99 the pill reads "99+", as on mobile; screen
+  readers get the exact count. **No polling/websocket** — the count refreshes on reload,
+  on window focus once stale, when the notifications page opens, and after mark-as-read
+  or mark all as read. **No pagination, no push** (push delivery is a backend placeholder).
 
 ## Gamification — Your Impact
 

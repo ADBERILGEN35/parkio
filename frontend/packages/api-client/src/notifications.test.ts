@@ -65,3 +65,30 @@ describe('getMyUnreadCount', () => {
     );
   });
 });
+
+/** "Mark all read" in one request, for every unread notification, not only the 50 the list returns. */
+describe('markAllRead', () => {
+  const READ_ALL = `${BASE}/notifications/me/read-all`;
+
+  it('sends one PATCH /notifications/me/read-all and returns how many it marked', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.patch(READ_ALL, ({ request }) => {
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return HttpResponse.json({ markedRead: 120 });
+      }),
+    );
+
+    await expect(notificationsApi().markAllRead()).resolves.toEqual({ markedRead: 120 });
+    expect(requests).toEqual(['PATCH /api/v1/notifications/me/read-all']);
+  });
+
+  it.each([
+    ['a negative number', { markedRead: -1 }],
+    ['the unread count instead', { count: 0 }],
+  ])('rejects %s through ContractValidationError', async (_kind, body) => {
+    server.use(http.patch(READ_ALL, () => HttpResponse.json(body)));
+
+    await expect(notificationsApi().markAllRead()).rejects.toBeInstanceOf(ContractValidationError);
+  });
+});

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { unreadNotificationCountResponseSchema } from './notification';
+import {
+  markAllNotificationsReadResponseSchema,
+  unreadNotificationCountResponseSchema,
+} from './notification';
 
 /** `GET /notifications/me/unread-count`: the badges' count, uncapped (unlike the list's 50). */
 describe('unread notification count contract', () => {
@@ -22,5 +25,21 @@ describe('unread notification count contract', () => {
     expect(unreadNotificationCountResponseSchema.parse({ count: 3, latestAt: '2026-11-30T09:00:00Z' })).toEqual(
       { count: 3 },
     );
+  });
+});
+
+/** `PATCH /notifications/me/read-all`: how many it marked, which can be far above the list's 50. */
+describe('mark all notifications read contract', () => {
+  it.each([0, 1, 50, 120])('accepts %i marked', (markedRead) => {
+    expect(markAllNotificationsReadResponseSchema.parse({ markedRead })).toEqual({ markedRead });
+  });
+
+  it.each([
+    ['a negative number', { markedRead: -1 }],
+    ['a fraction', { markedRead: 1.5 }],
+    ['a numeric string', { markedRead: '3' }],
+    ['the unread count instead', { count: 0 }],
+  ])('rejects %s', (_kind, payload) => {
+    expect(markAllNotificationsReadResponseSchema.safeParse(payload).success).toBe(false);
   });
 });

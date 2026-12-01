@@ -3,11 +3,27 @@ import type {
   AppNotification,
   DevicePlatform,
   DeviceToken,
+  MarkAllNotificationsReadResponse,
   UnreadNotificationCountResponse,
 } from '@parkio/types';
-import { unreadNotificationCountResponseSchema } from '@parkio/validation';
+import {
+  markAllNotificationsReadResponseSchema,
+  unreadNotificationCountResponseSchema,
+} from '@parkio/validation';
 import { ContractValidationError } from './errors';
 import type { RequestOptions } from './request-options';
+
+type ContractSchema<T> = {
+  safeParse(data: unknown): { success: true; data: T } | { success: false; error: unknown };
+};
+
+function parseContract<T>(schema: ContractSchema<T>, data: unknown): T {
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) {
+    throw new ContractValidationError();
+  }
+  return parsed.data;
+}
 
 export function createNotificationsApi(client: AxiosInstance) {
   return {
@@ -28,13 +44,7 @@ export function createNotificationsApi(client: AxiosInstance) {
         .get<UnreadNotificationCountResponse>('/notifications/me/unread-count', {
           signal: options?.signal,
         })
-        .then((r) => {
-          const parsed = unreadNotificationCountResponseSchema.safeParse(r.data);
-          if (!parsed.success) {
-            throw new ContractValidationError();
-          }
-          return parsed.data;
-        });
+        .then((r) => parseContract(unreadNotificationCountResponseSchema, r.data));
     },
 
     /** Idempotent on the backend — re-marking a read notification is a no-op. */
@@ -42,6 +52,16 @@ export function createNotificationsApi(client: AxiosInstance) {
       return client
         .patch<AppNotification>(`/notifications/${notificationId}/read`)
         .then((r) => r.data);
+    },
+
+    /**
+     * Marks every unread notification of the caller read in one request, including those older than the 50
+     * that `getMyNotifications` returns, so the unread count reaches zero. Idempotent on the backend.
+     */
+    markAllRead(): Promise<MarkAllNotificationsReadResponse> {
+      return client
+        .patch<MarkAllNotificationsReadResponse>('/notifications/me/read-all')
+        .then((r) => parseContract(markAllNotificationsReadResponseSchema, r.data));
     },
 
     /** Register this device's push token (`POST /notifications/device-token`). */

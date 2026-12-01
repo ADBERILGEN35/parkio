@@ -147,6 +147,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Inbox | `GET /notifications/me` → `AppNotification[]` (server caps at 50, no pagination) |
 | Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, not capped at 50. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
+| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones older than the inbox's 50 included, so the unread count reaches 0. Idempotent: a second call marks `0` |
 | Device tokens | `POST /notifications/device-token` `{token, platform: 'IOS'\|'ANDROID'\|'WEB'}` · `DELETE /notifications/device-token/{tokenId}` |
 
 ### Gamification
@@ -253,6 +254,10 @@ interface AppNotification {
 
 interface UnreadNotificationCountResponse {
   count: number; // every status but READ, all of them (the inbox lists only the 50 most recent)
+}
+
+interface MarkAllNotificationsReadResponse {
+  markedRead: number; // how many PATCH /notifications/me/read-all marked; 0 when all were read
 }
 
 interface GamificationAccessPolicy {
@@ -422,6 +427,7 @@ export class ParkioClient {
   myNotifications = () => this.send<any[]>('GET', '/notifications/me');
   myUnreadNotificationCount = () => this.send<{ count: number }>('GET', '/notifications/me/unread-count');
   markNotificationRead = (id: string) => this.send<any>('PATCH', `/notifications/${id}/read`);
+  markAllNotificationsRead = () => this.send<{ markedRead: number }>('PATCH', '/notifications/me/read-all');
 
   // ---------- gamification ----------
   myProgress = () => this.send<any>('GET', '/gamification/me/progress');

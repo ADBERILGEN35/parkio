@@ -19,7 +19,12 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/services/api', () => ({
-  notificationsApi: { getMyNotifications: jest.fn(), getMyUnreadCount: jest.fn(), markRead: jest.fn() },
+  notificationsApi: {
+    getMyNotifications: jest.fn(),
+    getMyUnreadCount: jest.fn(),
+    markRead: jest.fn(),
+    markAllRead: jest.fn(),
+  },
   usersApi: { getMyProfile: jest.fn(), getMyStats: jest.fn() },
 }));
 
@@ -39,6 +44,7 @@ jest.mock('@/services/pushNotifications', () => ({
 const getMyUnreadCount = notificationsApi.getMyUnreadCount as jest.Mock;
 const getMyNotifications = notificationsApi.getMyNotifications as jest.Mock;
 const markRead = notificationsApi.markRead as jest.Mock;
+const markAllRead = notificationsApi.markAllRead as jest.Mock;
 
 function notification(id: string, status: AppNotification['status']): AppNotification {
   return {
@@ -55,23 +61,34 @@ function notification(id: string, status: AppNotification['status']): AppNotific
 }
 
 /**
- * The server's notifications, `unread` of them unread: the count is all of them, the list the 50
- * most recent. A PATCH marks one read in both.
+ * The server's notifications, `unread` unread ones, newest first, then `read` read ones: the count
+ * is all of them, the list the 50 most recent. The PATCHes mark one, or every unread one, read.
  */
 function serve(unread: number, read = 0) {
-  const notifications = [
+  return serveNotifications([
     ...Array.from({ length: unread }, (_, index) => notification(`n-${index}`, 'SENT')),
     ...Array.from({ length: read }, (_, index) => notification(`r-${index}`, 'READ')),
-  ];
-  const unreadCount = () => notifications.filter((item) => item.status !== 'READ').length;
-  getMyUnreadCount.mockImplementation(async () => ({ count: unreadCount() }));
+  ]);
+}
+
+function serveNotifications(notifications: AppNotification[]) {
+  const unread = () => notifications.filter((item) => item.status !== 'READ');
+  const markItemRead = (item: AppNotification) => {
+    item.status = 'READ';
+    item.readAt = '2026-11-30T10:00:00Z';
+  };
+  getMyUnreadCount.mockImplementation(async () => ({ count: unread().length }));
   getMyNotifications.mockImplementation(async () => notifications.slice(0, 50).map((item) => ({ ...item })));
   markRead.mockImplementation(async (id: string) => {
     const target = notifications.find((item) => item.id === id);
     if (!target) throw new Error(`no notification ${id}`);
-    target.status = 'READ';
-    target.readAt = '2026-11-30T10:00:00Z';
+    markItemRead(target);
     return { ...target };
+  });
+  markAllRead.mockImplementation(async () => {
+    const marked = unread();
+    marked.forEach(markItemRead);
+    return { markedRead: marked.length };
   });
   return {
     /** A notification that arrives now, newest first. */
@@ -231,22 +248,40 @@ describe('unread notification count', () => {
     expect(markRead).toHaveBeenCalledWith('n-0');
   });
 
-  it('counts again once after "mark all read", not once per notification', async () => {
-    serve(3);
+  it('marks every notification read with one request, past the 50 the list holds', async () => {
+    serve(120);
     renderWithClient(<Harness withList />);
-    expect(await screen.findByLabelText('Bildirim n-2')).toBeTruthy();
-    expect(await screen.findByLabelText('Profil, 3 okunmamış bildirim')).toBeTruthy();
-    // Let the count fetched with the list settle before measuring.
-    await waitFor(() => expect(client.isFetching()).toBe(0));
-    const countsBefore = getMyUnreadCount.mock.calls.length;
+    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Profil, 120 okunmamış bildirim')).toBeTruthy();
+    const listFetches = getMyNotifications.mock.calls.length;
+
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    // All 120 on the server, not one PATCH per notification shown: the count reaches zero.
+    expect(await screen.findByLabelText('Profil')).toBeTruthy();
+    expect(screen.queryByTestId('unread-count-badge')).toBeNull();
+    expect(markAllRead).toHaveBeenCalledTimes(1);
+    expect(markRead).not.toHaveBeenCalled();
+    // The list is fetched again, all read now, and the action goes away.
+    await waitFor(() => expect(getMyNotifications.mock.calls.length).toBeGreaterThan(listFetches));
+    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).toBeNull());
+  });
+
+  it('offers mark all read while only notifications older than the list are unread', async () => {
+    // The 50 newest are read; 70 older ones are not, so the list shows none of them.
+    serveNotifications([
+      ...Array.from({ length: 50 }, (_, index) => notification(`r-${index}`, 'READ')),
+      ...Array.from({ length: 70 }, (_, index) => notification(`n-${index}`, 'SENT')),
+    ]);
+    renderWithClient(<Harness withList />);
+    expect(await screen.findByLabelText('Bildirim r-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Profil, 70 okunmamış bildirim')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
 
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
-    expect(screen.queryByTestId('unread-count-badge')).toBeNull();
-    expect(markRead).toHaveBeenCalledTimes(3);
-    await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(getMyUnreadCount.mock.calls.length - countsBefore).toBe(1);
+    expect(markAllRead).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).toBeNull());
   });
 
   it('brings the count up to date with a list the notifications screen loads', async () => {

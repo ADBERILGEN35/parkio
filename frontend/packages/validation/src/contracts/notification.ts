@@ -6,6 +6,7 @@ import {
   NOTIFICATION_TYPES,
   type AppNotification,
   type DeviceToken,
+  type MarkAllNotificationsReadResponse,
   type RegisterDeviceTokenRequest,
   type UnreadNotificationCountResponse,
 } from '@parkio/types';
@@ -40,6 +41,13 @@ export const unreadNotificationCountResponseSchema = z
     count: z.number().int().nonnegative(),
   })
   .strip() satisfies z.ZodType<UnreadNotificationCountResponse>;
+
+/** How many notifications "mark all read" marked; 0 once all are read. */
+export const markAllNotificationsReadResponseSchema = z
+  .object({
+    markedRead: z.number().int().nonnegative(),
+  })
+  .strip() satisfies z.ZodType<MarkAllNotificationsReadResponse>;
 
 export const deviceTokenResponseSchema = z
   .object({

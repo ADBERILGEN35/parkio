@@ -30,7 +30,13 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/services/api', () => ({
-  notificationsApi: { getMyNotifications: jest.fn(), markRead: jest.fn() },
+  notificationsApi: {
+    getMyNotifications: jest.fn(),
+    // The notifications screen also reads the unread count; these states are about its list.
+    getMyUnreadCount: jest.fn(async () => ({ count: 0 })),
+    markRead: jest.fn(),
+    markAllRead: jest.fn(),
+  },
   moderationApi: {
     getMyReports: jest.fn(),
     getCasesAboutMe: jest.fn(),

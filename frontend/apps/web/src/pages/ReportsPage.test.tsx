@@ -207,6 +207,7 @@ describe('from a sanction notification to a submitted appeal', () => {
     const { appeals } = useReportsHandlers([], [appealedDecision, appealableDecision]);
     server.use(
       http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([decisionNotification])),
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 1 })),
     );
     const { router } = renderWithProviders(
       <Routes>
@@ -237,6 +238,7 @@ describe('from a sanction notification to a submitted appeal', () => {
           },
         ]),
       ),
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 1 })),
     );
     renderWithProviders(
       <Routes>

@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpMethod;
@@ -273,20 +274,24 @@ class AuthorizationGlobalFilterTest {
     }
 
     /**
-     * The caller's own notifications and their unread count match no rule, so any authenticated user reaches both,
-     * with no role gate; notification-service scopes them to the X-User-Id the gateway injects.
+     * The caller's own notifications, their unread count and "mark all read" match no rule, so any authenticated
+     * user reaches them, with no role gate; notification-service scopes them to the X-User-Id the gateway injects.
      */
     @Test
-    void ownNotificationsAndTheirUnreadCountAreOpenToAuthenticatedUser() {
+    void ownNotificationEndpointsAreOpenToAuthenticatedUser() {
         RouteAuthorizationRules rules = new RouteAuthorizationRules();
-        for (String path : List.of("/api/v1/notifications/me", "/api/v1/notifications/me/unread-count")) {
+        for (var call : List.of(
+                Map.entry(HttpMethod.GET, "/api/v1/notifications/me"),
+                Map.entry(HttpMethod.GET, "/api/v1/notifications/me/unread-count"),
+                Map.entry(HttpMethod.PATCH, "/api/v1/notifications/me/read-all"))) {
             CapturingChain chain = new CapturingChain();
-            ServerWebExchange exchange = exchange(HttpMethod.GET, path, "USER");
+            ServerWebExchange exchange = exchange(call.getKey(), call.getValue(), "USER");
 
             filter.filter(exchange, chain).block();
 
-            assertThat(chain.wasInvoked()).as(path).isTrue();
-            assertThat(rules.requiredRoles(HttpMethod.GET, PathContainer.parsePath(path))).as(path).isEmpty();
+            assertThat(chain.wasInvoked()).as(call.toString()).isTrue();
+            assertThat(rules.requiredRoles(call.getKey(), PathContainer.parsePath(call.getValue())))
+                    .as(call.toString()).isEmpty();
         }
     }
 

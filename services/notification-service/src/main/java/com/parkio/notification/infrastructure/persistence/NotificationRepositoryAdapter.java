@@ -4,6 +4,7 @@ import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.infrastructure.persistence.jpa.NotificationJpaRepository;
 import com.parkio.notification.infrastructure.persistence.mapper.NotificationPersistenceMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,5 +41,10 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     @Override
     public long countUnreadByUserId(UUID userId) {
         return jpa.countUnreadByUserId(userId);
+    }
+
+    @Override
+    public int markAllReadByUserId(UUID userId, Instant readAt) {
+        return jpa.markAllReadByUserId(userId, readAt);
     }
 }

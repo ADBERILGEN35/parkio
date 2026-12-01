@@ -7,6 +7,7 @@ import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
 import com.parkio.notification.presentation.dto.DeviceTokenResponse;
+import com.parkio.notification.presentation.dto.MarkAllReadResponse;
 import com.parkio.notification.presentation.dto.NotificationResponse;
 import com.parkio.notification.presentation.dto.PreferencesRequest;
 import com.parkio.notification.presentation.dto.PreferencesResponse;
@@ -71,6 +72,15 @@ public class NotificationController {
     public UnreadCountResponse getMyUnreadCount(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
         return new UnreadCountResponse(notificationService.countMyUnread(requireUserId(userId)));
+    }
+
+    /** Marks every unread notification of the caller read, past the 50 the list returns. Idempotent. */
+    @Operation(summary = "Mark all of the current user's notifications as read")
+    @SecurityRequirement(name = "bearerAuth")
+    @PatchMapping("/me/read-all")
+    public MarkAllReadResponse markAllRead(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        return new MarkAllReadResponse(notificationService.markAllMyNotificationsRead(requireUserId(userId)));
     }
 
     @Operation(summary = "Mark notification as read")

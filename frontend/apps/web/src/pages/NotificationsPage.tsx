@@ -15,6 +15,10 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
 import { notificationsKeys } from '@/data/keys';
+import {
+  myNotificationsQueryOptions,
+  unreadNotificationCountQueryOptions,
+} from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
 import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
@@ -44,17 +48,24 @@ function matchesFilter(notification: AppNotification, filter: NotificationFilter
 }
 
 export function NotificationsPage() {
-  const { notificationsApi } = useParkioSdk();
+  const sdk = useParkioSdk();
   const { t } = useTranslation('parking');
-  const query = useQuery({
-    queryKey: notificationsKeys.all,
-    queryFn: async ({ signal, client }) => {
-      const notifications = await notificationsApi.getMyNotifications({ signal });
-      // A fresh list can hold notifications the nav badge has not counted yet.
-      void client.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
-      return notifications;
-    },
+  const queryClient = useQueryClient();
+  const query = useQuery(myNotificationsQueryOptions(sdk));
+  // The nav badge's count, fetched again whenever the page opens, so the badge agrees with the list
+  // it shows. It also covers notifications older than the list's 50.
+  const unreadCount = useQuery({
+    ...unreadNotificationCountQueryOptions(sdk),
+    refetchOnMount: 'always',
   });
+  const markAllRead = useMutation({
+    mutationFn: () => sdk.notificationsApi.markAllRead(),
+    // The list and the count both changed: fetch them again before the button settles.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
+  });
+  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  const canMarkAllRead =
+    (unreadCount.data ?? 0) > 0 || (query.data?.some(isUnreadNotification) ?? false);
 
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-md py-lg text-on-background md:px-xl">
@@ -67,7 +78,23 @@ export function NotificationsPage() {
             {t('notifications.description')}
           </p>
         </div>
+        {canMarkAllRead ? (
+          <Button
+            variant="outline"
+            onClick={() => markAllRead.mutate()}
+            disabled={markAllRead.isPending}
+          >
+            <Icon name="done_all" className="text-[18px] leading-none" />
+            {markAllRead.isPending ? t('notifications.marking') : t('notifications.markAllRead')}
+          </Button>
+        ) : null}
       </header>
+
+      {markAllRead.isError ? (
+        <Surface level="card" className="mb-md p-lg">
+          <FriendlyApiErrorMessage error={markAllRead.error} />
+        </Surface>
+      ) : null}
 
       {query.isPending ? (
         <NotificationSkeleton />
