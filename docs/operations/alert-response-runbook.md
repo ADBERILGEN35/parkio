@@ -191,3 +191,36 @@ Install or re-install the probe timer from the NR continuous release tree (revie
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh --apply
 ```
+
+## SmartReturnMorningPromptUsersLeft
+
+The day's last Smart Return morning-prompt run in notification-service stopped before a batch came back short, in the last 24 hours (#769). Users may have been left: they got no prompt that day, and none of them gets a duplicate. A run earlier in the window that stops early never fires this, since the next run goes on with its users. The `reason` label says what stopped the run:
+
+- `batches` or `time`: the run reached its claim bound (`PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES`) or its time budget (`PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`). The backlog outlasted every run of the morning. Raise `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` (at most 500), the bound (at most 100) or the budget (at most 5m) in the host `.env`, then recreate notification-service; `docker/docker-compose.apps.yml` passes the four Smart Return variables through. `time` after a few batches points at a slow user-service: each prompt's locale lookup can wait out its 2s read timeout.
+- `failure`: the run stopped on a failed claim, a failed prompt or a user handed out twice. The failure's own WARN line comes before the run's "last run of the day" WARN. Fix that cause; see [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated).
+
+Settings and bounds: the "Smart Return morning prompt" part of [production-readiness.md](../architecture/production-readiness.md).
+
+```bash
+docker logs parkio-notification-service-1 --since 24h 2>&1 | grep 'Smart Return morning prompt'
+```
+
+```promql
+increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total{service="notification-service"}[1d])
+increase(parkio_smart_return_morning_prompt_runs_capped_total{service="notification-service"}[1d])
+```
+
+## SmartReturnMorningPromptFailuresRepeated
+
+At least two Smart Return morning-prompt runs in notification-service had a failure within 2 days, in one morning or across mornings (#769). A run counts once, however many of its prompts failed. One failed run never fires this. Each failure has its own WARN line in notification-service's log:
+
+- `Smart Return morning prompt tick failed`: a claim failed, for example user-service was unreachable. The users it would have claimed stay due, and the next run claims them, unless user-service committed the claim and only its response was lost.
+- `Smart Return morning prompt failed for <user id>`: user-service had already marked that user for the day, so the user gets no prompt that day. The line carries the exception. While notification-service's database is down, every prompt of a batch fails.
+- `user-service handed out <user id> twice in one run`: user-service's day mark (`last_smart_return_prompt_date`) did not hold. Check user-service's claim before the next morning.
+
+A failure stops the run's claims, and the next run goes on with the users left. The alert clears 2 days after the older of the two failures.
+
+```promql
+increase(parkio_smart_return_morning_prompt_runs_failed_total{service="notification-service"}[2d])
+increase(parkio_smart_return_scheduler_failures_total{service="notification-service"}[2d])
+```
