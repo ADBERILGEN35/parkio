@@ -81,7 +81,7 @@ class SmartReturnPromptClaimConcurrencyPostgresIT {
                 awaitOrFail(secondDone); // keep the transaction, and its row locks, open meanwhile
                 return claimed;
             }));
-            assertThat(firstClaimed.await(30, TimeUnit.SECONDS)).as("the first claim ran").isTrue();
+            awaitFirstClaim(firstClaimed, first);
 
             List<UUID> second = claim(9);
             secondDone.countDown();
@@ -101,6 +101,20 @@ class SmartReturnPromptClaimConcurrencyPostgresIT {
 
     private List<UUID> claim(int limit) {
         return users.claimDueSmartReturnPrompts(DAY, limit).stream().map(SmartReturnPromptCandidate::userId).toList();
+    }
+
+    /** Waits until the first claim has claimed; if it failed instead, fails with its cause. */
+    private static void awaitFirstClaim(CountDownLatch claimed, Future<?> first) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!claimed.await(100, TimeUnit.MILLISECONDS)) {
+            if (first.isDone()) {
+                first.get(); // throws the first claim's own failure
+                throw new AssertionError("the first claim ended without claiming");
+            }
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the first claim did not claim within 30s");
+            }
+        }
     }
 
     private static void awaitOrFail(CountDownLatch latch) {
