@@ -1012,6 +1012,8 @@ class UserApplicationServiceTest {
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
                     .filter(p -> p.lastSmartReturnPromptDate() == null
                             || !p.lastSmartReturnPromptDate().equals(promptDate))
+                    .filter(p -> p.smartReturnTodayStatus() == SmartReturnTodayStatus.UNKNOWN
+                            || !promptDate.equals(p.smartReturnTodayDate()))
                     .limit(limit)
                     .toList();
         }
