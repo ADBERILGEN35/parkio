@@ -110,6 +110,8 @@ export default function NotificationsScreen() {
     mutationFn: () => notificationsApi.markAllRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
+  /** Why mark all read failed, with the trace id support asks for, as on the sign-in form (#771). */
+  const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
 
   const state = queryScreenState(query);
   const notifications = useMemo(() => query.data ?? [], [query.data]);
@@ -172,15 +174,27 @@ export default function NotificationsScreen() {
             loading={markAllRead.isPending}
             onPress={() => markAllRead.mutate()}
           />
-          {markAllRead.isError ? (
-            <AppText
-              variant="bodySm"
-              color={colors.error}
-              accessibilityRole="alert"
-              style={styles.markAllError}
-            >
-              {`${t('notifications.markAllReadError')} ${describeApiError(markAllRead.error, t).message}`.trim()}
-            </AppText>
+          {markAllReadFailure ? (
+            <>
+              <AppText
+                variant="bodySm"
+                color={colors.error}
+                accessibilityRole="alert"
+                style={styles.markAllError}
+              >
+                {`${t('notifications.markAllReadError')} ${markAllReadFailure.message}`.trim()}
+              </AppText>
+              {markAllReadFailure.traceId ? (
+                <AppText
+                  variant="labelSm"
+                  color={colors.outline}
+                  numberOfLines={1}
+                  style={styles.markAllTrace}
+                >
+                  {t('common.error.trace', { id: markAllReadFailure.traceId })}
+                </AppText>
+              ) : null}
+            </>
           ) : null}
         </View>
       )}
@@ -258,6 +272,8 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 6 },
   markAll: { alignItems: 'flex-end', paddingHorizontal: 14 },
   markAllError: { paddingHorizontal: 6, paddingBottom: 4, textAlign: 'right' },
+  // As the sign-in form shows a trace id (TextField).
+  markAllTrace: { paddingHorizontal: 6, paddingBottom: 4, fontFamily: 'Courier' },
   loading: { padding: 20, gap: 10 },
   list: { padding: 20, paddingTop: 8, gap: 10 },
   card: {
