@@ -129,8 +129,9 @@ describe('describeAuthError', () => {
     expect(described.message).not.toBe(SERVICE_UNAVAILABLE.tr);
   });
 
-  it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
-    // RequestRateLimiter answers with no body, so the error has no code (#688).
+  it('describes a 429 without a code as rate limiting', () => {
+    // An empty 429 has no code (#688): one from another hop or an older gateway. The gateway's own
+    // rate limiter answers RATE_LIMITED since #733, which the catalogue maps.
     expect(describeAuthError(toParkioError(429, ''), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
       message: 'Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.',
       traceId: undefined,

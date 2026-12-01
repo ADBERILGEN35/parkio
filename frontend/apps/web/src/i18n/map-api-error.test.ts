@@ -68,7 +68,7 @@ describe('describeLocalizedApiError with the shared error catalogue', () => {
     expect(described.message).not.toBe(BACKEND_TEXT);
   });
 
-  it('describes the gateway limiter\'s empty 429 as rate limiting', () => {
+  it('describes a 429 without a code as rate limiting', () => {
     // A 429 without a body has no code (#688). The gateway's limiter sends an envelope since #733,
     // but another hop, or an older gateway, may not.
     const t = i18n.getFixedT('tr');
