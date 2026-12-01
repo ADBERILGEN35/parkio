@@ -39,7 +39,8 @@ export function describeAuthError(
   if (error.status >= 500) {
     return { message: t('errors:auth.serviceUnavailable'), traceId };
   }
-  // The gateway's rate limiter answers most routes with an empty 429, which arrives without a code.
+  // A 429 without a catalogued code, such as an empty one from another hop or an older gateway.
+  // The gateway's own rate limiter answers RATE_LIMITED on every route (#733), mapped above.
   if (error instanceof RateLimitError) {
     return { message: t('errors:auth.rateLimited'), traceId };
   }
