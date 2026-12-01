@@ -1021,13 +1021,18 @@ describe('a sign-out while a refresh is in flight', () => {
      * browser. It can be held like any other request.
      */
     signInAsB(): Promise<AuthResponse> {
+      return this.signInAs(replacementUser, 'access-b');
+    }
+
+    /** A sign-in of `account`, as `signInAsB()` is B's. */
+    signInAs(account: User, accessToken: string): Promise<AuthResponse> {
       return this.request<AuthResponse>('login', () => {
         this.logins += 1;
         const cookie = `login-${this.logins}`;
         this.accepted.add(cookie);
         this.issued.add(cookie);
-        this.owners.set(cookie, replacementUser);
-        return { setCookie: cookie, value: { ...authResponse('access-b'), user: replacementUser } };
+        this.owners.set(cookie, account);
+        return { setCookie: cookie, value: { ...authResponse(accessToken), user: account } };
       });
     }
 
@@ -1891,9 +1896,46 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.liveCookieInBrowser).toBe(true);
       expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
       expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+
+      // A request this tab sent with A's token gets its 401 late, and the SDK refreshes again. The
+      // tab stays signed out: no refresh goes out, so nothing can be replayed as the other account.
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      tabA.session.handleSdkUnauthorized();
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+
       // A refresh for the account a tab holds works as before.
       await expect(tabB.session.refreshThroughSdk()).resolves.toBe('access-3');
       expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: replacementUser.id } });
+    });
+
+    it('lets the tab refresh again once it signs in again (Web Locks)', async () => {
+      installLocks();
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      await tabA.session.signIn(() => server.signInAs(user, 'access-a'));
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-a', user: { id: user.id } });
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBe('access-3');
+      expect(server.sent.at(-1)).toBe('refresh login-2');
+      expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: user.id } });
+    });
+
+    // B may have registered in this browser: its preparing page then still has B's details to claim.
+    it("keeps the other account's pending registration profile when it signs this tab out", async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      expect(tabA.store.getState().user).toBeNull();
+      expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id, displayName: 'Driver B' });
     });
   });
 

@@ -231,6 +231,13 @@ export function clearPendingProfile(): void {
   removeLegacyTabCopy();
 }
 
+/** Clears the pending profile only when `userId` owns it: another account's record stays for it. */
+export function clearPendingProfileOf(userId: string): void {
+  if (getPendingProfile()?.ownerUserId === userId) {
+    clearPendingProfile();
+  }
+}
+
 /**
  * Drops an expired, ownerless or malformed record. The web app runs this on every page load
  * (`AuthSession.bootstrap`), so the record ends with its expiry even when nobody signs in on this
