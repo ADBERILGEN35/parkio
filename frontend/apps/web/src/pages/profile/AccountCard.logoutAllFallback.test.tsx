@@ -37,7 +37,19 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  delete (navigator as { locks?: LockManager }).locks;
 });
+
+/** The browser's Web Locks: one holder at a time, in request order. */
+function installLocks() {
+  let queue: Promise<unknown> = Promise.resolve();
+  const request = (name: string, callback: (lock: Lock | null) => unknown) => {
+    const turn = queue.then(() => callback({ name, mode: 'exclusive' } as Lock));
+    queue = turn.catch(() => undefined);
+    return turn;
+  };
+  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+}
 
 /**
  * #672 (AUTH-07): when "log out of all devices" fails, this browser still holds a valid HttpOnly
@@ -74,9 +86,70 @@ describe('AccountCard log out of all devices, when it fails', () => {
 
     await logOutOfAllDevices();
 
-    expect(singleLogouts).toBe(1);
+    // The page leaves before the revoke, which goes on in the background (#752).
+    await waitFor(() => expect(singleLogouts).toBe(1));
     expect(toast.showWarning).toHaveBeenCalledWith(i18n.t('settings:account.logoutAllOffline'));
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+  });
+
+  // #752: the plain sign-out's revoke takes its turn with every tab's refreshes, so it can wait for
+  // one in flight. The page leaves right after the local sign-out all the same, as "Sign out" does,
+  // and the revoke goes on.
+  it('leaves the account page at once while a refresh holds the lock, and the revoke still goes out', async () => {
+    installLocks();
+    let answerRefresh: () => void = () => undefined;
+    const refreshAnswered = new Promise<void>((resolve) => {
+      answerRefresh = resolve;
+    });
+    let singleLogouts = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/refresh-token`, async () => {
+        await refreshAnswered;
+        return HttpResponse.json({
+          accessToken: 'refreshed',
+          user: { id: 'u1', email: 'tester@parkio.dev', status: 'ACTIVE', roles: ['USER'] },
+        });
+      }),
+      http.post(`${API_BASE}/auth/logout-all`, () =>
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 503 }),
+      ),
+      http.post(`${API_BASE}/auth/logout`, () => {
+        singleLogouts += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const refreshing = runtime.authSession.refreshThroughSdk();
+
+    await logOutOfAllDevices();
+
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+    expect(singleLogouts).toBe(0);
+    answerRefresh();
+    await expect(refreshing).resolves.toBeNull();
+    // The refresh revoked the cookie it rotated, for the pending sign-out (#735), which is now done.
+    await waitFor(() => expect(localStorage.getItem('parkio.signOutPending')).toBeNull());
+    expect(singleLogouts).toBe(1);
+    expect(toast.showWarning).toHaveBeenCalledTimes(1);
+    expect(toast.showWarning).toHaveBeenCalledWith(i18n.t('settings:account.logoutAllOffline'));
+  });
+
+  // #752: one warning says that this browser was signed out; the plain sign-out adds none of its own.
+  it('shows one warning when the plain sign-out cannot reach the server either', async () => {
+    const revoke = vi.spyOn(runtime.sdk.authApi, 'logout');
+    server.use(
+      http.post(`${API_BASE}/auth/logout-all`, () => HttpResponse.error()),
+      http.post(`${API_BASE}/auth/logout`, () => HttpResponse.error()),
+    );
+
+    await logOutOfAllDevices();
+    // Once the revoke has failed, the sign-out finishes in microtasks: a task later it is done, and a
+    // warning of its own would have been shown.
+    await waitFor(() => expect(revoke).toHaveBeenCalledTimes(1));
+    await expect(revoke.mock.results[0]?.value).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(toast.showWarning).toHaveBeenCalledTimes(1);
+    expect(toast.showWarning).toHaveBeenCalledWith(i18n.t('settings:account.logoutAllOffline'));
   });
 
   // The next load of a protected entry restores through the refresh cookie unless the sign-out

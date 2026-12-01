@@ -80,8 +80,10 @@ export function AccountCard() {
     } catch {
       showWarning(t('account.logoutAllOffline'));
       // This browser's refresh cookie is still valid: sign it out the way "Sign out" does, so the
-      // cookie is revoked, or the next visit does not restore the session (#672).
-      await authSession.logout();
+      // cookie is revoked, or the next visit does not restore the session (#672). The tab signs out
+      // at once; the revoke can wait for a refresh in any tab, so the page does not wait for it
+      // (#752). The warning above is the only one: a failed revoke is retried on the next visit.
+      void authSession.logout();
     } finally {
       setLoggingOutAll(false);
       navigate('/login', { replace: true });

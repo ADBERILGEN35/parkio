@@ -1,4 +1,4 @@
-import { act } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { focusRouteTarget, stopFollowingRouteFocus } from './routeFocus';
 
@@ -42,6 +42,24 @@ describe('focusRouteTarget follows the page while it loads', () => {
 
     // Focus then falls to <body>; a follower still running would give it to the page.
     link.blur();
+    await mutate(() => showPage('Your profile'));
+    expect(document.body).toHaveFocus();
+  });
+
+  // #771: since #761 a pointer press is the only event that ends following. A click on a part of the
+  // page that takes no focus must not have focus pulled back to the page when the chunk arrives.
+  it('stops on a pointer press, which leaves focus where it was', async () => {
+    showPage('Loading…');
+    focusRouteTarget();
+    await mutate(() => showPage('Still loading…'));
+    expect(document.activeElement?.textContent).toBe('Still loading…');
+
+    // The press does not move focus, so the focus check alone would not end following.
+    fireEvent.pointerDown(document.body);
+    expect(document.activeElement?.textContent).toBe('Still loading…');
+
+    // The page replaces its heading and focus falls to <body>; a follower still running would give it
+    // to the page.
     await mutate(() => showPage('Your profile'));
     expect(document.body).toHaveFocus();
   });

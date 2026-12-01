@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClientProvider, focusManager, type QueryClient } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NetworkError } from '@parkio/api-client';
+import { NetworkError, ParkioApiError } from '@parkio/api-client';
 import type { AppNotification } from '@parkio/types';
 import { AppTabBar } from '@/components/navigation/AppTabBar';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
@@ -309,6 +309,42 @@ describe('unread notification count', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Bildirimleriniz okundu olarak işaretlenemedi/)).toBeNull(),
     );
+  });
+
+  it('gives the trace id of a failed mark all read, as the sign-in errors do (#771)', async () => {
+    serve(3);
+    markAllRead
+      .mockRejectedValueOnce(
+        new ParkioApiError(500, {
+          code: 'INTERNAL_ERROR',
+          message: 'backend message',
+          traceId: 'trc_771',
+          timestamp: '2026-12-01T09:00:00Z',
+        }),
+      )
+      .mockRejectedValueOnce(new NetworkError());
+    renderWithClient(<Harness withList />);
+    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    expect(
+      await screen.findByText(
+        'Bildirimleriniz okundu olarak işaretlenemedi. Beklenmeyen bir hata oluştu. Lütfen yeniden deneyin.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Hata kodu: trc_771')).toBeTruthy();
+    expect(screen.queryByText(/backend message/)).toBeNull();
+
+    // A failure with no trace id, such as no connection, shows none, and the earlier one does not stay.
+    fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
+
+    expect(
+      await screen.findByText(
+        'Bildirimleriniz okundu olarak işaretlenemedi. Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Hata kodu/)).toBeNull();
   });
 
   it('brings the count up to date with a list the notifications screen loads', async () => {

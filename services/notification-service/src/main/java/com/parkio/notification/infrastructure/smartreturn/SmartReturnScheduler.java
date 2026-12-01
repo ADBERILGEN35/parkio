@@ -11,6 +11,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -33,10 +34,12 @@ import org.springframework.stereotype.Component;
  * lookup can wait out its read timeout. user-service marks each claimed user for the day, so a later run,
  * or a retried one, reaches only the users not prompted yet, and no user is prompted twice on a day.
  *
- * <p>A capped run with no run left that day warns: the users it leaves get no prompt today (#756). With the
- * schedule disabled ({@code -}), no run is left on any day, so every capped run warns. A run also never prompts
- * a user twice itself: a claim that hands out a user the run has already seen counts as a failure and stops the
- * run, even if user-service's day mark were lost.
+ * <p>A run with no run left that day warns when it stops before a batch comes back short, at a bound (#756) or
+ * on a failure (#769): the users it leaves get no prompt today. Such a run also counts in
+ * {@code morning_prompt_last_runs_stopped_early_total}, which an alert rule reads; an earlier run that stops early does not,
+ * since the next run goes on. With the schedule disabled ({@code -}), no run is left on any day, so every such run
+ * warns. A run also never prompts a user twice itself: a claim that hands out a user the run has already seen
+ * counts as a failure and stops the run, even if user-service's day mark were lost.
  */
 @Component
 public class SmartReturnScheduler {
@@ -49,6 +52,9 @@ public class SmartReturnScheduler {
     /** At most the 5 minutes between two runs of the default schedule. */
     static final Duration MAX_PROMPT_RUN_BUDGET = Duration.ofMinutes(5);
     static final String PROMPT_RUNS_CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
+    static final String PROMPT_RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
+    static final String PROMPT_LAST_RUNS_STOPPED_EARLY =
+            "parkio.smart_return.morning_prompt_last_runs_stopped_early_total";
     /** The default schedule, for {@code @Value} and {@code @Scheduled} alike: every 5 minutes from 08:00 to 10:55. */
     static final String DEFAULT_MORNING_PROMPT_CRON = "0 */5 8-10 * * *";
 
@@ -66,6 +72,9 @@ public class SmartReturnScheduler {
     private final Counter promptsSent;
     private final Counter promptRunsCappedByBatches;
     private final Counter promptRunsCappedByTime;
+    private final Counter promptRunsFailed;
+    /** By reason: {@code batches}, {@code time} or {@code failure}. */
+    private final Map<String, Counter> lastPromptRunsStoppedEarly;
     private final Counter checksStarted;
     private final Counter notificationsSent;
     private final Counter noSpots;
@@ -112,6 +121,14 @@ public class SmartReturnScheduler {
         this.promptsSent = Counter.builder("parkio.smart_return.morning_prompts_sent_total").register(registry);
         this.promptRunsCappedByBatches = promptRunsCapped(registry, "batches");
         this.promptRunsCappedByTime = promptRunsCapped(registry, "time");
+        this.promptRunsFailed = Counter.builder(PROMPT_RUNS_FAILED)
+                .description("Morning prompt runs with a failure: a failed claim or prompt, or a user handed out twice;"
+                        + " the run claims no more, and a later run that day goes on")
+                .register(registry);
+        this.lastPromptRunsStoppedEarly = Map.of(
+                "batches", lastPromptRunsStoppedEarly(registry, "batches"),
+                "time", lastPromptRunsStoppedEarly(registry, "time"),
+                "failure", lastPromptRunsStoppedEarly(registry, "failure"));
         this.checksStarted = Counter.builder("parkio.smart_return.return_checks_started_total").register(registry);
         this.notificationsSent = Counter.builder("parkio.smart_return.return_notifications_sent_total").register(registry);
         this.noSpots = Counter.builder("parkio.smart_return.return_checks_no_spots_total").register(registry);
@@ -181,12 +198,24 @@ public class SmartReturnScheduler {
             capped = "batches";
             promptRunsCappedByBatches.increment();
         }
+        if (failed > 0) {
+            promptRunsFailed.increment();
+        }
+        // Users may be left when the run stopped before a batch came back short: at a bound, or on a failure (#769).
+        String stoppedEarly = !"no".equals(capped) ? capped : failed > 0 && fullBatch ? "failure" : null;
         SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
                 true, claimed, claimed, 0, 0, 0, notificationsCreated, failed);
-        if (!"no".equals(capped) && isLastRunOfTheDay(promptDate)) {
-            log.warn("Smart Return morning prompt: the last run of the day stopped at its {} bound with users"
-                    + " possibly left; they get no prompt today. Raise the batch size, the bound or the budget: {},"
-                    + " batches={}", capped, summary, batches);
+        if (stoppedEarly != null && isLastRunOfTheDay(promptDate)) {
+            lastPromptRunsStoppedEarly.get(stoppedEarly).increment();
+            if ("failure".equals(stoppedEarly)) {
+                log.warn("Smart Return morning prompt: the last run of the day stopped on a failure with users"
+                        + " possibly left; they get no prompt today. See the failure logged before this line: {},"
+                        + " batches={}", summary, batches);
+            } else {
+                log.warn("Smart Return morning prompt: the last run of the day stopped at its {} bound with users"
+                        + " possibly left; they get no prompt today. Raise the batch size, the bound or the budget:"
+                        + " {}, batches={}", capped, summary, batches);
+            }
         } else {
             log.info("Smart Return morning prompt tick completed: {}, batches={}, capped={}", summary, batches, capped);
         }
@@ -243,6 +272,14 @@ public class SmartReturnScheduler {
         return Counter.builder(PROMPT_RUNS_CAPPED)
                 .description("Morning prompt runs that stopped at their batch bound or time budget with users"
                         + " possibly left; a later run that day goes on, and after the day's last run they get no prompt")
+                .tag("reason", reason)
+                .register(registry);
+    }
+
+    private static Counter lastPromptRunsStoppedEarly(MeterRegistry registry, String reason) {
+        return Counter.builder(PROMPT_LAST_RUNS_STOPPED_EARLY)
+                .description("The day's last morning prompt runs that stopped at their batch bound or time budget, or"
+                        + " on a failure, with users possibly left; those users get no prompt that day")
                 .tag("reason", reason)
                 .register(registry);
     }
