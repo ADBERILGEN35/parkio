@@ -29,8 +29,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -292,6 +295,86 @@ class SmartReturnSchedulerTest {
     }
 
     /**
+     * #779: the day's last run fails on its first claim, on a morning whose runs had claimed every due user. It saw no
+     * user, and no earlier run left users due, so it counts as {@code first_claim}, which the users-left alert leaves
+     * out, and its WARN says so.
+     */
+    @Test
+    void aLastRunWhoseFirstClaimFailsAfterTheMorningClaimedEveryoneCountsAsFirstClaim() {
+        eligibleUsers(5, 4, 5); // the 10:50 and 10:55 runs' first claims, the fourth and fifth, fail
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T08:00:00Z"));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler runs = scheduler(clock, 2, 2, registry);
+
+        runs.sendMorningPrompts(); // 08:00: users 1-4 in two full batches, capped
+        clock.set(Instant.parse("2026-06-06T08:05:00Z"));
+        runs.sendMorningPrompts(); // 08:05: user 5 alone, a short batch: no one is left
+        clock.set(Instant.parse("2026-06-06T10:50:00Z"));
+        runs.sendMorningPrompts(); // 10:50: the first claim fails; that tells nothing about users due
+        clock.set(Instant.parse("2026-06-06T10:55:00Z"));
+        SmartReturnSchedulerTickSummary last = runs.sendMorningPrompts();
+
+        assertThat(last.failures()).isEqualTo(1);
+        assertThat(last.eligibleUsers()).isZero();
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isZero();
+        assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(2.0);
+        assertThat(warnings()).filteredOn(message -> message.contains("last run of the day")).singleElement()
+                .satisfies(message -> assertThat(message)
+                        .contains("first claim failed")
+                        .contains("no earlier run"));
+    }
+
+    /**
+     * #779: the same failed first claim after an earlier run of the day stopped with users due: they are still due,
+     * so it counts as {@code failure}, and the users-left alert fires.
+     */
+    @Test
+    void aLastRunWhoseFirstClaimFailsAfterARunThatLeftUsersDueCountsAsAFailure() {
+        eligibleUsers(9, 3); // the 10:50 run's two claims answer; the third, the 10:55 run's first, fails
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T10:50:00Z"));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler runs = scheduler(clock, 2, 2, registry);
+
+        runs.sendMorningPrompts(); // 10:50: users 1-4, capped with 5 still due
+        clock.set(Instant.parse("2026-06-06T10:55:00Z"));
+        runs.sendMorningPrompts();
+
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isZero();
+        assertThat(warnings()).filteredOn(message -> message.contains("last run of the day")).singleElement()
+                .satisfies(message -> assertThat(message).contains("on a failure").contains("users possibly left"));
+    }
+
+    /**
+     * #779: what an earlier run knew is for its own day. Users left due yesterday do not make today's failed first
+     * claim a {@code failure}, and neither does a run this scheduler never saw, as after a restart.
+     */
+    @Test
+    void usersLeftDueOnAnEarlierDayOrBeforeARestartDoNotCountForAFailedFirstClaim() {
+        eligibleUsers(5, 3); // day 1's two claims answer; day 2's first claim fails
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T10:55:00Z"));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler runs = scheduler(clock, 2, 2, registry);
+
+        runs.sendMorningPrompts(); // day 1, 10:55: capped with user 5 left, the day's last run
+        clock.set(Instant.parse("2026-06-07T10:55:00Z"));
+        runs.sendMorningPrompts(); // day 2, 10:55: the first claim fails
+
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isZero();
+
+        // A scheduler that starts at the day's last run, as after a restart, knows of no earlier run.
+        eligibleUsers(5, 1);
+        SimpleMeterRegistry restarted = new SimpleMeterRegistry();
+        scheduler(Instant.parse("2026-06-07T10:55:00Z"), 2, 2, restarted).sendMorningPrompts();
+
+        assertThat(restarted.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isEqualTo(1.0);
+        assertThat(restarted.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isZero();
+    }
+
+    /**
      * #769: a failed run with a run left that day, and a failed last run whose batch came back short, so that no
      * user is left, say nothing about users left. Both still count as failed runs.
      */
@@ -544,8 +627,12 @@ class SmartReturnSchedulerTest {
     }
 
     private SmartReturnScheduler scheduler(Instant now, int batchSize, int maxBatches, MeterRegistry registry) {
-        return new SmartReturnScheduler(users, parking, notifications,
-                Clock.fixed(now, ZoneOffset.UTC), registry,
+        return scheduler(Clock.fixed(now, ZoneOffset.UTC), batchSize, maxBatches, registry);
+    }
+
+    /** One scheduler for several runs, as Spring keeps it; the test moves the clock between them. */
+    private SmartReturnScheduler scheduler(Clock clock, int batchSize, int maxBatches, MeterRegistry registry) {
+        return new SmartReturnScheduler(users, parking, notifications, clock, registry,
                 true, true, "UTC", batchSize, maxBatches, BUDGET, CRON);
     }
 
@@ -554,18 +641,19 @@ class SmartReturnSchedulerTest {
      * prompted on that day, in a fixed order, and marks them for the day.
      */
     private List<UUID> eligibleUsers(int count) {
-        return eligibleUsers(count, 0);
+        return eligibleUsers(count, new int[0]);
     }
 
-    /** As {@link #eligibleUsers(int)}; claim number {@code failingCall} (from 1; 0 for none) fails. */
-    private List<UUID> eligibleUsers(int count, int failingCall) {
+    /** As {@link #eligibleUsers(int)}; the claims numbered {@code failingCalls} (from 1) fail. */
+    private List<UUID> eligibleUsers(int count, int... failingCalls) {
+        Set<Integer> failing = IntStream.of(failingCalls).boxed().collect(Collectors.toSet());
         Map<UUID, LocalDate> promptedOn = new LinkedHashMap<>();
         for (int n = 1; n <= count; n++) {
             promptedOn.put(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)), null);
         }
         AtomicInteger calls = new AtomicInteger();
         when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> {
-            if (calls.incrementAndGet() == failingCall) {
+            if (failing.contains(calls.incrementAndGet())) {
                 throw new IllegalStateException("synthetic claim failure");
             }
             LocalDate day = invocation.getArgument(0);
@@ -599,7 +687,7 @@ class SmartReturnSchedulerTest {
     }
 
     private static void assertNoLastRunStoppedEarly(SimpleMeterRegistry registry) {
-        for (String reason : List.of("batches", "time", "failure")) {
+        for (String reason : List.of("batches", "time", "failure", "first_claim")) {
             assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", reason).count()).as(reason).isZero();
         }
     }
@@ -621,6 +709,10 @@ class SmartReturnSchedulerTest {
 
         void advance(Duration step) {
             now = now.plus(step);
+        }
+
+        void set(Instant instant) {
+            now = instant;
         }
 
         @Override
