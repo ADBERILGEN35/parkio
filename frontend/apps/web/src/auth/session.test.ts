@@ -2048,6 +2048,24 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
     });
 
+    // A late 403 ACCOUNT_NOT_ACTIVE for the old account's request can still mark the signed-out tab
+    // restricted, and a sign-out in another tab then clears it once more. Only a session starting in
+    // this tab ends the hold, and its notice.
+    it('keeps the hold and its notice through a later sign-out, until a session starts', async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      tabA.session.handleAccountNotActive();
+      deliverSignOut(tabA);
+
+      expect(tabA.store.getState().signedOutForAnotherAccount).toBe(true);
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(tabA.store.getState().user).toBeNull();
+    });
+
     // #778: the account whose session ended here takes its own pending registration profile along.
     it('clears its own pending registration profile when it signs this tab out', async () => {
       const tabA = openTab(true);

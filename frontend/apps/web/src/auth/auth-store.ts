@@ -78,7 +78,8 @@ export interface AuthState {
    * Ends this tab's session. An ending session takes the browser's pending registration profile
    * along, whoever owns it. With `forAnotherAccount`, the session ends because another account
    * signed in on this browser (#767): only the ended account's profile goes, since the record may
-   * be the other account's, and `signedOutForAnotherAccount` says so (#778).
+   * be the other account's, and `signedOutForAnotherAccount` says so (#778). A later sign-out keeps
+   * that flag: only a session starting ends it.
    */
   clearSession: (options?: { readonly forAnotherAccount?: boolean }) => boolean;
   setUser: (user: User) => void;
@@ -318,7 +319,8 @@ export function createAuthStore(): AuthStore {
             provisioning: false,
             bootstrapPending: false,
             restorePending: false,
-            signedOutForAnotherAccount: forAnotherAccount,
+            // Only a session starting ends it, not a later sign-out (#778).
+            signedOutForAnotherAccount: forAnotherAccount || state.signedOutForAnotherAccount,
           },
           true,
         );
