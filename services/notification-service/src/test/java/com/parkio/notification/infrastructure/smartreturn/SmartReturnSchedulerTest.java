@@ -347,6 +347,50 @@ class SmartReturnSchedulerTest {
     }
 
     /**
+     * #779: an earlier run that fails after a full batch also leaves users due, as a capped one does. The last run's
+     * failed first claim then counts as {@code failure}.
+     */
+    @Test
+    void aLastRunWhoseFirstClaimFailsAfterARunThatFailedWithAFullBatchCountsAsAFailure() {
+        List<UUID> eligible = eligibleUsers(9, 2); // the 10:55 run's first claim, the second, fails
+        doThrow(new IllegalStateException("synthetic failure"))
+                .when(notifications).createSmartReturnPrompt(eligible.get(0));
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T10:50:00Z"));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler runs = scheduler(clock, 2, 10, registry);
+
+        runs.sendMorningPrompts(); // 10:50: a prompt fails in the full batch of users 1-2; the run stops
+        clock.set(Instant.parse("2026-06-06T10:55:00Z"));
+        runs.sendMorningPrompts();
+
+        assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(2.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isZero();
+    }
+
+    /**
+     * #779: a failed first claim tells nothing about users due, so it leaves what an earlier run found alone. After a
+     * capped 10:45 run and a failed first claim at 10:50, the last run's failed first claim still counts as
+     * {@code failure}: the users the 10:45 run left are still due.
+     */
+    @Test
+    void aFailedFirstClaimKeepsTheUsersAnEarlierRunLeftDue() {
+        eligibleUsers(9, 3, 4); // the 10:45 run's two claims answer; the 10:50 and 10:55 first claims fail
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T10:45:00Z"));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SmartReturnScheduler runs = scheduler(clock, 2, 2, registry);
+
+        runs.sendMorningPrompts(); // 10:45: users 1-4, capped with 5 still due
+        clock.set(Instant.parse("2026-06-06T10:50:00Z"));
+        runs.sendMorningPrompts(); // 10:50: the first claim fails
+        clock.set(Instant.parse("2026-06-06T10:55:00Z"));
+        runs.sendMorningPrompts(); // 10:55: the first claim fails again
+
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isEqualTo(1.0);
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "first_claim").count()).isZero();
+    }
+
+    /**
      * #779: what an earlier run knew is for its own day. Users left due yesterday do not make today's failed first
      * claim a {@code failure}, and neither does a run this scheduler never saw, as after a restart.
      */
