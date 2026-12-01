@@ -872,7 +872,9 @@ describe('logout and remote invalidation', () => {
       expect(authApi.refresh).not.toHaveBeenCalled();
     });
 
-    it('sends no second revoke when this tab signs out while its own refresh is in flight', async () => {
+    // #735: this tab's revoke presented the cookie the refresh was rotating, which revokes nothing,
+    // so the cookie the refresh brings back is revoked too.
+    it('revokes again when this tab signs out while its own refresh is in flight', async () => {
       authStore.getState().setSession('initial-token', user);
       const refresh = deferred<AuthResponse>();
       vi.mocked(authApi.refresh).mockReturnValueOnce(refresh.promise);
@@ -883,8 +885,9 @@ describe('logout and remote invalidation', () => {
       refresh.resolve(authResponse('late-token'));
 
       await expect(refreshing).resolves.toBeNull();
-      expect(authApi.logout).toHaveBeenCalledTimes(1);
+      expect(authApi.logout).toHaveBeenCalledTimes(2);
       expect(authStore.getState().accessToken).toBeNull();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
     });
 
     it('ends when the user signs in again', async () => {
@@ -937,5 +940,329 @@ describe('logout and remote invalidation', () => {
     expect(authStore.getState().lifecycle).toBe('anonymous');
     expect(authStore.getState().sessionEpoch).toBe(epochBeforeRemoteDestruction + 1);
     expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #735: a refresh rotates the browser's refresh cookie on the server. When a sign-out presents the
+ * cookie that the refresh is rotating, the server revokes nothing, and the refresh's answer then puts
+ * the new cookie back into the browser. After a sign-out, here or in another tab, the browser must
+ * hold no refresh cookie that the server still accepts, whatever the order of the answers.
+ */
+describe('a sign-out while a refresh is in flight', () => {
+  type Kind = 'refresh' | 'logout';
+
+  interface Exchange {
+    /** The server handles the request. */
+    handle(): void;
+    /** The server's answer, with its Set-Cookie, reaches the browser. */
+    answer(): void;
+  }
+
+  /**
+   * One browser's cookie jar and the server's refresh tokens. A request carries the cookie in the jar
+   * when it is sent. A held request waits for the test to have the server handle it and to deliver
+   * the answer; any other request is handled and answered at once.
+   */
+  class CookieServer {
+    jar: string | null = 'cookie-1';
+    readonly sent: string[] = [];
+    private readonly accepted = new Set(['cookie-1']);
+    private readonly issued = new Set(['cookie-1']);
+    private rotations = 1;
+    private readonly holding: Record<Kind, number> = { refresh: 0, logout: 0 };
+    private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [] };
+    private unavailable = 0;
+
+    readonly api: Pick<AuthApi, 'logout' | 'refresh'> = {
+      refresh: () =>
+        this.request<AuthResponse>('refresh', (cookie) => {
+          if (this.unavailable > 0) {
+            this.unavailable -= 1;
+            return { fail: new ServerError(503, errorBody('SERVICE_UNAVAILABLE')) };
+          }
+          if (cookie && this.accepted.has(cookie)) {
+            this.accepted.delete(cookie);
+            this.rotations += 1;
+            const rotated = `cookie-${this.rotations}`;
+            this.accepted.add(rotated);
+            this.issued.add(rotated);
+            return { setCookie: rotated, value: authResponse(`access-${this.rotations}`) };
+          }
+          if (cookie && this.issued.has(cookie)) {
+            // Reuse of a rotated cookie revokes the whole session.
+            this.accepted.clear();
+          }
+          return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
+        }),
+      logout: () =>
+        this.request<void>('logout', (cookie) => {
+          if (!cookie) {
+            return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
+          }
+          // Revokes the presented cookie if it is still active; a rotated one is already spent.
+          this.accepted.delete(cookie);
+          return { setCookie: null, value: undefined };
+        }),
+    };
+
+    /** Whether the browser holds a refresh cookie that the server would still accept. */
+    get liveCookieInBrowser(): boolean {
+      return this.jar !== null && this.accepted.has(this.jar);
+    }
+
+    hold(kind: Kind) {
+      this.holding[kind] += 1;
+    }
+
+    unavailableOnce() {
+      this.unavailable += 1;
+    }
+
+    take(kind: Kind): Exchange {
+      const exchange = this.held[kind].shift();
+      if (!exchange) {
+        throw new Error(`No ${kind} request is waiting.`);
+      }
+      return exchange;
+    }
+
+    private request<T>(
+      kind: Kind,
+      serve: (cookie: string | null) => { setCookie?: string | null; value?: T; fail?: Error },
+    ): Promise<T> {
+      const cookie = this.jar;
+      this.sent.push(`${kind} ${cookie ?? 'without a cookie'}`);
+      return new Promise<T>((resolve, reject) => {
+        let outcome: ReturnType<typeof serve> | null = null;
+        const exchange: Exchange = {
+          handle: () => {
+            outcome = serve(cookie);
+          },
+          answer: () => {
+            if (!outcome) {
+              throw new Error(`The server has not handled the ${kind} request yet.`);
+            }
+            if (outcome.setCookie !== undefined) {
+              this.jar = outcome.setCookie;
+            }
+            if (outcome.fail) {
+              reject(outcome.fail);
+            } else {
+              resolve(outcome.value as T);
+            }
+          },
+        };
+        if (this.holding[kind] > 0) {
+          this.holding[kind] -= 1;
+          this.held[kind].push(exchange);
+        } else {
+          exchange.handle();
+          exchange.answer();
+        }
+      });
+    }
+  }
+
+  /** The Web Locks of one browser, shared by its tabs: one holder at a time, in request order. */
+  function installLocks() {
+    let queue: Promise<unknown> = Promise.resolve();
+    const request = (_name: string, callback: () => unknown) => {
+      const turn = queue.then(() => callback());
+      queue = turn.catch(() => undefined);
+      return turn;
+    };
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+  }
+
+  /** Lets every answer and continuation that is ready run. */
+  async function settle() {
+    for (let turn = 0; turn < 10; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  interface Tab {
+    readonly store: AuthStore;
+    readonly sync: FakeCrossTabSync;
+    readonly session: AuthSession;
+  }
+
+  let server: CookieServer;
+  const tabs: Tab[] = [];
+
+  function openTab(signedIn: boolean): Tab {
+    const store = createAuthStore();
+    const sync = new FakeCrossTabSync();
+    const tab = { store, sync, session: createAuthSession({ authApi: server.api, authStore: store, crossTabSync: sync }) };
+    tabs.push(tab);
+    if (signedIn) {
+      store.getState().setSession('access-1', user);
+    }
+    return tab;
+  }
+
+  /** What the browser's BroadcastChannel does with a sign-out in `from`. */
+  function deliverSignOut(to: Tab) {
+    to.sync.emitRemoteDestruction();
+  }
+
+  beforeEach(() => {
+    server = new CookieServer();
+  });
+
+  afterEach(() => {
+    tabs.splice(0).forEach((tab) => tab.session.dispose());
+    delete (navigator as { locks?: LockManager }).locks;
+  });
+
+  describe.each([
+    ['an expired access token', 'refresh'],
+    ['a restore retry while the session waits', 'restore'],
+  ] as const)('with a refresh for %s', (_label, start) => {
+    /** Starts the refresh in `tab`, held at the server, carrying cookie-1. */
+    async function startRefresh(tab: Tab): Promise<{ readonly refreshing: Promise<unknown> }> {
+      if (start === 'refresh') {
+        server.hold('refresh');
+        return { refreshing: tab.session.refreshThroughSdk() };
+      }
+      setRefreshHandler(tab.session.refreshThroughSdk);
+      server.unavailableOnce();
+      await tab.session.bootstrap('protected');
+      expect(tab.store.getState().restorePending).toBe(true);
+      server.hold('refresh');
+      return { refreshing: tab.session.retryRestore() };
+    }
+
+    it('revokes the rotated cookie when the sign-out answers first (no Web Locks)', async () => {
+      const tab = openTab(start === 'refresh');
+      server.hold('logout');
+      const { refreshing } = await startRefresh(tab);
+      const signingOut = tab.session.logout();
+      await settle();
+      // Without Web Locks the revoke goes out at once, with the cookie the refresh is rotating.
+      expect(server.sent.slice(-2)).toEqual(['refresh cookie-1', 'logout cookie-1']);
+
+      const refresh = server.take('refresh');
+      const revoke = server.take('logout');
+      refresh.handle();
+      revoke.handle();
+      revoke.answer();
+      await settle();
+      refresh.answer();
+      await settle();
+
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await refreshing;
+      expect(server.sent.at(-1)).toBe('logout cookie-2');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tab.store.getState().accessToken).toBeNull();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    it('revokes the newest cookie: the sign-out waits for the refresh (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(start === 'refresh');
+      const { refreshing } = await startRefresh(tab);
+      const signingOut = tab.session.logout();
+      await settle();
+      // The revoke waits for its turn, so it never presents the cookie the refresh is rotating.
+      expect(server.sent.at(-1)).toBe('refresh cookie-1');
+
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await settle();
+
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await refreshing;
+      expect(server.sent).not.toContain('logout cookie-1');
+      expect(server.sent).toContain('logout cookie-2');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tab.store.getState().accessToken).toBeNull();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+  });
+
+  describe('from another tab', () => {
+    it('revokes the rotated cookie when the sign-out answers first (no Web Locks)', async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(true);
+      server.hold('refresh');
+      server.hold('logout');
+      const refreshing = tabA.session.refreshThroughSdk();
+      const signingOut = tabB.session.logout();
+      deliverSignOut(tabA);
+      await settle();
+      expect(server.sent).toEqual(['refresh cookie-1', 'logout cookie-1']);
+
+      const refresh = server.take('refresh');
+      const revoke = server.take('logout');
+      refresh.handle();
+      revoke.handle();
+      revoke.answer();
+      await settle();
+      refresh.answer();
+      await settle();
+
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await expect(refreshing).resolves.toBeNull();
+      expect(server.sent.at(-1)).toBe('logout cookie-2');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tabA.store.getState().accessToken).toBeNull();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    it('revokes the newest cookie: the sign-out waits for the other tab\'s refresh (Web Locks)', async () => {
+      installLocks();
+      const tabA = openTab(true);
+      const tabB = openTab(true);
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+      const signingOut = tabB.session.logout();
+      deliverSignOut(tabA);
+      await settle();
+      expect(server.sent).toEqual(['refresh cookie-1']);
+
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await settle();
+
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      await expect(refreshing).resolves.toBeNull();
+      expect(server.sent).not.toContain('logout cookie-1');
+      expect(server.sent).toContain('logout cookie-2');
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+  });
+
+  // Mid-session refreshes in two tabs would otherwise present the same cookie at once, and the
+  // server's reuse detection would end the session for both.
+  it('lets the refreshes of two tabs take turns with the cookie (Web Locks)', async () => {
+    installLocks();
+    const tabA = openTab(true);
+    const tabB = openTab(true);
+    server.hold('refresh');
+    server.hold('refresh');
+
+    const refreshingA = tabA.session.refreshThroughSdk();
+    const refreshingB = tabB.session.refreshThroughSdk();
+    await settle();
+    expect(server.sent).toEqual(['refresh cookie-1']);
+    const refreshA = server.take('refresh');
+    refreshA.handle();
+    refreshA.answer();
+    await settle();
+    expect(server.sent).toEqual(['refresh cookie-1', 'refresh cookie-2']);
+    const refreshB = server.take('refresh');
+    refreshB.handle();
+    refreshB.answer();
+
+    await expect(refreshingA).resolves.toBe('access-2');
+    await expect(refreshingB).resolves.toBe('access-3');
+    expect(server.liveCookieInBrowser).toBe(true);
   });
 });
