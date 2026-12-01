@@ -31,13 +31,17 @@ export interface AuthSession {
   /**
    * Signs in with `login`, which sends the request that sets the new session's refresh cookie, and
    * adopts the session it answers with (#750). The sign-in takes its turn with every tab's refreshes
-   * and sign-out revokes, so its cookie lands after theirs. `onWaiting` runs once when the turn does
-   * not come at once, so the form can say why it waits. Resolves with the login's answer, adopted
-   * only when it carries an access token.
+   * and sign-out revokes, so its cookie lands after theirs, and `login` runs when the turn comes.
+   * `onWaiting` runs once when the turn does not come at once, so the form can say why it waits.
+   * Resolves with the login's answer, adopted only when it carries an access token.
+   *
+   * When `signal` aborts while the sign-in still waits for its turn, `login` never runs, and the
+   * sign-in rejects with the abort reason (#768). A login that has gone out is not stopped: the
+   * server may already have set its cookie, so the sign-in finishes and adopts its session.
    */
   signIn(
     login: () => Promise<AuthResponse>,
-    options?: { readonly onWaiting?: () => void },
+    options?: { readonly onWaiting?: () => void; readonly signal?: AbortSignal },
   ): Promise<AuthResponse>;
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
@@ -131,30 +135,43 @@ const RESTORE_RETRY_MAX_MS = 30_000;
 const SLOW_RESTORE_MS = 5_000;
 
 /**
- * Held by the tab whose refresh or sign-out is using the browser's refresh cookie. The cookie rotates
- * on every refresh, and the server revokes the whole session when it sees a rotated cookie again, so
- * tabs that refresh at once (all retrying when the browser comes back online, say) would sign each
- * other out. And a sign-out that presents the cookie a refresh is rotating revokes nothing, so the
- * refresh's answer would leave a live cookie behind (#735). With the lock the tabs take turns, and
- * each request presents the newest cookie.
+ * Held by the tab whose refresh, sign-out or sign-in is using the browser's refresh cookie. The
+ * cookie rotates on every refresh, and the server revokes the whole session when it sees a rotated
+ * cookie again, so tabs that refresh at once (all retrying when the browser comes back online, say)
+ * would sign each other out. And a sign-out that presents the cookie a refresh is rotating revokes
+ * nothing, so the refresh's answer would leave a live cookie behind (#735). A sign-in takes its turn
+ * as well, so its cookie lands after theirs (#750). With the lock the tabs take turns, and each
+ * request presents the newest cookie.
  *
- * The lock has no time limit of its own. A request that stalls holds it until the request timeout
- * (30 s; a refresh may also make the CSRF retry), so the other tabs' refreshes, and the calls that
- * wait for them, wait as long. That is still better than presenting the same cookie twice, which
- * the server answers by ending the session on every device.
+ * The lock has no time limit of its own, only its holders' requests do: each request times out after
+ * 30 s. A holder may send more than one (a refresh may make the CSRF retry, then revoke for a pending
+ * sign-out), and the holders queued ahead of a request add up. So the other tabs' refreshes, the
+ * calls that wait for them and a sign-in can wait that long. That is still better than presenting
+ * the same cookie twice, which the server answers by ending the session on every device.
  */
 const RESTORE_LOCK = 'parkio.auth.restore';
 
 const NO_TURN_YET = Symbol('no turn yet');
 
+/** Throws the abort reason when `signal` has aborted, so `run` does not start. */
+function throwIfCancelled(signal: AbortSignal | undefined) {
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The request was cancelled.', 'AbortError');
+  }
+}
+
 /**
  * Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not).
  * `onQueued` runs once when another request holds the lock, before this one waits for it.
+ *
+ * When `signal` aborts before the turn comes, `run` never starts, and the call rejects with the
+ * abort reason. Once `run` has started, `signal` no longer stops it.
  */
 async function oneTabAtATime<T>(
   run: (holdsLock: boolean) => Promise<T>,
-  onQueued?: () => void,
+  { onQueued, signal }: { readonly onQueued?: () => void; readonly signal?: AbortSignal } = {},
 ): Promise<T> {
+  throwIfCancelled(signal);
   const locks = (typeof navigator === 'undefined' ? undefined : navigator.locks) as
     | LockManager
     | undefined;
@@ -164,6 +181,8 @@ async function oneTabAtATime<T>(
   let ran = false;
   try {
     if (onQueued) {
+      // No signal here: a request with `ifAvailable` never waits, and the browser takes no signal
+      // with it.
       const atOnce = await locks.request(RESTORE_LOCK, { ifAvailable: true }, (lock) => {
         if (!lock) {
           return NO_TURN_YET;
@@ -174,14 +193,20 @@ async function oneTabAtATime<T>(
       if (atOnce !== NO_TURN_YET) {
         return atOnce as T;
       }
+      throwIfCancelled(signal);
       onQueued();
     }
-    return await locks.request(RESTORE_LOCK, () => {
+    const runHoldingLock = () => {
       ran = true;
       return run(true);
-    });
+    };
+    return await (signal
+      ? locks.request(RESTORE_LOCK, { signal }, runHoldingLock)
+      : locks.request(RESTORE_LOCK, runHoldingLock));
   } catch (error) {
-    if (ran) {
+    if (ran || signal?.aborted) {
+      // Its own error, or a cancelled wait (#768): either way not a refused lock, so it never runs
+      // without the lock.
       throw error;
     }
     // The browser refused the lock itself (e.g. an opaque origin): restore without it.
@@ -508,16 +533,19 @@ export function createAuthSession({
       return restore();
     },
 
-    signIn(login, { onWaiting } = {}) {
-      return oneTabAtATime(async () => {
-        const result = await login();
-        // Adopted before the turn ends: a revoke queued for an earlier sign-out then sees the
-        // sign-in and skips, instead of presenting the new session's cookie.
-        if (result.accessToken) {
-          authStore.getState().setSession(result.accessToken, result.user);
-        }
-        return result;
-      }, onWaiting);
+    signIn(login, { onWaiting, signal } = {}) {
+      return oneTabAtATime(
+        async () => {
+          const result = await login();
+          // Adopted before the turn ends: a revoke queued for an earlier sign-out then sees the
+          // sign-in and skips, instead of presenting the new session's cookie.
+          if (result.accessToken) {
+            authStore.getState().setSession(result.accessToken, result.user);
+          }
+          return result;
+        },
+        { onQueued: onWaiting, signal },
+      );
     },
 
     refreshThroughSdk() {

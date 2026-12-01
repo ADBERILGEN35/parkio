@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { LoginFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -50,6 +50,14 @@ export function LoginPage() {
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
   const registrationMode = useRegistrationMode();
+  // Aborted when the page goes (#768): a sign-in still waiting for its turn is cancelled, and one
+  // whose login has gone out finishes without the page doing anything more.
+  const pageGone = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    pageGone.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const schema = useMemo(() => createLoginSchema(t), [t]);
   const {
@@ -68,12 +76,22 @@ export function LoginPage() {
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_login_attempted');
+    const signal = pageGone.current?.signal;
     try {
       // The sign-in takes its turn with this browser's session refreshes and sign-out revokes, so
       // its refresh cookie is the one that stays (#750), and adopts the session it answers with.
-      const result = await authSession.signIn(() => authApi.login(values), {
-        onWaiting: () => setWaitingForTurn(true),
-      });
+      const result = await authSession.signIn(
+        () => {
+          // The turn has come, so the wait is over (#768).
+          setWaitingForTurn(false);
+          return authApi.login(values);
+        },
+        { onWaiting: () => setWaitingForTurn(true), signal },
+      );
+      if (signal?.aborted) {
+        // The visitor has left: the session stays, but the page moves them nowhere (#768).
+        return;
+      }
       if (!result.accessToken) {
         throw new Error(t('auth:login.missingToken'));
       }
@@ -88,6 +106,11 @@ export function LoginPage() {
         navigateToReturnTarget();
       }
     } catch (error) {
+      if (signal?.aborted) {
+        // Cancelled while it waited, or the visitor left while the login was under way: there is
+        // no page left to tell (#768).
+        return;
+      }
       trackProductEvent('auth_login_failed', {
         authFailureReason: mapLoginFailureReason(error),
       });

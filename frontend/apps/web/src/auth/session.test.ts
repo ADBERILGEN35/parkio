@@ -1107,7 +1107,9 @@ describe('a sign-out while a refresh is in flight', () => {
 
   /**
    * The Web Locks of one browser, shared by its tabs: one holder at a time, in request order. With
-   * `ifAvailable`, a request that would have to wait gets no lock (`null`) at once instead.
+   * `ifAvailable`, a request that would have to wait gets no lock (`null`) at once instead. A request
+   * whose `signal` aborts while it waits leaves the queue and rejects with the signal's reason; one
+   * that already holds the lock is not affected. As in the browser, `ifAvailable` takes no signal.
    *
    * As in the browser, the next holder starts a task after the release, so the releasing caller goes
    * on first, as it does when both are in one tab. With `nextHolderFirst` the next holder starts
@@ -1134,11 +1136,28 @@ describe('a sign-out while a refresh is in flight', () => {
     ) => {
       const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
       const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+      const { signal } = options;
+      if (options.ifAvailable && signal) {
+        // As in the browser: a request that never waits takes no signal to stop its wait.
+        return Promise.reject(new DOMException('ifAvailable with a signal', 'NotSupportedError'));
+      }
+      if (signal?.aborted) {
+        return Promise.reject(signal.reason);
+      }
       if (options.ifAvailable && held) {
         return Promise.resolve().then(() => callback(null));
       }
       return new Promise<unknown>((resolve, reject) => {
+        // A request still waiting for the lock leaves the queue when its signal aborts.
+        const leaveQueue = () => {
+          const place = waiting.indexOf(start);
+          if (place >= 0) {
+            waiting.splice(place, 1);
+            reject(signal?.reason);
+          }
+        };
         const start = () => {
+          signal?.removeEventListener('abort', leaveQueue);
           let turn: Promise<unknown>;
           try {
             turn = Promise.resolve(callback({ name, mode: 'exclusive' } as Lock));
@@ -1158,6 +1177,7 @@ describe('a sign-out while a refresh is in flight', () => {
         };
         if (held) {
           waiting.push(start);
+          signal?.addEventListener('abort', leaveQueue, { once: true });
         } else {
           held = true;
           queueMicrotask(start);
@@ -1794,6 +1814,56 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.sent.at(-1)).toBe('logout cookie-2');
       expect(server.liveCookieInBrowser).toBe(false);
       expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+    });
+
+    // #768: the visitor left the login page while the sign-in waited for its turn.
+    it('sends no login when it is cancelled while it waits for its turn (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const leaving = new AbortController();
+      const outcome = tab.session
+        .signIn(() => server.signInAsB(), { signal: leaving.signal })
+        .then(
+          () => 'signed in',
+          (error: unknown) => error,
+        );
+      await settle();
+
+      leaving.abort();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+      await settle();
+
+      await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+      // Not later, and not without the lock either: the cancelled wait is not a refused lock.
+      expect(server.sent).toEqual(['refresh cookie-1']);
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-2', user: { id: user.id } });
+    });
+
+    // #768: once the login has gone out, the server may already have set the new cookie, so the
+    // sign-in finishes and adopts its session; only the page that is gone stays out of it.
+    it('finishes when it is cancelled after its login went out (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(false);
+      server.hold('login');
+      const leaving = new AbortController();
+      const signingIn = tab.session.signIn(() => server.signInAsB(), { signal: leaving.signal });
+      await settle();
+      expect(server.sent).toEqual(['login cookie-1']);
+
+      leaving.abort();
+      const login = server.take('login');
+      login.handle();
+      login.answer();
+
+      await expect(signingIn).resolves.toMatchObject({ user: { id: replacementUser.id } });
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+      expect(server.jar).toBe('login-1');
     });
   });
 
