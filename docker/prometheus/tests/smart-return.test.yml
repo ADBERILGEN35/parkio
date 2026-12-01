@@ -1,0 +1,136 @@
+# promtool unit tests for the Smart Return morning prompt rules (#769).
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Every run of a busy morning can be capped while the next run goes on: only the day's last run
+  # reaches ..._last_runs_stopped_early_total. One failed run is a blip.
+  - name: early caps and a single failed run stay quiet
+    interval: 1h
+    input_series:
+      - series: 'parkio_smart_return_morning_prompt_runs_capped_total{job="parkio-services",service="notification-service",reason="batches"}'
+        values: "0 1 2 3 3x68"
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="batches"}'
+        values: "0x71"
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="time"}'
+        values: "0x71"
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="failure"}'
+        values: "0x71"
+      - series: 'parkio_smart_return_morning_prompt_runs_failed_total{job="parkio-services",service="notification-service"}'
+        values: "0 0 1x69"
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []
+      - eval_time: 70h
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []
+
+  - name: a last run that stops at its batch bound fires for the next 24h
+    interval: 1h
+    input_series:
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="batches"}'
+        values: "0 0 0 1x45"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts:
+          - exp_labels:
+              alertname: SmartReturnMorningPromptUsersLeft
+              severity: warning
+              service: notification-service
+              reason: batches
+            exp_annotations:
+              summary: "Smart Return morning prompt left users without the day's prompt"
+              description: "The day's last morning-prompt run in notification-service stopped early (reason: batches) with users possibly left, in the last 24h; they got no prompt that day. For batches or time, raise PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE, PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES or PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET. For failure, fix the failure logged before that run's WARN."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptusersleft"
+      - eval_time: 30h
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts: []
+
+  - name: a last run that stops on a failure fires too, with its reason
+    interval: 1h
+    input_series:
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="failure"}'
+        values: "0 1x10"
+      - series: 'parkio_smart_return_morning_prompt_last_runs_stopped_early_total{job="parkio-services",service="notification-service",reason="time"}'
+        values: "0x11"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts:
+          - exp_labels:
+              alertname: SmartReturnMorningPromptUsersLeft
+              severity: warning
+              service: notification-service
+              reason: failure
+            exp_annotations:
+              summary: "Smart Return morning prompt left users without the day's prompt"
+              description: "The day's last morning-prompt run in notification-service stopped early (reason: failure) with users possibly left, in the last 24h; they got no prompt that day. For batches or time, raise PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE, PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES or PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET. For failure, fix the failure logged before that run's WARN."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptusersleft"
+
+  - name: two failed runs in one morning fire
+    interval: 5m
+    input_series:
+      - series: 'parkio_smart_return_morning_prompt_runs_failed_total{job="parkio-services",service="notification-service"}'
+        values: "0 1 1 2 2x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts:
+          - exp_labels:
+              alertname: SmartReturnMorningPromptFailuresRepeated
+              severity: warning
+              service: notification-service
+            exp_annotations:
+              summary: "Smart Return morning prompt runs keep failing"
+              description: "Morning-prompt runs in notification-service failed at least twice in 2 days. A failed claim leaves its users to the next run; a failed prompt costs that user the day's prompt. Check the Smart Return morning prompt WARN lines in the notification-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptfailuresrepeated"
+
+  # One failed run on each of two mornings, 26h apart, which a 24h window would miss. The alert clears once
+  # the first one is more than 2 days old.
+  - name: failed runs on two mornings fire, then clear after 2 days
+    interval: 1h
+    input_series:
+      - series: 'parkio_smart_return_morning_prompt_runs_failed_total{job="parkio-services",service="notification-service"}'
+        values: "0x8 1x25 2x40"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []
+      - eval_time: 36h
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts:
+          - exp_labels:
+              alertname: SmartReturnMorningPromptFailuresRepeated
+              severity: warning
+              service: notification-service
+            exp_annotations:
+              summary: "Smart Return morning prompt runs keep failing"
+              description: "Morning-prompt runs in notification-service failed at least twice in 2 days. A failed claim leaves its users to the next run; a failed prompt costs that user the day's prompt. Check the Smart Return morning prompt WARN lines in the notification-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#smartreturnmorningpromptfailuresrepeated"
+      - eval_time: 60h
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []
+
+  - name: missing metrics do not invent Smart Return alerts
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SmartReturnMorningPromptUsersLeft
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: SmartReturnMorningPromptFailuresRepeated
+        exp_alerts: []

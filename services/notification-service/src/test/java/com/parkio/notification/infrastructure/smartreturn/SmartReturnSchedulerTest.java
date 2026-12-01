@@ -40,6 +40,8 @@ class SmartReturnSchedulerTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
     private static final String CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
+    private static final String LAST_RUNS_STOPPED_EARLY = "parkio.smart_return.morning_prompt_last_runs_stopped_early_total";
+    private static final String RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
     private static final Duration BUDGET = Duration.ofSeconds(60);
     private static final String CRON = "0 */5 8-10 * * *";
 
@@ -217,12 +219,103 @@ class SmartReturnSchedulerTest {
     @Test
     void aCappedLastRunOfTheDayWarnsThatUsersMayGoWithoutThePrompt() {
         eligibleUsers(5);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
-        scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 2, new SimpleMeterRegistry()).sendMorningPrompts();
+        scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 2, registry).sendMorningPrompts();
 
         assertThat(warnings()).singleElement().satisfies(message -> assertThat(message)
                 .contains("last run of the day")
                 .contains("batches"));
+        // #769: the alert rule SmartReturnMorningPromptUsersLeft reads this counter.
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "batches").count()).isEqualTo(1.0);
+        assertThat(registry.counter(RUNS_FAILED).count()).isZero();
+    }
+
+    /** #769: the same for a last run that stops at its time budget. */
+    @Test
+    void aLastRunOfTheDayThatStopsAtItsTimeBudgetWarnsAndCounts() {
+        eligibleUsers(5);
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-06T10:55:00Z"));
+        doAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(30));
+            return null;
+        }).when(notifications).createSmartReturnPrompt(any());
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        new SmartReturnScheduler(users, parking, notifications, clock, registry,
+                true, true, "UTC", 2, 10, BUDGET, CRON).sendMorningPrompts();
+
+        assertThat(warnings()).singleElement().satisfies(message -> assertThat(message)
+                .contains("last run of the day")
+                .contains("time"));
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "time").count()).isEqualTo(1.0);
+    }
+
+    /**
+     * #769: the day's last run stops on a failure while its batch came back full, so users may be left, as after a
+     * capped last run. They get no prompt today, and the log and the metric say so.
+     */
+    @Test
+    void aFailedLastRunOfTheDayWarnsThatUsersMayGoWithoutThePrompt() {
+        List<UUID> eligible = eligibleUsers(5);
+        doThrow(new IllegalStateException("synthetic failure"))
+                .when(notifications).createSmartReturnPrompt(eligible.get(0));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        SmartReturnSchedulerTickSummary summary =
+                scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 10, registry).sendMorningPrompts();
+
+        assertThat(summary.failures()).isEqualTo(1);
+        verify(notifications, never()).createSmartReturnPrompt(eligible.get(2));
+        assertThat(warnings()).filteredOn(message -> message.contains("last run of the day")).singleElement()
+                .satisfies(message -> assertThat(message)
+                        .contains("on a failure")
+                        .contains("users possibly left")
+                        .contains("no prompt today"));
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isEqualTo(1.0);
+        assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(1.0);
+        assertThat(registry.counter(CAPPED, "reason", "batches").count()).isZero();
+    }
+
+    /** #769: a claim that fails in the day's last run leaves the users still due without the prompt today. */
+    @Test
+    void aClaimThatFailsInTheLastRunOfTheDayWarnsThatUsersMayBeLeft() {
+        eligibleUsers(5, 2);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 10, registry).sendMorningPrompts();
+
+        assertThat(warnings()).filteredOn(message -> message.contains("last run of the day")).singleElement()
+                .satisfies(message -> assertThat(message).contains("on a failure"));
+        assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", "failure").count()).isEqualTo(1.0);
+        assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(1.0);
+    }
+
+    /**
+     * #769: a failed run with a run left that day, and a failed last run whose batch came back short, so that no
+     * user is left, say nothing about users left. Both still count as failed runs.
+     */
+    @Test
+    void failedRunsWithARunLeftThatDayOrAShortLastBatchDoNotWarnAboutUsersLeft() {
+        List<UUID> eligible = eligibleUsers(3);
+        doThrow(new IllegalStateException("synthetic failure"))
+                .when(notifications).createSmartReturnPrompt(eligible.get(0));
+        doThrow(new IllegalStateException("synthetic failure"))
+                .when(notifications).createSmartReturnPrompt(eligible.get(2));
+        SimpleMeterRegistry at0800 = new SimpleMeterRegistry();
+        SimpleMeterRegistry at1055 = new SimpleMeterRegistry();
+
+        scheduler(Instant.parse("2026-06-06T08:00:00Z"), 2, 10, at0800).sendMorningPrompts();
+        scheduler(Instant.parse("2026-06-06T10:55:00Z"), 2, 10, at1055).sendMorningPrompts();
+
+        for (UUID user : eligible) {
+            verify(notifications, times(1)).createSmartReturnPrompt(user);
+        }
+        assertThat(warnings()).noneMatch(message -> message.contains("last run of the day"));
+        for (SimpleMeterRegistry registry : List.of(at0800, at1055)) {
+            assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(1.0);
+            assertNoLastRunStoppedEarly(registry);
+        }
     }
 
     /**
@@ -246,6 +339,10 @@ class SmartReturnSchedulerTest {
         assertThat(at1055.counter(CAPPED, "reason", "batches").count()).isZero();
         assertThat(last.notificationsCreated()).isEqualTo(1);
         assertThat(warnings()).isEmpty();
+        // #769: no early cap reaches the counter that SmartReturnMorningPromptUsersLeft reads.
+        for (SimpleMeterRegistry registry : List.of(at0800, at1050, at1055)) {
+            assertNoLastRunStoppedEarly(registry);
+        }
     }
 
     /** {@code -} is Spring's "no schedule": the service still starts, and every capped run is the last one. */
@@ -278,6 +375,8 @@ class SmartReturnSchedulerTest {
         assertThat(summary.notificationsCreated()).isEqualTo(2);
         assertThat(summary.failures()).isEqualTo(2);
         assertThat(registry.counter("parkio.smart_return.scheduler_failures_total").count()).isEqualTo(2.0);
+        // #769: failed runs count runs, not failures.
+        assertThat(registry.counter(RUNS_FAILED).count()).isEqualTo(1.0);
     }
 
     /** A batch with a repeated user and a new one: the new one is prompted (user-service marked it), then the run stops. */
@@ -497,6 +596,12 @@ class SmartReturnSchedulerTest {
                 .map(SmartReturnUserClient.PromptCandidate::new)
                 .toList());
         return List.copyOf(all);
+    }
+
+    private static void assertNoLastRunStoppedEarly(SimpleMeterRegistry registry) {
+        for (String reason : List.of("batches", "time", "failure")) {
+            assertThat(registry.counter(LAST_RUNS_STOPPED_EARLY, "reason", reason).count()).as(reason).isZero();
+        }
     }
 
     private List<String> warnings() {

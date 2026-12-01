@@ -936,9 +936,12 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
   wait out its 2s read timeout, so a batch of 100 can take about 200s.
 - **Once a day.** user-service marks each user it hands out for the day, in the claim's
   transaction, so a later run, a retried one or a second replica never prompts a user twice on a
-  day. It also skips a user who has already answered for that day, in the app or on web ("left by
-  car", "not by car" or a cancel), so the push does not ask what is already answered (#757). An
-  answer of an earlier day does not count.
+  day. It also skips a user who has already answered for that day (#757, #770), so the push does
+  not ask what is already answered. That is either an answer given that day in the app or on web
+  ("left by car", "not by car" or a cancel), whatever the return time, or a plan still on its way
+  back that returns that day or later. A plan's return day opens once its return check completes,
+  so a trip back after midnight is asked about again that morning. The apps' in-app prompt follows
+  the same rule through the "today" state that user-service returns.
 - **Late users.** A user who becomes eligible during the window is prompted at the next run.
 - **Lost prompts.** user-service commits the day mark before it answers, so these users get no
   prompt that day, and none of them gets a duplicate:
@@ -963,10 +966,18 @@ maps the four variables from the host `.env` into the container, with the same d
 
 `parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped with users
 possibly left, by `reason`: `batches` at the batch bound, `time` at the time budget. A capped run
-that the schedule follows the same day logs at INFO, since the next run goes on with the rest. A
-capped run with no run left that day logs a WARN (#756): the users it leaves get no prompt today.
-Then raise the batch size or the bound, or set a longer budget. A run also stops, and counts a
-failure, when a claim hands out a user it has already seen; it never prompts that user twice.
+that the schedule follows the same day logs at INFO, since the next run goes on with the rest. A run
+with no run left that day logs a WARN when it stops before a batch comes back short, at a bound
+(#756) or on a failure (#769): the users it leaves get no prompt today. That run also counts in
+`parkio_smart_return_morning_prompt_last_runs_stopped_early_total`, by `reason` (`batches`, `time`
+or `failure`), and the `SmartReturnMorningPromptUsersLeft` alert fires for the next 24 hours. After
+a bound, raise the batch size or the bound, or set a longer budget; after a failure, fix its cause.
+`parkio_smart_return_morning_prompt_runs_failed_total` counts the runs with a failure, once per run,
+and `SmartReturnMorningPromptFailuresRepeated` fires when two runs fail within 2 days. Neither alert
+fires for a capped run earlier in the window; the [alert response
+runbook](../operations/alert-response-runbook.md#smartreturnmorningpromptusersleft) covers both. A
+run also stops, and counts a failure, when a claim hands out a user it has already seen; it never
+prompts that user twice.
 
 #### Smart Return real-stack smoke procedure
 

@@ -17,8 +17,13 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
     void deleteByUserProfileId(UUID userProfileId);
 
     /**
-     * Users due the morning prompt on {@code promptDate}: not yet prompted that day, and with no answer for
-     * that day yet ("left by car", "not by car" or a cancel). An answer of an earlier day is not one (#757).
+     * Users due the morning prompt on {@code promptDate}: not yet prompted that day, and not answered for it,
+     * by the rule of {@code UserPreference.answersFor} (#757, #770):
+     * <ul>
+     *   <li>no answer given that day ("left by car", "not by car" or a cancel), whatever the return time;</li>
+     *   <li>no plan on its way back (its return check not completed) that returns that day or later.</li>
+     * </ul>
+     * An answer saved without its day counts for {@code smart_return_today_date}.
      */
     @Query(value = """
             SELECT * FROM user_preferences
@@ -27,9 +32,11 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
               AND (last_smart_return_prompt_date IS NULL OR last_smart_return_prompt_date <> :promptDate)
-              AND (smart_return_today_status = 'UNKNOWN'
-                   OR smart_return_today_date IS NULL
-                   OR smart_return_today_date <> :promptDate)
+              AND COALESCE(smart_return_answered_date, smart_return_today_date) IS DISTINCT FROM :promptDate
+              AND NOT (smart_return_today_status IN ('LEFT_BY_CAR', 'RETURN_CHECK_IN_PROGRESS')
+                       AND today_return_check_completed_at IS NULL
+                       AND smart_return_today_date IS NOT NULL
+                       AND smart_return_today_date >= :promptDate)
             ORDER BY user_profile_id
             LIMIT :limit
             FOR UPDATE SKIP LOCKED

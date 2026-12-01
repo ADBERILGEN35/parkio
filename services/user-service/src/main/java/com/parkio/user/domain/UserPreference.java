@@ -40,6 +40,8 @@ public final class UserPreference {
     private Instant todayNotificationSentAt;
     /** The local day (Smart Return zone) the today answer or plan belongs to; null when none (#717). */
     private LocalDate smartReturnTodayDate;
+    /** The local day (Smart Return zone) the today answer was given on; null when none or saved before it (#770). */
+    private LocalDate smartReturnAnsweredDate;
     private final Long version;
 
     public UserPreference(UUID id,
@@ -61,6 +63,7 @@ public final class UserPreference {
                           Instant todayReturnCheckCompletedAt,
                           Instant todayNotificationSentAt,
                           LocalDate smartReturnTodayDate,
+                          LocalDate smartReturnAnsweredDate,
                           Long version) {
         this.id = Objects.requireNonNull(id, "id");
         this.userProfileId = Objects.requireNonNull(userProfileId, "userProfileId");
@@ -82,6 +85,7 @@ public final class UserPreference {
         this.todayReturnCheckCompletedAt = todayReturnCheckCompletedAt;
         this.todayNotificationSentAt = todayNotificationSentAt;
         this.smartReturnTodayDate = smartReturnTodayDate;
+        this.smartReturnAnsweredDate = smartReturnAnsweredDate;
         this.version = version;
     }
 
@@ -89,7 +93,7 @@ public final class UserPreference {
     public static UserPreference createDefault(UUID userProfileId) {
         return new UserPreference(UUID.randomUUID(), userProfileId, DEFAULT_RADIUS_METERS, true,
                 PreferredLocale.DEFAULT, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
-                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null);
+                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null, null);
     }
 
     /** Applies a partial update; {@code null} fields are left unchanged. */
@@ -150,6 +154,7 @@ public final class UserPreference {
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
         this.smartReturnTodayDate = LocalDate.ofInstant(expectedReturnAt, zone);
+        this.smartReturnAnsweredDate = LocalDate.ofInstant(now, zone);
     }
 
     /** "Not by car" belongs to the local day it was answered on (#717). */
@@ -161,6 +166,7 @@ public final class UserPreference {
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
         this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
+        this.smartReturnAnsweredDate = smartReturnTodayDate;
     }
 
     /** A cancel belongs to the local day it was made on (#717). */
@@ -172,6 +178,7 @@ public final class UserPreference {
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
         this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
+        this.smartReturnAnsweredDate = smartReturnTodayDate;
     }
 
     public void editReturnTime(Instant expectedReturnAt, Instant now, ZoneId zone) {
@@ -179,14 +186,36 @@ public final class UserPreference {
     }
 
     /**
-     * An answer or plan from an earlier local day counts as not answered (#717): the status returns to
-     * UNKNOWN, and the plan, its check and its notification are cleared. A row without a date that is not
-     * UNKNOWN predates the date and is treated the same way. Returns whether anything changed.
+     * Whether the user has answered for the local day {@code day}, so neither the morning push nor the apps
+     * ask that day (#770):
+     * <ul>
+     *   <li>an answer given that day, of any kind and whatever the return time; or</li>
+     *   <li>a plan still on its way back, whose return check has not completed, that returns that day or
+     *       later. A plan's return day opens once its check completes.</li>
+     * </ul>
+     * An answer saved without its day (before V24, or by an older instance) counts for the day it is dated by.
+     */
+    public boolean answersFor(LocalDate day) {
+        Objects.requireNonNull(day, "day");
+        LocalDate answeredOn = smartReturnAnsweredDate != null ? smartReturnAnsweredDate : smartReturnTodayDate;
+        if (day.equals(answeredOn)) {
+            return true;
+        }
+        boolean plan = smartReturnTodayStatus == SmartReturnTodayStatus.LEFT_BY_CAR
+                || smartReturnTodayStatus == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
+        return plan && todayReturnCheckCompletedAt == null
+                && smartReturnTodayDate != null && !smartReturnTodayDate.isBefore(day);
+    }
+
+    /**
+     * What the user sees on the local day {@code today}: unless they have answered for it
+     * ({@link #answersFor}), the status returns to UNKNOWN and the answer, the plan, its check and its
+     * notification are cleared (#717, #770). Returns whether anything changed.
      */
     public boolean rollOverToday(LocalDate today) {
         Objects.requireNonNull(today, "today");
         boolean answered = smartReturnTodayStatus != SmartReturnTodayStatus.UNKNOWN || smartReturnTodayDate != null;
-        if (!answered || (smartReturnTodayDate != null && !smartReturnTodayDate.isBefore(today))) {
+        if (!answered || answersFor(today)) {
             return false;
         }
         this.smartReturnTodayStatus = SmartReturnTodayStatus.UNKNOWN;
@@ -196,6 +225,7 @@ public final class UserPreference {
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
         this.smartReturnTodayDate = null;
+        this.smartReturnAnsweredDate = null;
         return true;
     }
 
@@ -387,6 +417,10 @@ public final class UserPreference {
 
     public LocalDate smartReturnTodayDate() {
         return smartReturnTodayDate;
+    }
+
+    public LocalDate smartReturnAnsweredDate() {
+        return smartReturnAnsweredDate;
     }
 
     public Instant todayNotificationSentAt() {
