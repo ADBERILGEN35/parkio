@@ -821,10 +821,19 @@ export function MapPage({
     runGeolocation({ autoSearch: true });
   }, [runGeolocation, smartReturnMode]);
 
-  // Only the home area moves the map: a refetch that changes the rest, such as today's state after
-  // user-service rolls it over at midnight (#717), must not pull a moved map back home.
+  // Only a new home area moves the map: a refetch that changes the rest, such as today's state after
+  // user-service rolls it over at midnight (#717), must not pull a moved map back home. The effect also
+  // re-runs when `runSearch` changes with the breakpoint or `t` with the language, so it remembers the
+  // pair it last applied and moves only for a different one (#738). Leaving the mode forgets it.
+  const appliedSmartReturnHomeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) return;
+    if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
+      appliedSmartReturnHomeRef.current = null;
+      return;
+    }
+    const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
+    if (appliedSmartReturnHomeRef.current === home) return;
+    appliedSmartReturnHomeRef.current = home;
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
     setCenterLabel(t('savedHome'));
