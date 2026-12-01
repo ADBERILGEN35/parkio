@@ -1,5 +1,5 @@
 import type { CreateSpotRequest } from '@parkio/types';
-import type { AxiosInstance } from 'axios';
+import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -836,6 +836,14 @@ describe('replays bound to the session generation', () => {
         }),
     );
     setRefreshHandler(refresh);
+    // Each request as the client sends it. On a 401 the client marks the request for its one retry
+    // (`_retry`) in the same synchronous step as it calls `refreshSession()`, so once a request
+    // carries that mark it waits on the refresh.
+    const sent: Array<InternalAxiosRequestConfig & { _retry?: boolean }> = [];
+    client.interceptors.request.use((config) => {
+      sent.push(config);
+      return config;
+    });
     const users = createUsersApi(client);
 
     // Sent under the first session; its 401 starts the refresh.
@@ -849,8 +857,7 @@ describe('replays bound to the session generation', () => {
     startAnotherSession();
     storage.setTokens({ accessToken: 'token-b-expired' });
     const second = users.updateMyProfile({ displayName: 'B' });
-    await waitUntil(() => attempts.length === 2);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitUntil(() => sent[1]?._retry === true);
     answerRefresh('token-b');
 
     await expect(second).resolves.toEqual({ ok: true });
