@@ -24,6 +24,7 @@ import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilit
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
+import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
 const NearbySpotsMap = lazy(() =>
   import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
@@ -72,7 +73,7 @@ export function PublicExplorePage() {
   const { publicExploreApi, publicGeocodingApi } = useParkioSdk();
   const { t } = useTranslation(['explore', 'navigation', 'map']);
   const navigate = useNavigate();
-  const { requireAuth, authGate } = useRequireAuth();
+  const { requireAuth, authGate, isAuthenticated } = useRequireAuth();
   // Ages cached live occupancy on the markers and the preview (#669).
   const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -320,11 +321,17 @@ export function PublicExplorePage() {
             {t('navigation:brand')}
           </Link>
           <div className="flex items-center gap-sm">
+            {/* A signed-in tab can be here too, e.g. when a session restore succeeds after the
+                waiting page sent it to public Explore (#739): it gets the way into the app. */}
             <Link
-              to="/login"
+              to={
+                isAuthenticated
+                  ? getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)
+                  : '/login'
+              }
               className="rounded-full px-md py-sm text-label-md font-semibold text-primary hover:bg-primary/10"
             >
-              {t('explore:signIn')}
+              {isAuthenticated ? t('explore:goToMap') : t('explore:signIn')}
             </Link>
           </div>
         </div>

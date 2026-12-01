@@ -7,6 +7,7 @@ import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
+import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
@@ -15,6 +16,7 @@ import {
   renderWithProviders as renderWithBaseProviders,
   resetAuth,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { MapPage } from './MapPage';
 
@@ -126,6 +128,46 @@ function stubGeolocation(value: Partial<Geolocation> | undefined) {
 }
 
 const originalGeolocation = navigator.geolocation;
+
+/** A `window.matchMedia` whose desktop query can be flipped, as when a tablet rotates. */
+function stubDesktopQuery(initial: boolean) {
+  let desktop = initial;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      media: query,
+      get matches() {
+        return query === DESKTOP_QUERY && desktop;
+      },
+      onchange: null,
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (query === DESKTOP_QUERY) listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(listener);
+      },
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  });
+  return {
+    set(next: boolean) {
+      desktop = next;
+      listeners.forEach((listener) => listener({ matches: next, media: DESKTOP_QUERY } as MediaQueryListEvent));
+    },
+    restore() {
+      if (previous) {
+        Object.defineProperty(window, 'matchMedia', previous);
+      } else {
+        delete (window as { matchMedia?: unknown }).matchMedia;
+      }
+    },
+  };
+}
 
 function restoreGeolocation() {
   stubGeolocation(originalGeolocation);
@@ -347,6 +389,68 @@ describe('MapPage', () => {
       'UNKNOWN',
     );
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+  });
+
+  // #738: only a change of the home area moves the Smart Return map home.
+  describe('Smart Return map home centring (#738)', () => {
+    function serveSmartReturn(settings: () => SmartReturnSettings) {
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(settings())),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+    }
+
+    async function openAndMoveTheMap() {
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      const user = userEvent.setup();
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    }
+
+    it('keeps a moved map in place across the desktop breakpoint', async () => {
+      const desktop = stubDesktopQuery(false);
+      try {
+        serveSmartReturn(() => smartReturnSettings);
+        await openAndMoveTheMap();
+
+        // Rotating a tablet across the desktop breakpoint.
+        await act(async () => {
+          desktop.set(true);
+        });
+
+        expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      } finally {
+        desktop.restore();
+      }
+    });
+
+    it('keeps a moved map in place across a language change', async () => {
+      serveSmartReturn(() => smartReturnSettings);
+      await openAndMoveTheMap();
+
+      await act(async () => {
+        await withLocale('tr');
+      });
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('moves the map to the new home when a refetch changes the home area', async () => {
+      let served: SmartReturnSettings = smartReturnSettings;
+      serveSmartReturn(() => served);
+      await openAndMoveTheMap();
+
+      served = { ...smartReturnSettings, homeLatitude: 38.45, homeLongitude: 27.2 };
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+        // React Query batches observer updates on a timer; let the page render the new payload.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.45,27.2');
+    });
   });
 
   it('shows a friendly message and keeps manual search when geolocation is denied', async () => {
