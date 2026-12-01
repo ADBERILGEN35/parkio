@@ -99,6 +99,54 @@ describe('LoginPage', () => {
     expect(localStorage.getItem('parkio.refreshToken')).toBeNull();
   });
 
+  // #750: the sign-in takes its turn with this browser's session refreshes and sign-out revokes, so
+  // a stalled one makes it wait. The form says so instead of hanging silently.
+  it('says when the sign-in waits for another session request in this browser', async () => {
+    server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
+    let release: () => void = () => undefined;
+    const otherRequestDone = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let busy = true;
+    const request = vi.fn(
+      async (
+        _name: string,
+        optionsOrCallback: LockOptions | ((lock: Lock | null) => unknown),
+        maybeCallback?: (lock: Lock | null) => unknown,
+      ) => {
+        const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
+        const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+        if (options.ifAvailable && busy) {
+          return callback(null);
+        }
+        await otherRequestDone;
+        busy = false;
+        return callback({ name: 'parkio.auth.restore', mode: 'exclusive' } as Lock);
+      },
+    );
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+
+    try {
+      const { runtime } = renderLogin();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Waiting for another session request in this browser to finish. Your sign-in will complete right after.',
+        ),
+      );
+      expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+      release();
+
+      expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+      expect(runtime.authStore.getState().accessToken).toBe('access-1');
+    } finally {
+      release();
+      delete (navigator as { locks?: LockManager }).locks;
+    }
+  });
+
   it('returns to a recognized internal route and preserves safe query state after login', async () => {
     server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
     renderWithProviders(
