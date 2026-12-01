@@ -1,6 +1,6 @@
 import type { User } from '@parkio/types';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { clearPendingProfile } from './pendingProfile';
+import { clearPendingProfile, clearPendingProfileOf } from './pendingProfile';
 
 export type AuthAccountStatus = 'ACTIVE' | 'SUSPENDED' | 'BANNED' | string;
 export type AuthRestriction = 'ACCOUNT_NOT_ACTIVE' | 'ACCOUNT_NOT_VERIFIED';
@@ -68,7 +68,12 @@ export interface AuthState {
   sessionEpoch: number;
   setSession: (accessToken: string, user: User) => void;
   restoreSession: (sessionEpoch: number, accessToken: string, user: User) => boolean;
-  clearSession: () => boolean;
+  /**
+   * Ends this tab's session. An ending session takes the browser's pending registration profile
+   * along: any owner's, or with `keepOtherAccountsPendingProfile` only the one of the account that
+   * ended (#767).
+   */
+  clearSession: (options?: { readonly keepOtherAccountsPendingProfile?: boolean }) => boolean;
   setUser: (user: User) => void;
   markAccountRestricted: (restriction: AuthRestriction) => void;
   markSuspended: () => void;
@@ -270,9 +275,10 @@ export function createAuthStore(): AuthStore {
       return restored;
     },
 
-    clearSession() {
+    clearSession({ keepOtherAccountsPendingProfile = false } = {}) {
       let cleared = false;
       let sessionEnded = false;
+      let endedUserId: string | null = null;
       set((state) => {
         const alreadyAnonymous =
           state.lifecycle === 'anonymous' &&
@@ -286,6 +292,7 @@ export function createAuthStore(): AuthStore {
 
         cleared = true;
         sessionEnded = Boolean(state.accessToken || state.user);
+        endedUserId = state.user?.id ?? null;
         return withSessionGeneration(
           state,
           {
@@ -317,7 +324,11 @@ export function createAuthStore(): AuthStore {
         // session takes it along; an anonymous tab whose bootstrap found no session leaves it
         // for the account that registered it (#688).
         if (sessionEnded) {
-          clearPendingProfile();
+          if (keepOtherAccountsPendingProfile && endedUserId !== null) {
+            clearPendingProfileOf(endedUserId);
+          } else {
+            clearPendingProfile();
+          }
         }
       }
       return cleared;

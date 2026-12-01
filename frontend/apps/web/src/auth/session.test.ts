@@ -971,6 +971,8 @@ describe('a sign-out while a refresh is in flight', () => {
     readonly sent: string[] = [];
     private readonly accepted = new Set(['cookie-1']);
     private readonly issued = new Set(['cookie-1']);
+    /** The account each cookie's session belongs to: a refresh answers for it. */
+    private readonly owners = new Map<string, User>([['cookie-1', user]]);
     private rotations = 1;
     private readonly holding: Record<Kind, number> = { refresh: 0, logout: 0, login: 0 };
     private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [], login: [] };
@@ -988,9 +990,14 @@ describe('a sign-out while a refresh is in flight', () => {
             this.accepted.delete(cookie);
             this.rotations += 1;
             const rotated = `cookie-${this.rotations}`;
+            const owner = this.owners.get(cookie) ?? user;
             this.accepted.add(rotated);
             this.issued.add(rotated);
-            return { setCookie: rotated, value: authResponse(`access-${this.rotations}`) };
+            this.owners.set(rotated, owner);
+            return {
+              setCookie: rotated,
+              value: { ...authResponse(`access-${this.rotations}`), user: owner },
+            };
           }
           if (cookie && this.issued.has(cookie)) {
             // Reuse of a rotated cookie revokes the whole session.
@@ -1014,21 +1021,31 @@ describe('a sign-out while a refresh is in flight', () => {
      * browser. It can be held like any other request.
      */
     signInAsB(): Promise<AuthResponse> {
+      return this.signInAs(replacementUser, 'access-b');
+    }
+
+    /** A sign-in of `account`, as `signInAsB()` is B's. */
+    signInAs(account: User, accessToken: string): Promise<AuthResponse> {
       return this.request<AuthResponse>('login', () => {
         this.logins += 1;
         const cookie = `login-${this.logins}`;
         this.accepted.add(cookie);
         this.issued.add(cookie);
-        return { setCookie: cookie, value: { ...authResponse('access-b'), user: replacementUser } };
+        this.owners.set(cookie, account);
+        return { setCookie: cookie, value: { ...authResponse(accessToken), user: account } };
       });
     }
 
-    /** A sign-in that does not take its turn with the cookie: its cookie lands in the browser at once. */
+    /**
+     * A sign-in, of the first account again, that does not take its turn with the cookie: its cookie
+     * lands in the browser at once.
+     */
     login() {
       this.logins += 1;
       const cookie = `login-${this.logins}`;
       this.accepted.add(cookie);
       this.issued.add(cookie);
+      this.owners.set(cookie, user);
       this.jar = cookie;
     }
 
@@ -1095,7 +1112,9 @@ describe('a sign-out while a refresh is in flight', () => {
 
   /**
    * The Web Locks of one browser, shared by its tabs: one holder at a time, in request order. With
-   * `ifAvailable`, a request that would have to wait gets no lock (`null`) at once instead.
+   * `ifAvailable`, a request that would have to wait gets no lock (`null`) at once instead. A request
+   * whose `signal` aborts while it waits leaves the queue and rejects with the signal's reason; one
+   * that already holds the lock is not affected. As in the browser, `ifAvailable` takes no signal.
    *
    * As in the browser, the next holder starts a task after the release, so the releasing caller goes
    * on first, as it does when both are in one tab. With `nextHolderFirst` the next holder starts
@@ -1122,11 +1141,28 @@ describe('a sign-out while a refresh is in flight', () => {
     ) => {
       const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
       const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+      const { signal } = options;
+      if (options.ifAvailable && signal) {
+        // As in the browser: a request that never waits takes no signal to stop its wait.
+        return Promise.reject(new DOMException('ifAvailable with a signal', 'NotSupportedError'));
+      }
+      if (signal?.aborted) {
+        return Promise.reject(signal.reason);
+      }
       if (options.ifAvailable && held) {
         return Promise.resolve().then(() => callback(null));
       }
       return new Promise<unknown>((resolve, reject) => {
+        // A request still waiting for the lock leaves the queue when its signal aborts.
+        const leaveQueue = () => {
+          const place = waiting.indexOf(start);
+          if (place >= 0) {
+            waiting.splice(place, 1);
+            reject(signal?.reason);
+          }
+        };
         const start = () => {
+          signal?.removeEventListener('abort', leaveQueue);
           let turn: Promise<unknown>;
           try {
             turn = Promise.resolve(callback({ name, mode: 'exclusive' } as Lock));
@@ -1146,6 +1182,7 @@ describe('a sign-out while a refresh is in flight', () => {
         };
         if (held) {
           waiting.push(start);
+          signal?.addEventListener('abort', leaveQueue, { once: true });
         } else {
           held = true;
           queueMicrotask(start);
@@ -1782,6 +1819,152 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.sent.at(-1)).toBe('logout cookie-2');
       expect(server.liveCookieInBrowser).toBe(false);
       expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+    });
+
+    // #768: the visitor left the login page while the sign-in waited for its turn.
+    it('sends no login when it is cancelled while it waits for its turn (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const leaving = new AbortController();
+      const outcome = tab.session
+        .signIn(() => server.signInAsB(), { signal: leaving.signal })
+        .then(
+          () => 'signed in',
+          (error: unknown) => error,
+        );
+      await settle();
+
+      leaving.abort();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+      await settle();
+
+      await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+      // Not later, and not without the lock either: the cancelled wait is not a refused lock.
+      expect(server.sent).toEqual(['refresh cookie-1']);
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-2', user: { id: user.id } });
+    });
+
+    // #768: the browser gives the lock to the sign-in a task after the refresh releases it, and ignores
+    // an abort from then on. An abort in between still keeps the login from going out.
+    it('sends no login when it is cancelled after its turn came, before the login went out (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const leaving = new AbortController();
+      const outcome = tab.session
+        .signIn(() => server.signInAsB(), { signal: leaving.signal })
+        .then(
+          () => 'signed in',
+          (error: unknown) => error,
+        );
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+
+      leaving.abort();
+      await settle();
+
+      await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+      expect(server.sent).toEqual(['refresh cookie-1']);
+      expect(tab.store.getState().user?.id).toBe(user.id);
+    });
+
+    // #768: once the login has gone out, the server may already have set the new cookie, so the
+    // sign-in finishes and adopts its session; only the page that is gone stays out of it.
+    it('finishes when it is cancelled after its login went out (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(false);
+      server.hold('login');
+      const leaving = new AbortController();
+      const signingIn = tab.session.signIn(() => server.signInAsB(), { signal: leaving.signal });
+      await settle();
+      expect(server.sent).toEqual(['login cookie-1']);
+
+      leaving.abort();
+      const login = server.take('login');
+      login.handle();
+      login.answer();
+
+      await expect(signingIn).resolves.toMatchObject({ user: { id: replacementUser.id } });
+      expect(tab.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+      expect(server.jar).toBe('login-1');
+    });
+  });
+
+  // #767: a browser holds one refresh cookie. After another account signs in, in another tab, a tab
+  // still on the first account would get the other account's session at its next refresh.
+  describe('a refresh that answers for another account (#767)', () => {
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('signs this tab out instead of switching it to that account (%s)', async (_label, withLocks) => {
+      if (withLocks) {
+        installLocks();
+      }
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      // What the SDK does with the failed call that wanted the refresh.
+      tabA.session.handleSdkUnauthorized();
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      // The other account's session stays: its cookie is not revoked, and no tab is told to sign out.
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+
+      // A request this tab sent with A's token gets its 401 late, and the SDK refreshes again. The
+      // tab stays signed out: no refresh goes out, so nothing can be replayed as the other account.
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      tabA.session.handleSdkUnauthorized();
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+
+      // A refresh for the account a tab holds works as before.
+      await expect(tabB.session.refreshThroughSdk()).resolves.toBe('access-3');
+      expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: replacementUser.id } });
+    });
+
+    it('lets the tab refresh again once it signs in again (Web Locks)', async () => {
+      installLocks();
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      await tabA.session.signIn(() => server.signInAs(user, 'access-a'));
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-a', user: { id: user.id } });
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBe('access-3');
+      expect(server.sent.at(-1)).toBe('refresh login-2');
+      expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: user.id } });
+    });
+
+    // B may have registered in this browser: its preparing page then still has B's details to claim.
+    it("keeps the other account's pending registration profile when it signs this tab out", async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      expect(tabA.store.getState().user).toBeNull();
+      expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id, displayName: 'Driver B' });
     });
   });
 
