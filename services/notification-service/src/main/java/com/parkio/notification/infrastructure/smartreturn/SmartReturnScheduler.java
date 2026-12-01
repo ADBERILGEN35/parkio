@@ -8,11 +8,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,6 +32,10 @@ import org.springframework.stereotype.Component;
  * finished: its users are already claimed. A slow user-service stretches it, since each prompt's locale
  * lookup can wait out its read timeout. user-service marks each claimed user for the day, so a later run,
  * or a retried one, reaches only the users not prompted yet, and no user is prompted twice on a day.
+ *
+ * <p>A capped run with no run left that day warns: the users it leaves get no prompt today (#756). A run
+ * also never prompts a user twice itself: a claim that hands out a user the run has already seen counts
+ * as a failure and stops the run, even if user-service's day mark were lost.
  */
 @Component
 public class SmartReturnScheduler {
@@ -49,6 +58,7 @@ public class SmartReturnScheduler {
     private final int batchSize;
     private final int maxPromptBatchesPerRun;
     private final Duration promptRunBudget;
+    private final CronExpression promptSchedule;
     private final Counter promptsSent;
     private final Counter promptRunsCappedByBatches;
     private final Counter promptRunsCappedByTime;
@@ -69,7 +79,8 @@ public class SmartReturnScheduler {
             @Value("${parkio.smart-return.scheduler.zone:Europe/Istanbul}") String zone,
             @Value("${parkio.smart-return.scheduler.batch-size:100}") int batchSize,
             @Value("${parkio.smart-return.scheduler.morning-prompt-max-batches:10}") int maxPromptBatchesPerRun,
-            @Value("${parkio.smart-return.scheduler.morning-prompt-run-budget:60s}") Duration promptRunBudget) {
+            @Value("${parkio.smart-return.scheduler.morning-prompt-run-budget:60s}") Duration promptRunBudget,
+            @Value("${parkio.smart-return.scheduler.morning-prompt-cron:0 */5 8-10 * * *}") String promptCron) {
         if (batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("parkio.smart-return.scheduler.batch-size must be from 1 to "
                     + MAX_BATCH_SIZE + ", the claim sizes user-service accepts, got " + batchSize);
@@ -92,6 +103,7 @@ public class SmartReturnScheduler {
         this.batchSize = batchSize;
         this.maxPromptBatchesPerRun = maxPromptBatchesPerRun;
         this.promptRunBudget = promptRunBudget;
+        this.promptSchedule = CronExpression.parse(promptCron);
         this.promptsSent = Counter.builder("parkio.smart_return.morning_prompts_sent_total").register(registry);
         this.promptRunsCappedByBatches = promptRunsCapped(registry, "batches");
         this.promptRunsCappedByTime = promptRunsCapped(registry, "time");
@@ -118,6 +130,7 @@ public class SmartReturnScheduler {
         int batches = 0;
         boolean fullBatch = true;
         boolean outOfTime = false;
+        Set<UUID> seen = new HashSet<>();
         try {
             while (fullBatch && failed == 0 && batches < maxPromptBatchesPerRun) {
                 if (batches > 0 && Duration.between(started, clock.instant()).compareTo(promptRunBudget) >= 0) {
@@ -128,6 +141,14 @@ public class SmartReturnScheduler {
                 batches++;
                 claimed += candidates.size();
                 for (SmartReturnUserClient.PromptCandidate candidate : candidates) {
+                    if (!seen.add(candidate.userId())) {
+                        // Handed out again in this run: never prompt twice; the failure stops the run.
+                        failed++;
+                        failures.increment();
+                        log.warn("Smart Return morning prompt: user-service handed out {} twice in one run;"
+                                + " the run stops", candidate.userId());
+                        continue;
+                    }
                     // A claimed user is marked for the day: one failure must not drop the rest of the batch.
                     try {
                         notifications.createSmartReturnPrompt(candidate.userId());
@@ -157,8 +178,20 @@ public class SmartReturnScheduler {
         }
         SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
                 true, claimed, claimed, 0, 0, 0, notificationsCreated, failed);
-        log.info("Smart Return morning prompt tick completed: {}, batches={}, capped={}", summary, batches, capped);
+        if (!"no".equals(capped) && isLastRunOfTheDay(promptDate)) {
+            log.warn("Smart Return morning prompt: the last run of the day stopped at its {} bound with users"
+                    + " possibly left; they get no prompt today. Raise the batch size, the bound or the budget: {},"
+                    + " batches={}", capped, summary, batches);
+        } else {
+            log.info("Smart Return morning prompt tick completed: {}, batches={}, capped={}", summary, batches, capped);
+        }
         return summary;
+    }
+
+    /** No run of the morning schedule is left on {@code promptDate}, counted from now, as Spring schedules it. */
+    private boolean isLastRunOfTheDay(LocalDate promptDate) {
+        ZonedDateTime next = promptSchedule.next(ZonedDateTime.ofInstant(clock.instant(), promptZone));
+        return next == null || !next.toLocalDate().equals(promptDate);
     }
 
     @Scheduled(fixedDelayString = "${parkio.smart-return.scheduler.return-check-fixed-delay-ms:60000}")
