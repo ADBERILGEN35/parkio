@@ -8,7 +8,7 @@ import {
   setAnalyticsForeground,
   trackScreenViewed,
 } from '@/services/productAnalytics';
-import { focusRouteTarget } from './routeFocus';
+import { focusRouteTarget, stopFollowingRouteFocus } from './routeFocus';
 
 /**
  * Sets a locale-aware `document.title` from the current route and keeps it
@@ -30,7 +30,12 @@ export function RouteAccessibility() {
   }, [location.pathname, t, i18n]);
 
   useEffect(() => {
-    window.requestAnimationFrame(focusRouteTarget);
+    const frame = window.requestAnimationFrame(focusRouteTarget);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      // The next page takes focus on its own; the one left behind stops following.
+      stopFollowingRouteFocus();
+    };
   }, [location.pathname]);
 
   useEffect(() => {
