@@ -1,7 +1,9 @@
 package com.parkio.user.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -174,6 +176,56 @@ class UserPreferenceTodayDateTest {
 
         assertThat(notByCar.rollOverToday(DAY_1)).isFalse();
         assertThat(notByCar.rollOverToday(DAY_2)).isTrue();
+    }
+
+    // --- #780: an edit keeps the plan's answer day; a return at most 7 days ahead ---
+
+    @Test
+    void movingThePlansReturnTimeKeepsTheDayThePlanWasGivenOn() {
+        // Given at 22:00 on the 1st for 01:30 on the 2nd; moved at 00:40 on the 2nd to 02:30.
+        UserPreference preference = smartReturnOn();
+        preference.answerLeftByCar(Instant.parse("2026-12-01T22:30:00Z"), Instant.parse("2026-12-01T19:00:00Z"),
+                ISTANBUL);
+        preference.editReturnTime(Instant.parse("2026-12-01T23:30:00Z"), Instant.parse("2026-12-01T21:40:00Z"),
+                ISTANBUL);
+        assertThat(preference.smartReturnAnsweredDate()).isEqualTo(DAY_1);
+        assertThat(preference.smartReturnTodayDate()).isEqualTo(DAY_2);
+
+        // Its check runs at 02:15 on the 2nd and completes: the 2nd opens, as it would without the edit.
+        preference.claimReturnCheck(Instant.parse("2026-12-01T23:15:00Z"), Instant.parse("2026-12-01T23:20:00Z"));
+        preference.completeReturnCheck(false, Instant.parse("2026-12-01T23:16:00Z"));
+        assertThat(preference.answersFor(DAY_2)).isFalse();
+        assertThat(preference.rollOverToday(DAY_2)).isTrue();
+    }
+
+    @Test
+    void aReturnTimeSetWithoutAPlanOnItsWayIsANewAnswer() {
+        UserPreference preference = smartReturnOn();
+        preference.answerNotByCar(Instant.parse("2026-11-30T05:00:00Z"), ISTANBUL);
+
+        // On the 1st, a return time with no plan on its way back answers the 1st.
+        preference.editReturnTime(Instant.parse("2026-12-01T15:30:00Z"), Instant.parse("2026-12-01T04:30:00Z"),
+                ISTANBUL);
+
+        assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(preference.smartReturnAnsweredDate()).isEqualTo(DAY_1);
+    }
+
+    @Test
+    void aReturnAtMostSevenDaysAheadIsAccepted() {
+        Instant now = Instant.parse("2026-12-01T04:30:00Z");
+        UserPreference preference = smartReturnOn();
+
+        preference.answerLeftByCar(now.plus(Duration.ofDays(7)), now, ISTANBUL);
+        assertThat(preference.todayExpectedReturnAt()).isEqualTo(Instant.parse("2026-12-08T04:30:00Z"));
+
+        assertThatThrownBy(() -> preference.answerLeftByCar(now.plus(Duration.ofDays(7)).plusSeconds(1), now, ISTANBUL))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("expectedReturnAt must be at most 7 days ahead");
+        assertThatThrownBy(() -> preference.editReturnTime(now.plus(Duration.ofDays(8)), now, ISTANBUL))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("expectedReturnAt must be at most 7 days ahead");
+        assertThat(preference.todayExpectedReturnAt()).isEqualTo(Instant.parse("2026-12-08T04:30:00Z"));
     }
 
     private static UserPreference overnightPlanBackAt(String expectedReturnAt) {

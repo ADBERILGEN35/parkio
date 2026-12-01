@@ -408,7 +408,11 @@ public class UserApplicationService {
         return LocalDate.ofInstant(clock.instant(), smartReturnZone);
     }
 
-    /** What the user sees: an answer or plan from an earlier local day counts as not answered (#717). */
+    /**
+     * What the user sees on today's local day: {@link UserPreference#rollOverToday}, which keeps today's
+     * answer or plan only if the user has answered for today by {@link UserPreference#answersFor} (#717,
+     * #770). The morning-prompt claim applies the same rule, so the apps ask on the days the push does.
+     */
     private UserPreference todayView(UserPreference preference) {
         preference.rollOverToday(smartReturnToday());
         return preference;
