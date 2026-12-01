@@ -1850,6 +1850,35 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(tab.store.getState()).toMatchObject({ accessToken: 'access-2', user: { id: user.id } });
     });
 
+    // #768: the browser gives the lock to the sign-in a task after the refresh releases it, and ignores
+    // an abort from then on. An abort in between still keeps the login from going out.
+    it('sends no login when it is cancelled after its turn came, before the login went out (Web Locks)', async () => {
+      installLocks();
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const leaving = new AbortController();
+      const outcome = tab.session
+        .signIn(() => server.signInAsB(), { signal: leaving.signal })
+        .then(
+          () => 'signed in',
+          (error: unknown) => error,
+        );
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+
+      leaving.abort();
+      await settle();
+
+      await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+      expect(server.sent).toEqual(['refresh cookie-1']);
+      expect(tab.store.getState().user?.id).toBe(user.id);
+    });
+
     // #768: once the login has gone out, the server may already have set the new cookie, so the
     // sign-in finishes and adopts its session; only the page that is gone stays out of it.
     it('finishes when it is cancelled after its login went out (Web Locks)', async () => {

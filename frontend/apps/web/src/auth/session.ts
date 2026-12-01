@@ -35,9 +35,9 @@ export interface AuthSession {
    * `onWaiting` runs once when the turn does not come at once, so the form can say why it waits.
    * Resolves with the login's answer, adopted only when it carries an access token.
    *
-   * When `signal` aborts while the sign-in still waits for its turn, `login` never runs, and the
-   * sign-in rejects with the abort reason (#768). A login that has gone out is not stopped: the
-   * server may already have set its cookie, so the sign-in finishes and adopts its session.
+   * When `signal` aborts before `login` runs, `login` never runs, and the sign-in rejects with the
+   * abort reason (#768). A login that has gone out is not stopped: the server may already have set
+   * its cookie, so the sign-in finishes and adopts its session.
    */
   signIn(
     login: () => Promise<AuthResponse>,
@@ -164,8 +164,8 @@ function throwIfCancelled(signal: AbortSignal | undefined) {
  * Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not).
  * `onQueued` runs once when another request holds the lock, before this one waits for it.
  *
- * When `signal` aborts before the turn comes, `run` never starts, and the call rejects with the
- * abort reason. Once `run` has started, `signal` no longer stops it.
+ * When `signal` aborts before `run` starts, even after the turn has come, `run` never starts, and
+ * the call rejects with the abort reason. Once `run` has started, `signal` no longer stops it.
  */
 async function oneTabAtATime<T>(
   run: (holdsLock: boolean) => Promise<T>,
@@ -187,6 +187,7 @@ async function oneTabAtATime<T>(
         if (!lock) {
           return NO_TURN_YET;
         }
+        throwIfCancelled(signal);
         ran = true;
         return run(true);
       });
@@ -197,6 +198,8 @@ async function oneTabAtATime<T>(
       onQueued();
     }
     const runHoldingLock = () => {
+      // The browser ignores an abort once it grants the lock; until `run` starts, it still counts.
+      throwIfCancelled(signal);
       ran = true;
       return run(true);
     };
