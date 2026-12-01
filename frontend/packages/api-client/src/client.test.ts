@@ -821,6 +821,46 @@ describe('replays bound to the session generation', () => {
     ).rejects.toBeInstanceOf(UnauthorizedError);
 
     expect(attempts.map((a) => a.authorization)).toEqual(['Bearer token-a']);
+    // The session check comes first: the caller is not even asked.
+    expect(allowRetry).not.toHaveBeenCalled();
+  });
+
+  it('replays, of two requests that share one refresh, only the one sent under the current session', async () => {
+    const attempts = patchEndpoint('token-b');
+    const { client, storage, startAnotherSession } = makeClientWithGeneration();
+    let answerRefresh: (token: string) => void = () => undefined;
+    const refresh = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          answerRefresh = resolve;
+        }),
+    );
+    setRefreshHandler(refresh);
+    const users = createUsersApi(client);
+
+    // Sent under the first session; its 401 starts the refresh.
+    storage.setTokens({ accessToken: 'token-a' });
+    const first = users.updateMyProfile({ displayName: 'A' }).then(
+      () => 'saved',
+      (error: unknown) => error,
+    );
+    await waitUntil(() => refresh.mock.calls.length === 1);
+    // Another session starts, and a request sent under it joins the refresh still out.
+    startAnotherSession();
+    storage.setTokens({ accessToken: 'token-b-expired' });
+    const second = users.updateMyProfile({ displayName: 'B' });
+    await waitUntil(() => attempts.length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerRefresh('token-b');
+
+    await expect(second).resolves.toEqual({ ok: true });
+    await expect(first).resolves.toBeInstanceOf(UnauthorizedError);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(attempts).toEqual([
+      { authorization: 'Bearer token-a', body: { displayName: 'A' } },
+      { authorization: 'Bearer token-b-expired', body: { displayName: 'B' } },
+      { authorization: 'Bearer token-b', body: { displayName: 'B' } },
+    ]);
   });
 });
 
