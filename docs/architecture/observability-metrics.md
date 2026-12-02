@@ -109,6 +109,9 @@ Ops: [alert-response-runbook.md](../operations/alert-response-runbook.md#smartre
 | `parkio.parking.suspicious.count` | gauge | Spots currently `SUSPICIOUS`. |
 | `parkio.parking.expired.count` | gauge | Spots in the terminal `EXPIRED` state. |
 | `parkio.parking.expiry.job.expired.count` | counter | Spots transitioned to `EXPIRED` by the expiry job since start. |
+| `parkio.parking.moderation.overdue.count` | gauge | Spots still `PENDING_VALIDATION` / `PENDING_REVIEW` more than 5m past `max-publishable-age`, which the moderation timeout job should already have failed. Counted from the database at most once a minute, so it rises when the job stops (`ParkioSpotReviewOverdue`, #807). |
+| `parkio.parking.moderation.timeout.job.skipped.count` | counter | Spots the moderation timeout job could not load or update. Each runs in its own transaction, so it stays pending (logged at WARN with its id) while the rest of the batch goes on; the overdue gauge keeps counting it. Starts at 0. |
+| `parkio.parking.moderation.failed.count` | counter | Spots moved to `REVIEW_FAILED`, tagged `reason` and `path`: `timeout_job` (the moderation timeout job) or `late_verdict` (a verdict after `max-publishable-age`). Every pair starts at 0. `ParkioSpotReviewExpired` watches `STALE_BEFORE_PUBLICATION` from `timeout_job`. |
 
 ### Municipal parking sources (parking-service)
 
@@ -550,6 +553,8 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
 | `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
+| `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
+| `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing
 

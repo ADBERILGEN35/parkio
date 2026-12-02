@@ -181,8 +181,14 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
   const freshness = getTrustFreshnessVisual(spot.updatedAt);
   const metrics = readOptionalMetrics(spot);
   // A pending spot has not started its visibility window, so `expiresAt` is null —
-  // showing it as a countdown would be a lie.
+  // showing it as a countdown would be a lie. A spot whose review failed never will.
   const awaitingReview = isPendingModeration(spot.status);
+  const reviewFailed = spot.status === 'REVIEW_FAILED';
+  const lifetime = reviewFailed
+    ? t('spotDetail.notPublished')
+    : awaitingReview || !spot.expiresAt
+      ? t('spotDetail.lifetimeNotStarted')
+      : formatRemaining(spot.expiresAt);
 
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
@@ -208,11 +214,25 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
-        {awaitingReview || !spot.expiresAt
-          ? t('spotDetail.lifetimeNotStarted')
-          : formatRemaining(spot.expiresAt)} ·{' '}
+        {lifetime} ·{' '}
         {t('spotDetail.updatedAgo', { time: formatRelativeAgo(spot.updatedAt) })}
       </p>
+
+      {reviewFailed ? (
+        // Not phrased as a rejection: the review did not finish in time, which is the
+        // platform's failure, so the owner is invited to share again (as on mobile).
+        <div className="mt-md flex gap-sm rounded-2xl bg-surface-container-low px-md py-sm">
+          <Icon name="error" className="text-error" />
+          <div className="min-w-0">
+            <p className="m-0 text-body-md font-semibold text-on-surface">
+              {t('spotDetail.reviewFailedTitle')}
+            </p>
+            <p className="m-0 mt-xs text-body-md text-on-surface-variant">
+              {t('spotDetail.reviewFailedBody')}
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {spot.rejection ? (
         <div className="mt-md">
@@ -225,14 +245,7 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
       ) : null}
 
       <div className="mt-lg grid grid-cols-2 gap-sm">
-        <TrustTile
-          label={t('spotDetail.expires')}
-          value={
-            awaitingReview || !spot.expiresAt
-              ? t('spotDetail.lifetimeNotStarted')
-              : formatRemaining(spot.expiresAt)
-          }
-        />
+        <TrustTile label={t('spotDetail.expires')} value={lifetime} />
         <TrustTile
           label={t('spotDetail.parkingContext')}
           value={enumLabel(spot.parkingContext, t, ['parkingContext'])}
@@ -431,9 +444,11 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
           icon="timer"
           label={t("spotDetail.expires")}
           value={
-            isPendingModeration(spot.status) || !spot.expiresAt
-              ? t("spotDetail.lifetimeNotStarted")
-              : formatInstant(spot.expiresAt)
+            spot.status === 'REVIEW_FAILED'
+              ? t('spotDetail.notPublished')
+              : isPendingModeration(spot.status) || !spot.expiresAt
+                ? t("spotDetail.lifetimeNotStarted")
+                : formatInstant(spot.expiresAt)
           }
         />
         {metrics.verificationCount !== undefined ? (
@@ -595,7 +610,9 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
 
       {terminal ? (
         <p className="m-0 mt-md rounded-2xl bg-surface-container-low px-md py-sm text-body-md text-on-surface-variant">
-          {t('spotDetail.terminalStatus', { status: spot.status.toLowerCase() })}
+          {t('spotDetail.terminalStatus', {
+            status: spotDisplayStatusLabel(spot.status, spot.rejection, t),
+          })}
         </p>
       ) : null}
 

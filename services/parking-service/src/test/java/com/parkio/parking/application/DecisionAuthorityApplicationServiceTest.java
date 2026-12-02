@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class DecisionAuthorityApplicationServiceTest {
 
@@ -98,6 +99,7 @@ class DecisionAuthorityApplicationServiceTest {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
+                mock(PlatformTransactionManager.class),
                 clock);
     }
 
@@ -287,8 +289,14 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
-        public List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize) {
+        public List<UUID> findModerationTimeoutCandidateIds(
+                Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
             return List.of();
+        }
+
+        @Override
+        public Optional<ParkingSpot> claimPendingModeration(UUID id) {
+            return Optional.empty();
         }
 
         @Override

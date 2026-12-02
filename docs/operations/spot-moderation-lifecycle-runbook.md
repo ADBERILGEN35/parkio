@@ -20,6 +20,12 @@ Even a correct late approval must not grant a fresh TTL for a stale observation.
 past `max-publishable-age` (default 30 minutes from `created_at`) become `REVIEW_FAILED`
 with reason `STALE_BEFORE_PUBLICATION`.
 
+**Third rule: no spot waits longer than that.** A spot still pending (AI gate or human
+review) at `max-publishable-age` fails the same way, with the same reason, on the next
+timeout-job run: waiting longer could never publish it. This deliberately reverses the
+earlier "a review SLA breach never rejects" design (owner decision 2026-12-02, #807), which
+let a review wait for months while each breach pushed its deadline 15 minutes further.
+
 ## Timeout policy (defaults)
 
 | Window | Env | Default | Purpose |
@@ -28,12 +34,13 @@ with reason `STALE_BEFORE_PUBLICATION`.
 | AI validation timeout | `PARKIO_MODERATION_VALIDATION_TIMEOUT` | `2m` | First AI gate budget |
 | AI retry backoff | `PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF` | `1m` | Added per retry attempt × attempt number |
 | Max AI attempts | `PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS` | `3` | Then `REVIEW_FAILED` |
-| Human review timeout | `PARKIO_MODERATION_REVIEW_TIMEOUT` | `15m` | After AI → `PENDING_REVIEW` |
-| Max publishable age | `PARKIO_MODERATION_MAX_PUBLISHABLE_AGE` | `30m` | Hard ceiling from submission |
+| Human review SLA | `PARKIO_MODERATION_REVIEW_TIMEOUT` | `15m` | After AI → `PENDING_REVIEW`; a breach is recorded (metric, log) and re-arms the window, never past the max publishable age |
+| Max publishable age | `PARKIO_MODERATION_MAX_PUBLISHABLE_AGE` | `30m` | Hard ceiling from submission; a spot still pending at this age fails as `REVIEW_FAILED` |
 
-Worst-case AI path under defaults: `2m + (1+2+3)m ≈ 8m`, well under the 30m publishable
-ceiling. Human review has 15m after uncertain AI, still inside that ceiling when the AI
-path is healthy.
+Worst-case AI path under defaults: `2m + 3m + 4m + 5m ≈ 14m` (each retry's deadline is the
+timeout plus the backoff times the attempt number), under the 30m publishable ceiling. Every
+pending deadline is capped at that ceiling. Human review gets 15m after an uncertain AI
+result; a breach re-arms the window up to the 30m ceiling, where the spot fails.
 
 These windows are **not** shared with other moderation domains (user reports, media, etc.).
 
@@ -52,7 +59,8 @@ PENDING_REVIEW ───────────┘
    │  (human)
    ▼
 REVIEW_FAILED (terminal)
-  reasons: REVIEW_TIMEOUT | RETRIES_EXHAUSTED | STALE_BEFORE_PUBLICATION
+  reasons: MODERATION_RETRIES_EXHAUSTED | STALE_BEFORE_PUBLICATION
+  (older history rows may carry MODERATION_REVIEW_TIMEOUT, which is no longer emitted)
 ```
 
 - `activated_at` is the publication instant and the TTL start. It is `NULL` while pending
@@ -76,7 +84,8 @@ REVIEW_FAILED (terminal)
 | Duplicate events change nothing twice | consumer inbox dedupes by `eventId`; domain transitions only fire from pending statuses |
 | Stale events cannot overwrite newer state | `isStaleModerationEvent` compares the event's `occurredAt` against `moderation_decided_at` |
 | Rejected/expired/failed never become visible | those statuses are terminal; every publish path guards on `status.isPendingModeration()` |
-| Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED` |
+| Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED`; any spot still pending at `max-publishable-age` → `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects by age as well as by deadline, oldest first, with no lower age bound. Each spot runs in its own transaction: one the job cannot load or update is logged, counted and left pending (`ParkioSpotReviewOverdue` reports it), and the rest of the batch goes on |
+| A late verdict for a failed review changes nothing | `applyAiValidationResult` / moderator decisions log and ignore it (processing outcome `REVIEW_ALREADY_FAILED`); the consumer's inbox row stays claimed and the record is acknowledged. A verdict racing the job loses on the row's optimistic lock and is ignored on redelivery |
 | Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly |
 
 ## V16 migration safety
@@ -101,16 +110,19 @@ All on parking-service `/actuator/prometheus`.
 
 | Metric | Meaning | Alert |
 |---|---|---|
-| `parkio_parking_expired_before_approved_count` | live invariant violations | **any non-zero → page** |
-| `parkio_parking_expired_before_approved_total` | stored rows expired without publication | **any non-zero → page** |
-| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | `> review-timeout` |
+| `parkio_parking_expired_before_approved_count_total` | live invariant violations | **any non-zero → page** |
+| `parkio_parking_expired_before_approved` | stored rows expired without publication | **any non-zero → page** |
+| `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
+| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: until the admin review queue exists (#808), most reviews pass it |
+| `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |
 | `parkio_parking_moderation_pending_count` | backlog depth | sustained growth |
 | `parkio_parking_moderation_queue_latency_seconds` | submission → verdict, tagged by outcome | p95 regression |
 | `parkio_parking_moderation_processing_duration_seconds` | verdict handling cost, tagged by outcome | p95 regression |
-| `parkio_parking_moderation_retry_count` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
-| `parkio_parking_moderation_timeout_count` | deadlines breached, tagged by status | sustained non-zero |
-| `parkio_parking_moderation_failed_count` | spots moved to `REVIEW_FAILED`, tagged by reason | any sustained rate |
-| `parkio_parking_consumer_dlq_count` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
+| `parkio_parking_moderation_retry_count_total` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
+| `parkio_parking_moderation_timeout_count_total` | deadlines breached, tagged by status | sustained non-zero |
+| `parkio_parking_moderation_timeout_job_skipped_count_total` | spots the timeout job could not load or update; each stays pending and the rest of its batch goes on | any increase: find `Moderation timeout skipped` in the log; `ParkioSpotReviewOverdue` fires once such a spot is past the age |
+| `parkio_parking_moderation_failed_count_total` | spots moved to `REVIEW_FAILED`, tagged by `reason` and `path`: `timeout_job` (the timeout job) or `late_verdict` (a verdict after `max-publishable-age`) | `ParkioSpotReviewExpired`: `STALE_BEFORE_PUBLICATION` from `timeout_job` in the last hour |
+| `parkio_parking_consumer_dlq_count_total` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
 
 A rising DLQ count is the leading indicator: dead-lettered verdicts leave spots pending,
 which the timeout job then picks up as retries and eventually failures.
@@ -127,6 +139,9 @@ docker compose logs parking-service | grep '<spot-uuid>'
 
 # Everything that failed review in the last deploy
 docker compose logs parking-service | grep 'Moderation failed terminally'
+
+# Spots the timeout job could not process (WARN, with the spot id and the cause)
+docker compose logs parking-service | grep 'Moderation timeout skipped'
 
 # The invariant alarm — this should return nothing, ever
 docker compose logs parking-service | grep 'Invariant violated'
@@ -165,7 +180,7 @@ for that account.
    ```
 
    Expect `status` still `PENDING_VALIDATION`, `expiresAt` still `null`, and
-   `parkio_parking_expired_before_approved_count` still `0`.
+   `parkio_parking_expired_before_approved_count_total` still `0`.
 
 4. **Approve it** and confirm the TTL starts only now:
 
@@ -185,11 +200,16 @@ for that account.
    spot and watch:
 
    ```bash
-   docker compose logs -f parking-service | grep -E 'Moderation retry|Moderation failed'
+   docker compose logs -f parking-service | grep -E 'Moderation retry|Moderation review SLA|Moderation failed'
    ```
 
    Expect two retry lines, then one terminal failure, then `status: "REVIEW_FAILED"`.
    Confirm the apps show "Review failed" rather than an indefinite "Under review".
+   For the human path, leave a spot in `PENDING_REVIEW`: each breach re-arms the review
+   window, so with `PARKIO_MODERATION_REVIEW_TIMEOUT=2m` expect a
+   `Moderation review SLA breached` line about every 2 minutes (about 14 in all; the 15m
+   default gives one), then a terminal failure with reason `STALE_BEFORE_PUBLICATION` once
+   it reaches `max-publishable-age` (30m).
 
 6. **Cleanup.** Delete the disposable account's spots, restore the moderation env values,
    redeploy, and confirm `parkio_parking_moderation_pending_oldest_seconds` returns to
@@ -197,12 +217,16 @@ for that account.
 
 ## Recovering a stalled pipeline
 
-1. Check `parkio_parking_consumer_dlq_count` and redrive per
+1. Check `parkio_parking_consumer_dlq_count_total` and redrive per
    [`dlq-redrive-runbook.md`](dlq-redrive-runbook.md).
 2. Confirm `ai-validation-service` is healthy and its outbox relay is publishing
    (`parkio_outbox_publish_success`, `parkio_outbox_deadlettered`).
-3. The timeout job will retry overdue spots on its own; nothing needs to be re-driven by
-   hand to prevent indefinite pending.
+3. The timeout job will retry overdue spots on its own, and fails any spot that reached
+   `max-publishable-age`; nothing needs to be re-driven by hand to prevent indefinite
+   pending. After a deploy that includes #807, every spot pending longer than that,
+   however old, fails on the first runs, oldest first, one batch per run. A spot the job
+   cannot load or update is skipped on every run and stays pending; see
+   [ParkioSpotReviewOverdue](alert-response-runbook.md#parkiospotreviewoverdue).
 4. Spots already in `REVIEW_FAILED` are terminal by design. They are not resurrected
    automatically — the owner resubmits, which is deliberate: republishing a spot whose
    physical availability is stale would be wrong.

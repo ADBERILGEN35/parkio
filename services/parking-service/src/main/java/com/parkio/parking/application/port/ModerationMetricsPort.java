@@ -25,10 +25,20 @@ public interface ModerationMetricsPort {
     /** A spot's moderation deadline elapsed (whether or not a retry remained). */
     void recordTimeout(ParkingSpotStatus pendingStatus);
 
-    /** A spot reached the terminal {@code REVIEW_FAILED} state. */
-    void recordModerationFailure(String reason);
+    /**
+     * The moderation timeout job could not process one spot of its batch: the spot could not
+     * be loaded, or its transition failed. That spot stays pending; the rest of the batch
+     * goes on.
+     */
+    void recordTimeoutSkipped();
 
-    /** Human review SLA elapsed without rejecting the submission. */
+    /** A spot reached the terminal {@code REVIEW_FAILED} state, with {@code reason}, through {@code path}. */
+    void recordModerationFailure(String reason, FailurePath path);
+
+    /**
+     * Human review SLA elapsed while the spot could still be published. The review goes on
+     * until {@code max-publishable-age}, where the spot fails instead.
+     */
     void recordReviewSlaBreach(Duration queueLatencyBeforeBreach);
 
     /**
@@ -37,4 +47,18 @@ public interface ModerationMetricsPort {
      * invariant alarm, not a routine measurement.
      */
     void recordExpiredBeforeApproved();
+
+    /**
+     * How a spot reached {@code REVIEW_FAILED}. {@code STALE_BEFORE_PUBLICATION} covers both
+     * paths: a spot nobody answered in time, and a verdict that came too late.
+     */
+    enum FailurePath {
+        /**
+         * The moderation timeout job: the spot was still pending at {@code max-publishable-age},
+         * or its AI-gate retries ran out.
+         */
+        TIMEOUT_JOB,
+        /** A verdict that arrived at or after {@code max-publishable-age}, before the job failed the spot. */
+        LATE_VERDICT
+    }
 }

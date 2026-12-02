@@ -13,17 +13,27 @@ State machine for a spot submission:
 | `DRAFT`         | Created locally, not yet submitted.                            |
 | `SUBMITTED`     | Uploaded; awaiting AI advisory + moderation.                   |
 | `AI_REVIEWED`   | AI advisory attached (still not final).                        |
+| `PENDING_VALIDATION` | Submitted; waiting for the AI publication gate. Not visible, no lifetime yet. |
+| `PENDING_REVIEW` | The AI was uncertain; waiting for a human moderator. Not visible, no lifetime yet. |
 | `VERIFIED`      | Accepted as a valid, available spot.                           |
 | `CLAIMED`       | A user announced intent to take the spot.                      |
 | `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
 | `EXPIRED`       | Validity window elapsed without claim.                         |
 | `REJECTED`      | Failed moderation / invalid.                                   |
+| `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, or the AI-gate retries ran out. Never published; not a penalty. |
 | `WITHDRAWN`     | Removed by the contributor.                                    |
 
 Allowed transitions (high level):
 `DRAFT → SUBMITTED → AI_REVIEWED → VERIFIED → CLAIMED → CLAIM_CONFIRMED`,
 with `SUBMITTED/AI_REVIEWED → REJECTED`, `VERIFIED/CLAIMED → EXPIRED`,
 and `* → WITHDRAWN` by owner before claim.
+
+parking-service names the two waiting steps `PENDING_VALIDATION` (AI gate) and
+`PENDING_REVIEW` (human review). Either one ends in `ACTIVE` (published), `REJECTED`, or
+the terminal `REVIEW_FAILED` when no verdict arrives before `max-publishable-age` or the
+AI-gate retries run out (see [Spot review deadline](#spot-review-deadline)). The
+implemented states and transitions are in the
+[spot moderation lifecycle runbook](../operations/spot-moderation-lifecycle-runbook.md#states).
 
 ## Parking validity duration
 
@@ -113,6 +123,17 @@ Penalized/suspended users are excluded from public ranking.
   suspension, ban. Repeated violations escalate.
 - Moderation actions emit events consumed by `gamification`, `user`, and
   `notification` services.
+
+### Spot review deadline
+
+- A submitted spot is published only while its report is fresh: until
+  `max-publishable-age` _(tunable, default 30m from submission)_.
+- A spot still waiting on the AI gate or on human review at that age ends in the
+  terminal `REVIEW_FAILED` state with reason `STALE_BEFORE_PUBLICATION`, the same
+  outcome as an approval that arrives after that age. Exceeding the human review SLA
+  _(tunable, default 15m)_ only records a breach (owner decision 2026-12-02, #807).
+- `REVIEW_FAILED` is the platform's failure, not a penalty: no points or Trust Score
+  are lost, and the owner sees why and may share the spot again.
 
 ## AI validation = advisor, not decider
 
