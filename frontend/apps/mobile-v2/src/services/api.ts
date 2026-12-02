@@ -64,6 +64,7 @@ export const apiClient = createApiClient({
   onAccountNotActive: () => useAuthStore.getState().markSuspended(),
   // A 401 acts only on the session its request was sent under: it is never refreshed for, or
   // replayed under, another one, such as another account's after a sign-out and a sign-in (#786).
+  // Nor does a 403 for an account that is not active suspend another one (#801).
   sessionGeneration: () => useAuthStore.getState().sessionGeneration,
 });
 

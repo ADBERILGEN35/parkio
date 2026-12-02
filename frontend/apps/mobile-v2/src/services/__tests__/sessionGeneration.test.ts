@@ -361,6 +361,27 @@ describe('a 403 for an account that is not active (#801)', () => {
     expectSignedInAs('user-b');
   });
 
+  // #804: today's behaviour, pinned. A request of B's that joined A's refresh fails with that
+  // refresh call's 403, once; B stays active. Before #801, B was suspended too.
+  it("leaves B active when B's request joins A's refresh and that refresh gets a 403, and fails that request once", async () => {
+    const { seen, savedByA, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn({
+      'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+    });
+    // B's request gets a 401 while A's refresh is still out, and joins it.
+    const loadedByB = usersApi.getMyProfile().catch((error: unknown) => error);
+    await until(() => seen.some(({ call }) => call === 'GET /users/me'));
+
+    answerRefresh({ status: 403, data: gatewayErrorBody('USER_NOT_ACTIVE') });
+
+    expect(await savedByA).toBeInstanceOf(AccountNotActiveError);
+    expect(await loadedByB).toBeInstanceOf(AccountNotActiveError);
+    // One refresh, and B's request is not sent again.
+    expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(1);
+    expect(seen.filter(({ call }) => call === 'GET /users/me')).toHaveLength(1);
+    await settle();
+    expectSignedInAs('user-b');
+  });
+
   it("still suspends B for a 403 on B's own request", async () => {
     await adoptSession(signInResponse('user-b'));
     gateway({
