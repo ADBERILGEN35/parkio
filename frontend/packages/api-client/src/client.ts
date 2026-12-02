@@ -13,7 +13,9 @@ export interface ApiClientOptions {
   /**
    * Called when a 401 cannot be recovered: the refresh handler found the session gone (it
    * resolved `null` or rejected with a 401). The app should hard-logout. Never called for a
-   * transient refresh failure.
+   * transient refresh failure. Nor, with `sessionGeneration`, for a request whose session had
+   * ended by the time its 401 arrived, or ended while the refresh ran: that request fails with its
+   * own 401 instead (#786).
    */
   onAuthFailure?: () => void;
   /**
@@ -33,8 +35,10 @@ export interface ApiClientOptions {
    * when it is sent, and a 401 acts only on that session:
    * - if the value has changed by the time the 401 arrives, the request fails with its own 401,
    *   with no refresh and no `onAuthFailure` (#786);
-   * - if it changes while the refresh runs, the same: the request is never replayed under another
-   *   session (#777), and a failed refresh does not end the session the app has now (#786).
+   * - if it changes while the refresh runs, and the refresh then returns a token, `null` or a 401,
+   *   the request also fails with its own 401 and no `onAuthFailure`: it is never replayed under
+   *   another session (#777), and the session the app has now is not ended for it (#786). A
+   *   transient refresh error (offline, timeout, 5xx, 429) still fails it with that error.
    * Without it, a 401 refreshes and the request is replayed under whatever session the refresh
    * returns, as before.
    */
