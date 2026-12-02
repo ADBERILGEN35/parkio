@@ -142,7 +142,8 @@ export function renderWithProviders(
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
         <QueryClientProvider client={queryClient}>
-          <RouterProvider router={runtime.router} />
+          {/* Without React transitions, as App renders the router. */}
+          <RouterProvider router={runtime.router} useTransitions={false} />
         </QueryClientProvider>
       </AppRuntimeProvider>
     </I18nextProvider>

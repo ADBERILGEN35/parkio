@@ -301,3 +301,23 @@ describe('pending registration profile on teardown', () => {
     expect(getPendingProfileFor(user.id)).toBeNull();
   });
 });
+
+/**
+ * #778: a tab that signed out because another account signed in on this browser keeps saying so,
+ * and keeps refreshing nothing, until a session starts in it again. A later sign-out does not end it.
+ */
+describe('the account-switch sign-out', () => {
+  it('stays through a later sign-out, until a session starts', () => {
+    authStore.getState().setSession('memory-only-token', user);
+    authStore.getState().clearSession({ forAnotherAccount: true });
+    expect(authStore.getState().signedOutForAnotherAccount).toBe(true);
+
+    // A late 403 ACCOUNT_NOT_ACTIVE for the old session's request, then a sign-out elsewhere.
+    authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+    expect(authStore.getState().clearSession()).toBe(true);
+    expect(authStore.getState().signedOutForAnotherAccount).toBe(true);
+
+    authStore.getState().setSession('memory-only-token', user);
+    expect(authStore.getState().signedOutForAnotherAccount).toBe(false);
+  });
+});

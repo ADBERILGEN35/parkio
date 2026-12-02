@@ -48,6 +48,8 @@ export type SpaTelemetryEventName =
   | 'auth_login_attempted'
   | 'auth_login_api_succeeded'
   | 'auth_login_failed'
+  /** The visitor left while the sign-in still waited for its turn, so no login went out. */
+  | 'auth_login_cancelled'
   | 'auth_signup_attempted'
   | 'auth_signup_api_succeeded'
   | 'auth_signup_failed';
@@ -205,6 +207,7 @@ export const SPA_TELEMETRY_EVENT_NAMES = [
   'auth_login_attempted',
   'auth_login_api_succeeded',
   'auth_login_failed',
+  'auth_login_cancelled',
   'auth_signup_attempted',
   'auth_signup_api_succeeded',
   'auth_signup_failed',

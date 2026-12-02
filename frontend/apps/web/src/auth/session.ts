@@ -43,6 +43,12 @@ export interface AuthSession {
     login: () => Promise<AuthResponse>,
     options?: { readonly onWaiting?: () => void; readonly signal?: AbortSignal },
   ): Promise<AuthResponse>;
+  /**
+   * Changes whenever a session starts or ends in this tab: a sign-in, a restore into a tab that had
+   * none, a sign-out. A refresh that only rotates the token keeps it. The SDK replays a request only
+   * while it is the one the request was sent under (#777).
+   */
+  sessionGeneration(): number;
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
   handleAccountNotActive(): void;
@@ -243,15 +249,10 @@ export function createAuthSession({
   let disposed = false;
   /** Sessions that appeared in this tab: sign-ins, and restores. */
   let signIns = 0;
+  /** See {@link AuthSession.sessionGeneration}. */
+  let generation = 0;
   /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
   let logoutSignIns = -1;
-  /**
-   * Set when this tab signed out because its refresh answered for another account (#767), until it
-   * signs in again. Meanwhile its refreshes send nothing: a later 401 here, of a request still under
-   * way with the old account's token, would otherwise refresh again, adopt the other account and
-   * replay the request as it. A page load starts without it.
-   */
-  let signedOutForAnotherAccount = false;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
@@ -259,7 +260,7 @@ export function createAuthSession({
 
   const teardown = (
     broadcast: boolean,
-    options?: { readonly keepOtherAccountsPendingProfile?: boolean },
+    options?: { readonly forAnotherAccount?: boolean },
   ): boolean => {
     const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
@@ -275,12 +276,21 @@ export function createAuthSession({
     teardown(false);
   });
 
+  // A session starts or ends: its token appears or goes, or another account's session replaces it.
+  const unsubscribeGeneration = authStore.subscribe((state, previous) => {
+    if (
+      Boolean(state.accessToken) !== Boolean(previous.accessToken) ||
+      (state.user?.id ?? null) !== (previous.user?.id ?? null)
+    ) {
+      generation += 1;
+    }
+  });
+
   // While a sign-out is pending nothing restores a session, so a session that appears is a new
   // sign-in: it ends the pending sign-out.
   const unsubscribeSignIn = authStore.subscribe((state, previous) => {
     if (state.accessToken && !previous.accessToken) {
       signIns += 1;
-      signedOutForAnotherAccount = false;
       clearSignOutPending();
     }
   });
@@ -398,11 +408,15 @@ export function createAuthSession({
     return pendingRevoke;
   };
 
-  /** Whether a session of an account other than `userId` began in this tab after `epoch`. */
-  const anotherAccountSignedInSince = (epoch: number, userId: string) => {
+  /**
+   * Whether a session of an account other than `userId` began in this tab since the session
+   * generation was `generationAtStart`. A change of identity within a session (provisioning, a role)
+   * moves the epoch, but no session began then (#777).
+   */
+  const anotherAccountSignedInSince = (generationAtStart: number, userId: string) => {
     const state = authStore.getState();
     return (
-      state.sessionEpoch !== epoch &&
+      generation !== generationAtStart &&
       Boolean(state.accessToken) &&
       state.user !== null &&
       state.user.id !== userId
@@ -418,11 +432,15 @@ export function createAuthSession({
   /** A refresh, run while this tab holds the lock that every tab's refreshes and sign-outs share. */
   const refreshHoldingLock = async (
     epochAtStart: number,
+    generationAtStart: number,
     holdsLock: boolean,
   ): Promise<string | null> => {
-    if (signedOutForAnotherAccount) {
+    if (authStore.getState().signedOutForAnotherAccount) {
       // The browser's cookie is another account's, and this tab signed out for it (#767). It stays
-      // out until it signs in again: a refresh now could only turn it into that account.
+      // out until a session starts here again, a sign-in: a refresh now could only turn it into
+      // that account. A later 401 of a request still under way with the old account's token would
+      // otherwise refresh again, adopt the other account and replay the request as it. The store
+      // keeps the reason, and a page load starts without it.
       preserveCurrentSessionFromSdkTeardown();
       return null;
     }
@@ -461,7 +479,7 @@ export function createAuthSession({
         }
         return null;
       }
-      if (anotherAccountSignedInSince(epochAtStart, result.user.id)) {
+      if (anotherAccountSignedInSince(generationAtStart, result.user.id)) {
         // Another account signed in while this refresh was in flight, and the answer just put this
         // refresh's account's cookie in place of the new one (#750). That happens only where the
         // sign-in could not take its turn (no Web Locks). Revoke the cookie, and keep that pending
@@ -481,8 +499,7 @@ export function createAuthSession({
         // out until the visitor signs in again. Only here: the cookie is that other tab's live
         // session, so it is not revoked, and no other tab is told to sign out. A pending registration
         // profile stays too, unless it is this account's: it may be the other account's.
-        signedOutForAnotherAccount = true;
-        teardown(false, { keepOtherAccountsPendingProfile: true });
+        teardown(false, { forAnotherAccount: true });
         preserveCurrentSessionFromSdkTeardown();
         return null;
       }
@@ -563,6 +580,8 @@ export function createAuthSession({
           // sign-in and skips, instead of presenting the new session's cookie.
           if (result.accessToken) {
             authStore.getState().setSession(result.accessToken, result.user);
+            // A sign-in starts a session, even over one this tab already had (#777).
+            generation += 1;
           }
           return result;
         },
@@ -570,10 +589,17 @@ export function createAuthSession({
       );
     },
 
+    sessionGeneration() {
+      return generation;
+    },
+
     refreshThroughSdk() {
       const epochAtStart = authStore.getState().sessionEpoch;
+      const generationAtStart = generation;
       preservedRefreshEpoch = null;
-      return oneTabAtATime((holdsLock) => refreshHoldingLock(epochAtStart, holdsLock));
+      return oneTabAtATime((holdsLock) =>
+        refreshHoldingLock(epochAtStart, generationAtStart, holdsLock),
+      );
     },
 
     handleSdkUnauthorized() {
@@ -658,6 +684,7 @@ export function createAuthSession({
     dispose() {
       disposed = true;
       unsubscribeRemoteSessionDestruction();
+      unsubscribeGeneration();
       unsubscribeSignIn();
       unsubscribeRestoreSettled();
       stopRestoreRetries();
