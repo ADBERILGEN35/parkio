@@ -45,15 +45,6 @@ public class SmartReturnUserClient {
         return body == null ? List.of() : Arrays.asList(body);
     }
 
-    public void markNotificationSent(UUID userId, Instant sentAt) {
-        restClient.post()
-                .uri(uri -> uri.path("/internal/users/smart-return/{userId}/notification-sent")
-                        .queryParam("sentAt", sentAt)
-                        .build(userId))
-                .retrieve()
-                .toBodilessEntity();
-    }
-
     public void completeReturnCheck(UUID userId, boolean notificationSent, Instant completedAt) {
         restClient.post()
                 .uri(uri -> uri.path("/internal/users/smart-return/{userId}/return-check-completed")

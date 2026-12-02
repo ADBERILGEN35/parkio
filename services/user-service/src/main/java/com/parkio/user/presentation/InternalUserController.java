@@ -87,13 +87,6 @@ public class InternalUserController {
                 .toList();
     }
 
-    @PostMapping("/smart-return/{authUserId}/notification-sent")
-    public void markSmartReturnNotificationSent(@PathVariable("authUserId") UUID authUserId,
-                                                @RequestParam("sentAt") Instant sentAt) {
-        requireSmartReturnEnabled();
-        userService.markSmartReturnNotificationSent(authUserId, sentAt);
-    }
-
     @PostMapping("/smart-return/{authUserId}/return-check-completed")
     public void completeSmartReturnCheck(@PathVariable("authUserId") UUID authUserId,
                                          @RequestParam("notificationSent") boolean notificationSent,

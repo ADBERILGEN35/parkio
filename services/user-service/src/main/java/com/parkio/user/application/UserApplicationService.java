@@ -507,12 +507,6 @@ public class UserApplicationService {
                 .toList();
     }
 
-    public void markSmartReturnNotificationSent(UUID authUserId, Instant sentAt) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.completeReturnCheck(true, sentAt);
-        preferences.save(preference);
-    }
-
     public void completeSmartReturnCheck(UUID authUserId, boolean notificationSent, Instant completedAt) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
         preference.completeReturnCheck(notificationSent, completedAt);
