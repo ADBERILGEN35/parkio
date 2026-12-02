@@ -869,6 +869,95 @@ describe('replays bound to the session generation', () => {
       { authorization: 'Bearer token-b', body: { displayName: 'B' } },
     ]);
   });
+
+  // #786: a request acts only on the session it was sent under, before the refresh as after it. A
+  // refresh for a session that has already ended would rotate the current session's token for
+  // nothing, and a failed one would end a session the request never belonged to.
+  describe('a 401 for a session that has ended (#786)', () => {
+    /** PATCH /users/me, answered with a 401 only when the test lets it. */
+    function heldPatchEndpoint() {
+      const attempts: Attempt[] = [];
+      let answer: () => void = () => undefined;
+      server.use(
+        http.patch(`${BASE}/users/me`, async ({ request }) => {
+          attempts.push({ authorization: request.headers.get('authorization'), body: await request.json() });
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          return HttpResponse.json(apiErrorBody('TOKEN_REVOKED'), { status: 401 });
+        }),
+      );
+      return { attempts, answer401: () => answer() };
+    }
+
+    it.each([
+      [
+        'another session is live',
+        (storage: MemoryTokenStorage) => storage.setTokens({ accessToken: 'token-b' }),
+        'token-b2',
+      ],
+      ['no session is left', (storage: MemoryTokenStorage) => storage.clearTokens(), null],
+    ])(
+      'fails with its own 401, without a refresh or a hard logout, when %s by the time it arrives',
+      async (_label, afterwards, refreshed) => {
+        const { attempts, answer401 } = heldPatchEndpoint();
+        const { client, storage, onAuthFailure, startAnotherSession } = makeClientWithGeneration();
+        storage.setTokens({ accessToken: 'token-a' });
+        const refresh = vi.fn(async () => refreshed);
+        setRefreshHandler(refresh);
+
+        const saved = createUsersApi(client).updateMyProfile({ displayName: 'A' });
+        await waitUntil(() => attempts.length === 1);
+        // The request's session ends, and another may start, before its 401 arrives.
+        startAnotherSession();
+        afterwards(storage);
+        answer401();
+
+        await expect(saved).rejects.toMatchObject({ code: 'TOKEN_REVOKED', traceId: 'trace-test' });
+        expect(refresh).not.toHaveBeenCalled();
+        expect(onAuthFailure).not.toHaveBeenCalled();
+        expect(attempts).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ['finds no session', () => Promise.resolve(null)],
+      [
+        'is refused with a 401',
+        () => Promise.reject(new UnauthorizedError(apiErrorBody('INVALID_REFRESH_TOKEN'))),
+      ],
+    ])(
+      'fails with its own 401, without a hard logout, when its session ends while a refresh that %s runs',
+      async (_label, outcome) => {
+        const attempts = patchEndpoint('token-never');
+        const { client, storage, onAuthFailure, startAnotherSession } = makeClientWithGeneration();
+        storage.setTokens({ accessToken: 'token-a' });
+        setRefreshHandler(async () => {
+          // A sign-out in the app, say, while the refresh runs.
+          startAnotherSession();
+          return outcome();
+        });
+
+        await expect(
+          createUsersApi(client).updateMyProfile({ displayName: 'A' }),
+        ).rejects.toMatchObject({ code: 'INVALID_TOKEN', traceId: 'trace-test' });
+        expect(onAuthFailure).not.toHaveBeenCalled();
+        expect(attempts).toHaveLength(1);
+      },
+    );
+
+    it('still ends the session when a refresh within it fails', async () => {
+      patchEndpoint('token-never');
+      const { client, storage, onAuthFailure } = makeClientWithGeneration();
+      storage.setTokens({ accessToken: 'token-a' });
+      setRefreshHandler(async () => null);
+
+      await expect(
+        createUsersApi(client).updateMyProfile({ displayName: 'A' }),
+      ).rejects.toMatchObject({ message: 'Session expired. Please sign in again.' });
+      expect(onAuthFailure).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('refreshSession single-flight coordinator', () => {

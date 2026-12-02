@@ -44,6 +44,9 @@ export const apiClient = createApiClient({
     clearPendingAuthGateIntent();
   },
   onAccountNotActive: () => useAuthStore.getState().markSuspended(),
+  // A 401 acts only on the session its request was sent under: it is never refreshed for, or
+  // replayed under, another one, such as another account's after a sign-out and a sign-in (#786).
+  sessionGeneration: () => useAuthStore.getState().sessionGeneration,
 });
 
 export const authApi = createAuthApi(apiClient);
@@ -98,6 +101,9 @@ setRefreshHandler(async () => {
       expectedGeneration: generationAtStart,
     });
     if (!persisted.ok) {
+      // The session ends here, durable record included: the api client calls no onAuthFailure
+      // for a request whose session has ended meanwhile (#786), so nothing else clears it.
+      tokenStorage.clearTokens();
       useAuthStore.getState().clearSession();
       clearPendingAuthGateIntent();
       return null;
@@ -107,7 +113,8 @@ setRefreshHandler(async () => {
       clearPendingAuthGateIntent();
       return null;
     }
-    useAuthStore.getState().setSession(result.user);
+    // The same session, with rotated tokens: its generation stays (#786).
+    useAuthStore.getState().setRefreshedSession(result.user);
     return result.accessToken;
   } catch (error) {
     // A definitive 401 means the refresh token is invalid/revoked → drop it so
