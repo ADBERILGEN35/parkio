@@ -1,6 +1,8 @@
 /**
- * #786: a request acts only on the session it was sent under, through the real api client, refresh
- * handler, sign-in and sign-out. Only the HTTP adapter is replaced, by a fake gateway.
+ * Through the real api client, refresh handler, sign-in and sign-out; only the HTTP adapter is
+ * replaced, by a fake gateway:
+ * - #786: a request acts only on the session it was sent under;
+ * - #795: a refresh that started under an earlier session never ends the current one.
  */
 
 import { UnauthorizedError } from '@parkio/api-client';
@@ -63,30 +65,37 @@ async function until(condition: () => boolean) {
   expect(condition()).toBe(true);
 }
 
-describe('a request and the session it was sent under (#786)', () => {
-  let backend: MemoryBackend;
-  let uninstall: () => void = () => undefined;
-
-  function gateway(routes: Record<string, GatewayRoute>) {
-    const installed = installFakeGateway(routes);
-    uninstall = installed.uninstall;
-    return installed.seen;
+/** Lets pending promise callbacks and timers run, so that work nobody awaits has happened. */
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
+}
 
-  beforeEach(() => {
-    backend = new MemoryBackend();
-    __setSecureStoreBackendForTests(backend);
-    __resetSecureStoreCoordinatorForTests();
-    useAuthStore.setState({ status: 'anonymous', user: null, sessionEpoch: 0 });
-  });
+let backend: MemoryBackend;
+let uninstall: () => void = () => undefined;
 
-  afterEach(async () => {
-    uninstall();
-    await tokenStorage.clearDurable();
-    __setSecureStoreBackendForTests(null);
-    __resetSecureStoreCoordinatorForTests();
-  });
+function gateway(routes: Record<string, GatewayRoute>) {
+  const installed = installFakeGateway(routes);
+  uninstall = installed.uninstall;
+  return installed.seen;
+}
 
+beforeEach(() => {
+  backend = new MemoryBackend();
+  __setSecureStoreBackendForTests(backend);
+  __resetSecureStoreCoordinatorForTests();
+  useAuthStore.setState({ status: 'anonymous', user: null, sessionEpoch: 0 });
+});
+
+afterEach(async () => {
+  uninstall();
+  await tokenStorage.clearDurable();
+  __setSecureStoreBackendForTests(null);
+  __resetSecureStoreCoordinatorForTests();
+});
+
+describe('a request and the session it was sent under (#786)', () => {
   it('is not replayed under another account that signed in before its 401 arrived', async () => {
     await adoptSession(signInResponse('user-a'));
     let answerA: (reply: GatewayReply) => void = () => undefined;
@@ -166,6 +175,128 @@ describe('a request and the session it was sent under (#786)', () => {
         status: 200,
         data: { accessToken: 'access-user-a-2', refreshToken: 'refresh-user-a-2', user: userOf('user-a') },
       }),
+    });
+
+    await expect(usersApi.updateMyProfile({ displayName: 'A' })).rejects.toBeInstanceOf(UnauthorizedError);
+
+    // The stored record's delete is not awaited.
+    await until(() => !backend.map.has(SESSION_KEY));
+    expect(useAuthStore.getState().status).toBe('anonymous');
+    expect(tokenStorage.getAccessToken()).toBeNull();
+    expect(tokenStorage.getRefreshToken()).toBeNull();
+  });
+});
+
+// #795: a refresh that started under an earlier session never ends the session the app has now. It
+// takes a refresh still out across a whole sign-out and sign-in.
+describe('a refresh that started under an earlier session (#795)', () => {
+  const rejectedRefresh: GatewayReply = { status: 401, data: gatewayErrorBody('INVALID_REFRESH_TOKEN') };
+  /** A spent token rotated, but no new pair in the answer. */
+  const refreshWithoutTokens: GatewayReply = {
+    status: 200,
+    data: { accessToken: 'access-user-a-2', user: userOf('user-a') },
+  };
+  const rotatedForA: GatewayReply = {
+    status: 200,
+    data: { accessToken: 'access-user-a-2', refreshToken: 'refresh-user-a-2', user: userOf('user-a') },
+  };
+
+  /**
+   * A's request gets a 401 and its refresh goes out, held there. A signs out, which revokes that
+   * refresh token, and B signs in. Returns A's request and the refresh's answer to give.
+   */
+  async function refreshOutAcrossASignOutAndBSignIn(routes: Record<string, GatewayRoute> = {}) {
+    await adoptSession(signInResponse('user-a'));
+    let answer: (reply: GatewayReply) => void = () => undefined;
+    const seen = gateway({
+      'PATCH /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+      'POST /auth/refresh-token': () =>
+        new Promise<GatewayReply>((resolve) => {
+          answer = resolve;
+        }),
+      'POST /auth/logout': () => ({ status: 204 }),
+      ...routes,
+    });
+    const savedByA = usersApi.updateMyProfile({ displayName: 'A' }).catch((error: unknown) => error);
+    await until(() => seen.some(({ call }) => call === 'POST /auth/refresh-token'));
+    await signOut();
+    await adoptSession(signInResponse('user-b'));
+    return { seen, savedByA, answerRefresh: (reply: GatewayReply) => answer(reply) };
+  }
+
+  function expectSignedInAs(id: string) {
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(useAuthStore.getState().user?.id).toBe(id);
+    expect(tokenStorage.getAccessToken()).toBe(`access-${id}`);
+    expect(tokenStorage.getRefreshToken()).toBe(`refresh-${id}`);
+    expect(backend.map.get(SESSION_KEY)).toContain(`refresh-${id}`);
+  }
+
+  it.each([
+    ['is refused with a 401', rejectedRefresh],
+    ['answers without rotated tokens', refreshWithoutTokens],
+  ])("leaves B signed in when A's refresh %s after A signed out and B signed in", async (_label, reply) => {
+    const { savedByA, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn();
+
+    answerRefresh(reply);
+
+    expect(await savedByA).toBeInstanceOf(UnauthorizedError);
+    await settle();
+    expectSignedInAs('user-b');
+  });
+
+  it.each([
+    ["answers with A's rotated tokens", rotatedForA],
+    ['is refused with a 401', rejectedRefresh],
+    ['answers without rotated tokens', refreshWithoutTokens],
+  ])("leaves B signed in when B's request joins A's refresh, which %s", async (_label, reply) => {
+    const { seen, savedByA, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn({
+      'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+    });
+    // B's request gets a 401 while A's refresh is still out, and joins it.
+    const loadedByB = usersApi.getMyProfile().catch((error: unknown) => error);
+    await until(() => seen.some(({ call }) => call === 'GET /users/me'));
+
+    // A's refresh answers, but A has signed out since.
+    answerRefresh(reply);
+
+    expect(await savedByA).toBeInstanceOf(UnauthorizedError);
+    // B's request fails; B's session stays.
+    expect(await loadedByB).toBeInstanceOf(UnauthorizedError);
+    expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(1);
+    await settle();
+    expectSignedInAs('user-b');
+  });
+
+  it("still signs B out when a later refresh of B's own finds no session", async () => {
+    const { seen, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn({
+      'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+    });
+    const loadedByB = usersApi.getMyProfile().catch((error: unknown) => error);
+    await until(() => seen.some(({ call }) => call === 'GET /users/me'));
+    answerRefresh(rotatedForA);
+    await loadedByB;
+    await settle();
+    expectSignedInAs('user-b');
+
+    // B's refresh token is gone now; only its access token is left. B's next 401 finds no session:
+    // that refresh is B's own, and ends B's session.
+    tokenStorage.clearTokens();
+    tokenStorage.setTokens({ accessToken: 'access-user-b' });
+    await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+
+    expect(useAuthStore.getState().status).toBe('anonymous');
+    expect(tokenStorage.getAccessToken()).toBeNull();
+  });
+
+  it.each([
+    ['is refused with a 401', rejectedRefresh],
+    ['answers without rotated tokens', refreshWithoutTokens],
+  ])('still signs out when a refresh within one session %s', async (_label, reply) => {
+    await adoptSession(signInResponse('user-a'));
+    gateway({
+      'PATCH /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+      'POST /auth/refresh-token': () => reply,
     });
 
     await expect(usersApi.updateMyProfile({ displayName: 'A' })).rejects.toBeInstanceOf(UnauthorizedError);

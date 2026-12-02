@@ -23,6 +23,16 @@ import { getSecureStoreGeneration } from './secureStore';
 import { tokenStorage } from './tokenStorage';
 
 /**
+ * The session epoch at which the last refresh that came back empty left the current session
+ * alone, because it had started under an earlier session that has ended since (#795). Every
+ * request that waited on that refresh then gets the api client's onAuthFailure, and must not sign
+ * this session out. Like web's `preservedRefreshEpoch`, but set by each refresh's outcome rather
+ * than reset when one starts: a refresh can start before every request of the last one has had
+ * its onAuthFailure.
+ */
+let preservedRefreshEpoch: number | null = null;
+
+/**
  * Single api-client instance for the whole app — the shared `@parkio/api-client`
  * is reused verbatim; only the platform seams are injected (keystore-backed
  * token storage + auth-failure / suspended callbacks).
@@ -34,6 +44,13 @@ export const apiClient = createApiClient({
   // instead of the browser HttpOnly cookie. Stamped on every request.
   defaultHeaders: { 'X-Parkio-Client': 'mobile' },
   onAuthFailure: () => {
+    if (
+      preservedRefreshEpoch !== null &&
+      useAuthStore.getState().sessionEpoch >= preservedRefreshEpoch
+    ) {
+      // The refresh this request waited on was an earlier session's (#795): this one stays.
+      return;
+    }
     // A refresh refused with USER_NOT_ACTIVE has already suspended the session (onAccountNotActive).
     // Keep the suspended wall, and the tokens its sign-out revokes, instead of a silent sign-out.
     if (useAuthStore.getState().status === 'suspended') {
@@ -66,21 +83,44 @@ export const publicExploreApi = createPublicExploreApi(apiClient);
 export const publicGeocodingApi = createPublicGeocodingApi(apiClient);
 
 /**
+ * A refresh's outcome when it started under a session that has ended since, by a sign-out and
+ * perhaps another sign-in meanwhile (#795). Its answer belongs to that session: it leaves the
+ * current one alone, and so does the onAuthFailure of every request that waited on it.
+ */
+const FOR_ENDED_SESSION = Symbol('refresh for an ended session');
+
+/**
  * Single-flight refresh implementation. Concurrent 401s collapse into one
  * `POST /auth/refresh-token` inside the api-client. Rotated tokens are persisted
  * durably BEFORE session adoption. Logout / generation bump wins over a late
  * refresh so a dead session cannot resurrect.
  */
 setRefreshHandler(async () => {
+  const outcome = await refreshAndAdoptSession();
+  if (outcome === FOR_ENDED_SESSION) {
+    preservedRefreshEpoch = useAuthStore.getState().sessionEpoch;
+    return null;
+  }
+  // The current session's own refresh: a null ends it through onAuthFailure, as before.
+  preservedRefreshEpoch = null;
+  return outcome;
+});
+
+async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDED_SESSION> {
   const refreshToken = tokenStorage.getRefreshToken();
   if (!refreshToken) {
     return null;
   }
   const epochAtStart = useAuthStore.getState().sessionEpoch;
+  const sessionEndedSinceStart = () => useAuthStore.getState().sessionEpoch !== epochAtStart;
   const generationAtStart = getSecureStoreGeneration();
   try {
     const result = await authApi.refresh(refreshToken);
     if (!result.accessToken || !result.refreshToken) {
+      if (sessionEndedSinceStart()) {
+        // The spent token was an earlier session's, and that session is gone already.
+        return FOR_ENDED_SESSION;
+      }
       // Definite, not transient: the server has already rotated the token it was sent, so a
       // retry would replay a spent token, trip reuse detection and revoke every session.
       tokenStorage.clearTokens();
@@ -88,8 +128,8 @@ setRefreshHandler(async () => {
       clearPendingAuthGateIntent();
       return null;
     }
-    if (useAuthStore.getState().sessionEpoch !== epochAtStart) {
-      return null;
+    if (sessionEndedSinceStart()) {
+      return FOR_ENDED_SESSION;
     }
     if (getSecureStoreGeneration() !== generationAtStart) {
       return null;
@@ -108,10 +148,10 @@ setRefreshHandler(async () => {
       clearPendingAuthGateIntent();
       return null;
     }
-    if (useAuthStore.getState().sessionEpoch !== epochAtStart) {
+    if (sessionEndedSinceStart()) {
       await tokenStorage.clearDurable();
       clearPendingAuthGateIntent();
-      return null;
+      return FOR_ENDED_SESSION;
     }
     // The same session, with rotated tokens: its generation stays (#786).
     useAuthStore.getState().setRefreshedSession(result.user);
@@ -122,6 +162,10 @@ setRefreshHandler(async () => {
     // 5xx, 429) is transient: the stored token is still valid server-side and MUST
     // survive, otherwise an offline cold start permanently signs the user out.
     if (error instanceof UnauthorizedError) {
+      if (sessionEndedSinceStart()) {
+        // The revoked token was an earlier session's: its sign-out revoked it (#795).
+        return FOR_ENDED_SESSION;
+      }
       tokenStorage.clearTokens();
       useAuthStore.getState().clearSession();
       clearPendingAuthGateIntent();
@@ -131,4 +175,4 @@ setRefreshHandler(async () => {
     // call that needed the refresh without its hard logout, and the next call refreshes again.
     throw error;
   }
-});
+}
