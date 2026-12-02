@@ -565,6 +565,12 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
   { name: 'verify spot', schema: verifySpotRequestSchema, payload: { result: 'AVAILABLE' } },
   { name: 'admin user list', schema: adminUserListParamsSchema, payload: { page: 0 } },
   { name: 'admin audit list', schema: adminAuditListParamsSchema, payload: { page: 0 } },
+  {
+    // #803: the audit log is searchable by correlation id (AdminAuditListParams).
+    name: 'admin audit list by correlation id',
+    schema: adminAuditListParamsSchema,
+    payload: { correlationId: 'corr-audit-search', page: 0 },
+  },
   { name: 'admin reason', schema: adminReasonBodySchema, payload: { reason: 'approved reason' } },
   {
     name: 'admin role change',

@@ -404,12 +404,20 @@ Troubleshooting:
 
 Notes:
 
-- Vitest and Playwright strip types without checking them, so `apps/web`'s
-  `typecheck` (`tsc -b --noEmit`) checks the tests too: `tsconfig.test.json`
-  covers the unit tests (`src/**/*.test.*`), `apps/web/src/test/` and
-  `vitest.config.ts`, and `tsconfig.e2e.json` the Playwright specs, suites and
-  configs. `build` checks only `tsconfig.app.json` and `tsconfig.node.json`, so
-  it stays green even before the test dependencies are installed.
+- Vitest and Playwright strip types without checking them, so `typecheck`
+  checks the tests too:
+  - In `apps/web`, `typecheck` (`tsc -b --noEmit`) builds every referenced
+    config. `tsconfig.test.json` covers the unit tests (`src/**/*.test.*`),
+    `apps/web/src/test/` and `vitest.config.ts`, and `tsconfig.e2e.json` the
+    Playwright specs, suites and configs. `build` checks only
+    `tsconfig.app.json` and `tsconfig.node.json`, so it stays green even before
+    the test dependencies are installed.
+  - In `packages/api-client`, `packages/validation`, `packages/geo` and
+    `packages/product-analytics`, `typecheck` runs `tsc --noEmit` twice: on
+    `tsconfig.json`, which covers the source only, and on `tsconfig.test.json`,
+    which adds the unit tests (`src/**/*.test.ts`) with the same compiler
+    options. `api-client`'s `build` runs its `typecheck`, so it checks the tests
+    too; the other packages' `build` checks the source only.
 - Tests are behavior-focused: MSW fakes the gateway contract; backend business
   rules are not re-implemented in tests.
 
