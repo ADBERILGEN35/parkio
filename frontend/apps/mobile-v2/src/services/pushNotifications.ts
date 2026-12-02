@@ -3,6 +3,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
@@ -236,8 +237,13 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
     route?: unknown;
     deeplink?: unknown;
     caseId?: unknown;
+    notificationType?: unknown;
   } | undefined;
   const deeplink = typeof data?.deeplink === 'string' ? data.deeplink : '';
+  // The return notification opens the map on the return outcome, ahead of the morning prompt (#780).
+  if (isSmartReturnOutcome(data?.notificationType, deeplink)) {
+    return SMART_RETURN_OUTCOME_ROUTE;
+  }
   if (deeplink.includes('parkingSession=active') || deeplink === '/map') {
     return '/(main)/(tabs)/map';
   }

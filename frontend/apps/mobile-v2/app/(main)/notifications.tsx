@@ -20,6 +20,7 @@ import {
   myNotificationsQueryOptions,
 } from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -50,6 +51,10 @@ function routeFor(notification: AppNotification): string {
   const appealRoute = appealRouteFor(notification.metadata?.caseId);
   if (appealRoute) return appealRoute;
   const deeplink = notification.metadata?.deeplink ?? '';
+  // The return notification opens the map on the return outcome, ahead of the morning prompt (#780).
+  if (isSmartReturnOutcome(notification.type, deeplink)) {
+    return SMART_RETURN_OUTCOME_ROUTE;
+  }
   if (deeplink.includes('parkingSession=active') || deeplink.startsWith('/map')) {
     return '/(main)/(tabs)/map';
   }
