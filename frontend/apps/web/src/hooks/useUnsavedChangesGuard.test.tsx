@@ -42,7 +42,7 @@ function renderGuard(when: boolean, initialEntries = ['/upload']) {
     ],
     { initialEntries },
   );
-  return { ...render(<RouterProvider router={router} />), router };
+  return { ...render(<RouterProvider router={router} useTransitions={false} />), router };
 }
 
 describe('useUnsavedChangesGuard', () => {
@@ -86,6 +86,7 @@ describe('useUnsavedChangesGuard', () => {
         router={createMemoryRouter([{ path: '/', element: <GuardedPage when={true} /> }], {
           initialEntries: ['/'],
         })}
+        useTransitions={false}
       />,
     );
     expect(add).toHaveBeenCalledWith('beforeunload', expect.any(Function));
@@ -99,6 +100,7 @@ describe('useUnsavedChangesGuard', () => {
         router={createMemoryRouter([{ path: '/', element: <GuardedPage when={false} /> }], {
           initialEntries: ['/'],
         })}
+        useTransitions={false}
       />,
     );
     const beforeUnloadCalls = add.mock.calls.filter((c) => c[0] === 'beforeunload');
@@ -135,7 +137,7 @@ describe('useUnsavedChangesGuard', () => {
       ],
       { initialEntries: ['/upload'] },
     );
-    render(<RouterProvider router={router} />);
+    render(<RouterProvider router={router} useTransitions={false} />);
     await user.click(screen.getByRole('button', { name: 'Expire' }));
     expect(await screen.findByRole('heading', { name: 'Login page' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
