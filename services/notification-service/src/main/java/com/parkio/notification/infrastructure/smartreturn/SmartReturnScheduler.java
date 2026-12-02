@@ -36,8 +36,11 @@ import org.springframework.stereotype.Component;
  *
  * <p>A run with no run left that day warns when it stops before a batch comes back short, at a bound (#756) or
  * on a failure (#769): the users it leaves get no prompt today. Such a run also counts in
- * {@code morning_prompt_last_runs_stopped_early_total}, which an alert rule reads; an earlier run that stops early does not,
- * since the next run goes on. With the schedule disabled ({@code -}), no run is left on any day, so every such run
+ * {@code morning_prompt_last_runs_stopped_early_total}, which an alert rule reads; an earlier run that stops
+ * early does not, since the next run goes on. A last run whose first claim fails saw no user (#779). It counts as
+ * a failure only if users that an earlier run left due that day are still due, as far as this scheduler knows: that
+ * run stopped with a full batch, and no later batch came back short. Otherwise it counts as {@code first_claim},
+ * which the alert leaves out. With the schedule disabled ({@code -}), no run is left on any day, so every such run
  * warns. A run also never prompts a user twice itself: a claim that hands out a user the run has already seen
  * counts as a failure and stops the run, even if user-service's day mark were lost.
  */
@@ -55,6 +58,11 @@ public class SmartReturnScheduler {
     static final String PROMPT_RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
     static final String PROMPT_LAST_RUNS_STOPPED_EARLY =
             "parkio.smart_return.morning_prompt_last_runs_stopped_early_total";
+    /**
+     * The reason of a last run whose first claim failed while no users that an earlier run left due that day were still
+     * due, as far as this scheduler knows (#779).
+     */
+    static final String FIRST_CLAIM = "first_claim";
     /** The default schedule, for {@code @Value} and {@code @Scheduled} alike: every 5 minutes from 08:00 to 10:55. */
     static final String DEFAULT_MORNING_PROMPT_CRON = "0 */5 8-10 * * *";
 
@@ -73,8 +81,14 @@ public class SmartReturnScheduler {
     private final Counter promptRunsCappedByBatches;
     private final Counter promptRunsCappedByTime;
     private final Counter promptRunsFailed;
-    /** By reason: {@code batches}, {@code time} or {@code failure}. */
+    /** By reason: {@code batches}, {@code time}, {@code failure} or {@code first_claim}. */
     private final Map<String, Counter> lastPromptRunsStoppedEarly;
+    /**
+     * The prompt day on which a run last stopped with a full batch, at a bound or on a failure, so that users may be
+     * left due. A run whose batch comes back short clears it; a run whose first claim fails learns nothing. Kept in
+     * memory only: after a restart no earlier run is known (#779).
+     */
+    private volatile LocalDate usersLeftDueOn;
     private final Counter checksStarted;
     private final Counter notificationsSent;
     private final Counter noSpots;
@@ -128,7 +142,8 @@ public class SmartReturnScheduler {
         this.lastPromptRunsStoppedEarly = Map.of(
                 "batches", lastPromptRunsStoppedEarly(registry, "batches"),
                 "time", lastPromptRunsStoppedEarly(registry, "time"),
-                "failure", lastPromptRunsStoppedEarly(registry, "failure"));
+                "failure", lastPromptRunsStoppedEarly(registry, "failure"),
+                FIRST_CLAIM, lastPromptRunsStoppedEarly(registry, FIRST_CLAIM));
         this.checksStarted = Counter.builder("parkio.smart_return.return_checks_started_total").register(registry);
         this.notificationsSent = Counter.builder("parkio.smart_return.return_notifications_sent_total").register(registry);
         this.noSpots = Counter.builder("parkio.smart_return.return_checks_no_spots_total").register(registry);
@@ -202,12 +217,32 @@ public class SmartReturnScheduler {
             promptRunsFailed.increment();
         }
         // Users may be left when the run stopped before a batch came back short: at a bound, or on a failure (#769).
-        String stoppedEarly = !"no".equals(capped) ? capped : failed > 0 && fullBatch ? "failure" : null;
+        // A run whose first claim failed saw no user. It counts as a failure only after an earlier run of the day
+        // left users due; otherwise as first_claim, which the users-left alert leaves out (#779).
+        boolean firstClaimFailed = batches == 0 && failed > 0;
+        String stoppedEarly;
+        if (!"no".equals(capped)) {
+            stoppedEarly = capped;
+        } else if (firstClaimFailed) {
+            stoppedEarly = promptDate.equals(usersLeftDueOn) ? "failure" : FIRST_CLAIM;
+        } else {
+            stoppedEarly = failed > 0 && fullBatch ? "failure" : null;
+        }
+        if (!fullBatch) {
+            usersLeftDueOn = null; // a batch came back short: no one was left due
+        } else if (stoppedEarly != null && !firstClaimFailed) {
+            usersLeftDueOn = promptDate; // it stopped with a full batch: users may be left due
+        }
         SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
                 true, claimed, claimed, 0, 0, 0, notificationsCreated, failed);
         if (stoppedEarly != null && isLastRunOfTheDay(promptDate)) {
             lastPromptRunsStoppedEarly.get(stoppedEarly).increment();
-            if ("failure".equals(stoppedEarly)) {
+            if (FIRST_CLAIM.equals(stoppedEarly)) {
+                log.warn("Smart Return morning prompt: the last run of the day claimed no one, as its first claim"
+                        + " failed. As far as this scheduler knows, no users were still due: no earlier run today"
+                        + " stopped with a full batch, or a later batch came back short. Users due since, if any, get"
+                        + " no prompt today. See the failure logged before this line: {}, batches={}", summary, batches);
+            } else if ("failure".equals(stoppedEarly)) {
                 log.warn("Smart Return morning prompt: the last run of the day stopped on a failure with users"
                         + " possibly left; they get no prompt today. See the failure logged before this line: {},"
                         + " batches={}", summary, batches);
@@ -279,7 +314,8 @@ public class SmartReturnScheduler {
     private static Counter lastPromptRunsStoppedEarly(MeterRegistry registry, String reason) {
         return Counter.builder(PROMPT_LAST_RUNS_STOPPED_EARLY)
                 .description("The day's last morning prompt runs that stopped at their batch bound or time budget, or"
-                        + " on a failure, with users possibly left; those users get no prompt that day")
+                        + " on a failure, with users possibly left; those users get no prompt that day. first_claim:"
+                        + " its first claim failed, and no users that an earlier run left due that day were still due")
                 .tag("reason", reason)
                 .register(registry);
     }
