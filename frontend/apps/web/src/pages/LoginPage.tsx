@@ -35,6 +35,11 @@ function mapLoginFailureReason(error: unknown): 'invalid_credentials' | 'not_ver
   return 'unknown';
 }
 
+/** Whether `error` is the rejection of a sign-in whose wait was cancelled (#768). */
+function isCancelled(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
 export function LoginPage() {
   const { authApi } = useParkioSdk();
   const { authSession } = useAppRuntime();
@@ -46,6 +51,7 @@ export function LoginPage() {
   useLinkLocale();
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
+  const signedOutForAnotherAccount = useAuthStore((s) => s.signedOutForAnotherAccount);
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -88,32 +94,40 @@ export function LoginPage() {
         },
         { onWaiting: () => setWaitingForTurn(true), signal },
       );
-      if (signal?.aborted) {
-        // The visitor has left: the session stays, but the page moves them nowhere (#768).
-        return;
-      }
       if (!result.accessToken) {
         throw new Error(t('auth:login.missingToken'));
       }
       trackProductEvent('auth_login_api_succeeded');
-      showSuccess(t('auth:login.success'));
       // Only the account that registered the pending fields may resume preparation;
       // another account's pending data is discarded here.
-      if (getPendingProfileFor(result.user.id)) {
+      const preparing = Boolean(getPendingProfileFor(result.user.id));
+      if (preparing) {
         beginProvisioning();
+      }
+      if (signal?.aborted) {
+        // The visitor has left (#768). The session stays, and so does its provisioning, which their
+        // next protected page shows (#778); but the page moves them nowhere.
+        return;
+      }
+      showSuccess(t('auth:login.success'));
+      if (preparing) {
         navigate('/preparing');
       } else {
         navigateToReturnTarget();
       }
     } catch (error) {
-      if (signal?.aborted) {
-        // Cancelled while it waited, or the visitor left while the login was under way: there is
-        // no page left to tell (#768).
+      if (signal?.aborted && isCancelled(error)) {
+        // The visitor left while the sign-in still waited for its turn: no login went out (#778).
+        trackProductEvent('auth_login_cancelled');
         return;
       }
       trackProductEvent('auth_login_failed', {
         authFailureReason: mapLoginFailureReason(error),
       });
+      if (signal?.aborted) {
+        // The visitor left while the login was under way: there is no page left to tell (#768).
+        return;
+      }
       if (error instanceof AccountNotActiveError) {
         // The SDK has already marked the account not active (onAccountNotActive). The protected
         // route renders the suspended page, as after a refused token refresh or mid-session.
@@ -136,6 +150,11 @@ export function LoginPage() {
 
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
+      {signedOutForAnotherAccount ? (
+        <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface">
+          {t('auth:login.signedOutForAnotherAccount')}
+        </p>
+      ) : null}
       {passwordResetSuccess ? (
         <p className="mb-md rounded-2xl bg-success/10 px-md py-sm text-body-md text-success" role="status">
           {t('auth:login.passwordResetSuccess')}

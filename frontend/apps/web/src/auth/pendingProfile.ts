@@ -231,10 +231,18 @@ export function clearPendingProfile(): void {
   removeLegacyTabCopy();
 }
 
-/** Clears the pending profile only when `userId` owns it: another account's record stays for it. */
+/**
+ * Clears the pending profile of `userId`, whose session ended: its record, and its phone in this
+ * tab's memory. Another account's record stays for that account, even when this tab still holds
+ * the ended account's phone because another tab replaced the record (#778).
+ */
 export function clearPendingProfileOf(userId: string): void {
-  if (getPendingProfile()?.ownerUserId === userId) {
+  if (readAndScrubPersisted()?.ownerUserId === userId) {
     clearPendingProfile();
+    return;
+  }
+  if (memoryPhone?.ownerUserId === userId) {
+    memoryPhone = undefined;
   }
 }
 

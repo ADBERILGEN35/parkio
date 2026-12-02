@@ -1879,6 +1879,68 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(tab.store.getState().user?.id).toBe(user.id);
     });
 
+    // #778: the abort checks around the `ifAvailable` probe, which the page's sign-in makes first.
+    describe('cancelled around the probe', () => {
+      // Without Web Locks nothing waits: only this check stands before the login.
+      it('sends nothing when it is cancelled before it starts (no Web Locks)', async () => {
+        const tab = openTab(false);
+        const waiting = vi.fn();
+        const leaving = new AbortController();
+        leaving.abort();
+
+        await expect(
+          tab.session.signIn(() => server.signInAsB(), { onWaiting: waiting, signal: leaving.signal }),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+
+        expect(server.sent).toEqual([]);
+        expect(waiting).not.toHaveBeenCalled();
+      });
+
+      it('sends no login when it is cancelled before the probe hands it the free lock (Web Locks)', async () => {
+        installLocks();
+        const tab = openTab(false);
+        const waiting = vi.fn();
+        const leaving = new AbortController();
+
+        const signingIn = tab.session.signIn(() => server.signInAsB(), {
+          onWaiting: waiting,
+          signal: leaving.signal,
+        });
+        leaving.abort();
+
+        await expect(signingIn).rejects.toMatchObject({ name: 'AbortError' });
+        expect(server.sent).toEqual([]);
+        expect(waiting).not.toHaveBeenCalled();
+      });
+
+      it('neither waits nor sends a login when it is cancelled while the probe finds the lock busy (Web Locks)', async () => {
+        installLocks();
+        const tab = openTab(true);
+        server.hold('refresh');
+        const refreshing = tab.session.refreshThroughSdk();
+        await settle();
+        const waiting = vi.fn();
+        const leaving = new AbortController();
+
+        const outcome = tab.session
+          .signIn(() => server.signInAsB(), { onWaiting: waiting, signal: leaving.signal })
+          .then(
+            () => 'signed in',
+            (error: unknown) => error,
+          );
+        leaving.abort();
+        const refresh = server.take('refresh');
+        refresh.handle();
+        refresh.answer();
+        await refreshing;
+        await settle();
+
+        await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+        expect(waiting).not.toHaveBeenCalled();
+        expect(server.sent).toEqual(['refresh cookie-1']);
+      });
+    });
+
     // #768: once the login has gone out, the server may already have set the new cookie, so the
     // sign-in finishes and adopts its session; only the page that is gone stays out of it.
     it('finishes when it is cancelled after its login went out (Web Locks)', async () => {
@@ -1945,13 +2007,75 @@ describe('a sign-out while a refresh is in flight', () => {
       const tabB = openTab(false);
       await tabB.session.signIn(() => server.signInAsB());
       await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      // The sign-in page tells the visitor why (#778).
+      expect(tabA.store.getState().signedOutForAnotherAccount).toBe(true);
 
       await tabA.session.signIn(() => server.signInAs(user, 'access-a'));
 
+      expect(tabA.store.getState().signedOutForAnotherAccount).toBe(false);
       expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-a', user: { id: user.id } });
       await expect(tabA.session.refreshThroughSdk()).resolves.toBe('access-3');
       expect(server.sent.at(-1)).toBe('refresh login-2');
       expect(tabA.store.getState()).toMatchObject({ accessToken: 'access-3', user: { id: user.id } });
+    });
+
+    // #777: an identity change in this tab while the refresh is out, such as provisioning beginning,
+    // is no sign-in. With the answer for the account signed in in another tab, this tab signs out as
+    // above, and that account's live cookie is not revoked.
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('does not take an identity change during the refresh for a sign-in (%s)', async (_label, withLocks) => {
+      if (withLocks) {
+        installLocks();
+      }
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+
+      tabA.store.getState().beginProvisioning();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null });
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    });
+
+    // A late 403 ACCOUNT_NOT_ACTIVE for the old account's request can still mark the signed-out tab
+    // restricted, and a sign-out in another tab then clears it once more. Only a session starting in
+    // this tab ends the hold, and its notice.
+    it('keeps the hold and its notice through a later sign-out, until a session starts', async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      tabA.session.handleAccountNotActive();
+      deliverSignOut(tabA);
+
+      expect(tabA.store.getState().signedOutForAnotherAccount).toBe(true);
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      expect(server.sent).toEqual(['login cookie-1', 'refresh login-1']);
+      expect(tabA.store.getState().user).toBeNull();
+    });
+
+    // #778: the account whose session ended here takes its own pending registration profile along.
+    it('clears its own pending registration profile when it signs this tab out', async () => {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      setPendingProfile({ displayName: 'Driver A' }, user.id);
+
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+
+      expect(getPendingProfile()).toBeNull();
     });
 
     // B may have registered in this browser: its preparing page then still has B's details to claim.
