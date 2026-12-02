@@ -28,7 +28,21 @@ interface AuthState {
    * result if the epoch moved — a late success cannot resurrect a dead session.
    */
   sessionEpoch: number;
+  /**
+   * The session generation the api client checks on a 401 (#777, #786): a request acts only on
+   * the session it was sent under, so it is never refreshed for, or replayed under, another one.
+   * It changes when a session starts or ends: a sign-in, a sign-out or hard logout, or another
+   * account's session. It stays when a refresh rotates the tokens, when a cold start restores the
+   * stored session, when the user's profile or roles change, and on suspension.
+   */
+  sessionGeneration: number;
+  /** A sign-in or registration: always a new session. */
   setSession: (user: User) => void;
+  /**
+   * The user of a refreshed or restored session: the same session, so the generation stays,
+   * unless the user is another account than the one signed in.
+   */
+  setRefreshedSession: (user: User) => void;
   clearSession: () => void;
   markSuspended: () => void;
   /** Cold start only: the restore failed transiently, but the stored session may be valid. */
@@ -40,9 +54,31 @@ export const useAuthStore = create<AuthState>((set) => ({
   status: 'bootstrapping',
   user: null,
   sessionEpoch: 0,
-  setSession: (user) => set({ user, status: 'authenticated' }),
+  sessionGeneration: 0,
+  setSession: (user) =>
+    set((state) => ({
+      user,
+      status: 'authenticated',
+      sessionGeneration: state.sessionGeneration + 1,
+    })),
+  setRefreshedSession: (user) =>
+    set((state) => ({
+      user,
+      status: 'authenticated',
+      sessionGeneration:
+        state.user !== null && state.user.id !== user.id
+          ? state.sessionGeneration + 1
+          : state.sessionGeneration,
+    })),
   clearSession: () =>
-    set((state) => ({ user: null, status: 'anonymous', sessionEpoch: state.sessionEpoch + 1 })),
+    set((state) => ({
+      user: null,
+      status: 'anonymous',
+      sessionEpoch: state.sessionEpoch + 1,
+      // Already signed out: no session ends here.
+      sessionGeneration:
+        state.status === 'anonymous' ? state.sessionGeneration : state.sessionGeneration + 1,
+    })),
   markSuspended: () => set({ status: 'suspended' }),
   markRestorePending: () =>
     set((state) => (state.status === 'bootstrapping' ? { status: 'restorePending' } : {})),
