@@ -56,7 +56,7 @@ function renderAdminGuard(authRoles: string[]) {
     <I18nextProvider i18n={i18n}>
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
-        <RouterProvider router={runtime.router} />
+        <RouterProvider router={runtime.router} useTransitions={false} />
       </AppRuntimeProvider>
     </I18nextProvider>,
   );
