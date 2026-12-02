@@ -7,6 +7,7 @@ import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
 import com.parkio.user.domain.SmartReturnTodayStatus;
+import com.parkio.user.domain.UserPreference;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -36,8 +37,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * #732: notification-service claims morning prompts batch after batch until a batch comes back short.
  * That relies on this claim: each call marks the users it returns for the day, so the calls of one day
  * return disjoint batches until no one is left, a retried call returns no one again, and the next day
- * starts over. #757: a user who already answered for the prompt day is not handed out at all. Real
- * PostgreSQL and the real native query; the service's clock is a test clock (Istanbul is UTC+3).
+ * starts over. #757: a user who already answered for the prompt day is not handed out at all. #787: a
+ * return check's completion does not end a plan moved while the check ran. Real PostgreSQL and the real
+ * native query; the service's clock is a test clock (Istanbul is UTC+3).
  */
 @Tag("integration")
 @SpringBootTest
@@ -152,10 +154,11 @@ class SmartReturnDuePromptsPostgresIT {
         assertThat(claim(DAY, 10)).containsExactly(unanswered);
 
         // 00:15 on the 2nd: the return check of the plan back at 00:30 runs and completes.
-        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T21:15:00Z"), 10))
-                .extracting(SmartReturnCheckCandidate::userId)
-                .containsExactly(backAfterMidnight);
-        users.completeSmartReturnCheck(backAfterMidnight, false, Instant.parse("2026-12-01T21:16:00Z"));
+        List<SmartReturnCheckCandidate> due =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T21:15:00Z"), 10);
+        assertThat(due).extracting(SmartReturnCheckCandidate::userId).containsExactly(backAfterMidnight);
+        users.completeSmartReturnCheck(backAfterMidnight, due.get(0).claimedAt(), false,
+                Instant.parse("2026-12-01T21:16:00Z"));
 
         // 08:00 on the 2nd: that trip is over, so its return day is open. The other plans are still
         // active, so their users are not asked, in the push or in the apps.
@@ -179,13 +182,48 @@ class SmartReturnDuePromptsPostgresIT {
         // At 00:40 on the 2nd, moved to 02:30. Its check runs at 02:15 and completes.
         CLOCK.set(Instant.parse("2026-12-01T21:40:00Z"));
         users.updateSmartReturnTime(moved, new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T23:30:00Z")));
-        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T23:15:00Z"), 10))
-                .extracting(SmartReturnCheckCandidate::userId)
-                .containsExactly(moved);
-        users.completeSmartReturnCheck(moved, false, Instant.parse("2026-12-01T23:16:00Z"));
+        List<SmartReturnCheckCandidate> due =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T23:15:00Z"), 10);
+        assertThat(due).extracting(SmartReturnCheckCandidate::userId).containsExactly(moved);
+        users.completeSmartReturnCheck(moved, due.get(0).claimedAt(), false, Instant.parse("2026-12-01T23:16:00Z"));
 
         // 08:00 on the 2nd: the edit was not a new answer, so the return day is open.
         CLOCK.set(Instant.parse("2026-12-02T05:00:00Z"));
+        assertThat(claim(DAY.plusDays(1), 10)).containsExactly(moved);
+        assertThat(users.getMySmartReturn(moved).smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+    }
+
+    @Test
+    void anEditWhileTheCheckRunsKeepsTheReturnDayAnsweredUntilTheMovedPlansOwnCheckCompletes() {
+        // Given at 22:00 on the 1st for 09:00 on the 2nd.
+        CLOCK.set(Instant.parse("2026-12-01T19:00:00Z"));
+        UUID moved = user(1, true, true);
+        users.markSmartReturnLeftByCar(moved, new SmartReturnReturnTimeCommand(Instant.parse("2026-12-02T06:00:00Z")));
+
+        // Its check is claimed at 08:45 on the 2nd. At 08:46, while the check runs, the return moves to 10:00.
+        // Then the check completes, after finding spots.
+        List<SmartReturnCheckCandidate> due =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-02T05:45:00Z"), 10);
+        assertThat(due).extracting(SmartReturnCheckCandidate::userId).containsExactly(moved);
+        CLOCK.set(Instant.parse("2026-12-02T05:46:00Z"));
+        users.updateSmartReturnTime(moved, new SmartReturnReturnTimeCommand(Instant.parse("2026-12-02T07:00:00Z")));
+        users.completeSmartReturnCheck(moved, due.get(0).claimedAt(), true, Instant.parse("2026-12-02T05:46:30Z"));
+
+        // 08:50: the moved plan is still on its way back, so the user is not asked, and the old check's
+        // notification is not recorded against it.
+        CLOCK.set(Instant.parse("2026-12-02T05:50:00Z"));
+        assertThat(claim(DAY.plusDays(1), 10)).isEmpty();
+        UserPreference stillOnItsWay = users.getMySmartReturn(moved);
+        assertThat(stillOnItsWay.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(stillOnItsWay.todayNotificationSentAt()).isNull();
+
+        // 09:45: the moved plan's own check is claimed and completes. Then the 2nd opens.
+        List<SmartReturnCheckCandidate> dueAgain =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-02T06:45:00Z"), 10);
+        assertThat(dueAgain).extracting(SmartReturnCheckCandidate::userId).containsExactly(moved);
+        users.completeSmartReturnCheck(moved, dueAgain.get(0).claimedAt(), false,
+                Instant.parse("2026-12-02T06:45:30Z"));
+        CLOCK.set(Instant.parse("2026-12-02T06:50:00Z"));
         assertThat(claim(DAY.plusDays(1), 10)).containsExactly(moved);
         assertThat(users.getMySmartReturn(moved).smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
     }

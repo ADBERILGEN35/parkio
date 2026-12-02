@@ -474,6 +474,7 @@ class UserApplicationServiceTest {
                     assertThat(c.homeLatitude()).isEqualTo(38.4237);
                     assertThat(c.homeLongitude()).isEqualTo(27.1428);
                     assertThat(c.claimRetried()).isFalse();
+                    assertThat(c.claimedAt()).isEqualTo(NOW);
                 });
         assertThat(service.claimDueSmartReturnChecks(NOW, 10)).isEmpty();
         UserPreference claimed = service.getMySmartReturn(authUserId);
@@ -538,7 +539,7 @@ class UserApplicationServiceTest {
         service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
 
         service.claimDueSmartReturnChecks(NOW, 10);
-        service.completeSmartReturnCheck(authUserId, true, NOW.plusSeconds(5));
+        service.completeSmartReturnCheck(authUserId, NOW, true, NOW.plusSeconds(5));
 
         UserPreference completed = service.getMySmartReturn(authUserId);
         assertThat(completed.todayNotificationSentAt()).isEqualTo(NOW.plusSeconds(5));
@@ -556,11 +557,58 @@ class UserApplicationServiceTest {
         service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
 
         service.claimDueSmartReturnChecks(NOW, 10);
-        service.completeSmartReturnCheck(authUserId, false, NOW.plusSeconds(5));
+        service.completeSmartReturnCheck(authUserId, NOW, false, NOW.plusSeconds(5));
 
         UserPreference completed = service.getMySmartReturn(authUserId);
         assertThat(completed.todayNotificationSentAt()).isNull();
         assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(NOW.plusSeconds(5));
+        assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
+    }
+
+    @Test
+    void smartReturnCompletionAfterAnEditIsIgnoredSoTheEditedPlanGetsItsOwnCheck() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428,
+                        "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        Instant claimedAt = service.claimDueSmartReturnChecks(NOW, 10).get(0).claimedAt();
+
+        // While the check runs, the user moves the return an hour later. Then the check completes.
+        Instant movedTo = NOW.plusSeconds(3600);
+        service.updateSmartReturnTime(authUserId, new SmartReturnReturnTimeCommand(movedTo));
+        service.completeSmartReturnCheck(authUserId, claimedAt, true, NOW.plusSeconds(5));
+
+        UserPreference edited = service.getMySmartReturn(authUserId);
+        assertThat(edited.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(edited.todayExpectedReturnAt()).isEqualTo(movedTo);
+        assertThat(edited.todayReturnCheckCompletedAt()).isNull();
+        assertThat(edited.todayNotificationSentAt()).isNull();
+        assertThat(service.claimDueSmartReturnChecks(movedTo.minusSeconds(900), 10))
+                .singleElement()
+                .satisfies(c -> {
+                    assertThat(c.expectedReturnAt()).isEqualTo(movedTo);
+                    assertThat(c.claimRetried()).isFalse();
+                });
+    }
+
+    @Test
+    void smartReturnCompletionWithoutItsClaimAppliesAsBefore() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428,
+                        "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        service.claimDueSmartReturnChecks(NOW, 10);
+
+        // From a notification-service that does not send the claim back.
+        service.completeSmartReturnCheck(authUserId, null, true, NOW.plusSeconds(5));
+
+        UserPreference completed = service.getMySmartReturn(authUserId);
+        assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(NOW.plusSeconds(5));
+        assertThat(completed.todayNotificationSentAt()).isEqualTo(NOW.plusSeconds(5));
         assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
     }
 
@@ -906,7 +954,8 @@ class UserApplicationServiceTest {
                 new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T15:30:00Z")));
         clock.set(Instant.parse("2026-11-29T15:15:00Z"));
         assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).hasSize(1);
-        users.completeSmartReturnCheck(authUserId, false, Instant.parse("2026-11-29T15:16:00Z"));
+        users.completeSmartReturnCheck(authUserId, Instant.parse("2026-11-29T15:15:00Z"), false,
+                Instant.parse("2026-11-29T15:16:00Z"));
 
         clock.set(Instant.parse("2026-11-30T05:00:00Z"));
         assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())

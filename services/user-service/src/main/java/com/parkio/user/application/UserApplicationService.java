@@ -502,20 +502,24 @@ public class UserApplicationService {
                     }
                     return new SmartReturnCheckCandidate(profile.authUserId(), homeLat,
                             homeLng, homeLabel, saved.preferredRadiusMeters(),
-                            saved.todayExpectedReturnAt(), claimRetried);
+                            saved.todayExpectedReturnAt(), claimRetried, saved.todayReturnCheckClaimedAt());
                 })
                 .toList();
     }
 
-    public void markSmartReturnNotificationSent(UUID authUserId, Instant sentAt) {
+    /**
+     * Completes the return check claimed at {@code claimedAt}, the instant its candidate carried. It applies
+     * only while that claim is still the plan's current claim, by {@link UserPreference#completeReturnCheck}
+     * (#787); otherwise nothing changes. Without {@code claimedAt}, from an older notification-service, it
+     * applies as before.
+     */
+    public void completeSmartReturnCheck(UUID authUserId, Instant claimedAt, boolean notificationSent,
+                                         Instant completedAt) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.completeReturnCheck(true, sentAt);
-        preferences.save(preference);
-    }
-
-    public void completeSmartReturnCheck(UUID authUserId, boolean notificationSent, Instant completedAt) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.completeReturnCheck(notificationSent, completedAt);
+        if (!preference.completeReturnCheck(claimedAt, notificationSent, completedAt)) {
+            log.info("Ignored a Smart Return check completion: its claim is no longer the plan's current claim");
+            return;
+        }
         preferences.save(preference);
     }
 

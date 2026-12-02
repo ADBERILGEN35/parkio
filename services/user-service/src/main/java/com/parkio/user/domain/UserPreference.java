@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -262,15 +263,30 @@ public final class UserPreference {
             throw new IllegalStateException("Smart Return check is not claimable");
         }
         this.smartReturnTodayStatus = SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
-        this.todayReturnCheckClaimedAt = claimedAt;
+        // PostgreSQL keeps microseconds. The claim's instant is handed out with the claim and matched exactly
+        // when the check completes (#787), so it is kept as it will be stored.
+        this.todayReturnCheckClaimedAt = claimedAt.truncatedTo(ChronoUnit.MICROS);
         this.todayReturnCheckClaimExpiresAt = claimExpiresAt;
     }
 
-    public void completeReturnCheck(boolean notificationSent, Instant now) {
+    /**
+     * Completes the return check claimed at {@code claimedAt} (#787). The completion applies only while that
+     * claim is still the plan's current claim. After an edit, a new answer or a newer claim it is ignored and
+     * nothing changes, so a check still running when the plan changed does not complete the changed plan.
+     * An expired claim stays the current claim until the plan is claimed again, so a slow check's completion
+     * still applies. A completion without its claim's instant, from an older notification-service, applies
+     * as before.
+     *
+     * @return {@code false} if the completion was ignored because its claim is no longer the current claim
+     */
+    public boolean completeReturnCheck(Instant claimedAt, boolean notificationSent, Instant now) {
+        if (claimedAt != null && !claimedAt.equals(todayReturnCheckClaimedAt)) {
+            return false;
+        }
         if (smartReturnTodayStatus == SmartReturnTodayStatus.CANCELLED
                 || smartReturnTodayStatus == SmartReturnTodayStatus.NOT_BY_CAR
                 || !smartReturnEnabled) {
-            return;
+            return true;
         }
         if (smartReturnTodayStatus != SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS
                 && smartReturnTodayStatus != SmartReturnTodayStatus.LEFT_BY_CAR) {
@@ -283,6 +299,7 @@ public final class UserPreference {
         if (notificationSent) {
             this.todayNotificationSentAt = now;
         }
+        return true;
     }
 
     public void expireReturnCheckClaim() {

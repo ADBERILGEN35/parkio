@@ -324,13 +324,13 @@ public class SmartReturnScheduler {
         List<SmartReturnParkingClient.NearbySpot> spots = parkingClient.searchNearby(
                 candidate.userId(), candidate.homeLatitude(), candidate.homeLongitude(), candidate.radiusMeters(), 5);
         if (spots.isEmpty()) {
-            userClient.completeReturnCheck(candidate.userId(), false, now);
+            userClient.completeReturnCheck(candidate.userId(), candidate.claimedAt(), false, now);
             noSpots.increment();
             return ReturnCheckResult.NO_SPOTS;
         }
         String label = spots.get(0).addressText();
         notifications.createSmartReturnParkingAvailable(candidate.userId(), label);
-        userClient.completeReturnCheck(candidate.userId(), true, now);
+        userClient.completeReturnCheck(candidate.userId(), candidate.claimedAt(), true, now);
         notificationsSent.increment();
         return ReturnCheckResult.NOTIFICATION_CREATED;
     }
