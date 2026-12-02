@@ -404,11 +404,12 @@ Troubleshooting:
 
 Notes:
 
-- Vitest strips types without checking them, so `apps/web`'s `typecheck`
-  (`tsc -b --noEmit`) checks the unit tests too: `tsconfig.test.json` covers
-  them (`src/**/*.test.*`), `apps/web/src/test/` and `vitest.config.ts`.
-  `build` checks only `tsconfig.app.json` and `tsconfig.node.json`, so it stays
-  green even before the test dependencies are installed.
+- Vitest and Playwright strip types without checking them, so `apps/web`'s
+  `typecheck` (`tsc -b --noEmit`) checks the tests too: `tsconfig.test.json`
+  covers the unit tests (`src/**/*.test.*`), `apps/web/src/test/` and
+  `vitest.config.ts`, and `tsconfig.e2e.json` the Playwright specs, suites and
+  configs. `build` checks only `tsconfig.app.json` and `tsconfig.node.json`, so
+  it stays green even before the test dependencies are installed.
 - Tests are behavior-focused: MSW fakes the gateway contract; backend business
   rules are not re-implemented in tests.
 
