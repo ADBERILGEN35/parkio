@@ -18,10 +18,15 @@ public interface ParkingSpotRepository {
     List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize);
 
     /**
-     * Spots still awaiting a moderation verdict whose deadline has elapsed, locked for the
-     * bounded-retry / terminal-failure job. Never returns published or terminal spots.
+     * Spots still awaiting a moderation verdict whose deadline has elapsed
+     * ({@code moderationDeadlineAt <= now}) or that can no longer be published
+     * ({@code createdAt <= unpublishableCreatedAtOrBefore}, see
+     * {@code ModerationPolicy#unpublishableCreatedAtOrBefore}), oldest submission first, at
+     * most {@code batchSize}, locked for the bounded-retry / terminal-failure job. There is no
+     * lower age bound. Never returns published or terminal spots.
      */
-    List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize);
+    List<ParkingSpot> findModerationTimeoutCandidates(
+            Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize);
 
     /**
      * Candidate spots within {@code radiusMeters} of the point, nearest first. The

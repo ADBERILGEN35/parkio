@@ -287,7 +287,8 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
-        public List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize) {
+        public List<ParkingSpot> findModerationTimeoutCandidates(
+                Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
             return List.of();
         }
 

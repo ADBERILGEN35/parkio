@@ -1,30 +1,47 @@
 package com.parkio.parking.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.parkio.parking.application.DecisionAuthorityApplicationService;
+import com.parkio.parking.application.DecisionShadowOrchestrator;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.domain.LegalStatus;
+import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
+import com.parkio.parking.infrastructure.messaging.AiValidationEventsKafkaConsumer;
+import com.parkio.parking.infrastructure.messaging.ModerationActionsKafkaConsumer;
 import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,6 +109,15 @@ class ModerationLifecyclePostgisIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private ModerationPolicy moderationPolicy;
+
+    @Autowired
+    private DecisionAuthorityApplicationService authority;
+
+    @Autowired
+    private DecisionShadowOrchestrator decisionShadow;
 
     /** Media readiness is a cross-service HTTP call; the lifecycle under test is local. */
     @MockitoBean
@@ -291,9 +317,8 @@ class ModerationLifecyclePostgisIT {
         jdbc.update("UPDATE parking_spots SET moderation_deadline_at = ? WHERE id = ?",
                 java.sql.Timestamp.from(deadlinePast), idActiveNoise);
 
-        List<UUID> claimed = spotJpa.findModerationTimeoutCandidates(now, 100).stream()
-                .map(ParkingSpotEntity::getId)
-                .collect(Collectors.toList());
+        // Every row here is younger than max-publishable-age, so only the deadline decides.
+        List<UUID> claimed = claimIds(now, now.minus(30, ChronoUnit.MINUTES), 100);
 
         assertThat(claimed)
                 .as("repository claim at now=%s (SQL moderation_deadline_at <= :now)", now)
@@ -331,6 +356,114 @@ class ModerationLifecyclePostgisIT {
                 .doesNotContain(idFuture);
     }
 
+    /**
+     * The claim also selects pending spots that can no longer be published, by age alone and
+     * with no lower age bound, oldest first (#807): rows the earlier SLA path kept re-arming
+     * (a deadline in the future) are claimed however old they are, while a spot just younger
+     * than {@code max-publishable-age} and decided spots are not.
+     */
+    @Test
+    @Transactional
+    void claimQuerySelectsUnpublishableSpotsByAgeOldestFirst() {
+        Instant now = Instant.parse("2026-09-18T12:00:00.000Z");
+        Instant cutoff = now.minus(30, ChronoUnit.MINUTES);
+        Instant futureDeadline = now.plus(10, ChronoUnit.MINUTES);
+
+        UUID ancient = UUID.randomUUID();
+        UUID monthsOld = UUID.randomUUID();
+        UUID atAge = UUID.randomUUID();
+        UUID justYounger = UUID.randomUUID();
+        UUID oldActive = UUID.randomUUID();
+        UUID oldFailed = UUID.randomUUID();
+        insertPending(monthsOld, "PENDING_REVIEW", now.minus(72, ChronoUnit.DAYS), futureDeadline);
+        insertPending(justYounger, "PENDING_REVIEW", cutoff.plusMillis(1), futureDeadline);
+        insertPending(ancient, "PENDING_REVIEW", now.minus(400, ChronoUnit.DAYS), futureDeadline);
+        insertPending(atAge, "PENDING_VALIDATION", cutoff, futureDeadline);
+        insertRawSpot(oldActive, "ACTIVE", now.minus(90, ChronoUnit.DAYS),
+                now.minus(89, ChronoUnit.DAYS), now.minus(90, ChronoUnit.DAYS));
+        insertRawSpot(oldFailed, "REVIEW_FAILED", now.minus(90, ChronoUnit.DAYS), null, null);
+
+        assertThat(claimIds(now, cutoff, 100)).containsExactly(ancient, monthsOld, atAge);
+        assertThat(claimIds(now, cutoff, 2)).containsExactly(ancient, monthsOld);
+    }
+
+    @Test
+    void stuckReviewFailsOnTheFirstJobRunAndLateVerdictsAreAcknowledgedWithoutEffect() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        Instant createdAt = now.minus(72, ChronoUnit.DAYS);
+        // As the earlier SLA path left it: breached long ago, deadline re-armed into the future.
+        insertPending(id, "PENDING_REVIEW", createdAt, now.plus(10, ChronoUnit.MINUTES));
+        jdbc.update("UPDATE parking_spots SET review_sla_breached_at = ?, moderation_decided_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(createdAt.plus(15, ChronoUnit.MINUTES)),
+                java.sql.Timestamp.from(createdAt.plusSeconds(10)), id);
+
+        assertThat(parking.processModerationTimeouts(100)).isEqualTo(1);
+
+        ParkingSpot failed = reload(id);
+        assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(failed.activatedAt()).isNull();
+        assertThat(failed.expiresAt()).isNull();
+        assertThat(historyReasons(id)).containsExactly("STALE_BEFORE_PUBLICATION");
+        assertThat(outboxEventTypes()).containsExactly("ParkingSpotReviewFailed");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM outcome_evaluation_triggers WHERE parking_spot_id = ? "
+                        + "AND trigger_type = 'REVIEW_FAILURE'",
+                Integer.class, id))
+                .isEqualTo(1);
+
+        // Late verdicts through the real consumers: claimed in the inbox, acknowledged, not applied.
+        ObjectMapper objectMapper = new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        Acknowledgment ack = mock(Acknowledgment.class);
+        UUID approvalEventId = UUID.randomUUID();
+        UUID aiEventId = UUID.randomUUID();
+        new ModerationActionsKafkaConsumer(parking, jdbc, objectMapper, Clock.systemUTC())
+                .onMessage(lateVerdict(objectMapper, approvalEventId, "ParkingSpotApprovedByModerator",
+                                moderatorApprovalPayload(objectMapper, approvalEventId, id)),
+                        "ParkingSpotApprovedByModerator", null, ack);
+        new AiValidationEventsKafkaConsumer(authority, jdbc, objectMapper, Clock.systemUTC(), decisionShadow)
+                .onMessage(lateVerdict(objectMapper, aiEventId, "AiValidationCompleted",
+                                aiPassedPayload(objectMapper, aiEventId, id)),
+                        "AiValidationCompleted", null, ack);
+
+        verify(ack, times(2)).acknowledge();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM inbox_events WHERE id IN (?, ?)", Integer.class, approvalEventId, aiEventId))
+                .isEqualTo(2);
+        ParkingSpot unchanged = reload(id);
+        assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(unchanged.activatedAt()).isNull();
+        assertThat(unchanged.moderationDecidedAt()).isEqualTo(failed.moderationDecidedAt());
+        assertThat(historyReasons(id)).containsExactly("STALE_BEFORE_PUBLICATION");
+        assertThat(outboxEventTypes()).containsExactly("ParkingSpotReviewFailed");
+
+        // Idempotent: the next run has nothing left to fail.
+        assertThat(parking.processModerationTimeouts(100)).isZero();
+    }
+
+    @Test
+    void verdictLoadedBeforeTheJobFailedTheSpotCannotOverwriteIt() {
+        ParkingSpot created = parking.createSpot(command());
+        parking.applyAiValidationResult(created.id(), "WARNING", List.of(), UUID.randomUUID(), Instant.now());
+        // A consumer read the spot while it could still be published...
+        ParkingSpot staleCopy = reload(created.id());
+        // ...then the spot reached max-publishable-age and the job failed it.
+        jdbc.update("UPDATE parking_spots SET created_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minus(31, ChronoUnit.MINUTES)), created.id());
+        assertThat(parking.processModerationTimeouts(100)).isEqualTo(1);
+        assertThat(reload(created.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+
+        assertThat(staleCopy.applyModeratorApproval(Instant.now(), moderationPolicy)).isTrue();
+        assertThatThrownBy(() -> spots.save(staleCopy)).isInstanceOf(OptimisticLockingFailureException.class);
+
+        ParkingSpot after = reload(created.id());
+        assertThat(after.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(after.activatedAt()).isNull();
+        assertThat(outboxEventTypes()).doesNotContain("ParkingSpotActivated");
+    }
+
     @Test
     void duplicateVerdictsDoNotRestartTheLifetime() {
         ParkingSpot created = parking.createSpot(command());
@@ -366,10 +499,57 @@ class ModerationLifecyclePostgisIT {
     }
 
     private void insertPendingWithDeadline(UUID id, Instant deadline) {
-        Instant createdAt = deadline.minusSeconds(30);
-        insertRawSpot(id, "PENDING_VALIDATION", createdAt, null, null);
+        insertPending(id, "PENDING_VALIDATION", deadline.minusSeconds(30), deadline);
+    }
+
+    private void insertPending(UUID id, String status, Instant createdAt, Instant deadline) {
+        insertRawSpot(id, status, createdAt, null, null);
         jdbc.update("UPDATE parking_spots SET moderation_deadline_at = ? WHERE id = ?",
                 java.sql.Timestamp.from(deadline), id);
+    }
+
+    private List<UUID> claimIds(Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
+        return spotJpa.findModerationTimeoutCandidates(now, unpublishableCreatedAtOrBefore, batchSize).stream()
+                .map(ParkingSpotEntity::getId)
+                .collect(Collectors.toList());
+    }
+
+    private List<String> historyReasons(UUID spotId) {
+        return jdbc.queryForList(
+                "SELECT reason FROM parking_spot_status_history WHERE spot_id = ? ORDER BY created_at",
+                String.class, spotId);
+    }
+
+    private static ObjectNode moderatorApprovalPayload(ObjectMapper objectMapper, UUID eventId, UUID spotId) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("moderatorUserId", UUID.randomUUID().toString());
+        return payload;
+    }
+
+    private static ObjectNode aiPassedPayload(ObjectMapper objectMapper, UUID eventId, UUID spotId) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("status", "PASSED");
+        payload.putArray("detectedRiskTypes");
+        return payload;
+    }
+
+    private static ConsumerRecord<String, String> lateVerdict(
+            ObjectMapper objectMapper, UUID eventId, String eventType, ObjectNode payload) throws Exception {
+        ObjectNode envelope = objectMapper.createObjectNode();
+        envelope.put("eventId", eventId.toString());
+        envelope.put("eventType", eventType);
+        envelope.put("aggregateType", "ParkingSpot");
+        envelope.put("aggregateId", payload.get("parkingSpotId").asText());
+        envelope.put("occurredAt", Instant.now().toString());
+        envelope.put("version", 1);
+        envelope.set("payload", payload);
+        return new ConsumerRecord<>("late-verdict", 0, 0L, eventId.toString(),
+                objectMapper.writeValueAsString(envelope));
     }
 
     private void insertRawSpot(UUID id, String status, Instant createdAt, Instant expiresAt,

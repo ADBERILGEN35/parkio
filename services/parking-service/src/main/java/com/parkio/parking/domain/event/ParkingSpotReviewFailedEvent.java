@@ -6,9 +6,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Emitted when the moderation pipeline never reached a verdict for a spot and it was moved
- * to the terminal {@link ParkingSpotStatus#REVIEW_FAILED} state — either the human review
- * window elapsed, or the bounded AI validation retries were exhausted.
+ * Emitted when a spot was moved to the terminal {@link ParkingSpotStatus#REVIEW_FAILED}
+ * state: it was still pending (AI gate or human review) when it reached
+ * {@code max-publishable-age}, an approval arrived after that age, or the bounded AI
+ * validation retries were exhausted.
  *
  * <p>Downstream this is the signal to tell the owner their submission could not be
  * reviewed and invite them to resubmit; it is never a penalty, since the failure is the
@@ -28,11 +29,17 @@ public record ParkingSpotReviewFailedEvent(
 
     /** Bounded AI publication-gate retries were exhausted without a verdict. */
     public static final String REASON_RETRIES_EXHAUSTED = "MODERATION_RETRIES_EXHAUSTED";
-    /** The human review window elapsed without a moderator decision. */
+    /**
+     * Legacy: the human review window elapsed without a moderator decision. No longer
+     * emitted (a breached review window is only recorded); kept because older status-history
+     * rows carry it.
+     */
     public static final String REASON_REVIEW_TIMEOUT = "MODERATION_REVIEW_TIMEOUT";
     /**
-     * An approval arrived after {@code maxPublishableAge} from creation — publishing
-     * would advertise a fresh TTL for an availability report that is already untrustworthy.
+     * The spot reached {@code maxPublishableAge} from creation without being published:
+     * either an approval arrived after that age, or the spot was still pending (AI gate or
+     * human review) when the moderation timeout job found it at that age. Publishing would
+     * advertise a fresh TTL for an availability report that is already untrustworthy.
      */
     public static final String REASON_STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
 

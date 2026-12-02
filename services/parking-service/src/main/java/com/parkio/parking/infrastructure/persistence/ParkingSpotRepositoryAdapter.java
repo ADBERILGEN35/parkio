@@ -45,8 +45,9 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
-    public List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize) {
-        return jpa.findModerationTimeoutCandidates(now, batchSize).stream()
+    public List<ParkingSpot> findModerationTimeoutCandidates(
+            Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
+        return jpa.findModerationTimeoutCandidates(now, unpublishableCreatedAtOrBefore, batchSize).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
     }

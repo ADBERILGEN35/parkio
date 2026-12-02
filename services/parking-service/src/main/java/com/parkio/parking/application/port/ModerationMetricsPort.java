@@ -28,7 +28,10 @@ public interface ModerationMetricsPort {
     /** A spot reached the terminal {@code REVIEW_FAILED} state. */
     void recordModerationFailure(String reason);
 
-    /** Human review SLA elapsed without rejecting the submission. */
+    /**
+     * Human review SLA elapsed while the spot could still be published. The review goes on
+     * until {@code max-publishable-age}, where the spot fails instead.
+     */
     void recordReviewSlaBreach(Duration queueLatencyBeforeBreach);
 
     /**

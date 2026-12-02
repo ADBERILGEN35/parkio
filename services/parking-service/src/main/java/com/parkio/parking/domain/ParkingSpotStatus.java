@@ -12,8 +12,9 @@ package com.parkio.parking.domain;
  *   <li>{@code FILLED} - taken (claimed) or confirmed full by reports (terminal).</li>
  *   <li>{@code EXPIRED} - validity window elapsed (terminal).</li>
  *   <li>{@code REJECTED} - found illegal/risky or rejected by AI (terminal).</li>
- *   <li>{@code REVIEW_FAILED} - moderation never reached a verdict within its deadline,
- *       or bounded validation retries were exhausted (terminal).</li>
+ *   <li>{@code REVIEW_FAILED} - not published before {@code max-publishable-age} (still
+ *       pending at that age, or approved too late), or bounded validation retries were
+ *       exhausted (terminal).</li>
  * </ul>
  *
  * <p>The user-visible lifetime (TTL) is <em>not</em> consumed by the pending statuses:

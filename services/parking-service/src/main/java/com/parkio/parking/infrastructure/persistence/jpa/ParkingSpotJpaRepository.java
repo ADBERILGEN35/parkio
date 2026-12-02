@@ -35,20 +35,29 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
             @Param("batchSize") int batchSize);
 
     /**
-     * Spots whose moderation deadline elapsed while still pending, claimed in bounded
-     * lock-safe batches. Backed by {@code idx_parking_spots_moderation_deadline}.
-     * Uses {@code <= :now} to match {@code ParkingSpot#isModerationOverdue} ({@code now >= deadline}).
+     * Pending spots that are overdue or can no longer be published, claimed oldest first in
+     * bounded lock-safe batches. The pending-status predicate matches the partial index
+     * {@code idx_parking_spots_moderation_deadline}, so only pending rows are read.
+     *
+     * <p>Uses {@code moderation_deadline_at <= :now} to match
+     * {@code ParkingSpot#isModerationOverdue} ({@code now >= deadline}), and
+     * {@code created_at <= :unpublishableCreatedAtOrBefore} to match
+     * {@code ParkingSpot#isPastPublishableAge}. The age branch has no lower bound and does not
+     * depend on the stored deadline, so a row whose deadline an older release kept pushing
+     * forward is still claimed once it is too old to publish.
      */
     @Query(value = """
             SELECT * FROM parking_spots
             WHERE status IN ('PENDING_VALIDATION', 'PENDING_REVIEW')
-              AND moderation_deadline_at <= :now
-            ORDER BY moderation_deadline_at
+              AND (moderation_deadline_at <= :now
+                   OR created_at <= :unpublishableCreatedAtOrBefore)
+            ORDER BY created_at
             LIMIT :batchSize
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<ParkingSpotEntity> findModerationTimeoutCandidates(
             @Param("now") Instant now,
+            @Param("unpublishableCreatedAtOrBefore") Instant unpublishableCreatedAtOrBefore,
             @Param("batchSize") int batchSize);
 
     /**

@@ -114,6 +114,17 @@ Penalized/suspended users are excluded from public ranking.
 - Moderation actions emit events consumed by `gamification`, `user`, and
   `notification` services.
 
+### Spot review deadline
+
+- A submitted spot is published only while its report is fresh: until
+  `max-publishable-age` _(tunable, default 30m from submission)_.
+- A spot still waiting on the AI gate or on human review at that age ends in the
+  terminal `REVIEW_FAILED` state with reason `STALE_BEFORE_PUBLICATION`, the same
+  outcome as an approval that arrives after that age. Exceeding the human review SLA
+  _(tunable, default 15m)_ only records a breach (owner decision 2026-12-02, #807).
+- `REVIEW_FAILED` is the platform's failure, not a penalty: no points or Trust Score
+  are lost, and the owner sees why and may share the spot again.
+
 ## AI validation = advisor, not decider
 
 - `ai-validation-service` produces an **advisory** result (confidence, detected

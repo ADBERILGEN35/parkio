@@ -81,6 +81,12 @@ public class ParkingApplicationService {
     /** Centers this close count as the same search area for {@link #REPEAT_SEARCH_WINDOW}. */
     static final int REPEAT_SEARCH_DISTANCE_METERS = 100;
 
+    /**
+     * Processing-duration outcome for a verdict (AI result or moderator decision) that arrives
+     * after the spot already ended in {@code REVIEW_FAILED}; it is ignored, never applied.
+     */
+    static final String OUTCOME_REVIEW_ALREADY_FAILED = "REVIEW_ALREADY_FAILED";
+
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
     private final ParkingSpotStatusHistoryRepository statusHistory;
@@ -307,7 +313,9 @@ public class ParkingApplicationService {
     /**
      * Publishes a spot on an explicit moderator approval — the human exit from
      * {@code PENDING_REVIEW}. Without this path a spot the AI was unsure about could never
-     * become visible no matter what a moderator decided.
+     * become visible no matter what a moderator decided. An approval at or past
+     * {@code max-publishable-age} fails the spot as stale instead, and a decision for a spot
+     * whose review already failed is logged and ignored.
      */
     public void approveSpotByModerator(UUID spotId, UUID moderationRequestId, Instant occurredAt) {
         applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null);
@@ -339,6 +347,15 @@ public class ParkingApplicationService {
         ParkingSpotStatus previous = spot.status();
         String reason = approve ? "MODERATOR_APPROVED" : "MODERATOR_REJECTED";
 
+        if (previous == ParkingSpotStatus.REVIEW_FAILED) {
+            // The review already ended (typically at max-publishable-age); a late decision is
+            // settled here, so the consumer acknowledges it and its inbox row stays claimed.
+            log.info("Ignoring moderator decision for a spot whose review already failed spotId={} "
+                            + "moderationRequestId={} transition={} occurredAt={} decidedAt={}",
+                    spotId, moderationRequestId, reason, occurredAt, spot.moderationDecidedAt());
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_REVIEW_ALREADY_FAILED);
+            return;
+        }
         if (spot.isStaleModerationEvent(occurredAt)) {
             log.info("Ignoring stale moderator decision spotId={} moderationRequestId={} transition={} "
                             + "occurredAt={} decidedAt={}",
@@ -402,7 +419,9 @@ public class ParkingApplicationService {
      * <p>Idempotent on three independent levels: the consumer's inbox drops duplicate
      * {@code eventId}s, {@code occurredAt} is compared against the spot's decision
      * watermark so an out-of-order verdict cannot overwrite a newer state, and the domain
-     * transitions themselves only fire from the pending statuses.
+     * transitions themselves only fire from the pending statuses. A result for a spot whose
+     * review already failed (for example at {@code max-publishable-age}) is logged and
+     * ignored without a write.
      *
      * @param statusName          PASSED / WARNING / FAILED (case-insensitive)
      * @param detectedRiskTypes   advisory risk type names from ai-validation-service
@@ -433,6 +452,16 @@ public class ParkingApplicationService {
         Instant now = clock.instant();
         ParkingSpotStatus previous = spot.status();
 
+        if (previous == ParkingSpotStatus.REVIEW_FAILED) {
+            // A late result (a slow provider, or a revalidation after the provider recovered)
+            // for a review that already ended. Nothing is written, so it cannot republish the
+            // spot or conflict with the transition that failed it.
+            log.info("Ignoring AI validation result for a spot whose review already failed spotId={} "
+                            + "moderationRequestId={} occurredAt={} decidedAt={}",
+                    parkingSpotId, moderationRequestId, occurredAt, spot.moderationDecidedAt());
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_REVIEW_ALREADY_FAILED);
+            return new AiValidationApplyOutcome(previous, previous, AiValidationApplyOutcome.Kind.NO_CHANGE);
+        }
         if (spot.isStaleModerationEvent(occurredAt)) {
             log.info("Ignoring stale AI validation result spotId={} moderationRequestId={} "
                             + "occurredAt={} decidedAt={}",
@@ -567,16 +596,27 @@ public class ParkingApplicationService {
     }
 
     /**
-     * Resolves one locked batch of spots whose moderation deadline elapsed, so no
-     * submission can sit pending forever.
+     * Resolves one locked batch of pending spots that are overdue or can no longer be
+     * published, so no submission can sit pending forever.
      *
-     * <p>A spot still at the AI gate gets a bounded retry: the request is re-published
+     * <p>A spot that reached {@code max-publishable-age} while still pending, at the AI gate
+     * or in human review, moves to the terminal {@code REVIEW_FAILED} state with reason
+     * {@code STALE_BEFORE_PUBLICATION}: the same age, timestamp and reason the publication
+     * gate applies to a late approval, so waiting longer could never publish it. The batch
+     * query selects such spots by age as well as by deadline, with no lower age bound, so
+     * rows from before this rule (whose deadline the old SLA path kept moving) fail on the
+     * first run, oldest first.
+     *
+     * <p>A fresh spot still at the AI gate gets a bounded retry: the request is re-published
      * through the outbox (never a direct call into ai-validation-service) and the deadline
      * is extended with per-attempt backoff. Once the attempts are exhausted the spot moves
-     * to the terminal {@code REVIEW_FAILED} state. Human-review SLA breaches record
-     * operational metadata only — they never reject the submission.
+     * to {@code REVIEW_FAILED}. A fresh spot whose human-review SLA elapsed has the breach
+     * recorded (metric and log) and its window re-armed up to the publishable age.
      *
-     * @return the number of spots that were retried or failed
+     * <p>Deliberately reverses the earlier "an SLA breach never rejects the submission"
+     * rule (owner decision 2026-12-02, #807): that rule let reviews wait for months.
+     *
+     * @return the number of spots that were retried, breached or failed
      */
     public int processModerationTimeouts(int batchSize) {
         if (batchSize < 1) {
@@ -584,7 +624,13 @@ public class ParkingApplicationService {
         }
         Instant now = clock.instant();
         int handled = 0;
-        for (ParkingSpot spot : spots.findModerationTimeoutCandidates(now, batchSize)) {
+        for (ParkingSpot spot : spots.findModerationTimeoutCandidates(
+                now, moderationPolicy.unpublishableCreatedAtOrBefore(now), batchSize)) {
+            if (spot.isPastPublishableAge(now, moderationPolicy)) {
+                moderationMetrics.recordTimeout(spot.status());
+                handled += failPastPublishableAge(spot, now);
+                continue;
+            }
             if (!spot.isModerationOverdue(now)) {
                 continue;
             }
@@ -594,6 +640,16 @@ public class ParkingApplicationService {
                     : recordReviewSlaBreach(spot, now);
         }
         return handled;
+    }
+
+    /** The spot can no longer be published; end its wait the way a late approval would. */
+    private int failPastPublishableAge(ParkingSpot spot, Instant now) {
+        ParkingSpotStatus previous = spot.status();
+        if (!spot.failIfPastPublishableAge(now, moderationPolicy)) {
+            return 0;
+        }
+        return recordReviewFailure(
+                spot, previous, ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION, now);
     }
 
     /** Re-requests the AI gate while attempts remain; otherwise fails the spot terminally. */
@@ -612,7 +668,10 @@ public class ParkingApplicationService {
         return failModeration(spot, previous, ParkingSpotReviewFailedEvent.REASON_RETRIES_EXHAUSTED, now);
     }
 
-    /** Human review SLA elapsed; record breach metadata and extend the review window. */
+    /**
+     * Human review SLA elapsed on a spot that can still be published; record the breach and
+     * re-arm the review window, never past the publishable age.
+     */
     private int recordReviewSlaBreach(ParkingSpot spot, Instant now) {
         if (!spot.recordReviewSlaBreach(now, moderationPolicy)) {
             return 0;
@@ -632,6 +691,15 @@ public class ParkingApplicationService {
         if (!spot.markReviewFailed(now)) {
             return 0;
         }
+        return recordReviewFailure(spot, previous, reason, now);
+    }
+
+    /**
+     * Persists a {@code REVIEW_FAILED} transition the timeout job made, with the same history
+     * row, outcome trigger, {@link ParkingSpotReviewFailedEvent} and failure metric as every
+     * other path into that state.
+     */
+    private int recordReviewFailure(ParkingSpot spot, ParkingSpotStatus previous, String reason, Instant now) {
         ParkingSpot saved = spots.save(spot);
         ParkingSpotStatusHistory history = recordHistory(saved, previous, reason, now);
         enqueueOutcomeHistoryTrigger(saved, history);

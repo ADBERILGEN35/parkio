@@ -320,17 +320,20 @@ waits on moderation. These variables tune the windows; the defaults are safe.
 | `PARKIO_MODERATION_VALIDATION_TIMEOUT` | Optional | `2m` — AI publication-gate budget | No |
 | `PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF` | Optional | `1m` — added per retry attempt | No |
 | `PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS` | Optional | `3` | No |
-| `PARKIO_MODERATION_REVIEW_TIMEOUT` | Optional | `15m` — human review budget after AI uncertain | No |
-| `PARKIO_MODERATION_MAX_PUBLISHABLE_AGE` | Optional | `30m` — hard ceiling from submission; late approval past this fails as stale | No |
+| `PARKIO_MODERATION_REVIEW_TIMEOUT` | Optional | `15m` — human review SLA after AI uncertain; a breach is recorded, not a failure | No |
+| `PARKIO_MODERATION_MAX_PUBLISHABLE_AGE` | Optional | `30m` — hard ceiling from submission; a spot still pending, or approved, at this age fails as stale | No |
 | `PARKIO_MODERATION_TIMEOUT_ENABLED` | Optional | `true` | No |
 | `PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS` | Optional | `60000` | No |
 | `PARKIO_MODERATION_TIMEOUT_BATCH_SIZE` | Optional | `100` | No |
 
-Exceeding `review-timeout` (or exhausting the validation attempts, or approving after
-`max-publishable-age`) moves a spot to the terminal `REVIEW_FAILED` state, which the apps
-surface as "Review failed" with an invitation to resubmit. Setting `review-timeout` very
-low will fail spots moderators have not reached yet; raise it rather than disabling the
-job, which is what prevents indefinite pending.
+Reaching `max-publishable-age` while still pending (at the AI gate or in human review),
+exhausting the validation attempts, or approving after `max-publishable-age` moves a spot
+to the terminal `REVIEW_FAILED` state, which the apps surface as "Review failed" with an
+invitation to resubmit. Exceeding `review-timeout` only records an SLA breach (metric and
+log); the review goes on until `max-publishable-age`. Do not disable the timeout job: it is
+what prevents indefinite pending. After a deploy that includes #807, every spot that has
+been pending longer than `max-publishable-age`, however old, fails on the first runs,
+oldest first, one batch per run.
 
 **Metrics to watch** (all at `/actuator/prometheus` on parking-service):
 
@@ -338,7 +341,8 @@ job, which is what prevents indefinite pending.
   `parkio_parking_expired_before_approved_total` — **must both stay 0**. Non-zero means a
   spot's lifetime was consumed by moderation; page on it.
 - `parkio_parking_moderation_pending_oldest_seconds` — the longest-waiting submission.
-  Alert above `review-timeout`.
+  Alert above `review-timeout`. Above `max-publishable-age` plus a few job intervals, the
+  timeout job is not running.
 - `parkio_parking_moderation_queue_latency_seconds` — submission → verdict.
 - `parkio_parking_moderation_retry_count`, `..._timeout_count`, `..._failed_count`,
   `parkio_parking_consumer_dlq_count` — pipeline health; a rising DLQ count precedes a

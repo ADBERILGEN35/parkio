@@ -105,6 +105,39 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(screen.queryByText('Under review')).not.toBeInTheDocument();
   });
 
+  it('tells the owner why a review-failed spot was not published', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        HttpResponse.json(pendingSpot('REVIEW_FAILED')),
+      ),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json({
+          spotId: SPOT_ID,
+          mediaId: MEDIA_ID,
+          accessUrl: 'https://signed.example/photo.jpg',
+          expiresAt: '2026-06-11T10:05:00Z',
+        }),
+      ),
+    );
+
+    renderDetail();
+
+    expect(await screen.findByText('Review could not be completed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.',
+      ),
+    ).toBeInTheDocument();
+    // The review ended, so the lifetime will never start: no "after review" promise.
+    expect(screen.queryByText('Starts after review')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not published')).not.toHaveLength(0);
+    // The terminal note names the status the way the badge does, never the raw code.
+    expect(
+      screen.getByText('Status: Review failed. This spot can no longer be verified or claimed.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/review_failed/i)).not.toBeInTheDocument();
+  });
+
   it('does not present a countdown while under review when expiresAt is null', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>

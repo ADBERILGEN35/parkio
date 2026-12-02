@@ -126,7 +126,7 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
     @Override
     public void recordReviewSlaBreach(Duration queueLatencyBeforeBreach) {
         Counter.builder("parkio.parking.moderation.review_sla_breach.count")
-                .description("Human review SLA elapsed without rejecting the submission")
+                .description("Human review SLA elapsed while the spot could still be published")
                 .register(registry)
                 .increment();
         Timer.builder("parkio.parking.moderation.review_sla_breach.queue_latency")
