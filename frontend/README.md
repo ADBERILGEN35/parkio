@@ -404,10 +404,11 @@ Troubleshooting:
 
 Notes:
 
-- Test files (`src/**/*.test.*`, `apps/web/src/test/`) are **excluded from `tsc`**
-  (`typecheck`/`build`) so those commands stay green even before the test
-  dependencies are installed; Vitest transpiles tests itself. Editors still
-  type-check them once dependencies are present.
+- Vitest strips types without checking them, so `apps/web`'s `typecheck`
+  (`tsc -b --noEmit`) checks the unit tests too: `tsconfig.test.json` covers
+  them (`src/**/*.test.*`), `apps/web/src/test/` and `vitest.config.ts`.
+  `build` checks only `tsconfig.app.json` and `tsconfig.node.json`, so it stays
+  green even before the test dependencies are installed.
 - Tests are behavior-focused: MSW fakes the gateway contract; backend business
   rules are not re-implemented in tests.
 
