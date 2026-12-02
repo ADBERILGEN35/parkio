@@ -41,6 +41,7 @@ promtool test rules /etc/prometheus/tests/heartbeat.test.yml
 promtool test rules /etc/prometheus/tests/waitlist-slack-budget.test.yml
 promtool test rules /etc/prometheus/tests/smart-return.test.yml
 promtool test rules /etc/prometheus/tests/ai-vision.test.yml
+promtool test rules /etc/prometheus/tests/spot-moderation.test.yml
 
 echo "==> Alertmanager templates reject unsupported | default"
 if grep -E '\|[[:space:]]*default\b' "${ROOT}/docker/alertmanager/render-config.sh"; then

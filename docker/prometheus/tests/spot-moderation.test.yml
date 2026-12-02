@@ -1,0 +1,124 @@
+# promtool unit tests for the spot moderation deadline alerts in docker/prometheus/alerts.yml (#807).
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: spots pending past max-publishable-age for 10m fire ParkioSpotReviewOverdue
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_moderation_overdue_count{job="parkio-services",service="parking-service"}'
+        values: '0 0 2x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ParkioSpotReviewOverdue
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ParkioSpotReviewOverdue
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioSpotReviewOverdue
+              severity: warning
+              job: parkio-services
+              service: parking-service
+            exp_annotations:
+              summary: "Spots stuck in moderation past max-publishable-age"
+              description: "2 spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running, keeps failing, or cannot process these spots: check PARKIO_MODERATION_TIMEOUT_ENABLED, parkio_parking_moderation_timeout_job_skipped_count_total, and the parking-service logs for scheduled-task errors and 'Moderation timeout skipped' lines."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewoverdue"
+
+  - name: an overdue count the timeout job clears within minutes does not fire
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_moderation_overdue_count{job="parkio-services",service="parking-service"}'
+        values: '0 3 3 3 0x20'
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}'
+        values: '0x23'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ParkioSpotReviewOverdue
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []
+
+  - name: a stale failure from the timeout job fires ParkioSpotReviewExpired for an hour, late verdicts and exhausted retries do not
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}'
+        values: '0x10 1x80'
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="late_verdict"}'
+        values: '0x3 1x87'
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="MODERATION_RETRIES_EXHAUSTED",path="timeout_job"}'
+        values: '0x5 1x85'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioSpotReviewExpired
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              reason: STALE_BEFORE_PUBLICATION
+              path: timeout_job
+            exp_annotations: &expired_annotations
+              summary: "Spot review expired before publication"
+              description: "The moderation timeout job in parking-service moved at least one spot to REVIEW_FAILED with reason STALE_BEFORE_PUBLICATION in the last hour: it got no review and no AI verdict before max-publishable-age (30m from submission by default), so it was never published. The owner sees that the review could not be completed. Find the spots in the parking-service log (reason=STALE_BEFORE_PUBLICATION) and check why their review stalled."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewexpired"
+      - eval_time: 75m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []
+
+  # The first deploy: the timeout job fails the stuck backlog at startup, before Prometheus
+  # scrapes the new counter, so its series appears already above zero.
+  - name: a failure series that first appears above zero still fires ParkioSpotReviewExpired
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}'
+        values: '_x10 3x80'
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="late_verdict"}'
+        values: '_x10 2x80'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioSpotReviewExpired
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              reason: STALE_BEFORE_PUBLICATION
+              path: timeout_job
+            exp_annotations: *expired_annotations
+      - eval_time: 80m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []
+
+  # A restart resets the counter; a failure before the new process's first scrape still counts.
+  - name: a failure right after a parking-service restart fires ParkioSpotReviewExpired
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_moderation_failed_count_total{job="parkio-services",service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}'
+        values: '4x90 _x5 1x80'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioSpotReviewExpired
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              reason: STALE_BEFORE_PUBLICATION
+              path: timeout_job
+            exp_annotations: *expired_annotations
+      - eval_time: 170m
+        alertname: ParkioSpotReviewExpired
+        exp_alerts: []

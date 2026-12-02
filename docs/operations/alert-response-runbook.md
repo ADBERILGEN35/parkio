@@ -302,3 +302,52 @@ docker logs parkio-ai-validation-service-1 --since 24h 2>&1 | grep 'Vision valid
 ```
 
 The alert clears once passing photos bring the fail-closed share to half or less, or a day after the failures. After a fix, a [silence](./alerting.md#silence--acknowledgement) until then is expected. The photos that failed closed stay in PENDING_REVIEW for moderators.
+
+## ParkioSpotReviewOverdue
+
+`parkio_parking_moderation_overdue_count` stayed above 0 for 10 minutes (#807). It counts spots still in `PENDING_VALIDATION` or `PENDING_REVIEW` more than 5 minutes past `max-publishable-age` (`PARKIO_MODERATION_MAX_PUBLISHABLE_AGE`, 30m from submission by default). parking-service counts them in its database, at most once a minute, whether or not the moderation timeout job runs. The job moves such spots to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION`, oldest first, one batch (`PARKIO_MODERATION_TIMEOUT_BATCH_SIZE`, 100) per run (`PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS`, every minute). So the count holds only when:
+
+- the job is off: `PARKIO_MODERATION_TIMEOUT_ENABLED=false`;
+- its runs fail: Spring logs `Unexpected error occurred in scheduled task` with the cause on every run;
+- a backlog of more than about a thousand overdue spots is still draining, for example after the job was off;
+- the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A pending spot whose owner's account was erased is one known cause: erasure clears its `media_id`, and parking-service cannot load a spot without it. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand; open an issue with the spot ids from the log. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
+
+Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that (except for skipped spots), and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
+
+```bash
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep -E 'scheduled task|Moderation failed terminally|Moderation timeout skipped'
+```
+
+```promql
+parkio_parking_moderation_overdue_count{service="parking-service"}
+parkio_parking_moderation_pending_oldest_seconds{service="parking-service"}
+increase(parkio_parking_moderation_timeout_job_handled_count_total{service="parking-service"}[30m])
+increase(parkio_parking_moderation_timeout_job_skipped_count_total{service="parking-service"}[30m])
+```
+
+Pending spots that cannot be loaded because their `media_id` is empty (read-only):
+
+```sql
+SELECT id, status, created_at
+FROM parking_spots
+WHERE status IN ('PENDING_VALIDATION', 'PENDING_REVIEW') AND media_id IS NULL
+ORDER BY created_at;
+```
+
+## ParkioSpotReviewExpired
+
+The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. Until the admin review queue exists (#808), this alert is how the owner learns that a spot needed a review and got none in time. It clears an hour after the last such failure.
+
+- Nothing needs repairing. `REVIEW_FAILED` is terminal by design: the owner sees that the review could not be completed, that their score is unaffected, and that they can share the spot again.
+- A spot that failed in `PENDING_VALIDATION` got no AI verdict. Check ai-validation-service and the parking consumer's dead letters; see [Recovering a stalled pipeline](./spot-moderation-lifecycle-runbook.md#recovering-a-stalled-pipeline). A spot that failed in `PENDING_REVIEW` waited for a moderator.
+- The first deploy of #807 fails every spot that was stuck in review, however old, so the alert fires once after that deploy.
+
+A verdict that arrives after `max-publishable-age` fails the spot too, with the same reason, and is counted with `path="late_verdict"`. That can happen only before the job's next run gets to the spot, so it does not fire this alert. A stopped job fires [ParkioSpotReviewOverdue](#parkiospotreviewoverdue) instead.
+
+```bash
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'reason=STALE_BEFORE_PUBLICATION'
+```
+
+```promql
+increase(parkio_parking_moderation_failed_count_total{service="parking-service"}[1h])
+```

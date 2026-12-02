@@ -257,11 +257,15 @@ public class ParkingProperties {
         private Duration validationTimeout = Duration.ofMinutes(2);
         private Duration validationRetryBackoff = Duration.ofMinutes(1);
         private int maxValidationAttempts = 3;
-        /** Human review budget after AI lands the spot in PENDING_REVIEW. */
+        /**
+         * Human review SLA after AI lands the spot in PENDING_REVIEW. A breach is recorded
+         * (metric and log); it does not end the review.
+         */
         private Duration reviewTimeout = Duration.ofMinutes(15);
         /**
-         * Hard ceiling from submission time. Approvals past this age fail as
-         * REVIEW_FAILED (stale) instead of publishing a fresh TTL for an old report.
+         * Hard ceiling from submission time. Approvals at or past this age fail as
+         * REVIEW_FAILED (stale) instead of publishing a fresh TTL for an old report, and a
+         * spot still pending at this age fails the same way on the next timeout-job run.
          */
         private Duration maxPublishableAge = Duration.ofMinutes(30);
 

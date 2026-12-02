@@ -109,6 +109,9 @@ Ops: [alert-response-runbook.md](../operations/alert-response-runbook.md#smartre
 | `parkio.parking.suspicious.count` | gauge | Spots currently `SUSPICIOUS`. |
 | `parkio.parking.expired.count` | gauge | Spots in the terminal `EXPIRED` state. |
 | `parkio.parking.expiry.job.expired.count` | counter | Spots transitioned to `EXPIRED` by the expiry job since start. |
+| `parkio.parking.moderation.overdue.count` | gauge | Spots still `PENDING_VALIDATION` / `PENDING_REVIEW` more than 5m past `max-publishable-age`, which the moderation timeout job should already have failed. Counted from the database at most once a minute, so it rises when the job stops (`ParkioSpotReviewOverdue`, #807). |
+| `parkio.parking.moderation.timeout.job.skipped.count` | counter | Spots the moderation timeout job could not load or update. Each runs in its own transaction, so it stays pending (logged at WARN with its id) while the rest of the batch goes on; the overdue gauge keeps counting it. Starts at 0. |
+| `parkio.parking.moderation.failed.count` | counter | Spots moved to `REVIEW_FAILED`, tagged `reason` and `path`: `timeout_job` (the moderation timeout job) or `late_verdict` (a verdict after `max-publishable-age`). Every pair starts at 0. `ParkioSpotReviewExpired` watches `STALE_BEFORE_PUBLICATION` from `timeout_job`. |
 
 ### Municipal parking sources (parking-service)
 
@@ -553,6 +556,8 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `AiVisionCircuitBreakerOpen` | critical | `resilience4j_circuitbreaker_state{name=~"geminiVision\|claudeVision",state="closed"} == 0` and provider errors in 15m | the vision provider breaker stays open or half-open for 10m while calls fail: every photo goes to review ([ai-vision-validation.md](./ai-vision-validation.md#observability)) |
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
 | `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
+| `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
+| `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing
 

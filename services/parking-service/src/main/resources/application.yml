@@ -368,8 +368,17 @@ parkio:
       fixed-delay-ms: ${PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:100}
     moderation-timeout:
-      # Resolves spots the moderation pipeline never answered for: bounded retries at the
-      # AI gate, then the terminal REVIEW_FAILED state. Never touches pending spots' TTL.
+      # Resolves spots the moderation pipeline never answered for, one batch of at most
+      # batch-size pending spots per run, oldest first, every fixed-delay-ms (60000 = 60 s):
+      #  - still pending (AI gate or human review) at max-publishable-age (30m from
+      #    submission) -> terminal REVIEW_FAILED, reason STALE_BEFORE_PUBLICATION. Selected by
+      #    age as well as by deadline, so old rows fail oldest first;
+      #  - AI gate past validation-timeout (2m) -> bounded retries, then REVIEW_FAILED;
+      #  - human review past review-timeout (15m) -> SLA breach metric + log only.
+      # A pending spot ends within one fixed delay after max-publishable-age while the overdue
+      # backlog fits in one batch; a larger backlog drains batch-size spots per run. Each spot
+      # runs in its own transaction: one that cannot be processed is logged (WARN), counted
+      # and left pending, and the rest of the batch goes on. Never touches pending spots' TTL.
       enabled: ${PARKIO_MODERATION_TIMEOUT_ENABLED:true}
       fixed-delay-ms: ${PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS:60000}
       batch-size: ${PARKIO_MODERATION_TIMEOUT_BATCH_SIZE:100}
@@ -558,15 +567,19 @@ parkio:
       # were ever visible.
       active-duration: ${PARKIO_SPOT_ACTIVE_DURATION:10m}
       # AI publication-gate budget, then bounded retries with per-attempt backoff.
-      # Defaults keep the AI path well under max-publishable-age (~8m worst case).
+      # Defaults keep the AI path well under max-publishable-age (~14m worst case:
+      # 2m + 3m + 4m + 5m, plus the job's fixed delay per step).
       validation-timeout: ${PARKIO_MODERATION_VALIDATION_TIMEOUT:2m}
       validation-retry-backoff: ${PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF:1m}
       max-validation-attempts: ${PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS:3}
-      # Human review budget after AI lands the spot in PENDING_REVIEW. Sized for
-      # perishable availability (~10m TTL), not overnight queues.
+      # Human review SLA after AI lands the spot in PENDING_REVIEW. Sized for perishable
+      # availability (~10m TTL), not overnight queues. A breach is recorded (metric + log)
+      # and the window re-armed, never past max-publishable-age; it fails nothing itself.
       review-timeout: ${PARKIO_MODERATION_REVIEW_TIMEOUT:15m}
-      # Hard ceiling from submission time. A late approval past this age fails as
-      # REVIEW_FAILED (stale) instead of publishing a fresh TTL for an old report.
+      # Hard ceiling from submission time, and the end of every review. An approval at or
+      # past this age fails as REVIEW_FAILED (STALE_BEFORE_PUBLICATION) instead of
+      # publishing a fresh TTL for an old report, and a spot still pending at this age fails
+      # the same way on the next moderation-timeout run (owner decision 2026-12-02, #807).
       max-publishable-age: ${PARKIO_MODERATION_MAX_PUBLISHABLE_AGE:30m}
   kafka:
     # Topic provisioning via NewTopic beans (KafkaTopicsConfig). Replication factor is

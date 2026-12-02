@@ -213,6 +213,168 @@ class ParkingSpotTest {
         assertThat(spot.isModerationOverdue(deadline.plusNanos(1))).isTrue();
     }
 
+    // --- max-publishable-age ends every wait (owner decision 2026-12-02, #807) ---------
+
+    private static final Duration MAX_AGE = Duration.ofMinutes(30);
+
+    private static ParkingSpot createPendingReview() {
+        ParkingSpot spot = createSpot();
+        assertThat(spot.applyAiValidationUncertain(NOW.plusSeconds(10), POLICY)).isTrue();
+        return spot;
+    }
+
+    @Test
+    void pendingReviewSpotFailsAtMaxPublishableAgeButNotJustBefore() {
+        ParkingSpot spot = createPendingReview();
+        Instant justBefore = NOW.plus(MAX_AGE).minusNanos(1);
+        Instant atAge = NOW.plus(MAX_AGE);
+
+        assertThat(spot.isPastPublishableAge(justBefore, POLICY)).isFalse();
+        assertThat(spot.failIfPastPublishableAge(justBefore, POLICY)).isFalse();
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+
+        assertThat(spot.isPastPublishableAge(atAge, POLICY)).isTrue();
+        assertThat(spot.failIfPastPublishableAge(atAge, POLICY)).isTrue();
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(spot.moderationDecidedAt()).isEqualTo(atAge);
+        assertThat(spot.updatedAt()).isEqualTo(atAge);
+        assertThat(spot.activatedAt()).isNull();
+        assertThat(spot.expiresAt()).isNull();
+        assertThat(spot.isVisibleForSearch(atAge)).isFalse();
+    }
+
+    @Test
+    void expiryUsesTheSameAgeAsThePublicationGate() {
+        // Just before the age an approval still publishes; at the age it fails as stale.
+        // The expiry rule must agree at both instants, never wait where the gate would refuse.
+        Instant justBefore = NOW.plus(MAX_AGE).minusNanos(1);
+        Instant atAge = NOW.plus(MAX_AGE);
+
+        ParkingSpot approvedJustBefore = createPendingReview();
+        assertThat(approvedJustBefore.applyModeratorApproval(justBefore, POLICY)).isTrue();
+        assertThat(approvedJustBefore.status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(createPendingReview().isPastPublishableAge(justBefore, POLICY)).isFalse();
+
+        ParkingSpot approvedAtAge = createPendingReview();
+        assertThat(approvedAtAge.applyModeratorApproval(atAge, POLICY)).isTrue();
+        assertThat(approvedAtAge.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(createPendingReview().isPastPublishableAge(atAge, POLICY)).isTrue();
+
+        // The store's age cutoff is the exact complement of the gate's check.
+        for (Instant now : new Instant[] {justBefore, atAge, atAge.plusNanos(1)}) {
+            Instant cutoff = POLICY.unpublishableCreatedAtOrBefore(now);
+            assertThat(!NOW.isAfter(cutoff)).isEqualTo(!POLICY.isStillPublishable(NOW, now));
+        }
+    }
+
+    @Test
+    void failingAtMaxPublishableAgeIsIdempotent() {
+        ParkingSpot spot = createPendingReview();
+        Instant atAge = NOW.plus(MAX_AGE);
+        assertThat(spot.failIfPastPublishableAge(atAge, POLICY)).isTrue();
+
+        assertThat(spot.failIfPastPublishableAge(atAge.plusSeconds(60), POLICY)).isFalse();
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        // The first failure stays the decision watermark; a replay changes nothing.
+        assertThat(spot.moderationDecidedAt()).isEqualTo(atAge);
+        assertThat(spot.updatedAt()).isEqualTo(atAge);
+    }
+
+    @Test
+    void pendingValidationSpotAlsoFailsAtMaxPublishableAge() {
+        ParkingSpot spot = createSpot();
+
+        assertThat(spot.failIfPastPublishableAge(NOW.plus(MAX_AGE), POLICY)).isTrue();
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+    }
+
+    @Test
+    void monthsOldPendingReviewSpotFails() {
+        ParkingSpot spot = createPendingReview();
+
+        assertThat(spot.failIfPastPublishableAge(NOW.plus(Duration.ofDays(72)), POLICY)).isTrue();
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+    }
+
+    @Test
+    void decidedSpotsAreNeverFailedForTheirAge() {
+        Instant muchLater = NOW.plus(Duration.ofDays(1));
+        ParkingSpot active = createActive();
+        ParkingSpot rejected = createSpot();
+        assertThat(rejected.applyAiValidationRejected(NOW.plusSeconds(1))).isTrue();
+
+        assertThat(active.failIfPastPublishableAge(muchLater, POLICY)).isFalse();
+        assertThat(active.status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(rejected.failIfPastPublishableAge(muchLater, POLICY)).isFalse();
+        assertThat(rejected.status()).isEqualTo(ParkingSpotStatus.REJECTED);
+    }
+
+    @Test
+    void reviewSlaBreachReArmsTheWindowButNeverPastPublishableAge() {
+        ParkingSpot spot = createPendingReview();
+        Instant breachedAt = spot.moderationDeadlineAt();
+
+        assertThat(spot.recordReviewSlaBreach(breachedAt, POLICY)).isTrue();
+
+        assertThat(spot.status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+        assertThat(spot.reviewSlaBreachedAt()).isEqualTo(breachedAt);
+        // breachedAt + 15m would be 30m10s after submission: capped at the 30m ceiling.
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(NOW.plus(MAX_AGE));
+    }
+
+    @Test
+    void reviewSlaBreachIsRefusedOnceTheSpotCanNoLongerBePublished() {
+        ParkingSpot spot = createPendingReview();
+        Instant deadlineBefore = spot.moderationDeadlineAt();
+
+        assertThat(spot.recordReviewSlaBreach(NOW.plus(MAX_AGE), POLICY)).isFalse();
+
+        assertThat(spot.reviewSlaBreachedAt()).isNull();
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(deadlineBefore);
+    }
+
+    @Test
+    void reviewWindowStartedLateIsCappedAtPublishableAge() {
+        ParkingSpot spot = createSpot();
+
+        // AI answered 20 minutes in: 20m + 15m review would overrun the 30m ceiling.
+        assertThat(spot.applyAiValidationUncertain(NOW.plus(Duration.ofMinutes(20)), POLICY)).isTrue();
+
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(NOW.plus(MAX_AGE));
+    }
+
+    @Test
+    void validationDeadlinesAreCappedAndRetriesStopAtPublishableAge() {
+        ModerationPolicy slowGate = new ModerationPolicy(
+                TTL, Duration.ofMinutes(20), Duration.ofMinutes(10), 3,
+                Duration.ofMinutes(15), MAX_AGE);
+        ParkingSpot spot = ParkingSpot.create(UUID.randomUUID(), UUID.randomUUID(), 41.0, 29.0, null, null,
+                false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(),
+                NOW, slowGate);
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(NOW.plus(Duration.ofMinutes(20)));
+
+        // 20m + (20m + 10m) would end at 50m: capped at the 30m ceiling.
+        assertThat(spot.recordValidationRetry(NOW.plus(Duration.ofMinutes(20)), slowGate)).isTrue();
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(NOW.plus(MAX_AGE));
+
+        // At the ceiling no verdict could publish it, so no retry is spent.
+        assertThat(spot.recordValidationRetry(NOW.plus(MAX_AGE), slowGate)).isFalse();
+        assertThat(spot.moderationAttempts()).isEqualTo(1);
+    }
+
+    @Test
+    void firstValidationDeadlineIsCappedAtPublishableAge() {
+        ModerationPolicy longGate = new ModerationPolicy(
+                TTL, Duration.ofMinutes(45), Duration.ofMinutes(1), 3,
+                Duration.ofMinutes(15), MAX_AGE);
+
+        ParkingSpot spot = ParkingSpot.create(UUID.randomUUID(), UUID.randomUUID(), 41.0, 29.0, null, null,
+                false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(),
+                NOW, longGate);
+
+        assertThat(spot.moderationDeadlineAt()).isEqualTo(NOW.plus(MAX_AGE));
+    }
+
     @Test
     void staleVerdictsAreDetectedAgainstTheDecisionWatermark() {
         ParkingSpot spot = createSpot();
