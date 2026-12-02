@@ -12,6 +12,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
 import com.parkio.parking.application.outcome.OutcomeEvaluationTriggerRequest;
@@ -71,6 +75,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
 
 /**
  * Behavioural unit tests for {@link ParkingApplicationService} using in-memory fake
@@ -849,7 +854,9 @@ class ParkingApplicationServiceTest {
         statusHistory.all.clear();
 
         clock.set(spots.byId.get(spot.id()).moderationDeadlineAt().plusSeconds(1));
-        assertThat(service.processModerationTimeouts(10)).isEqualTo(1);
+        // The AI pipeline failed this spot: WARN, unlike an expected expiry.
+        assertThat(terminalFailureLogLevels(() -> assertThat(service.processModerationTimeouts(10)).isEqualTo(1)))
+                .containsExactly(Level.WARN);
 
         ParkingSpot failed = spots.byId.get(spot.id());
         assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
@@ -973,7 +980,9 @@ class ParkingApplicationServiceTest {
 
         Instant atAge = NOW.plus(MAX_PUBLISHABLE_AGE);
         clock.set(atAge);
-        assertThat(service.processModerationTimeouts(10)).isEqualTo(1);
+        // Nobody answered in time: the expected outcome until the review queue exists, so INFO.
+        assertThat(terminalFailureLogLevels(() -> assertThat(service.processModerationTimeouts(10)).isEqualTo(1)))
+                .containsExactly(Level.INFO);
 
         ParkingSpot failed = spots.byId.get(spot.id());
         assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
@@ -1408,6 +1417,26 @@ class ParkingApplicationServiceTest {
     // --- Fakes -----------------------------------------------------------
 
     /** Captures the moderation observability signals so tests can assert on them. */
+    /** Levels of the "Moderation failed terminally" lines that {@code action} logs. */
+    private static List<Level> terminalFailureLogLevels(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(ParkingApplicationService.class);
+        Level previous = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.INFO);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getMessage().startsWith("Moderation failed terminally"))
+                .map(ILoggingEvent::getLevel)
+                .toList();
+    }
+
     private static final class RecordingModerationMetrics implements ModerationMetricsPort {
         private final List<ParkingSpotStatus> queueLatencyOutcomes = new ArrayList<>();
         private final List<Integer> retries = new ArrayList<>();

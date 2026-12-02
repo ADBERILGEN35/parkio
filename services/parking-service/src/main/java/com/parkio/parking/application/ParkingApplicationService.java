@@ -51,6 +51,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -707,10 +708,13 @@ public class ParkingApplicationService {
         outbox.append(ParkingSpotReviewFailedEvent.of(saved, previous, reason, now));
         moderationMetrics.recordModerationFailure(reason, FailurePath.TIMEOUT_JOB);
         moderationMetrics.recordQueueLatency(saved.moderationWaitAt(now), saved.status());
-        log.error("Moderation failed terminally spotId={} moderationRequestId={} transition={}->{} "
-                        + "reason={} attempt={} queueLatencyMs={}",
-                saved.id(), saved.moderationRequestId(), previous, saved.status(), reason,
-                saved.moderationAttempts(), saved.moderationWaitAt(now).toMillis());
+        // A review nobody answered in time is an expected outcome: INFO, like a late approval.
+        // Running out of AI-gate retries means the pipeline failed the spot: WARN.
+        log.atLevel(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION.equals(reason) ? Level.INFO : Level.WARN)
+                .log("Moderation failed terminally spotId={} moderationRequestId={} transition={}->{} "
+                                + "reason={} attempt={} queueLatencyMs={}",
+                        saved.id(), saved.moderationRequestId(), previous, saved.status(), reason,
+                        saved.moderationAttempts(), saved.moderationWaitAt(now).toMillis());
         return 1;
     }
 
