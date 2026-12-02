@@ -1,4 +1,4 @@
-import type { AuthResponse, User } from '@parkio/types';
+import type { AuthResponse, AuthRoleName, User } from '@parkio/types';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { axe } from 'jest-axe';
@@ -102,7 +102,7 @@ const TEST_ROUTES: readonly RouteObject[] = [
   },
 ];
 
-function userWithRoles(roles: string[]): User {
+function userWithRoles(roles: AuthRoleName[]): User {
   return {
     id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
     email: 'route-policy@parkio.dev',
@@ -136,7 +136,7 @@ function settleAnonymous(runtime: WebAppRuntime) {
   runtime.authStore.getState().endBootstrap();
 }
 
-function authenticate(runtime: WebAppRuntime, roles: string[] = ['USER']) {
+function authenticate(runtime: WebAppRuntime, roles: AuthRoleName[] = ['USER']) {
   runtime.authStore
     .getState()
     .setSession('route-policy-token', userWithRoles(roles));

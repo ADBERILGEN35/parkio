@@ -10,7 +10,7 @@ vi.mock('@/observability/errorReporting', () => ({
   reportFrontendError: (...args: unknown[]) => reportFrontendError(...args),
 }));
 
-function ThrowingChild({ error }: { error: Error }) {
+function ThrowingChild({ error }: { error: Error }): never {
   throw error;
 }
 

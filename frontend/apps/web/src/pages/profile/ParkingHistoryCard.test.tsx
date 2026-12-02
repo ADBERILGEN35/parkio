@@ -302,7 +302,9 @@ describe('ParkingHistoryCard', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Completed');
-    const completedRow = screen.getByText('Completed').closest('[data-testid="parking-history-row"]')!;
+    const completedRow = screen
+      .getByText('Completed')
+      .closest<HTMLElement>('[data-testid="parking-history-row"]')!;
     await user.click(within(completedRow).getByTestId('parking-history-delete'));
     await user.click(screen.getByTestId('parking-history-confirm-delete'));
 

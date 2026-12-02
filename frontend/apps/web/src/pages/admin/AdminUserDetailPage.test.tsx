@@ -1,5 +1,5 @@
 import { toParkioError } from '@parkio/api-client';
-import { API_ERROR_CATALOGUE, type AdminUserDetail } from '@parkio/types';
+import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName } from '@parkio/types';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
@@ -40,7 +40,7 @@ const detail: AdminUserDetail = {
   recentAuditEvents: [],
 };
 
-function renderPage(authRoles: string[] = ['ADMIN']) {
+function renderPage(authRoles: AuthRoleName[] = ['ADMIN']) {
   return renderWithProviders(
     <Routes>
       <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />

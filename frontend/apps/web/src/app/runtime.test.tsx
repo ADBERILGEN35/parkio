@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { User } from '@parkio/types';
 import { QueryClient } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { StrictMode, Suspense, createElement, lazy, type ComponentType } from 'react';
@@ -17,7 +18,7 @@ import { useParkioSdk } from './AppRuntimeContext';
 import { AppRuntimeProvider } from './AppRuntimeProvider';
 import { createWebAppRuntime, type WebAppRuntime } from './runtime';
 
-const user = {
+const user: User = {
   id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
   email: 'tester@parkio.dev',
   status: 'ACTIVE',

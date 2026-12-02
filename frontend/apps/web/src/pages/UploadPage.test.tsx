@@ -1,4 +1,4 @@
-import type { GeocodeResult, Spot } from '@parkio/types';
+import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
 import type { MediaApi, ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
@@ -82,6 +82,17 @@ const createdSpot: Spot = {
   createdAt: '2026-06-11T09:00:00Z',
   updatedAt: '2026-06-11T09:00:00Z',
 };
+
+/** The photo's upload, as the media service answers it; the web flow claims no region. */
+function uploadedMedia(): UploadMediaResponse {
+  return {
+    mediaId: createdSpot.mediaId,
+    status: 'READY',
+    contentType: 'image/jpeg',
+    fileSize: 1024,
+    claimedRegion: null,
+  };
+}
 
 function renderUpload({ strict = false }: { strict?: boolean } = {}) {
   return renderWithProviders(
@@ -294,12 +305,7 @@ describe('UploadPage', () => {
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot)
       .mockRejectedValueOnce(new Error('Create failed'))
       .mockResolvedValueOnce(createdSpot);
@@ -322,12 +328,7 @@ describe('UploadPage', () => {
   });
 
   it('clears the kept mediaId when the file is replaced, forcing a re-upload', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     // Create always fails so the uploaded media would otherwise be reused.
     vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(new Error('Create failed'));
 
@@ -357,12 +358,7 @@ describe('UploadPage', () => {
   });
 
   it('redirects to the new spot after a successful create', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
 
     renderUpload();
@@ -489,12 +485,7 @@ describe('UploadPage', () => {
   });
 
   it('does not warn on successful submit redirect', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-      mediaId: createdSpot.mediaId,
-      status: 'READY',
-      contentType: 'image/jpeg',
-      fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
 
     renderUpload();
@@ -507,12 +498,7 @@ describe('UploadPage', () => {
   });
 
   it('keeps the guard active after a failed submit', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-      mediaId: createdSpot.mediaId,
-      status: 'READY',
-      contentType: 'image/jpeg',
-      fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(new Error('Create failed'));
 
     const { router } = renderUpload();
@@ -550,12 +536,7 @@ describe('UploadPage', () => {
     }
 
     beforeEach(() => {
-      vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-        mediaId: createdSpot.mediaId,
-        status: 'READY',
-        contentType: 'image/jpeg',
-        fileSize: 1024,
-      });
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     });
 
     it('a retry after a lost response reuses the key, so no duplicate spot is created', async () => {

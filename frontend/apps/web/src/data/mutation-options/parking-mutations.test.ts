@@ -28,7 +28,7 @@ const publicSpot: PublicSpot = {
   parkingContext: 'STREET_PARKING',
   legalStatus: 'LEGAL',
   violationReasons: [],
-  status: 'AVAILABLE',
+  status: 'ACTIVE',
   expiresAt: '2026-07-24T12:00:00.000Z',
   createdAt: '2026-07-24T10:00:00.000Z',
   updatedAt: '2026-07-24T10:00:00.000Z',
@@ -50,7 +50,7 @@ const communityActiveSession: ParkingSessionResponse = {
 function createSdk(): ParkioSdk {
   return {
     parkingApi: {
-      verifySpot: vi.fn(async () => ({ ...publicSpot, status: 'AVAILABLE' })),
+      verifySpot: vi.fn(async () => ({ ...publicSpot, status: 'VERIFIED' })),
       claimSpot: vi.fn(async () => ({ ...publicSpot, status: 'FILLED' })),
       createParkingSpot: vi.fn(async () => ({ ...publicSpot, ownerUserId: 'o1' }) as Spot),
       getActiveParkingSession: vi.fn(async () => communityActiveSession),

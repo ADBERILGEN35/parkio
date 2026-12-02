@@ -1,3 +1,4 @@
+import type { AuthRoleName } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,7 +9,7 @@ import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { ResetPasswordPage } from './ResetPasswordPage';
 
-function renderPage(authRoles?: string[], entry = '/reset-password?token=reset-token-1') {
+function renderPage(authRoles?: AuthRoleName[], entry = '/reset-password?token=reset-token-1') {
   return renderWithProviders(
     <Routes>
       <Route path="/reset-password" element={<ResetPasswordPage />} />
