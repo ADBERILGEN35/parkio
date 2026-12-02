@@ -42,6 +42,8 @@ import org.slf4j.LoggerFactory;
 class SmartReturnSchedulerTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
+    /** The instant user-service stored for a candidate's claim. The scheduler only hands it back (#787). */
+    private static final Instant CLAIMED_AT = Instant.parse("2026-06-06T11:59:59.123456Z");
     private static final String CAPPED = "parkio.smart_return.morning_prompt_runs_capped_total";
     private static final String LAST_RUNS_STOPPED_EARLY = "parkio.smart_return.morning_prompt_last_runs_stopped_early_total";
     private static final String RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
@@ -612,7 +614,7 @@ class SmartReturnSchedulerTest {
         assertThat(summary.noSpots()).isEqualTo(1);
         assertThat(summary.notificationsCreated()).isZero();
         verify(notifications, never()).createSmartReturnParkingAvailable(user, "Konak");
-        verify(users).completeReturnCheck(user, false, NOW);
+        verify(users).completeReturnCheck(user, CLAIMED_AT, false, NOW);
     }
 
     @Test
@@ -643,7 +645,41 @@ class SmartReturnSchedulerTest {
         assertThat(summary.noSpots()).isZero();
         assertThat(summary.notificationsCreated()).isEqualTo(1);
         verify(notifications).createSmartReturnParkingAvailable(user, "Konak");
-        verify(users).completeReturnCheck(user, true, NOW);
+        verify(users).completeReturnCheck(user, CLAIMED_AT, true, NOW);
+    }
+
+    @Test
+    void returnCheckSendsEachCandidatesClaimBackWithItsCompletion() {
+        // user-service applies a completion only while its claim is still the plan's current claim (#787).
+        UUID noSpots = UUID.randomUUID();
+        UUID spotFound = UUID.randomUUID();
+        Instant retriedClaim = Instant.parse("2026-06-06T11:54:58.654321Z");
+        when(users.claimDueReturnChecks(NOW, 100))
+                .thenReturn(List.of(candidate(noSpots, false, CLAIMED_AT), candidate(spotFound, true, retriedClaim)));
+        when(parking.searchNearby(noSpots, 38.4237, 27.1428, 1000, 5)).thenReturn(List.of());
+        when(parking.searchNearby(spotFound, 38.4237, 27.1428, 1000, 5))
+                .thenReturn(List.of(new SmartReturnParkingClient.NearbySpot(
+                        UUID.randomUUID(), "Konak", "AVAILABLE", NOW.plusSeconds(900))));
+
+        scheduler.runReturnChecks();
+
+        verify(users).completeReturnCheck(noSpots, CLAIMED_AT, false, NOW);
+        verify(users).completeReturnCheck(spotFound, retriedClaim, true, NOW);
+    }
+
+    @Test
+    void returnCheckSendsNoClaimWhenTheCandidateHasNone() {
+        // A candidate from an older user-service carries no claim.
+        UUID user = UUID.randomUUID();
+        when(users.claimDueReturnChecks(NOW, 100)).thenReturn(List.of(candidate(user, false, null)));
+        when(parking.searchNearby(user, 38.4237, 27.1428, 1000, 5))
+                .thenReturn(List.of(new SmartReturnParkingClient.NearbySpot(
+                        UUID.randomUUID(), "Konak", "AVAILABLE", NOW.plusSeconds(900))));
+
+        scheduler.runReturnChecks();
+
+        verify(notifications).createSmartReturnParkingAvailable(user, "Konak");
+        verify(users).completeReturnCheck(user, null, true, NOW);
     }
 
     private void verifyNoAvailabilityNotification() {
@@ -663,7 +699,7 @@ class SmartReturnSchedulerTest {
         scheduler.runReturnChecks();
 
         verify(notifications, times(1)).createSmartReturnParkingAvailable(user, "Konak");
-        verify(users, times(1)).completeReturnCheck(user, true, NOW);
+        verify(users, times(1)).completeReturnCheck(user, CLAIMED_AT, true, NOW);
     }
 
     private SmartReturnScheduler scheduler(Instant now, int batchSize) {
@@ -776,7 +812,12 @@ class SmartReturnSchedulerTest {
     }
 
     private static SmartReturnUserClient.ReturnCheckCandidate candidate(UUID user, boolean claimRetried) {
+        return candidate(user, claimRetried, CLAIMED_AT);
+    }
+
+    private static SmartReturnUserClient.ReturnCheckCandidate candidate(UUID user, boolean claimRetried,
+                                                                        Instant claimedAt) {
         return new SmartReturnUserClient.ReturnCheckCandidate(
-                user, 38.4237, 27.1428, "Saved home area", 1000, NOW.plusSeconds(900), claimRetried);
+                user, 38.4237, 27.1428, "Saved home area", 1000, NOW.plusSeconds(900), claimRetried, claimedAt);
     }
 }

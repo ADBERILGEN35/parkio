@@ -53,7 +53,8 @@ class UserPreferenceTodayDateTest {
         preference.answerLeftByCar(Instant.parse("2026-11-29T15:30:00Z"), Instant.parse("2026-11-29T13:00:00Z"),
                 ISTANBUL);
         preference.claimReturnCheck(Instant.parse("2026-11-29T15:15:00Z"), Instant.parse("2026-11-29T15:20:00Z"));
-        preference.completeReturnCheck(true, Instant.parse("2026-11-29T15:16:00Z"));
+        preference.completeReturnCheck(Instant.parse("2026-11-29T15:15:00Z"), true,
+                Instant.parse("2026-11-29T15:16:00Z"));
 
         assertThat(preference.rollOverToday(DAY_29)).isFalse();
         assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
@@ -130,7 +131,8 @@ class UserPreferenceTodayDateTest {
     void theReturnDayOfAnEarlierDaysPlanOpensOnceItsCheckCompletes() {
         UserPreference preference = overnightPlanBackAt("2026-12-01T21:30:00Z");
         preference.claimReturnCheck(Instant.parse("2026-12-01T21:15:00Z"), Instant.parse("2026-12-01T21:20:00Z"));
-        preference.completeReturnCheck(true, Instant.parse("2026-12-01T21:16:00Z"));
+        preference.completeReturnCheck(Instant.parse("2026-12-01T21:15:00Z"), true,
+                Instant.parse("2026-12-01T21:16:00Z"));
 
         assertThat(preference.rollOverToday(DAY_2)).isTrue();
         assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
@@ -147,7 +149,8 @@ class UserPreferenceTodayDateTest {
         preference.answerLeftByCar(Instant.parse("2026-12-01T15:30:00Z"), Instant.parse("2026-12-01T04:30:00Z"),
                 ISTANBUL);
         preference.claimReturnCheck(Instant.parse("2026-12-01T15:15:00Z"), Instant.parse("2026-12-01T15:20:00Z"));
-        preference.completeReturnCheck(false, Instant.parse("2026-12-01T15:16:00Z"));
+        preference.completeReturnCheck(Instant.parse("2026-12-01T15:15:00Z"), false,
+                Instant.parse("2026-12-01T15:16:00Z"));
 
         assertThat(preference.rollOverToday(DAY_1)).isFalse();
         assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
@@ -193,7 +196,8 @@ class UserPreferenceTodayDateTest {
 
         // Its check runs at 02:15 on the 2nd and completes: the 2nd opens, as it would without the edit.
         preference.claimReturnCheck(Instant.parse("2026-12-01T23:15:00Z"), Instant.parse("2026-12-01T23:20:00Z"));
-        preference.completeReturnCheck(false, Instant.parse("2026-12-01T23:16:00Z"));
+        preference.completeReturnCheck(Instant.parse("2026-12-01T23:15:00Z"), false,
+                Instant.parse("2026-12-01T23:16:00Z"));
         assertThat(preference.answersFor(DAY_2)).isFalse();
         assertThat(preference.rollOverToday(DAY_2)).isTrue();
     }

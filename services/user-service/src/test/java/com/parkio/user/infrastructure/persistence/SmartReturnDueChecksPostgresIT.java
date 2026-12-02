@@ -3,13 +3,19 @@ package com.parkio.user.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.user.application.UserApplicationService;
+import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
+import com.parkio.user.domain.SmartReturnTodayStatus;
+import com.parkio.user.domain.UserPreference;
 import com.parkio.user.infrastructure.persistence.jpa.UserPreferenceJpaRepository;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -21,14 +27,15 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * #717: the due-return-check claim never takes a plan of a local day (Europe/Istanbul, UTC+3) before the
- * one {@code now} is in. Real PostgreSQL and the real native query, with explicit instants either side of
- * local midnight, so nothing depends on the wall clock.
+ * one {@code now} is in. #787: a check's completion applies only to its own claim. Real PostgreSQL and the
+ * real native query, with explicit instants and a fixed service clock, so nothing depends on the wall clock.
  */
 @Tag("integration")
 @SpringBootTest
@@ -49,6 +56,16 @@ class SmartReturnDueChecksPostgresIT {
         r.add("spring.flyway.enabled", () -> "true");
     }
 
+    /** 18:16 on 3 December in Istanbul: the service's clock, for an edit made while a check runs (#787). */
+    private static final Instant WHILE_THE_CHECK_RUNS = Instant.parse("2026-12-03T15:16:00Z");
+
+    @TestBean
+    Clock clock;
+
+    static Clock clock() {
+        return Clock.fixed(WHILE_THE_CHECK_RUNS, ZoneOffset.UTC);
+    }
+
     @Autowired
     UserApplicationService users;
 
@@ -63,10 +80,12 @@ class SmartReturnDueChecksPostgresIT {
         UUID afterMidnightPlan = plan(2, Instant.parse("2026-11-29T21:30:00Z"), LocalDate.of(2026, 11, 30));
 
         // 23:59:59 on the 29th: the evening plan is due, and so is 00:10, 15 minutes before its return.
-        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-11-29T20:59:59Z"), 10))
-                .extracting(SmartReturnCheckCandidate::userId)
+        List<SmartReturnCheckCandidate> due =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-11-29T20:59:59Z"), 10);
+        assertThat(due).extracting(SmartReturnCheckCandidate::userId)
                 .containsExactly(eveningPlan, justAfterMidnightPlan);
-        users.completeSmartReturnCheck(justAfterMidnightPlan, false, Instant.parse("2026-11-29T21:00:30Z"));
+        users.completeSmartReturnCheck(justAfterMidnightPlan, due.get(1).claimedAt(), false,
+                Instant.parse("2026-11-29T21:00:30Z"));
 
         // 00:20 on the 30th: the evening plan's claim has expired, but its day is over, so it is not
         // claimed again; 00:30 is due.
@@ -102,6 +121,43 @@ class SmartReturnDueChecksPostgresIT {
         assertThat(queryPlan)
                 .contains("\"Index Name\": \"idx_user_preferences_smart_return_check_due\"")
                 .containsPattern("\"Index Cond\": \"[^\"]*today_expected_return_at >= '");
+    }
+
+    @Test
+    void aCheckStillRunningWhenThePlanIsEditedDoesNotCompleteTheEditedPlan() {
+        // Back at 18:30 on 3 December, with a 15-minute lead. Each claim's instant has nanoseconds, as the
+        // scheduler's clock gives them; PostgreSQL keeps microseconds.
+        UUID user = plan(6, Instant.parse("2026-12-03T15:30:00Z"), LocalDate.of(2026, 12, 3));
+        List<SmartReturnCheckCandidate> due =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-03T15:15:00.123456789Z"), 10);
+        assertThat(due).extracting(SmartReturnCheckCandidate::userId).containsExactly(user);
+
+        // 18:16: the user moves the return to 19:30 while the check runs. Then the check completes.
+        Instant movedTo = Instant.parse("2026-12-03T16:30:00Z");
+        users.updateSmartReturnTime(user, new SmartReturnReturnTimeCommand(movedTo));
+        users.completeSmartReturnCheck(user, due.get(0).claimedAt(), true, Instant.parse("2026-12-03T15:16:30Z"));
+
+        // The check was for the plan before the edit: the edited plan is neither completed nor notified.
+        UserPreference edited = users.getMySmartReturn(user);
+        assertThat(edited.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(edited.todayExpectedReturnAt()).isEqualTo(movedTo);
+        assertThat(edited.todayReturnCheckCompletedAt()).isNull();
+        assertThat(edited.todayNotificationSentAt()).isNull();
+
+        // 19:15: the edited plan's own check is claimed, and its completion applies.
+        List<SmartReturnCheckCandidate> dueAgain =
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-03T16:15:00.987654321Z"), 10);
+        assertThat(dueAgain).singleElement().satisfies(check -> {
+            assertThat(check.userId()).isEqualTo(user);
+            assertThat(check.expectedReturnAt()).isEqualTo(movedTo);
+            assertThat(check.claimRetried()).isFalse();
+        });
+        // The claim is handed out as PostgreSQL stored it, so its completion matches it exactly.
+        assertThat(dueAgain.get(0).claimedAt()).isEqualTo(Instant.parse("2026-12-03T16:15:00.987654Z"));
+        users.completeSmartReturnCheck(user, dueAgain.get(0).claimedAt(), false, Instant.parse("2026-12-03T16:15:30Z"));
+        UserPreference completed = users.getMySmartReturn(user);
+        assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(Instant.parse("2026-12-03T16:15:30Z"));
+        assertThat(completed.todayNotificationSentAt()).isNull();
     }
 
     /** The repository's claim query, with its parameters bound as literals. */

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -45,9 +46,15 @@ public class SmartReturnUserClient {
         return body == null ? List.of() : Arrays.asList(body);
     }
 
-    public void completeReturnCheck(UUID userId, boolean notificationSent, Instant completedAt) {
+    /**
+     * Completes a claimed return check. {@code claimedAt} is the candidate's claim: user-service applies the
+     * completion only while that claim is still the plan's current claim (#787). A candidate from an older
+     * user-service has none, and then none is sent.
+     */
+    public void completeReturnCheck(UUID userId, Instant claimedAt, boolean notificationSent, Instant completedAt) {
         restClient.post()
                 .uri(uri -> uri.path("/internal/users/smart-return/{userId}/return-check-completed")
+                        .queryParamIfPresent("claimedAt", Optional.ofNullable(claimedAt))
                         .queryParam("notificationSent", notificationSent)
                         .queryParam("completedAt", completedAt)
                         .build(userId))
@@ -58,6 +65,10 @@ public class SmartReturnUserClient {
     public record PromptCandidate(UUID userId) {
     }
 
+    /**
+     * A claimed return check. {@code claimedAt} is the instant user-service stored for the claim, sent back
+     * with the completion; it is {@code null} from an older user-service.
+     */
     public record ReturnCheckCandidate(
             UUID userId,
             double homeLatitude,
@@ -65,6 +76,7 @@ public class SmartReturnUserClient {
             String homeLabel,
             int radiusMeters,
             Instant expectedReturnAt,
-            boolean claimRetried) {
+            boolean claimRetried,
+            Instant claimedAt) {
     }
 }
