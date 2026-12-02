@@ -2,11 +2,17 @@
  * Through the real api client, refresh handler, sign-in and sign-out; only the HTTP adapter is
  * replaced, by a fake gateway:
  * - #786: a request acts only on the session it was sent under;
- * - #795: a refresh that started under an earlier session never ends the current one.
+ * - #795: a refresh that started under an earlier session never ends the current one;
+ * - #801: nor does a 403 for an account that is not active, for an earlier session's request.
  */
 
-import { UnauthorizedError } from '@parkio/api-client';
+import { AccountNotActiveError, UnauthorizedError } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
+import {
+  clearPendingAuthGateIntent,
+  peekPendingAuthGateIntent,
+  setPendingAuthGateIntent,
+} from '@/features/auth/authGateIntents';
 import { useAuthStore } from '@/state/authStore';
 import {
   gatewayErrorBody,
@@ -90,6 +96,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   uninstall();
+  clearPendingAuthGateIntent();
   await tokenStorage.clearDurable();
   __setSecureStoreBackendForTests(null);
   __resetSecureStoreCoordinatorForTests();
@@ -187,6 +194,44 @@ describe('a request and the session it was sent under (#786)', () => {
   });
 });
 
+/** What B was about to do when the sign-in prompt came up: it must survive whatever A's session does. */
+const intentOfB = { intent: 'facility-detail', facilityId: 'facility-1' } as const;
+
+/**
+ * A's request gets a 401 and its refresh goes out, held there. A signs out, which revokes that
+ * refresh token, and B signs in, with an auth-gate intent pending. Returns A's request and the
+ * refresh's answer to give.
+ */
+async function refreshOutAcrossASignOutAndBSignIn(routes: Record<string, GatewayRoute> = {}) {
+  await adoptSession(signInResponse('user-a'));
+  let answer: (reply: GatewayReply) => void = () => undefined;
+  const seen = gateway({
+    'PATCH /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+    'POST /auth/refresh-token': () =>
+      new Promise<GatewayReply>((resolve) => {
+        answer = resolve;
+      }),
+    'POST /auth/logout': () => ({ status: 204 }),
+    ...routes,
+  });
+  const savedByA = usersApi.updateMyProfile({ displayName: 'A' }).catch((error: unknown) => error);
+  await until(() => seen.some(({ call }) => call === 'POST /auth/refresh-token'));
+  await signOut();
+  await adoptSession(signInResponse('user-b'));
+  setPendingAuthGateIntent(intentOfB);
+  return { seen, savedByA, answerRefresh: (reply: GatewayReply) => answer(reply) };
+}
+
+/** Signed in as `id`, active, with its tokens and stored record, and its pending intent kept. */
+function expectSignedInAs(id: string) {
+  expect(useAuthStore.getState().status).toBe('authenticated');
+  expect(useAuthStore.getState().user?.id).toBe(id);
+  expect(tokenStorage.getAccessToken()).toBe(`access-${id}`);
+  expect(tokenStorage.getRefreshToken()).toBe(`refresh-${id}`);
+  expect(backend.map.get(SESSION_KEY)).toContain(`refresh-${id}`);
+  expect(peekPendingAuthGateIntent()).toEqual(intentOfB);
+}
+
 // #795: a refresh that started under an earlier session never ends the session the app has now. It
 // takes a refresh still out across a whole sign-out and sign-in.
 describe('a refresh that started under an earlier session (#795)', () => {
@@ -200,37 +245,6 @@ describe('a refresh that started under an earlier session (#795)', () => {
     status: 200,
     data: { accessToken: 'access-user-a-2', refreshToken: 'refresh-user-a-2', user: userOf('user-a') },
   };
-
-  /**
-   * A's request gets a 401 and its refresh goes out, held there. A signs out, which revokes that
-   * refresh token, and B signs in. Returns A's request and the refresh's answer to give.
-   */
-  async function refreshOutAcrossASignOutAndBSignIn(routes: Record<string, GatewayRoute> = {}) {
-    await adoptSession(signInResponse('user-a'));
-    let answer: (reply: GatewayReply) => void = () => undefined;
-    const seen = gateway({
-      'PATCH /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
-      'POST /auth/refresh-token': () =>
-        new Promise<GatewayReply>((resolve) => {
-          answer = resolve;
-        }),
-      'POST /auth/logout': () => ({ status: 204 }),
-      ...routes,
-    });
-    const savedByA = usersApi.updateMyProfile({ displayName: 'A' }).catch((error: unknown) => error);
-    await until(() => seen.some(({ call }) => call === 'POST /auth/refresh-token'));
-    await signOut();
-    await adoptSession(signInResponse('user-b'));
-    return { seen, savedByA, answerRefresh: (reply: GatewayReply) => answer(reply) };
-  }
-
-  function expectSignedInAs(id: string) {
-    expect(useAuthStore.getState().status).toBe('authenticated');
-    expect(useAuthStore.getState().user?.id).toBe(id);
-    expect(tokenStorage.getAccessToken()).toBe(`access-${id}`);
-    expect(tokenStorage.getRefreshToken()).toBe(`refresh-${id}`);
-    expect(backend.map.get(SESSION_KEY)).toContain(`refresh-${id}`);
-  }
 
   it.each([
     ['is refused with a 401', rejectedRefresh],
@@ -306,5 +320,56 @@ describe('a refresh that started under an earlier session (#795)', () => {
     expect(useAuthStore.getState().status).toBe('anonymous');
     expect(tokenStorage.getAccessToken()).toBeNull();
     expect(tokenStorage.getRefreshToken()).toBeNull();
+  });
+});
+
+// #801: a 403 for an account that is not active acts only on the session its request was sent
+// under. A late one of A's, after A signed out and B signed in, leaves B active.
+describe('a 403 for an account that is not active (#801)', () => {
+  it("leaves B active when a 403 for one of A's requests arrives after A signed out and B signed in", async () => {
+    await adoptSession(signInResponse('user-a'));
+    let answerA: (reply: GatewayReply) => void = () => undefined;
+    const seen = gateway({
+      'GET /users/me': () =>
+        new Promise<GatewayReply>((resolve) => {
+          answerA = resolve;
+        }),
+      'POST /auth/logout': () => ({ status: 204 }),
+    });
+    const loadedByA = usersApi.getMyProfile().catch((error: unknown) => error);
+    await until(() => seen.some(({ call }) => call === 'GET /users/me'));
+    await signOut();
+    await adoptSession(signInResponse('user-b'));
+    setPendingAuthGateIntent(intentOfB);
+
+    // A's account was deactivated meanwhile.
+    answerA({ status: 403, data: gatewayErrorBody('ACCOUNT_NOT_ACTIVE') });
+
+    expect(await loadedByA).toBeInstanceOf(AccountNotActiveError);
+    await settle();
+    expectSignedInAs('user-b');
+  });
+
+  it("leaves B active when A's refresh call gets a 403 after A signed out and B signed in", async () => {
+    const { savedByA, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn();
+
+    answerRefresh({ status: 403, data: gatewayErrorBody('USER_NOT_ACTIVE') });
+
+    // A's request gets the refresh call's 403; no hard logout, no suspension.
+    expect(await savedByA).toBeInstanceOf(AccountNotActiveError);
+    await settle();
+    expectSignedInAs('user-b');
+  });
+
+  it("still suspends B for a 403 on B's own request", async () => {
+    await adoptSession(signInResponse('user-b'));
+    gateway({
+      'GET /users/me': () => ({ status: 403, data: gatewayErrorBody('ACCOUNT_NOT_ACTIVE') }),
+    });
+
+    await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(AccountNotActiveError);
+
+    expect(useAuthStore.getState().status).toBe('suspended');
+    expect(useAuthStore.getState().user?.id).toBe('user-b');
   });
 });

@@ -19,8 +19,11 @@ export interface ApiClientOptions {
    */
   onAuthFailure?: () => void;
   /**
-   * Called on any 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE or
-   * auth-service's USER_NOT_ACTIVE) — app should enter the suspended state.
+   * Called on a 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE or
+   * auth-service's USER_NOT_ACTIVE) — app should enter the suspended state. With
+   * `sessionGeneration`, not called for a request whose session had ended or been replaced by the
+   * time its 403 arrived, a refresh call included: that request fails with its 403 all the same,
+   * and the session the app has now stays as it is (#801).
    */
   onAccountNotActive?: () => void;
   /**
@@ -206,7 +209,11 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
       const parkioError = getAxiosParkioError(error);
 
       if (parkioError instanceof AccountNotActiveError) {
-        onAccountNotActive?.();
+        // A 403 for a request whose session has ended or been replaced since, its refresh call
+        // included, is that session's: it never restricts the session the app has now (#801).
+        if (!original || !isFromEndedSession(original)) {
+          onAccountNotActive?.();
+        }
         throw parkioError;
       }
 

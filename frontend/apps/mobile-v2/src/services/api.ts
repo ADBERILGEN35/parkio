@@ -24,11 +24,12 @@ import { tokenStorage } from './tokenStorage';
 
 /**
  * The session epoch at which the last refresh that came back empty left the current session
- * alone, because it had started under an earlier session that has ended since (#795). Every
- * request that waited on that refresh then gets the api client's onAuthFailure, and must not sign
- * this session out. Like web's `preservedRefreshEpoch`, but set by each refresh's outcome rather
- * than reset when one starts: a refresh can start before every request of the last one has had
- * its onAuthFailure.
+ * alone, because it had started under an earlier session that has ended since (#795). A request
+ * of the current session that waited on that refresh then gets the api client's onAuthFailure,
+ * which must not sign this session out. The ended session's own requests get none: they fail with
+ * their own 401 (#786). Like web's `preservedRefreshEpoch`, but set by each refresh's outcome
+ * rather than reset when one starts: a refresh can start before every request of the last one has
+ * had its onAuthFailure.
  */
 let preservedRefreshEpoch: number | null = null;
 
@@ -84,8 +85,12 @@ export const publicGeocodingApi = createPublicGeocodingApi(apiClient);
 
 /**
  * A refresh's outcome when it started under a session that has ended since, by a sign-out and
- * perhaps another sign-in meanwhile (#795). Its answer belongs to that session: it leaves the
- * current one alone, and so does the onAuthFailure of every request that waited on it.
+ * perhaps another sign-in meanwhile (#795). Its answer belongs to that session, so it never signs
+ * the current one out, and neither does the onAuthFailure of a current-session request that
+ * waited on it. One branch still clears: when the ended session's rotated tokens were stored
+ * before the epoch was seen to move, it removes them again (`clearDurable`) and drops a pending
+ * auth-gate intent. A sign-out and a sign-in cannot reach that branch: the sign-out moves the
+ * secure-store generation first, so the store fails before it.
  */
 const FOR_ENDED_SESSION = Symbol('refresh for an ended session');
 

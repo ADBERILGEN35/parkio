@@ -761,17 +761,19 @@ describe('replays bound to the session generation', () => {
   function makeClientWithGeneration() {
     const storage = new MemoryTokenStorage();
     const onAuthFailure = vi.fn();
+    const onAccountNotActive = vi.fn();
     let generation = 1;
     const client = createApiClient({
       baseURL: BASE,
       tokenStorage: storage,
       onAuthFailure,
+      onAccountNotActive,
       sessionGeneration: () => generation,
     });
     const startAnotherSession = () => {
       generation += 1;
     };
-    return { client, storage, onAuthFailure, startAnotherSession };
+    return { client, storage, onAuthFailure, onAccountNotActive, startAnotherSession };
   }
 
   it('replays a request once after a refresh within the same session', async () => {
@@ -956,6 +958,75 @@ describe('replays bound to the session generation', () => {
         createUsersApi(client).updateMyProfile({ displayName: 'A' }),
       ).rejects.toMatchObject({ message: 'Session expired. Please sign in again.' });
       expect(onAuthFailure).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // #801: a 403 for an account that is not active acts only on the session its request was sent
+  // under, like a 401. The #670 tests above cover a client without the option.
+  describe('a 403 for an account that is not active (#801)', () => {
+    /** `method path`, answered with a 403 `code` only when the test lets it. */
+    function held403(method: 'get' | 'post', path: string, code: string) {
+      let sent = 0;
+      let answer: () => void = () => undefined;
+      server.use(
+        http[method](`${BASE}${path}`, async () => {
+          sent += 1;
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          return HttpResponse.json(apiErrorBody(code), { status: 403 });
+        }),
+      );
+      return { sentCount: () => sent, answer403: () => answer() };
+    }
+
+    it('reports a 403 for the session the request was sent under', async () => {
+      server.use(
+        http.get(`${BASE}/users/me`, () =>
+          HttpResponse.json(apiErrorBody('ACCOUNT_NOT_ACTIVE'), { status: 403 }),
+        ),
+      );
+      const { client, storage, onAccountNotActive } = makeClientWithGeneration();
+      storage.setTokens({ accessToken: 'token-a' });
+
+      await expect(client.get('/users/me')).rejects.toBeInstanceOf(AccountNotActiveError);
+      expect(onAccountNotActive).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a 403 that arrives after its session has ended', async () => {
+      const { sentCount, answer403 } = held403('get', '/users/me', 'ACCOUNT_NOT_ACTIVE');
+      const { client, storage, onAccountNotActive, startAnotherSession } = makeClientWithGeneration();
+      storage.setTokens({ accessToken: 'token-a' });
+
+      const loaded = client.get('/users/me');
+      await waitUntil(() => sentCount() === 1);
+      // A signs out and B signs in before A's 403 arrives.
+      startAnotherSession();
+      storage.setTokens({ accessToken: 'token-b' });
+      answer403();
+
+      await expect(loaded).rejects.toMatchObject({ code: 'ACCOUNT_NOT_ACTIVE', traceId: 'trace-test' });
+      expect(onAccountNotActive).not.toHaveBeenCalled();
+    });
+
+    it("does not report the 403 of an ended session's refresh call, and the request that waited on it gets that 403", async () => {
+      patchEndpoint('token-never');
+      const { sentCount, answer403 } = held403('post', '/auth/refresh-token', 'USER_NOT_ACTIVE');
+      const { client, storage, onAuthFailure, onAccountNotActive, startAnotherSession } =
+        makeClientWithGeneration();
+      storage.setTokens({ accessToken: 'token-a' });
+      setRefreshHandler(async () => (await createAuthApi(client).refresh('refresh-a')).accessToken);
+
+      const saved = createUsersApi(client).updateMyProfile({ displayName: 'A' });
+      await waitUntil(() => sentCount() === 1);
+      // A's refresh call is out when A signs out and B signs in.
+      startAnotherSession();
+      storage.setTokens({ accessToken: 'token-b' });
+      answer403();
+
+      await expect(saved).rejects.toMatchObject({ code: 'USER_NOT_ACTIVE', traceId: 'trace-test' });
+      expect(onAccountNotActive).not.toHaveBeenCalled();
+      expect(onAuthFailure).not.toHaveBeenCalled();
     });
   });
 });
