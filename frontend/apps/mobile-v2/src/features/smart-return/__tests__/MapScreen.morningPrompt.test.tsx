@@ -490,6 +490,7 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
 describe('MapScreen opened from the Smart Return return notification (#780)', () => {
   // The day reopened once the plan's check completed: today is not answered yet.
   const reopened: SmartReturnSettings = { ...mockSettings, lastPromptDate: '2026-12-01' };
+  let appStateListeners: ((state: AppStateStatus) => void)[];
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -497,10 +498,31 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     (readJson as jest.Mock).mockImplementation(async (key: string) =>
       key === 'sr-prompt-shown' ? '2026-12-01' : null,
     );
+    appStateListeners = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: jest.fn() } as never;
+    });
     mockRoute.params = { smartReturn: '1' };
     serveSmartReturn(reopened);
     signIn();
   });
+
+  /** The phone is locked with the map open: no timer runs until the app is active again at `wakeAt`. */
+  async function sleepUntil(wakeAt: Date) {
+    act(() => appStateListeners.forEach((listener) => listener('background')));
+    jest.setSystemTime(wakeAt);
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('active'));
+    });
+  }
+
+  function tapReturnNotification() {
+    act(() => {
+      mockRoute.params = { ...mockRoute.params, smartReturn: '1' };
+      mockRoute.listeners.forEach((listener) => listener());
+    });
+  }
 
   afterEach(() => {
     jest.useRealTimers();
@@ -534,6 +556,49 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
 
     expect(await view.findByText('Evet, arabayla')).toBeTruthy();
     expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+  });
+
+  it('ends when the app goes to the background, so the next open asks', async () => {
+    // Tapped at 01:20, after the plan's check completed at 01:15.
+    jest.useFakeTimers({ now: new Date(2026, 11, 2, 1, 20, 0) });
+    const view = renderWithProviders(<MapScreen />);
+    expect(await view.findByTestId('smart-return-outcome')).toBeTruthy();
+    await settle();
+
+    // The phone is locked with the map open, and Parkio is opened again at 08:30.
+    await sleepUntil(new Date(2026, 11, 2, 8, 30, 0));
+
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+  });
+
+  it('ends when the local day changes with the map open', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 11, 1, 23, 59, 30) });
+    const view = renderWithProviders(<MapScreen />);
+    expect(await view.findByTestId('smart-return-outcome')).toBeTruthy();
+
+    // 00:00:01 on the 2nd.
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+    });
+
+    expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+    // Before 05:00, so the morning prompt waits.
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+  });
+
+  it('a fresh tap shows the return outcome first, also over a prompt that is open', async () => {
+    mockRoute.params = {};
+    const view = renderWithProviders(<MapScreen />);
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+
+    tapReturnNotification();
+
+    expect(await view.findByTestId('smart-return-outcome')).toBeTruthy();
+    expect(view.queryByText('Evet, arabayla')).toBeNull();
+
+    fireEvent.press(within(view.getByTestId('smart-return-outcome')).getByLabelText('Kapat'));
+    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
   });
 
   it('ends the return outcome when the visitor leaves the map, so a later open asks', async () => {

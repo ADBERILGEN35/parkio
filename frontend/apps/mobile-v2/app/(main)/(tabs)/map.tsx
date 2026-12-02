@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -306,6 +306,16 @@ export default function MapScreen() {
       [endReturnOutcome],
     ),
   );
+  // The outcome belongs to the open it came from: it also ends when the app goes to the background, so
+  // the next open asks, and when the local day changes (below).
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && returnOutcomeRef.current) {
+        endReturnOutcome();
+      }
+    });
+    return () => subscription.remove();
+  }, [endReturnOutcome]);
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
@@ -476,6 +486,16 @@ export default function MapScreen() {
   // not delay it, and a day that starts as `UNKNOWN`, like the one before, is asked too (#737).
   const promptDay = todayKey(new Date(nowMs));
   const promptHourReached = new Date(nowMs).getHours() >= MORNING_PROMPT_FROM_HOUR;
+  const returnOutcomeDay = useRef<string | null>(null);
+  useEffect(() => {
+    if (!returnOutcome) {
+      returnOutcomeDay.current = null;
+    } else if (returnOutcomeDay.current === null) {
+      returnOutcomeDay.current = promptDay;
+    } else if (returnOutcomeDay.current !== promptDay) {
+      endReturnOutcome();
+    }
+  }, [returnOutcome, promptDay, endReturnOutcome]);
   useEffect(() => {
     const settings = smartReturn.data;
     if (
@@ -945,7 +965,8 @@ export default function MapScreen() {
       ) : null}
 
       <MorningPromptModal
-        visible={promptVisible}
+        // The return outcome comes first, also over a prompt already open or about to open (#780).
+        visible={promptVisible && !showReturnOutcome}
         defaultTime={
           smartReturn.data?.defaultReturnTime ??
           (smartReturn.data?.todayExpectedReturnAt
