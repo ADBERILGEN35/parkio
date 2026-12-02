@@ -5,6 +5,7 @@ import {
   ServerError,
   UnauthorizedError,
 } from '@parkio/api-client';
+import type { AuthResponse, User } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWebAppRuntime, type WebAppRuntime } from '@/app/runtime';
@@ -15,20 +16,20 @@ const REFRESH_URL = `${API_BASE}/auth/refresh-token`;
 const ME_URL = `${API_BASE}/auth/me`;
 let runtime: WebAppRuntime;
 
-const primaryUser = {
+const primaryUser: User = {
   id: 'u1',
   email: 'tester@parkio.dev',
   status: 'ACTIVE',
   roles: ['USER'],
 };
-const replacementUser = {
+const replacementUser: User = {
   id: 'u2',
   email: 'replacement@parkio.dev',
   status: 'ACTIVE',
   roles: ['ADMIN'],
 };
 
-function authResponse(accessToken: string, user = primaryUser) {
+function authResponse(accessToken: string, user = primaryUser): AuthResponse {
   return {
     accessToken,
     tokenType: 'Bearer',

@@ -1,4 +1,9 @@
-import { moderationActionsFor, type ModerationAppeal, type ModerationCase } from '@parkio/types';
+import {
+  moderationActionsFor,
+  type AuthRoleName,
+  type ModerationAppeal,
+  type ModerationCase,
+} from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -103,7 +108,7 @@ describe('ModerationPage', () => {
 });
 
 /** The resolve action list a role gets for an open case (#678). */
-async function offeredActions(roles: string[]): Promise<string[]> {
+async function offeredActions(roles: AuthRoleName[]): Promise<string[]> {
   renderWithProviders(<ModerationPage />, { authRoles: roles, initialEntries: ['/moderation'] });
   await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
   const select = await screen.findByLabelText(/Resolve with action/);

@@ -9,7 +9,7 @@ export interface UnsavedChangesGuardOptions {
 
 /**
  * Router-level navigation protection for dirty forms.
- * Uses React Router data-router `useBlocker` (v6.30+) plus `beforeunload`
+ * Uses React Router's data-router `useBlocker` plus `beforeunload`
  * for refresh/tab-close. Auth escape paths are never blocked.
  */
 export function useUnsavedChangesGuard({ when }: UnsavedChangesGuardOptions) {

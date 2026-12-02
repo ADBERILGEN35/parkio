@@ -486,13 +486,16 @@ export default function MapScreen() {
   // not delay it, and a day that starts as `UNKNOWN`, like the one before, is asked too (#737).
   const promptDay = todayKey(new Date(nowMs));
   const promptHourReached = new Date(nowMs).getHours() >= MORNING_PROMPT_FROM_HOUR;
+  // The day the return outcome started is read from the clock (#788), not from `nowMs`: a warm app
+  // opened from the notification can render the tap before `nowMs` is read again for the new day. Only
+  // a later day ends the outcome, so a tick still from an earlier day does not.
   const returnOutcomeDay = useRef<string | null>(null);
   useEffect(() => {
     if (!returnOutcome) {
       returnOutcomeDay.current = null;
     } else if (returnOutcomeDay.current === null) {
-      returnOutcomeDay.current = promptDay;
-    } else if (returnOutcomeDay.current !== promptDay) {
+      returnOutcomeDay.current = todayKey();
+    } else if (promptDay > returnOutcomeDay.current) {
       endReturnOutcome();
     }
   }, [returnOutcome, promptDay, endReturnOutcome]);

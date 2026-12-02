@@ -13,13 +13,14 @@ describe('PWA assets', () => {
       name: string;
       display: string;
       start_url: string;
-      icons: Array<{ purpose?: string }>;
+      theme_color?: string;
+      icons: Array<{ type?: string; sizes?: string; purpose?: string }>;
     };
 
     expect(manifest.name).toBe('Parkio');
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
-    expect((manifest as { theme_color?: string }).theme_color?.toLowerCase()).toBe('#0050cb');
+    expect(manifest.theme_color?.toLowerCase()).toBe('#0050cb');
     expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
     expect(
       manifest.icons.some((icon) => icon.type === 'image/png' && icon.sizes === '192x192'),

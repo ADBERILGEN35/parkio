@@ -1,3 +1,4 @@
+import type { AuthResponse } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, render, screen, waitFor } from '@testing-library/react';
@@ -32,7 +33,7 @@ vi.mock('@/services/productAnalytics', async (importOriginal) => ({
   trackProductEvent,
 }));
 
-const authResponse = {
+const authResponse: AuthResponse = {
   accessToken: 'access-1',
   tokenType: 'Bearer',
   accessTokenExpiresAt: '2026-06-11T11:00:00Z',

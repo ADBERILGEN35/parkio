@@ -1,3 +1,4 @@
+import type { AuthRoleName } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -22,7 +23,7 @@ vi.mock('@/pages/PublicExplorePage', () => ({
   PublicExplorePage: () => <div>Public explore page stub</div>,
 }));
 
-function renderAt(path: string, roles?: string[]) {
+function renderAt(path: string, roles?: AuthRoleName[]) {
   const runtime = createTestAppRuntimeWithAppRouter(undefined, [path]);
   if (roles) signInAs(runtime, roles);
   render(

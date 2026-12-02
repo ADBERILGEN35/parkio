@@ -601,6 +601,59 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     expect(await view.findByText('Evet, arabayla')).toBeTruthy();
   });
 
+  // #788: a warm app last active the evening before. The tap's route param can render before
+  // `useNowTick`'s `active` handler reads the clock again, so `nowMs` is still from the evening.
+  describe('on a warm resume the next morning', () => {
+    async function tapNextMorningBeforeTheClockIsReadAgain() {
+      jest.useFakeTimers({ now: new Date(2026, 11, 1, 21, 0, 0) });
+      mockRoute.params = {};
+      const view = renderWithProviders(<MapScreen />);
+      await settle();
+      expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+
+      // The phone is locked in the evening; no timer runs while it sleeps.
+      act(() => appStateListeners.forEach((listener) => listener('background')));
+      // The next morning the visitor taps the return notification: the route param renders first.
+      jest.setSystemTime(new Date(2026, 11, 2, 8, 0, 0));
+      tapReturnNotification();
+      expect(await view.findByTestId('smart-return-outcome')).toBeTruthy();
+      // Then the app is active, and the map's clock catches up with the new day.
+      await act(async () => {
+        appStateListeners.forEach((listener) => listener('active'));
+      });
+      await settle();
+      return view;
+    }
+
+    it('keeps the return outcome once the clock catches up, and holds the morning prompt', async () => {
+      const view = await tapNextMorningBeforeTheClockIsReadAgain();
+
+      expect(view.getByTestId('smart-return-outcome')).toBeTruthy();
+      expect(view.queryByText('Evet, arabayla')).toBeNull();
+    });
+
+    it('still ends it when the app goes to the background', async () => {
+      const view = await tapNextMorningBeforeTheClockIsReadAgain();
+
+      await sleepUntil(new Date(2026, 11, 2, 8, 30, 0));
+
+      expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+      expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    });
+
+    it('still ends it when the local day changes later', async () => {
+      const view = await tapNextMorningBeforeTheClockIsReadAgain();
+
+      // From 08:00:03 on the 2nd to 00:01:03 on the 3rd, with the map open: past the first 30 s tick
+      // of the new day.
+      await act(async () => {
+        jest.advanceTimersByTime(16 * 60 * 60 * 1_000 + 60_000);
+      });
+
+      expect(view.queryByTestId('smart-return-outcome')).toBeNull();
+    });
+  });
+
   it('ends the return outcome when the visitor leaves the map, so a later open asks', async () => {
     const view = renderWithProviders(<MapScreen />);
     await view.findByTestId('smart-return-outcome');
