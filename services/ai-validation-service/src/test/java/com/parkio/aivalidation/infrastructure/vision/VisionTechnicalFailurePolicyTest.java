@@ -154,8 +154,8 @@ class VisionTechnicalFailurePolicyTest {
         }
 
         @Override
-        public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-                AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit) {
+        public List<AiValidationResult> findLatestInfrastructureFailures(
+                Instant oldestInclusive, Instant newestExclusive, int limit) {
             return List.of();
         }
     }

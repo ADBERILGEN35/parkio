@@ -47,11 +47,14 @@ supported; the default provider stays `heuristic`.
   longest edge ≤ 1536 px, ≤ 1.5 MiB) is sent to **Anthropic (US)** for analysis.
 - **Integration:** official Anthropic Java SDK (`com.anthropic:anthropic-java`, OkHttp
   transport) in `ClaudeVisionClient`, Messages API version `2026-10-21` (the SDK default).
-  The key travels only in the `X-Api-Key` header; SDK logging is off.
+  The key travels only in the `X-Api-Key` header; SDK logging is off. The SDK's
+  `io.swagger.core.v3:swagger-annotations` is excluded: springdoc's
+  `swagger-annotations-jakarta` already provides the same classes.
 - **Request:** one user turn — the base64 JPEG first, then the same prompt text as Gemini
   (`GeminiVisionClient.promptWithRegion`, so `promptVersion` is unchanged).
   `output_config.format` is a JSON schema with the same enums (`additionalProperties:
-  false`; the 0..1 confidence range is checked by the parser), `output_config.effort`
+  false`; the confidence `description` states the 0.0 to 1.0 scale the 0.70 thresholds
+  assume, and the parser checks the range), `output_config.effort`
   defaults to `low`, `max_tokens` to 2048 (adaptive thinking counts toward it). No
   temperature/top_p/top_k, no prefill and no explicit thinking setting: Haiku 5.5 rejects
   the first two and thinks adaptively by default. Thinking blocks are skipped; only the
@@ -165,13 +168,34 @@ Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation`.
 Resilience4j circuit breaker `geminiVision` wraps `GeminiVisionClient`; `claudeVision`
 (same settings) wraps `ClaudeVisionClient`. Open breaker fails immediately as
 UNAVAILABLE (fail-closed UNCERTAIN) without spending the full timeout budget. Spots are
-never activated from infrastructure failures.
+never activated from infrastructure failures. A refusal or an answer cut off at the token
+limit fails its photo closed but counts as a successful call, since the provider answered:
+a few unusual photos cannot open the breaker for healthy uploads. Timeouts, 429, 5xx, 4xx
+and malformed answers count as failures.
 
-`VisionRevalidationJob` (when provider=gemini or claude) periodically revalidates
-infrastructure-tagged WARNINGs within a configurable age window / batch size. Genuine
-semantic UNCERTAIN is not retried forever. Results of the `heuristic` placeholder are
-semantic UNCERTAIN, so the job does not re-run photos validated before a real provider
-was enabled.
+`VisionRevalidationJob` is **off by default** and stays off in production
+(`PARKIO_AI_VISION_REVALIDATION_ENABLED=false`, passed through Compose with the same
+default). Switched on, with provider=gemini or claude, it re-checks media whose **latest**
+result is an infrastructure-tagged WARNING created between `max-age` (7d) and `min-age`
+(5m) ago: oldest first, at most `batch-size` (20) per sweep, every `fixed-delay-ms`
+(5m). Any newer result supersedes the failure, so a recovered photo is re-checked once. A
+re-check that fails again stores a fresh failure, which is due after `min-age` and queues
+behind older ones. The query filters superseded and non-infrastructure WARNINGs in the
+database, so they never use up the batch. Genuine semantic UNCERTAIN is not retried
+forever. Results of the `heuristic` placeholder are semantic UNCERTAIN, so the job does
+not re-run photos validated before a real provider was enabled.
+
+Known gaps keep it off (PR #813 review; follow-up issue):
+
+- A re-check result carries no parking spot id, so parking-service ignores its event (its
+  consumer needs `parkingSpotId`): a spot that went to PENDING_REVIEW stays there for a
+  moderator. moderation-service handles the event by media id, so a re-check can reopen
+  the case.
+- Every fail-closed outcome is infrastructure-tagged, including photo-specific ones
+  (refusal, max tokens, malformed response). Such a photo fails again on each re-check,
+  and each fresh failure restarts the 7-day window, so the billed calls do not end.
+- The job shares the single scheduler thread with the outbox relay, and each re-check adds
+  a result row that every later `findByMediaId` lookup for that photo loads again.
 
 ## Prompt / model pinning
 
@@ -197,7 +221,10 @@ Micrometer → `/actuator/prometheus` (tags: `provider`, plus per-metric tags):
 - `parkio.ai.vision.validations` (counter; `outcome` = LIKELY_PARKING / UNCERTAIN /
   NOT_A_PARKING_SPOT / FAIL_CLOSED / REUSED)
 - `parkio.ai.vision.duration` (timer, same tags)
-- `parkio.ai.vision.provider.errors` (counter; `category` includes `max_tokens`)
+- `parkio.ai.vision.provider.errors` (counter; `category` includes `max_tokens`;
+  `error_type` is the Claude API's error type for an HTTP error response, such as
+  `authentication_error` or `billing_error`, and `other` for everything else, gemini
+  included. The series the alerts read start at 0, so `increase()` sees the first error)
 - `parkio.ai.vision.fail.closed` (counter; `reason`)
 - `parkio.ai.vision.tokens` (counter; `type` = prompt / candidates / total)
 - `parkio.ai.vision.image_bytes` (summary; `stage` = original / rendition)
@@ -214,6 +241,26 @@ Recommended alerts (low cardinality; never label by mediaId):
 5. PENDING_VALIDATION / PENDING_REVIEW backlog age
 6. provider calls vs uploaded media ratio
 
+Items 2 and 3 are live in `docker/prometheus/alerts.yml` (group `parkio-ai-vision`; promtool
+cases in `docker/prometheus/tests/ai-vision.test.yml`). A failing provider fails every photo
+closed into review without any visible error, so these are the signal for an expired key, a
+billing or credit problem, or a provider outage:
+
+- `AiVisionCircuitBreakerOpen` (critical): `geminiVision` / `claudeVision` not closed for 10m
+  while provider errors keep counting (open-state rejections count as `unavailable`). A
+  breaker that waits half-open for traffic after the provider recovered stays quiet.
+- `AiVisionProviderRejectingRequests` (warning): any `http_4xx` provider error in 15m, one
+  alert per `error_type` (key, permission, billing or credit, model, spend limit). 4xx is
+  never retried, and the request shape is the same for every photo.
+
+For claude, each failed photo also logs one WARN line, `Claude vision request failed`, with
+the HTTP status, error type, error code and request id (never the key or the API's message
+text). A 429 whose `error.details.error_code` is `enforced_spend_limit_reached` (the monthly
+spend limit) is not retried and counts as `http_4xx` with `error_type` `rate_limit_error`.
+
+Runbooks: [AiVisionCircuitBreakerOpen](../operations/alert-response-runbook.md#aivisioncircuitbreakeropen),
+[AiVisionProviderRejectingRequests](../operations/alert-response-runbook.md#aivisionproviderrejectingrequests).
+
 ## Failure handling (fail closed)
 
 Every failure resolves to UNCERTAIN → WARNING → parking PENDING_REVIEW (not publicly
@@ -223,7 +270,7 @@ discoverable, no points, moderator-visible). Never ACTIVE, never silent:
 | --- | --- |
 | Provider timeout / DNS / socket (Claude: also HTTP 408) | 1 bounded retry (timeouts count), then fail closed |
 | HTTP 429 / 5xx (Claude: including 529 overloaded) | 1 bounded retry, `Retry-After` honoured up to 2 s cap, then fail closed |
-| HTTP 4xx (auth, quota-project, billing, bad request) | no retry, fail closed |
+| HTTP 4xx (auth, quota-project, billing, bad request; Claude: also the spend-limit 429) | no retry, fail closed |
 | Malformed JSON / unknown verdict / out-of-range confidence | fail closed |
 | MAX_TOKENS finish | fail closed (dedicated metric category) |
 | Provider refusal (Gemini blockReason / SAFETY finish; Claude `stop_reason` `refusal`) | fail closed |
@@ -266,7 +313,7 @@ committed validation.
 | `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale |
 | `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service |
 | `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
-| `PARKIO_AI_VISION_REVALIDATION_ENABLED` | true | infrastructure recovery sweep |
+| `PARKIO_AI_VISION_REVALIDATION_ENABLED` | false | infrastructure re-check sweep (gemini and claude); keep it off in production; passed through Compose |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS` | 1 | vision poll batch |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS` | 180000 | poll interval |
 | `PARKIO_AI_VISION_ACCEPT_CONFIDENCE` / `REJECT_CONFIDENCE` | 0.70 | threshold policy |
@@ -280,8 +327,8 @@ frontend bundles, compose files, git, build args, or image layers; preflight
 deployment whose own key is missing or a placeholder. Operators should create the Gemini
 key at `aistudio.google.com/apikey` in a **billed project** for hosted beta, and the
 Claude key in the Claude Console (`platform.claude.com`). Compose passes the Claude key,
-model, effort and max tokens through; its defaults must equal `application.yml`'s
-(`ClaudeVisionDefaultsTest`).
+model, effort and max tokens, and the revalidation switch, through; its defaults must
+equal `application.yml`'s (`ClaudeVisionDefaultsTest`).
 
 ## Operator smoke test
 

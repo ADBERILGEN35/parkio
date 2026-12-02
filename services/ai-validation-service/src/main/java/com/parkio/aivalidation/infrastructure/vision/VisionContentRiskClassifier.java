@@ -143,7 +143,7 @@ public class VisionContentRiskClassifier implements ContentRiskClassifier {
             return failClosed(mediaId, start,
                     "media_" + ex.reason().name().toLowerCase(Locale.ROOT), ex);
         } catch (VisionProviderException ex) {
-            metrics.recordProviderError(ex.category().name().toLowerCase(Locale.ROOT));
+            metrics.recordProviderError(ex.category(), ex.errorType());
             return failClosed(mediaId, start,
                     ex.category().name().toLowerCase(Locale.ROOT), ex);
         } catch (RuntimeException ex) {

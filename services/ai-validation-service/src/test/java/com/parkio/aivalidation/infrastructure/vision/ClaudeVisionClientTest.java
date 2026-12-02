@@ -26,15 +26,23 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * Wire-level tests for {@link ClaudeVisionClient} (official Anthropic SDK) against a local
  * HTTP stub: request shape (key header, API version, model, effort, JSON schema, image
  * before text, no sampling parameters), verdict parsing past thinking blocks, stop
- * reasons, bounded 429/5xx/529 retries and fail-fast on 4xx/timeout/malformed output.
+ * reasons, bounded 429/5xx/529 retries and fail-fast on 4xx/timeout/malformed output, and
+ * the WARN line plus error type that make an API error diagnosable.
  * No real provider is ever called; the key is a low-entropy test value.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ClaudeVisionClientTest {
+
+    private static final String REQUEST_ID = "req_stub";
+    private static final String FAILURE_LOG = "Claude vision request failed";
 
     private static final byte[] IMAGE = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 7, 8, 9};
     private static final String API_KEY = "test-key";
@@ -78,6 +86,7 @@ class ClaudeVisionClientTest {
             }
             byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.getResponseHeaders().set("request-id", REQUEST_ID);
             if (response.retryAfter() != null) {
                 exchange.getResponseHeaders().set("retry-after", response.retryAfter());
             }
@@ -155,12 +164,20 @@ class ClaudeVisionClientTest {
     }
 
     private static VisionProviderException.Category categoryOf(Runnable call) {
+        return failureOf(call).category();
+    }
+
+    private static VisionProviderException failureOf(Runnable call) {
         try {
             call.run();
         } catch (VisionProviderException ex) {
-            return ex.category();
+            return ex;
         }
         throw new AssertionError("expected a VisionProviderException");
+    }
+
+    private static long failureLogLines(CapturedOutput output) {
+        return output.getAll().lines().filter(line -> line.contains(FAILURE_LOG)).count();
     }
 
     @Test
@@ -395,6 +412,84 @@ class ClaudeVisionClientTest {
         assertThat(requests).hasSize(1);
     }
 
+    /**
+     * Review finding: an expired key, missing credit, a retired model and a spend limit all
+     * looked the same (http_4xx). Each now logs one WARN line with status, error type and
+     * request id, and carries its error type into the metric tag.
+     */
+    @Test
+    void http401IsLoggedOnceWithErrorTypeAndRequestIdButNeverTheKey(CapturedOutput output) {
+        fallback = error(401, "authentication_error");
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.HTTP_4XX);
+        assertThat(failure.errorType()).isEqualTo("authentication_error");
+        assertThat(requests).hasSize(1);
+        assertThat(failureLogLines(output)).isEqualTo(1);
+        assertThat(output.getAll())
+                .contains("WARN")
+                .contains("status=401 errorType=authentication_error errorCode=null requestId=" + REQUEST_ID
+                        + " category=http_4xx attempts=1")
+                .doesNotContain(API_KEY);
+    }
+
+    @Test
+    void billingAndRetiredModelErrorsKeepTheirErrorTypes(CapturedOutput output) {
+        fallback = error(402, "billing_error");
+        assertThat(failureOf(() -> client().analyze(IMAGE, "image/jpeg")).errorType()).isEqualTo("billing_error");
+
+        fallback = error(404, "not_found_error");
+        VisionProviderException notFound = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(notFound.category()).isEqualTo(VisionProviderException.Category.HTTP_4XX);
+        assertThat(notFound.errorType()).isEqualTo("not_found_error");
+        assertThat(requests).hasSize(2); // neither is retried
+        assertThat(output.getAll())
+                .contains("status=402 errorType=billing_error")
+                .contains("status=404 errorType=not_found_error");
+    }
+
+    @Test
+    void spendLimit429FailsFastLikeA4xx(CapturedOutput output) {
+        fallback = new StubResponse(429, "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\","
+                + "\"message\":\"stub\",\"details\":{\"error_code\":\"" + ClaudeVisionClient.SPEND_LIMIT_REACHED
+                + "\"}}}", null, 0);
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.HTTP_4XX);
+        assertThat(failure.errorType()).isEqualTo("rate_limit_error");
+        assertThat(requests).hasSize(1); // a retry cannot succeed until the limit is raised
+        assertThat(output.getAll()).contains("status=429 errorType=rate_limit_error errorCode="
+                + ClaudeVisionClient.SPEND_LIMIT_REACHED + " requestId=" + REQUEST_ID);
+    }
+
+    @Test
+    void retryableErrorIsLoggedOnceAfterTheLastAttempt(CapturedOutput output) {
+        fallback = error(529, "overloaded_error");
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.HTTP_5XX);
+        assertThat(failure.errorType()).isEqualTo("overloaded_error");
+        assertThat(requests).hasSize(2);
+        assertThat(failureLogLines(output)).isEqualTo(1);
+        assertThat(output.getAll()).contains("status=529 errorType=overloaded_error errorCode=null requestId="
+                + REQUEST_ID + " category=http_5xx attempts=2");
+    }
+
+    @Test
+    void failuresWithoutAnErrorResponseAreNotLoggedHere(CapturedOutput output) {
+        fallback = new StubResponse(200, message("refusal", ""), null, 0);
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.REFUSAL);
+        assertThat(failure.errorType()).isNull();
+        assertThat(failureLogLines(output)).isZero(); // the classifier logs the fail-closed line
+    }
+
     @Test
     void requestTimeoutSurfacesAsTimeoutCategory() {
         fallback = new StubResponse(200, message("end_turn",
@@ -455,6 +550,9 @@ class ClaudeVisionClientTest {
         assertThat(enumOf(schema, "reasonCode")).isEqualTo(GeminiVisionClient.VALID_REASON_CODES);
         schema.path("properties").forEach(property ->
                 assertThat(property.path("type").asText()).isIn("string", "number"));
+        // The 0.70 thresholds assume this scale; an answer such as 85 fails closed.
+        assertThat(schema.path("properties").path("confidence").path("description").asText())
+                .contains("0.0", "1.0");
     }
 
     private static Set<String> enumOf(JsonNode schema, String property) {

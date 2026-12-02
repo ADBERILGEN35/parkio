@@ -17,11 +17,11 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.FileSystemResource;
 
 /**
- * Claude provider defaults must agree in three places: the Java defaults, the production
- * {@code application.yml}, and the Compose passthrough, whose own {@code :-default} wins over
- * the application.yml default in production (#523/#577). The files are read from disk on
- * purpose: {@code src/test/resources} carries its own {@code application.yml}, which shadows
- * the production one in every test JVM.
+ * Claude provider defaults, and the revalidation kill switch, must agree in three places: the
+ * Java defaults, the production {@code application.yml}, and the Compose passthrough, whose own
+ * {@code :-default} wins over the application.yml default in production (#523/#577). The files
+ * are read from disk on purpose: {@code src/test/resources} carries its own
+ * {@code application.yml}, which shadows the production one in every test JVM.
  */
 class ClaudeVisionDefaultsTest {
 
@@ -79,6 +79,24 @@ class ClaudeVisionDefaultsTest {
                 "PARKIO_AI_VISION_CLAUDE_MODEL: ${PARKIO_AI_VISION_CLAUDE_MODEL:-claude-haiku-5-5}",
                 "PARKIO_AI_VISION_CLAUDE_EFFORT: ${PARKIO_AI_VISION_CLAUDE_EFFORT:-low}",
                 "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}");
+    }
+
+    /** The re-check sweep is off by default everywhere, and Compose passes the switch through. */
+    @Test
+    void revalidationIsOffByDefaultInJavaApplicationYamlAndCompose() throws Exception {
+        String prefix = "parkio.ai.vision.revalidation";
+        assertThat(bind(prefix, VisionProperties.Revalidation.class, Map.of()).isEnabled())
+                .isEqualTo(new VisionProperties().getRevalidation().isEnabled())
+                .isFalse();
+        assertThat(bind(prefix, VisionProperties.Revalidation.class,
+                Map.of("PARKIO_AI_VISION_REVALIDATION_ENABLED", "true")).isEnabled()).isTrue();
+
+        List<String> mappings = Files.readAllLines(APPS_COMPOSE).stream()
+                .map(String::strip)
+                .filter(line -> line.startsWith("PARKIO_AI_VISION_REVALIDATION_"))
+                .toList();
+        assertThat(mappings).containsExactly(
+                "PARKIO_AI_VISION_REVALIDATION_ENABLED: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:-false}");
     }
 
     /**

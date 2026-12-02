@@ -1,7 +1,6 @@
 package com.parkio.aivalidation.application.port;
 
 import com.parkio.aivalidation.domain.AiValidationResult;
-import com.parkio.aivalidation.domain.AiValidationStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -19,9 +18,13 @@ public interface AiValidationResultRepository {
     List<AiValidationResult> findByParkingSpotId(UUID parkingSpotId);
 
     /**
-     * Recent results for a status within an age window (oldest inclusive, newest exclusive
-     * on the upper bound). Used by the infrastructure-failure recovery sweep.
+     * Media whose latest result is an infrastructure fail-closed WARNING (a finding message
+     * starting with {@code vision_outcome:INFRASTRUCTURE:}) created in [oldestInclusive,
+     * newestExclusive). Returns those latest results, oldest first, at most {@code limit}.
+     * A media with any newer result, whatever its status or age, is not returned, so
+     * superseded failures and other WARNINGs never use up the limit. Used by the
+     * infrastructure-failure recovery sweep.
      */
-    List<AiValidationResult> findByStatusAndCreatedAtBetween(
-            AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit);
+    List<AiValidationResult> findLatestInfrastructureFailures(
+            Instant oldestInclusive, Instant newestExclusive, int limit);
 }

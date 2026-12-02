@@ -231,3 +231,46 @@ A failure stops the run's claims, and the next run goes on with the users left. 
 increase(parkio_smart_return_morning_prompt_runs_failed_total{service="notification-service"}[2d])
 increase(parkio_smart_return_scheduler_failures_total{service="notification-service"}[2d])
 ```
+
+## AiVisionCircuitBreakerOpen
+
+The vision provider's circuit breaker in ai-validation-service (`claudeVision` or `geminiVision`, per `PARKIO_AI_VISION_PROVIDER`) has not been closed for 10m while provider calls kept failing. Every new photo fails closed into PENDING_REVIEW: nothing goes public without a moderator, and the uploader sees no error. Timeouts, 429, 5xx, 4xx and malformed answers count toward the breaker; a refusal or an answer cut off at the token limit is specific to its photo and does not.
+
+Find the cause by category and error type:
+
+```promql
+sum by (category, error_type) (increase(parkio_ai_vision_provider_errors_total{service="ai-validation-service"}[15m]))
+```
+
+- `http_4xx`: the provider rejects every request. [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too and names the fix.
+- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed.
+- Only `unavailable`: the open breaker rejects the calls; the cause is in the categories that counted before it opened.
+
+For claude, each failed photo logs one WARN line with the HTTP status, error type, error code and request id, never the key. Gemini logs only the fail-closed line.
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
+```
+
+The photos that failed closed stay in PENDING_REVIEW for moderators. The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off in production; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+
+## AiVisionProviderRejectingRequests
+
+The vision provider answered with a non-retryable 4xx in the last 15m. Such an answer is not retried, and the request is the same for every photo, so each new photo fails closed into PENDING_REVIEW until the cause is fixed. The alert fires once per `error_type`, the Claude API's error type (gemini: always `other`):
+
+| `error_type` | Cause | Fix |
+| --- | --- | --- |
+| `authentication_error` (401) | invalid, expired or revoked key | new key from the Claude Console into `PARKIO_AI_VISION_CLAUDE_API_KEY` in the host `.env`, then recreate ai-validation-service |
+| `billing_error` (402) | credit used up, or a payment problem | add credit or fix billing in the Claude Console |
+| `permission_error` (403) | the key may not use this model or feature | check the key's workspace and the model |
+| `not_found_error` (404) | model retired or misspelled | set `PARKIO_AI_VISION_CLAUDE_MODEL` to a current model, then recreate ai-validation-service |
+| `rate_limit_error` (429) | monthly spend limit reached (`errorCode=enforced_spend_limit_reached`) | raise the limit in the Claude Console; ordinary 429s are retried and count as `http_429` |
+| `invalid_request_error` (400) | the API rejected the request; low credit can also arrive as a 400 | the WARN line's request id identifies the request for Anthropic support |
+| `request_too_large` (413) | request over the size limit | not expected: the photo rendition is capped; report it |
+| `other` | gemini, or a type outside the list | read the logs |
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep 'Claude vision request failed'
+```
+
+The alert clears 15m after the last rejection. The photos that failed closed meanwhile stay in PENDING_REVIEW for moderators.

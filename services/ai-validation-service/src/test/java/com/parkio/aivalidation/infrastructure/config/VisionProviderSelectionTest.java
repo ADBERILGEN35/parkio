@@ -25,8 +25,9 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Provider selection for {@code parkio.ai.vision.provider}: {@code claude} and
- * {@code gemini} each wire their own client, circuit breaker, health indicator and
- * revalidation job; a missing key fails startup for either; {@code heuristic} wires none.
+ * {@code gemini} each wire their own client, circuit breaker and health indicator, plus the
+ * revalidation job only when it is switched on; a missing key fails startup for either;
+ * {@code heuristic} wires none.
  * The provider base URLs point at a closed local port, so no call can leave the machine.
  */
 class VisionProviderSelectionTest {
@@ -53,7 +54,7 @@ class VisionProviderSelectionTest {
                     "parkio.ai.vision.gemini.base-url=http://localhost:1");
 
     @Test
-    void claudeWiresTheClaudeClientBreakerHealthIndicatorAndRevalidationJob() {
+    void claudeWiresTheClaudeClientBreakerAndHealthIndicator() {
         runner.withPropertyValues(
                         "parkio.ai.vision.provider=claude",
                         "parkio.ai.vision.claude.api-key=test-key")
@@ -68,7 +69,7 @@ class VisionProviderSelectionTest {
                     CircuitBreakerRegistry breakers = context.getBean(CircuitBreakerRegistry.class);
                     assertThat(breakers.find("claudeVision")).isPresent();
                     assertThat(breakers.find("geminiVision")).isEmpty();
-                    assertThat(context).hasSingleBean(VisionRevalidationJob.class);
+                    assertThat(context).doesNotHaveBean(VisionRevalidationJob.class);
 
                     Health health = context.getBean(VisionProviderHealthIndicator.class).health();
                     assertThat(health.getStatus()).isEqualTo(Status.UP);
@@ -133,26 +134,34 @@ class VisionProviderSelectionTest {
                     assertThat(context.getBean(VisionProviderHealthIndicator.class).health().getDetails())
                             .containsEntry("providerId", "gemini")
                             .containsEntry("providerConfigured", true);
-                    assertThat(context).hasSingleBean(VisionRevalidationJob.class);
-                });
-    }
-
-    @Test
-    void revalidationCanBeSwitchedOffForClaude() {
-        runner.withPropertyValues(
-                        "parkio.ai.vision.provider=claude",
-                        "parkio.ai.vision.claude.api-key=test-key",
-                        "parkio.ai.vision.revalidation.enabled=false")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
                     assertThat(context).doesNotHaveBean(VisionRevalidationJob.class);
                 });
     }
 
     @Test
+    void revalidationIsOffByDefaultAndCanBeSwitchedOnForEitherProvider() {
+        for (String provider : new String[] {"claude", "gemini"}) {
+            ApplicationContextRunner configured = runner.withPropertyValues(
+                    "parkio.ai.vision.provider=" + provider,
+                    "parkio.ai.vision." + provider + ".api-key=test-key");
+            configured.run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(context.getBean(VisionProviderClient.class).providerId()).isEqualTo(provider);
+                assertThat(context).doesNotHaveBean(VisionRevalidationJob.class);
+            });
+            configured.withPropertyValues("parkio.ai.vision.revalidation.enabled=true")
+                    .run(context -> {
+                        assertThat(context).hasNotFailed();
+                        assertThat(context).hasSingleBean(VisionRevalidationJob.class);
+                    });
+        }
+    }
+
+    @Test
     void heuristicAndUnknownProvidersWireNoVisionBeans() {
         for (String provider : new String[] {"heuristic", "openai"}) {
-            runner.withPropertyValues("parkio.ai.vision.provider=" + provider)
+            runner.withPropertyValues("parkio.ai.vision.provider=" + provider,
+                            "parkio.ai.vision.revalidation.enabled=true")
                     .run(context -> {
                         assertThat(context).hasNotFailed();
                         assertThat(context).doesNotHaveBean(VisionProviderClient.class);

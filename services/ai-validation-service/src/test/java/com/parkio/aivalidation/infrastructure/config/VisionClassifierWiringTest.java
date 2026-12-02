@@ -7,6 +7,8 @@ import com.parkio.aivalidation.domain.DeterministicAiValidator;
 import com.parkio.aivalidation.infrastructure.classifier.HeuristicContentRiskClassifier;
 import com.parkio.aivalidation.infrastructure.vision.VisionContentRiskClassifier;
 import com.parkio.aivalidation.infrastructure.vision.VisionProviderClient;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,10 +55,18 @@ class VisionClassifierWiringTest {
         @Autowired
         private DeterministicAiValidator validator;
 
+        @Autowired
+        private MeterRegistry meters;
+
         @Test
         void visionClassifierBecomesPrimary() {
             assertThat(classifier).isInstanceOf(VisionContentRiskClassifier.class);
             assertThat(validator).isNotNull();
+        }
+
+        @Test
+        void theSeriesTheVisionAlertsReadExist() {
+            assertAlertSeries(meters, "geminiVision", "gemini");
         }
     }
 
@@ -76,11 +86,36 @@ class VisionClassifierWiringTest {
         @Autowired
         private VisionProviderClient providerClient;
 
+        @Autowired
+        private MeterRegistry meters;
+
         @Test
         void visionClassifierBecomesPrimaryOnTheClaudeClient() {
             assertThat(classifier).isInstanceOf(VisionContentRiskClassifier.class);
             assertThat(providerClient.providerId()).isEqualTo("claude");
             assertThat(providerClient.modelId()).isEqualTo("claude-haiku-5-5");
+        }
+
+        @Test
+        void theSeriesTheVisionAlertsReadExist() {
+            assertAlertSeries(meters, "claudeVision", "claude");
+        }
+    }
+
+    /**
+     * docker/prometheus/alerts.yml (group parkio-ai-vision) reads the breaker state gauge from the
+     * resilience4j Micrometer binding and the provider-error counter from VisionMetrics.
+     */
+    static void assertAlertSeries(MeterRegistry meters, String breaker, String provider) {
+        Gauge closed = meters.find("resilience4j.circuitbreaker.state")
+                .tags("name", breaker, "state", "closed")
+                .gauge();
+        assertThat(closed).as("resilience4j.circuitbreaker.state for " + breaker).isNotNull();
+        assertThat(closed.value()).isEqualTo(1.0);
+        for (String errorType : new String[] {"authentication_error", "billing_error", "other"}) {
+            assertThat(meters.find("parkio.ai.vision.provider.errors")
+                    .tags("provider", provider, "category", "http_4xx", "error_type", errorType)
+                    .counter()).as(errorType).isNotNull();
         }
     }
 }

@@ -314,7 +314,7 @@ public class VisionProperties {
 
     /** Scheduled recovery for infrastructure fail-closed validations. */
     public static class Revalidation {
-        private boolean enabled = true;
+        private boolean enabled = false;
         private long fixedDelayMs = 300_000L;
         private Duration minAge = Duration.ofMinutes(5);
         private Duration maxAge = Duration.ofDays(7);

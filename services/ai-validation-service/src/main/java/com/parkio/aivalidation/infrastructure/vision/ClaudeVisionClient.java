@@ -10,6 +10,7 @@ import com.anthropic.errors.AnthropicInvalidDataException;
 import com.anthropic.errors.AnthropicIoException;
 import com.anthropic.errors.AnthropicRetryableException;
 import com.anthropic.errors.AnthropicServiceException;
+import com.anthropic.models.ErrorType;
 import com.anthropic.models.messages.Base64ImageSource;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.ContentBlockParam;
@@ -30,6 +31,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Claude-backed {@link VisionProviderClient} on the official Anthropic Java SDK (Messages
@@ -50,13 +53,25 @@ import java.util.Set;
  *   <li>One retry policy: the SDK's own retries are off; this class makes at most
  *       {@code maxRetries} extra attempts for 429, 5xx (including 529 overloaded) and
  *       timeouts, honouring {@code Retry-After} up to a small cap. Everything else fails
- *       fast.</li>
+ *       fast, including a 429 for a reached spend limit, which retries cannot fix.</li>
+ *   <li>An HTTP error response is logged once per photo at WARN with its status, API error
+ *       type, error code and request id (never the key or the API's message text), and the
+ *       error type travels on the exception into the {@code error_type} metric tag.</li>
  *   <li>{@code stop_reason} {@code refusal} → REFUSAL, {@code max_tokens} → MAX_TOKENS.
  *       Any unresolved failure throws {@link VisionProviderException}; the classifier
  *       fails closed (UNCERTAIN → PENDING_REVIEW), never LIKELY_PARKING.</li>
  * </ul>
  */
 public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(ClaudeVisionClient.class);
+
+    /**
+     * {@code error.details.error_code} of the 429 the Messages API returns once the usage
+     * tier's monthly spend limit is reached. It has no {@code retry-after}, and retries fail
+     * until the limit is raised, so it is handled like any other non-retryable 4xx.
+     */
+    static final String SPEND_LIMIT_REACHED = "enforced_spend_limit_reached";
 
     /**
      * The SDK would send the key as {@code Authorization: Bearer}; with this header set it
@@ -69,7 +84,8 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
     /**
      * Same fields and enums as the Gemini schema. Structured outputs need
      * {@code additionalProperties: false} on every object and do not support numeric
-     * bounds, so the confidence range is checked while parsing.
+     * bounds, so the confidence scale is stated in its {@code description} (the 0.70
+     * accept/reject thresholds assume 0 to 1) and the range is checked while parsing.
      */
     static final String RESPONSE_SCHEMA_JSON = """
             {
@@ -79,7 +95,10 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
                   "type": "string",
                   "enum": ["LIKELY_PARKING", "UNCERTAIN", "NOT_A_PARKING_SPOT"]
                 },
-                "confidence": { "type": "number" },
+                "confidence": {
+                  "type": "number",
+                  "description": "Confidence in the verdict, a number from 0.0 (none) to 1.0 (certain); never a percentage."
+                },
                 "reasonCode": {
                   "type": "string",
                   "enum": ["CLEAR_USABLE_SPACE", "POSSIBLE_SPACE_UNCERTAIN_WIDTH",
@@ -179,6 +198,7 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
                 return parse(call(params));
             } catch (VisionProviderException ex) {
                 if (!isRetryable(ex.category()) || attempt == attempts) {
+                    logErrorResponse(ex, attempt);
                     throw ex;
                 }
                 lastRetryable = ex;
@@ -240,25 +260,27 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
             return client.messages().create(params);
         } catch (AnthropicServiceException ex) {
             int status = ex.statusCode();
-            if (status == 429) {
-                throw new RetryableHttpException(VisionProviderException.Category.HTTP_429,
+            String errorType = errorType(ex);
+            if (status == 429 && !SPEND_LIMIT_REACHED.equals(errorCode(ex))) {
+                throw new RetryableHttpException(VisionProviderException.Category.HTTP_429, errorType,
                         "provider returned 429", retryAfter(ex), ex);
             }
             if (status == 408) {
-                throw new VisionProviderException(VisionProviderException.Category.TIMEOUT,
+                throw new VisionProviderException(VisionProviderException.Category.TIMEOUT, errorType,
                         "provider returned 408", ex);
             }
             if (status >= 500) {
                 // 5xx, including 529 overloaded.
-                throw new RetryableHttpException(VisionProviderException.Category.HTTP_5XX,
+                throw new RetryableHttpException(VisionProviderException.Category.HTTP_5XX, errorType,
                         "provider returned " + status, retryAfter(ex), ex);
             }
             if (status >= 400) {
-                // Auth, permission, bad request, billing: not retryable.
-                throw new VisionProviderException(VisionProviderException.Category.HTTP_4XX,
+                // Auth, permission, billing or credit, missing model, bad request, and the
+                // spend-limit 429: not retryable, and every photo fails alike until fixed.
+                throw new VisionProviderException(VisionProviderException.Category.HTTP_4XX, errorType,
                         "provider returned " + status, ex);
             }
-            throw new VisionProviderException(VisionProviderException.Category.UNAVAILABLE,
+            throw new VisionProviderException(VisionProviderException.Category.UNAVAILABLE, errorType,
                     "provider returned " + status, ex);
         } catch (AnthropicIoException | AnthropicRetryableException ex) {
             // Connect/read/request timeout or DNS/socket failure.
@@ -369,6 +391,50 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
         return value == null || value.isBlank() ? null : value;
     }
 
+    /**
+     * One WARN line when an API error response ends a photo's attempts: right away for a
+     * non-retryable error, after the last attempt otherwise. Status, error type and error
+     * code tell an expired key (401), missing credit (402, or 400), a retired model (404) and
+     * a spend limit (429) apart; the request id is what Anthropic support asks for. None of
+     * them is a secret. The key and the API's free-text message are never logged.
+     */
+    private static void logErrorResponse(VisionProviderException ex, int attempts) {
+        if (!(ex.getCause() instanceof AnthropicServiceException response)) {
+            return;
+        }
+        log.warn("Claude vision request failed: status={} errorType={} errorCode={} requestId={} "
+                        + "category={} attempts={}",
+                response.statusCode(), ex.errorType(), errorCode(response), requestId(response),
+                ex.category().name().toLowerCase(Locale.ROOT), attempts);
+    }
+
+    /** {@code error.type} of the error response, such as {@code authentication_error}. */
+    private static String errorType(AnthropicServiceException ex) {
+        try {
+            return ex.errorType().map(ErrorType::asString).orElse(null);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** {@code error.details.error_code}, such as {@link #SPEND_LIMIT_REACHED}. */
+    private static String errorCode(AnthropicServiceException ex) {
+        try {
+            return ex.errorCode().orElse(null);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** The {@code request-id} response header. */
+    private static String requestId(AnthropicServiceException ex) {
+        try {
+            return ex.requestId().orElse(null);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
     private static boolean isRetryable(VisionProviderException.Category category) {
         return category == VisionProviderException.Category.TIMEOUT
                 || category == VisionProviderException.Category.HTTP_429
@@ -414,9 +480,9 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
 
         private final transient Duration retryAfter;
 
-        RetryableHttpException(Category category, String message, Duration retryAfter,
-                               Throwable cause) {
-            super(category, message, cause);
+        RetryableHttpException(Category category, String errorType, String message,
+                               Duration retryAfter, Throwable cause) {
+            super(category, errorType, message, cause);
             this.retryAfter = retryAfter;
         }
 
