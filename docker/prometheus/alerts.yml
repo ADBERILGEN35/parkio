@@ -738,14 +738,15 @@ groups:
         # The gauge counts spots still pending more than 5m past max-publishable-age. It reads
         # the database (at most one count per minute), not the timeout job, so it keeps rising
         # when the job has stopped. The job fails such spots oldest first, one batch (100 by
-        # default) every minute; a count held for 10m means it is not running or keeps failing.
+        # default) every minute; a count held for 10m means it is not running, keeps failing,
+        # or skips spots it cannot process (each skip is logged at WARN and counted).
         expr: parkio_parking_moderation_overdue_count{service="parking-service"} > 0
         for: 10m
         labels:
           severity: warning
         annotations:
           summary: "Spots stuck in moderation past max-publishable-age"
-          description: "{{ $value | printf \"%.0f\" }} spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running or keeps failing: check PARKIO_MODERATION_TIMEOUT_ENABLED and the parking-service logs for scheduled-task errors."
+          description: "{{ $value | printf \"%.0f\" }} spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running, keeps failing, or cannot process these spots: check PARKIO_MODERATION_TIMEOUT_ENABLED, parkio_parking_moderation_timeout_job_skipped_count_total, and the parking-service logs for scheduled-task errors and 'Moderation timeout skipped' lines."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewoverdue"
 
       - alert: ParkioSpotReviewExpired

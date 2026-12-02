@@ -24,7 +24,7 @@ tests:
               service: parking-service
             exp_annotations:
               summary: "Spots stuck in moderation past max-publishable-age"
-              description: "2 spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running or keeps failing: check PARKIO_MODERATION_TIMEOUT_ENABLED and the parking-service logs for scheduled-task errors."
+              description: "2 spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running, keeps failing, or cannot process these spots: check PARKIO_MODERATION_TIMEOUT_ENABLED, parkio_parking_moderation_timeout_job_skipped_count_total, and the parking-service logs for scheduled-task errors and 'Moderation timeout skipped' lines."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewoverdue"
 
   - name: an overdue count the timeout job clears within minutes does not fire

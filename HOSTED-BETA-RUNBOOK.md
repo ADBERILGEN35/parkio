@@ -344,6 +344,9 @@ oldest first, one batch per run.
   `max-publishable-age`, counted from the database whether or not the timeout job runs.
   `ParkioSpotReviewOverdue` fires when it stays above 0 for 10 minutes: the timeout job is
   not failing them.
+- `parkio_parking_moderation_timeout_job_skipped_count_total` — spots the timeout job could
+  not load or update. Each stays pending (the log names it: `Moderation timeout skipped`)
+  while the rest of its batch goes on.
 - `parkio_parking_moderation_pending_oldest_seconds` — the longest-waiting submission.
   Above `max-publishable-age` plus a few job intervals, the timeout job is not running. Above
   `review-timeout` is informational: until the admin review queue exists (#808), most

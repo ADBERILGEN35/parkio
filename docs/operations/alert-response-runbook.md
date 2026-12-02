@@ -238,18 +238,29 @@ increase(parkio_smart_return_scheduler_failures_total{service="notification-serv
 
 - the job is off: `PARKIO_MODERATION_TIMEOUT_ENABLED=false`;
 - its runs fail: Spring logs `Unexpected error occurred in scheduled task` with the cause on every run;
-- a backlog of more than about a thousand overdue spots is still draining, for example after the job was off.
+- a backlog of more than about a thousand overdue spots is still draining, for example after the job was off;
+- the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A pending spot whose owner's account was erased is one known cause: erasure clears its `media_id`, and parking-service cannot load a spot without it. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand; open an issue with the spot ids from the log. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
 
-Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that, and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
+Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that (except for skipped spots), and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
 
 ```bash
-docker logs parkio-parking-service-1 --since 1h 2>&1 | grep -E 'scheduled task|Moderation failed terminally'
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep -E 'scheduled task|Moderation failed terminally|Moderation timeout skipped'
 ```
 
 ```promql
 parkio_parking_moderation_overdue_count{service="parking-service"}
 parkio_parking_moderation_pending_oldest_seconds{service="parking-service"}
 increase(parkio_parking_moderation_timeout_job_handled_count_total{service="parking-service"}[30m])
+increase(parkio_parking_moderation_timeout_job_skipped_count_total{service="parking-service"}[30m])
+```
+
+Pending spots that cannot be loaded because their `media_id` is empty (read-only):
+
+```sql
+SELECT id, status, created_at
+FROM parking_spots
+WHERE status IN ('PENDING_VALIDATION', 'PENDING_REVIEW') AND media_id IS NULL
+ORDER BY created_at;
 ```
 
 ## ParkioSpotReviewExpired

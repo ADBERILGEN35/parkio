@@ -13,17 +13,27 @@ State machine for a spot submission:
 | `DRAFT`         | Created locally, not yet submitted.                            |
 | `SUBMITTED`     | Uploaded; awaiting AI advisory + moderation.                   |
 | `AI_REVIEWED`   | AI advisory attached (still not final).                        |
+| `PENDING_VALIDATION` | Submitted; waiting for the AI publication gate. Not visible, no lifetime yet. |
+| `PENDING_REVIEW` | The AI was uncertain; waiting for a human moderator. Not visible, no lifetime yet. |
 | `VERIFIED`      | Accepted as a valid, available spot.                           |
 | `CLAIMED`       | A user announced intent to take the spot.                      |
 | `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
 | `EXPIRED`       | Validity window elapsed without claim.                         |
 | `REJECTED`      | Failed moderation / invalid.                                   |
+| `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, or the AI-gate retries ran out. Never published; not a penalty. |
 | `WITHDRAWN`     | Removed by the contributor.                                    |
 
 Allowed transitions (high level):
 `DRAFT → SUBMITTED → AI_REVIEWED → VERIFIED → CLAIMED → CLAIM_CONFIRMED`,
 with `SUBMITTED/AI_REVIEWED → REJECTED`, `VERIFIED/CLAIMED → EXPIRED`,
 and `* → WITHDRAWN` by owner before claim.
+
+parking-service names the two waiting steps `PENDING_VALIDATION` (AI gate) and
+`PENDING_REVIEW` (human review). Either one ends in `ACTIVE` (published), `REJECTED`, or
+the terminal `REVIEW_FAILED` when no verdict arrives before `max-publishable-age` or the
+AI-gate retries run out (see [Spot review deadline](#spot-review-deadline)). The
+implemented states and transitions are in the
+[spot moderation lifecycle runbook](../operations/spot-moderation-lifecycle-runbook.md#states).
 
 ## Parking validity duration
 
