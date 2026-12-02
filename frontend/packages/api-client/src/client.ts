@@ -30,9 +30,13 @@ export interface ApiClientOptions {
   /**
    * The app's session generation: a value that changes whenever its session starts or ends (a
    * sign-in, a sign-out), and stays when a refresh only rotates the token. A request records it
-   * when it is sent. After a 401 and a refresh, it is replayed only while the value is still the
-   * one it was sent under, so it never goes out under another session (#777).
-   * Without it, a request is replayed under whatever session the refresh returns, as before.
+   * when it is sent, and a 401 acts only on that session:
+   * - if the value has changed by the time the 401 arrives, the request fails with its own 401,
+   *   with no refresh and no `onAuthFailure` (#786);
+   * - if it changes while the refresh runs, the same: the request is never replayed under another
+   *   session (#777), and a failed refresh does not end the session the app has now (#786).
+   * Without it, a 401 refreshes and the request is replayed under whatever session the refresh
+   * returns, as before.
    */
   sessionGeneration?: () => number;
 }
@@ -162,6 +166,10 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     options;
   const { baseURL } = options;
 
+  /** Whether the session `config` was sent under has ended or been replaced since. */
+  const isFromEndedSession = (config: SessionBoundConfig): boolean =>
+    sessionGeneration !== undefined && config.sessionGenerationAtSend !== sessionGeneration();
+
   const client = axios.create({
     baseURL,
     headers: { 'Content-Type': 'application/json', ...defaultHeaders },
@@ -206,6 +214,12 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
         !isRefreshExempt(original.url) &&
         !isFailedPasswordCheck(parkioError)
       ) {
+        if (isFromEndedSession(original)) {
+          // The session this request was sent under has already ended or been replaced (#786). A
+          // refresh would rotate the current session's token for nothing, and a failed one would
+          // end a session the request never belonged to. It fails with its own 401 instead.
+          throw parkioError;
+        }
         original._retry = true;
 
         let newToken: string | null = null;
@@ -222,13 +236,15 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
           newToken = null;
         }
 
+        if (isFromEndedSession(original)) {
+          // The session this request was sent under ended or was replaced while the refresh ran, by
+          // a sign-in or a sign-out in the app, say. Its payload belongs to that session, so it is
+          // never replayed under another one (#777). Nor does a failed refresh end the session the
+          // app has now (#786). The request fails with its own 401.
+          throw parkioError;
+        }
+
         if (newToken) {
-          if (sessionGeneration && original.sessionGenerationAtSend !== sessionGeneration()) {
-            // The session this request was sent under has ended or been replaced meanwhile, by a
-            // sign-in in this tab, say. Its payload belongs to that session, so it is never
-            // replayed under another one (#777). The current session is fine: no hard logout.
-            throw parkioError;
-          }
           // Sync storage before retry — the request interceptor always stamps
           // Authorization from tokenStorage and would otherwise use the stale token.
           tokenStorage.setTokens({ accessToken: newToken });
