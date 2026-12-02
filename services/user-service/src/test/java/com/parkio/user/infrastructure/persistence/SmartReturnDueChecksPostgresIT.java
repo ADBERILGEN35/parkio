@@ -146,13 +146,15 @@ class SmartReturnDueChecksPostgresIT {
 
         // 19:15: the edited plan's own check is claimed, and its completion applies.
         List<SmartReturnCheckCandidate> dueAgain =
-                users.claimDueSmartReturnChecks(Instant.parse("2026-12-03T16:15:00.987654321Z"), 10);
+                users.claimDueSmartReturnChecks(Instant.parse("2026-12-03T16:15:00.987654789Z"), 10);
         assertThat(dueAgain).singleElement().satisfies(check -> {
             assertThat(check.userId()).isEqualTo(user);
             assertThat(check.expectedReturnAt()).isEqualTo(movedTo);
             assertThat(check.claimRetried()).isFalse();
         });
-        // The claim is handed out as PostgreSQL stored it, so its completion matches it exactly.
+        // 789 nanoseconds would round up, so this tells truncation from rounding. The claim is handed out
+        // truncated to the microsecond, and the completion below matches the stored claim only if that was
+        // truncated too.
         assertThat(dueAgain.get(0).claimedAt()).isEqualTo(Instant.parse("2026-12-03T16:15:00.987654Z"));
         users.completeSmartReturnCheck(user, dueAgain.get(0).claimedAt(), false, Instant.parse("2026-12-03T16:15:30Z"));
         UserPreference completed = users.getMySmartReturn(user);

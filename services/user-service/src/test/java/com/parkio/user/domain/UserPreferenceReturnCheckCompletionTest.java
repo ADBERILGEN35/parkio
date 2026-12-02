@@ -144,6 +144,25 @@ class UserPreferenceReturnCheckCompletionTest {
         assertThat(preference.answersFor(secondOfDecember)).isFalse();
     }
 
+    @Test
+    void aCompletionCarryingAClaimForAPlanWithNoCurrentClaimIsIgnored() {
+        // The plan's day ended before its check completed, and on the 2nd the row rolled over to UNKNOWN.
+        // Before #792 this completion threw IllegalStateException.
+        UserPreference preference = claimedPlan();
+        assertThat(preference.rollOverToday(LocalDate.of(2026, 12, 2))).isTrue();
+
+        assertThat(preference.completeReturnCheck(CLAIMED_AT, true, Instant.parse("2026-12-02T05:00:00Z"))).isFalse();
+
+        assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(preference.todayExpectedReturnAt()).isNull();
+        assertThat(preference.todayReturnCheckClaimedAt()).isNull();
+        assertThat(preference.todayReturnCheckClaimExpiresAt()).isNull();
+        assertThat(preference.todayReturnCheckCompletedAt()).isNull();
+        assertThat(preference.todayNotificationSentAt()).isNull();
+        assertThat(preference.smartReturnTodayDate()).isNull();
+        assertThat(preference.smartReturnAnsweredDate()).isNull();
+    }
+
     /** Not completed, not claimed: the plan's own check runs when it is due. */
     private static void assertWaitsForItsOwnCheck(UserPreference preference, Instant expectedReturnAt) {
         assertThat(preference.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
