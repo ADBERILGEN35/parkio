@@ -189,9 +189,9 @@ Known gaps from the PR #813 review keep it off until [#815](https://github.com/A
 `scripts/preflight-hosted-beta.sh` refuses `PARKIO_AI_VISION_REVALIDATION_ENABLED=true` until then:
 
 - A re-check result carries no parking spot id, so parking-service ignores its event (its
-  consumer needs `parkingSpotId`): a spot that went to PENDING_REVIEW stays there for a
-  moderator. moderation-service handles the event by media id, so a re-check can reopen
-  the case.
+  consumer needs `parkingSpotId`): a spot that went to PENDING_REVIEW still waits for a
+  moderator and fails at `max-publishable-age`. moderation-service handles the event by
+  media id, so a re-check can reopen the case.
 - Every fail-closed outcome is infrastructure-tagged, including photo-specific ones
   (refusal, max tokens, malformed response). Such a photo fails again on each re-check,
   and each fresh failure restarts the 7-day window, so the billed calls do not end.

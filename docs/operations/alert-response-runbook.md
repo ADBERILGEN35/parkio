@@ -252,7 +252,7 @@ For claude, each failed photo logs one WARN line with the HTTP status, error typ
 docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
 ```
 
-The photos that failed closed stay in PENDING_REVIEW for moderators. The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed, and preflight refuses it; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed, and preflight refuses it; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
 
 ## AiVisionProviderRejectingRequests
 
@@ -273,7 +273,7 @@ The vision provider answered with a non-retryable 4xx in the last 15m. Such an a
 docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep 'Claude vision request failed'
 ```
 
-The alert clears 15m after the last rejection. The photos that failed closed meanwhile stay in PENDING_REVIEW for moderators.
+The alert clears 15m after the last rejection. The photos that failed closed meanwhile wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
 
 ## AiVisionFailClosedShareHigh
 
@@ -301,7 +301,7 @@ Each photo that failed closed logs one WARN line with its reason:
 docker logs parkio-ai-validation-service-1 --since 24h 2>&1 | grep 'Vision validation failed closed'
 ```
 
-The alert clears once passing photos bring the fail-closed share to half or less, or a day after the failures. After a fix, a [silence](./alerting.md#silence--acknowledgement) until then is expected. The photos that failed closed stay in PENDING_REVIEW for moderators.
+The alert clears once passing photos bring the fail-closed share to half or less, or a day after the failures. After a fix, a [silence](./alerting.md#silence--acknowledgement) until then is expected. The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
 
 ## ParkioSpotReviewOverdue
 
