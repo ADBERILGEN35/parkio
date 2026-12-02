@@ -520,7 +520,7 @@ describe('LoginPage', () => {
         <AppRuntimeProvider runtime={runtime}>
           <DisposeTestRuntime runtime={runtime} />
           <QueryClientProvider client={runtime.queryClient}>
-            <RouterProvider router={runtime.router} />
+            <RouterProvider router={runtime.router} useTransitions={false} />
           </QueryClientProvider>
         </AppRuntimeProvider>
       </I18nextProvider>,
