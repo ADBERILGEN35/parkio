@@ -88,7 +88,7 @@ App shell: glass top nav on desktop, bottom tab bar on mobile web; authenticated
 
 ### 6.3 Landing page & waitlist (parkio.dev)
 
-- Marketing/waitlist site is a static build deployed separately (Hostinger artifact in the repo); the product app lives behind auth.
+- Marketing/waitlist site is plain static source in `web/marketing/`, published to Hostinger as `docs/releases/MARKETING-SOURCE-DEPLOYMENT.md` describes; the product app lives behind auth.
 - Waitlist intake posts to the gateway: `{ email, city?, role: driver|tester|partner, consent }`, rate-limited, honest hosted-beta framing.
 
 ### 6.4 Shared frontend packages (pnpm workspace)
@@ -214,7 +214,7 @@ A full sweep of all 10 services finds **zero** pricing/booking/payment/reservati
 
 ## 11. Tech stack (design-relevant summary)
 
-- **Web:** React 19 + Vite 6 + TypeScript + Tailwind 3.4 (design tokens as CSS-variable RGB triplets so `/10`-style alpha works), React Router v6 with lazy routes and role guards, TanStack Query v5, zustand, react-hook-form + zod, sonner toasts, self-hosted Inter + Material Symbols fonts, PWA (manifest, service worker, offline page). Maps: **MapLibre GL JS** via react-map-gl — MapTiler vector tiles when a key is present, key-free OpenStreetMap raster fallback otherwise. Tests: Vitest/RTL/MSW + Playwright.
+- **Web:** React 19 + Vite 6 + TypeScript + Tailwind 3.4 (design tokens as CSS-variable RGB triplets so `/10`-style alpha works), React Router 7 as a data router with lazy routes and role guards, running without React transitions (as `frontend/apps/web/src/App.tsx` documents), TanStack Query v5, zustand, react-hook-form + zod, sonner toasts, self-hosted Inter + Material Symbols fonts, PWA (manifest, service worker, offline page). Maps: **MapLibre GL JS** via react-map-gl — MapTiler vector tiles when a key is present, key-free OpenStreetMap raster fallback otherwise. Tests: Vitest/RTL/MSW + Playwright.
 - **Mobile:** Expo ~56 / React Native 0.85 / Expo Router (file-based), light+dark theme system, expo-camera/image-picker/image-manipulator/location/notifications/secure-store, bottom-sheet + reanimated. Map = MapLibre GL inside a WebView with a postMessage bridge and GPU clustering. Offline-aware upload retry; wizard draft persistence.
 - **Frontend rule:** business rules live on the backend; the frontend validates input shape and renders API results through a single gateway entrypoint.
 - **Backend:** Java 21 / Spring Boot 3.5 microservices behind Spring Cloud Gateway — auth, user, parking (PostGIS), media (MinIO + ClamAV), gamification, notification, moderation, ai-validation (Gemini vision), analytics; the gateway also owns the public waitlist. Kafka events, Redis, Prometheus/Grafana/Loki observability, Docker Compose hosted-beta topology.
