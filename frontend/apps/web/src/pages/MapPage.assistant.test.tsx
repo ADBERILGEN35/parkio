@@ -101,7 +101,7 @@ function renderMap(flag: boolean) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/map']}>
+      <MemoryRouter initialEntries={['/map']} useTransitions={false}>
         <MapPage
           municipalDiscoveryEnabled={false}
           smartParkingAssistantEnabled={flag}

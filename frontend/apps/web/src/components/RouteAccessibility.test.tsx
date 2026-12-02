@@ -6,7 +6,7 @@ import { RouteAccessibility } from './RouteAccessibility';
 
 function TestRoutes({ initialPath }: { initialPath: string }) {
   return (
-    <MemoryRouter initialEntries={[initialPath]}>
+    <MemoryRouter initialEntries={[initialPath]} useTransitions={false}>
       <Routes>
         <Route element={<RouteAccessibility />}>
           <Route path="/login" element={<main><h1>Welcome back</h1></main>} />
@@ -102,7 +102,7 @@ describe('RouteAccessibility on a lazy route', () => {
     });
     const LazyProfile = lazy(() => chunk);
     const view = render(
-      <MemoryRouter initialEntries={['/profile']}>
+      <MemoryRouter initialEntries={['/profile']} useTransitions={false}>
         <Routes>
           <Route element={<RouteAccessibility />}>
             <Route
@@ -250,7 +250,7 @@ describe('RouteAccessibility releases the focus follower', () => {
   function renderLoadingProfile() {
     const LazyProfile = lazy(() => new Promise<{ default: ComponentType }>(() => undefined));
     return render(
-      <MemoryRouter initialEntries={['/profile']}>
+      <MemoryRouter initialEntries={['/profile']} useTransitions={false}>
         <Routes>
           <Route element={<RouteAccessibility />}>
             <Route
