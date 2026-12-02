@@ -53,7 +53,7 @@ function publicProfile(userId: string, displayName: string): PublicProfile {
     userId,
     displayName,
     city: 'İzmir',
-    trustBand: 'TRUSTED',
+    trustBand: 'HIGH_TRUST',
     currentLevel: 3,
     memberSince: '2026-01-01T00:00:00Z',
   };

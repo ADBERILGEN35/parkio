@@ -26,7 +26,7 @@ const baseSpot: PublicSpot = {
   parkingContext: 'STREET_PARKING',
   legalStatus: 'LEGAL',
   violationReasons: [],
-  status: 'AVAILABLE',
+  status: 'ACTIVE',
   expiresAt: '2026-07-24T12:00:00.000Z',
   createdAt: '2026-07-24T10:00:00.000Z',
   updatedAt: '2026-07-24T10:00:00.000Z',

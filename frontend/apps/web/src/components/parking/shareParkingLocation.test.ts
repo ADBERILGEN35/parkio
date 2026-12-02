@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe('shareParkingLocation', () => {
   it('uses the Web Share API when available', async () => {
-    const share = vi.fn(async () => undefined);
+    const share = vi.fn<typeof navigator.share>(async () => undefined);
     vi.stubGlobal('navigator', { share });
 
     await expect(
@@ -21,9 +21,9 @@ describe('shareParkingLocation', () => {
     ).resolves.toEqual({ ok: true, method: 'share' });
 
     expect(share).toHaveBeenCalledOnce();
-    const payload = share.mock.calls[0]![0] as { url: string; text: string };
-    expect(payload.url).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
-    expect(payload.url).not.toMatch(/aaaaaaaa|session|user/i);
+    const [payload] = share.mock.calls[0]!;
+    expect(payload?.url).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
+    expect(payload?.url).not.toMatch(/aaaaaaaa|session|user/i);
   });
 
   it('treats AbortError as cancellation without clipboard fallback', async () => {
@@ -47,7 +47,7 @@ describe('shareParkingLocation', () => {
   });
 
   it('falls back to clipboard when share is unavailable', async () => {
-    const writeText = vi.fn(async () => undefined);
+    const writeText = vi.fn<typeof navigator.clipboard.writeText>(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
 
     await expect(

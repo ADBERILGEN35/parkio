@@ -1,3 +1,4 @@
+import type { AuthRoleName } from '@parkio/types';
 import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import {
@@ -17,7 +18,7 @@ import {
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { signInAs } from '@/test/utils';
 
-function renderAdminGuard(authRoles: string[]) {
+function renderAdminGuard(authRoles: AuthRoleName[]) {
   const runtime = createWebAppRuntime({
     baseURL: 'http://api.test/api/v1',
     createRouter: () =>

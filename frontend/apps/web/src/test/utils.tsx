@@ -1,4 +1,4 @@
-import type { ParkioLocale, User } from '@parkio/types';
+import type { AuthRoleName, ParkioLocale, User } from '@parkio/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { createElement, StrictMode, type ReactNode } from 'react';
@@ -24,7 +24,7 @@ export function createTestQueryClient() {
 }
 
 type TestInitialEntries = NonNullable<
-  AppMemoryRouterOptions['initialEntries']
+  NonNullable<AppMemoryRouterOptions>['initialEntries']
 >;
 
 interface TestRouteController {
@@ -122,7 +122,7 @@ export function renderWithProviders(
     runtime: providedRuntime,
     strict = false,
   }: {
-    authRoles?: string[];
+    authRoles?: AuthRoleName[];
     initialEntries?: TestInitialEntries;
     runtime?: WebAppRuntime;
     /** Render inside React StrictMode, as main.tsx does for the dev app (effects run twice). */
@@ -156,7 +156,7 @@ export function resetAuth(runtime: WebAppRuntime) {
   runtime.authStore.getState().clearSession();
 }
 
-export function signInAs(runtime: WebAppRuntime, roles: string[]) {
+export function signInAs(runtime: WebAppRuntime, roles: AuthRoleName[]) {
   const user: User = {
     id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
     email: 'tester@parkio.dev',

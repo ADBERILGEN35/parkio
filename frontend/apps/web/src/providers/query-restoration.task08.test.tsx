@@ -127,7 +127,6 @@ describe('Task 8 web restoration', () => {
         email: 'a@parkio.dev',
         roles: ['USER'],
         status: 'ACTIVE',
-        emailVerified: true,
       });
       queryClient.setQueryData(meKeys.profile(), { id: 'profile-a' });
     });

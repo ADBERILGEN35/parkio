@@ -1,4 +1,5 @@
 import { setRefreshHandler } from '@parkio/api-client';
+import type { User } from '@parkio/types';
 import { render, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import {
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { AuthBootstrap } from './AuthBootstrap';
 
-const user = {
+const user: User = {
   id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
   email: 'tester@parkio.dev',
   status: 'ACTIVE',

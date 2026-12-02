@@ -333,7 +333,7 @@ describe('MapPage', () => {
 
   it('opens Smart Return map view from the current user saved home area without geolocation', async () => {
     let geolocationCalled = false;
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     stubGeolocation({
       getCurrentPosition: () => {
         geolocationCalled = true;
@@ -589,7 +589,7 @@ describe('MapPage', () => {
   });
 
   it('selecting a suggestion runs the parking nearby search at its coordinates', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
@@ -612,7 +612,7 @@ describe('MapPage', () => {
   });
 
   it('supports keyboard navigation (ArrowDown + Enter selects a suggestion)', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
@@ -676,7 +676,7 @@ describe('MapPage', () => {
   });
 
   it('runs geocode-on-submit when Enter is pressed with no suggestion highlighted', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: [geocodeResult()] })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
