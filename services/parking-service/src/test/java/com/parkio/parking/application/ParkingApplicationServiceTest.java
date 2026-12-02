@@ -743,6 +743,7 @@ class ParkingApplicationServiceTest {
                         .isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION));
         assertThat(moderationMetrics.failures)
                 .containsExactly(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION);
+        assertThat(moderationMetrics.failurePaths).containsExactly(ModerationMetricsPort.FailurePath.LATE_VERDICT);
     }
 
     @Test
@@ -858,6 +859,7 @@ class ParkingApplicationServiceTest {
         assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotReviewFailedEvent.class);
         assertThat(moderationMetrics.failures)
                 .containsExactly(ParkingSpotReviewFailedEvent.REASON_RETRIES_EXHAUSTED);
+        assertThat(moderationMetrics.failurePaths).containsExactly(ModerationMetricsPort.FailurePath.TIMEOUT_JOB);
     }
 
     @Test
@@ -1001,6 +1003,7 @@ class ParkingApplicationServiceTest {
         });
         assertThat(moderationMetrics.failures)
                 .containsExactly(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION);
+        assertThat(moderationMetrics.failurePaths).containsExactly(ModerationMetricsPort.FailurePath.TIMEOUT_JOB);
         assertThat(moderationMetrics.queueLatencyOutcomes).contains(ParkingSpotStatus.REVIEW_FAILED);
     }
 
@@ -1410,6 +1413,7 @@ class ParkingApplicationServiceTest {
         private final List<Integer> retries = new ArrayList<>();
         private final List<ParkingSpotStatus> timeouts = new ArrayList<>();
         private final List<String> failures = new ArrayList<>();
+        private final List<ModerationMetricsPort.FailurePath> failurePaths = new ArrayList<>();
         private final List<String> processingOutcomes = new ArrayList<>();
         private int reviewSlaBreaches;
         private int expiredBeforeApproved;
@@ -1435,8 +1439,9 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
-        public void recordModerationFailure(String reason) {
+        public void recordModerationFailure(String reason, ModerationMetricsPort.FailurePath path) {
             failures.add(reason);
+            failurePaths.add(path);
         }
 
         @Override

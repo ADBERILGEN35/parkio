@@ -725,6 +725,56 @@ groups:
           description: "More than 3 stale-session scheduler failures in 6h. Auto-complete and reminders may be stalled. See parking-session-stale-runbook.md (scheduler stuck)."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/parking-session-stale-runbook.md"
 
+  # ===================================================================== #
+  # Spot moderation deadline (parking-service, #807)                       #
+  # ===================================================================== #
+  # A submitted spot can only be published before max-publishable-age (30m from submission).
+  # A spot still pending (AI gate or human review) at that age moves to REVIEW_FAILED with reason
+  # STALE_BEFORE_PUBLICATION, through the moderation timeout job (every 60s), as does an approval
+  # that arrives after that age. See docs/operations/spot-moderation-lifecycle-runbook.md.
+  - name: parkio-spot-moderation
+    rules:
+      - alert: ParkioSpotReviewOverdue
+        # The gauge counts spots still pending more than 5m past max-publishable-age. It reads
+        # the database (at most one count per minute), not the timeout job, so it keeps rising
+        # when the job has stopped. The job fails such spots oldest first, one batch (100 by
+        # default) every minute; a count held for 10m means it is not running or keeps failing.
+        expr: parkio_parking_moderation_overdue_count{service="parking-service"} > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spots stuck in moderation past max-publishable-age"
+          description: "{{ $value | printf \"%.0f\" }} spot(s) in parking-service are still pending moderation more than 5m past max-publishable-age (30m from submission by default). The moderation timeout job fails such spots oldest first, up to 100 a minute, so it is not running or keeps failing: check PARKIO_MODERATION_TIMEOUT_ENABLED and the parking-service logs for scheduled-task errors."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewoverdue"
+
+      - alert: ParkioSpotReviewExpired
+        # The timeout job failed a spot that got no review and no AI verdict before
+        # max-publishable-age (path="timeout_job"), so it was never published. Until the admin
+        # review queue exists (#808), this is how the owner learns about it. Fires for an hour
+        # after each such failure. A verdict that arrives after that age fails the spot too
+        # (path="late_verdict"), but only before the job's next run gets to it, so it does not
+        # fire this alert; a job that stops fires ParkioSpotReviewOverdue.
+        # parking-service registers the counter at 0 when it starts, so increase() sees a first
+        # failure. The second branch catches a series that appears already above 0 (failures
+        # before the first scrape, for example the stuck backlog on the first deploy), which
+        # increase() cannot see: it has no sample in the hour before the last hour.
+        expr: |
+          (
+            increase(parkio_parking_moderation_failed_count_total{service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0
+          )
+          or
+          (
+            parkio_parking_moderation_failed_count_total{service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"} > 0
+              unless present_over_time(parkio_parking_moderation_failed_count_total{service="parking-service",reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h] offset 1h)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spot review expired before publication"
+          description: "The moderation timeout job in parking-service moved at least one spot to REVIEW_FAILED with reason STALE_BEFORE_PUBLICATION in the last hour: it got no review and no AI verdict before max-publishable-age (30m from submission by default), so it was never published. The owner sees that the review could not be completed. Find the spots in the parking-service log (reason=STALE_BEFORE_PUBLICATION) and check why their review stalled."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewexpired"
+
   - name: parkio-account-erasure
     rules:
       - alert: AccountErasureStuck

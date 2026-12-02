@@ -337,16 +337,24 @@ oldest first, one batch per run.
 
 **Metrics to watch** (all at `/actuator/prometheus` on parking-service):
 
-- `parkio_parking_expired_before_approved_count` and
-  `parkio_parking_expired_before_approved_total` — **must both stay 0**. Non-zero means a
+- `parkio_parking_expired_before_approved_count_total` and
+  `parkio_parking_expired_before_approved` — **must both stay 0**. Non-zero means a
   spot's lifetime was consumed by moderation; page on it.
+- `parkio_parking_moderation_overdue_count` — spots still pending more than 5 minutes past
+  `max-publishable-age`, counted from the database whether or not the timeout job runs.
+  `ParkioSpotReviewOverdue` fires when it stays above 0 for 10 minutes: the timeout job is
+  not failing them.
 - `parkio_parking_moderation_pending_oldest_seconds` — the longest-waiting submission.
-  Alert above `review-timeout`. Above `max-publishable-age` plus a few job intervals, the
-  timeout job is not running.
+  Above `max-publishable-age` plus a few job intervals, the timeout job is not running. Above
+  `review-timeout` is informational: until the admin review queue exists (#808), most
+  reviews pass it.
+- `parkio_parking_moderation_failed_count_total` — spots moved to `REVIEW_FAILED`, by
+  `reason` and `path`. `ParkioSpotReviewExpired` fires for an hour after the timeout job
+  fails a spot as `STALE_BEFORE_PUBLICATION` (`path="timeout_job"`).
 - `parkio_parking_moderation_queue_latency_seconds` — submission → verdict.
-- `parkio_parking_moderation_retry_count`, `..._timeout_count`, `..._failed_count`,
-  `parkio_parking_consumer_dlq_count` — pipeline health; a rising DLQ count precedes a
-  rising retry count.
+- `parkio_parking_moderation_retry_count_total`, `..._timeout_count_total`,
+  `parkio_parking_consumer_dlq_count_total` — pipeline health; a rising DLQ count precedes
+  a rising retry count.
 
 ### Backup and Operator Script Variables
 

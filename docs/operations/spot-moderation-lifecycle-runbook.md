@@ -110,17 +110,18 @@ All on parking-service `/actuator/prometheus`.
 
 | Metric | Meaning | Alert |
 |---|---|---|
-| `parkio_parking_expired_before_approved_count` | live invariant violations | **any non-zero → page** |
-| `parkio_parking_expired_before_approved_total` | stored rows expired without publication | **any non-zero → page** |
-| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | `> review-timeout`; above `max-publishable-age` plus a few job intervals means the timeout job is not running |
-| `parkio_parking_moderation_review_sla_breach_count` | human review SLA elapsed while the spot could still be published | sustained non-zero |
+| `parkio_parking_expired_before_approved_count_total` | live invariant violations | **any non-zero → page** |
+| `parkio_parking_expired_before_approved` | stored rows expired without publication | **any non-zero → page** |
+| `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
+| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: until the admin review queue exists (#808), most reviews pass it |
+| `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |
 | `parkio_parking_moderation_pending_count` | backlog depth | sustained growth |
 | `parkio_parking_moderation_queue_latency_seconds` | submission → verdict, tagged by outcome | p95 regression |
 | `parkio_parking_moderation_processing_duration_seconds` | verdict handling cost, tagged by outcome | p95 regression |
-| `parkio_parking_moderation_retry_count` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
-| `parkio_parking_moderation_timeout_count` | deadlines breached, tagged by status | sustained non-zero |
-| `parkio_parking_moderation_failed_count` | spots moved to `REVIEW_FAILED`, tagged by reason | any sustained rate |
-| `parkio_parking_consumer_dlq_count` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
+| `parkio_parking_moderation_retry_count_total` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
+| `parkio_parking_moderation_timeout_count_total` | deadlines breached, tagged by status | sustained non-zero |
+| `parkio_parking_moderation_failed_count_total` | spots moved to `REVIEW_FAILED`, tagged by `reason` and `path`: `timeout_job` (the timeout job) or `late_verdict` (a verdict after `max-publishable-age`) | `ParkioSpotReviewExpired`: `STALE_BEFORE_PUBLICATION` from `timeout_job` in the last hour |
+| `parkio_parking_consumer_dlq_count_total` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
 
 A rising DLQ count is the leading indicator: dead-lettered verdicts leave spots pending,
 which the timeout job then picks up as retries and eventually failures.

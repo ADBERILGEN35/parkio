@@ -8,6 +8,7 @@ import com.parkio.parking.application.outcome.OutcomeEvaluationTriggerRequest;
 import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.application.port.ModerationMetricsPort;
+import com.parkio.parking.application.port.ModerationMetricsPort.FailurePath;
 import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort;
 import com.parkio.parking.application.port.OutboxEventAppender;
 import com.parkio.parking.application.port.ParkingOwnerFence;
@@ -390,7 +391,7 @@ public class ParkingApplicationService {
             ParkingSpotStatusHistory history = recordHistory(saved, previous, reason, now);
             enqueueOutcomeHistoryTrigger(saved, history);
             outbox.append(ParkingSpotReviewFailedEvent.of(saved, previous, reason, now));
-            moderationMetrics.recordModerationFailure(reason);
+            moderationMetrics.recordModerationFailure(reason, FailurePath.LATE_VERDICT);
             recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
             return;
         }
@@ -517,7 +518,7 @@ public class ParkingApplicationService {
             ParkingSpotStatusHistory history = recordHistory(saved, previous, reason, now);
             enqueueOutcomeHistoryTrigger(saved, history);
             outbox.append(ParkingSpotReviewFailedEvent.of(saved, previous, reason, now));
-            moderationMetrics.recordModerationFailure(reason);
+            moderationMetrics.recordModerationFailure(reason, FailurePath.LATE_VERDICT);
             recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
             return new AiValidationApplyOutcome(
                     previous, saved.status(), AiValidationApplyOutcome.Kind.APPLIED);
@@ -567,7 +568,7 @@ public class ParkingApplicationService {
             ParkingSpotStatusHistory history = recordHistory(saved, previous, reason, now);
             enqueueOutcomeHistoryTrigger(saved, history);
             outbox.append(ParkingSpotReviewFailedEvent.of(saved, previous, reason, now));
-            moderationMetrics.recordModerationFailure(reason);
+            moderationMetrics.recordModerationFailure(reason, FailurePath.LATE_VERDICT);
             recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
             return new AiValidationApplyOutcome(
                     previous, saved.status(), AiValidationApplyOutcome.Kind.APPLIED);
@@ -704,7 +705,7 @@ public class ParkingApplicationService {
         ParkingSpotStatusHistory history = recordHistory(saved, previous, reason, now);
         enqueueOutcomeHistoryTrigger(saved, history);
         outbox.append(ParkingSpotReviewFailedEvent.of(saved, previous, reason, now));
-        moderationMetrics.recordModerationFailure(reason);
+        moderationMetrics.recordModerationFailure(reason, FailurePath.TIMEOUT_JOB);
         moderationMetrics.recordQueueLatency(saved.moderationWaitAt(now), saved.status());
         log.error("Moderation failed terminally spotId={} moderationRequestId={} transition={}->{} "
                         + "reason={} attempt={} queueLatencyMs={}",

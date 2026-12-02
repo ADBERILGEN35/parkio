@@ -72,6 +72,14 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
     Instant findOldestPendingCreatedAt(@Param("statuses") Collection<ParkingSpotStatus> statuses);
 
     /**
+     * Spots in {@code statuses} submitted at or before {@code createdAtOrBefore}, for the
+     * {@code parkio.parking.moderation.overdue.count} gauge (a plain COUNT, cached by
+     * {@code ModerationLifecycleMetrics}).
+     */
+    long countByStatusInAndCreatedAtLessThanEqual(
+            Collection<ParkingSpotStatus> statuses, Instant createdAtOrBefore);
+
+    /**
      * PostGIS radius search, nearest first. Pre-filters by visibility for index
      * efficiency; the application layer still enforces visibility authoritatively.
      * Native query — only runs against PostGIS (production), never H2 tests.
