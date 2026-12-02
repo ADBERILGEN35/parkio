@@ -11,9 +11,14 @@ describe('savedPlaceBodyFromDestination', () => {
       latitude: 38.4392,
       longitude: 27.1468,
       source: 'GEOCODING',
-      placeIdentity: { provider: 'MAPTILER', providerPlaceId: 'place-1' },
+      placeIdentity: {
+        provider: 'MAPTILER',
+        providerPlaceId: 'place-1',
+        canonicalKey: 'MAPTILER:place-1',
+      },
       subtitle: 'Konak, Izmir',
     });
+    // The requests take the provider and its place id; the canonical key stays behind.
     expect(body).toEqual({
       label: 'Alsancak Gari',
       latitude: 38.4392,
