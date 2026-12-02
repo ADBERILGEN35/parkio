@@ -158,7 +158,8 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
 
   /**
    * One exclusive lock, granted in the order asked for. An `ifAvailable` request gets `null`
-   * while the lock is held; any other request waits for its turn.
+   * while the lock is held; any other request waits for its turn. `queued()` counts the requests
+   * waiting behind the holder.
    */
   function withLocks() {
     let held = false;
@@ -205,37 +206,38 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
       });
     };
     Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+    return { queued: () => waiting.length };
   }
 
   /**
    * A's PATCH gets a 401, and A's refresh goes out holding the lock. Its answer, a 403
    * USER_NOT_ACTIVE, waits for `answerRefresh`. Every state of the store is recorded, and so is
-   * every sign-in and revoke that reaches the server.
+   * every request that reaches the server, in its order.
    */
   async function refreshOfAHoldingTheLock() {
-    withLocks();
+    const locks = withLocks();
     const refreshAnswer = deferred();
     heldAnswers.push(refreshAnswer.resolve);
-    let refreshes = 0;
-    const sent = { logins: 0, revokes: 0 };
+    const reached: string[] = [];
     server.use(
-      http.patch(`${API_BASE}/users/me`, () =>
-        HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired', 'trace-p'), { status: 401 }),
-      ),
+      http.patch(`${API_BASE}/users/me`, () => {
+        reached.push('patch');
+        return HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired', 'trace-p'), { status: 401 });
+      }),
       http.post(`${API_BASE}/auth/refresh-token`, async () => {
-        refreshes += 1;
+        reached.push('refresh');
         await refreshAnswer.promise;
         return notActive('USER_NOT_ACTIVE');
       }),
       http.post(`${API_BASE}/auth/logout`, () => {
-        sent.revokes += 1;
+        reached.push('revoke');
         return new HttpResponse(null, { status: 204 });
       }),
     );
     const runtime = signedInAsA();
     server.use(
       http.post(`${API_BASE}/auth/login`, () => {
-        sent.logins += 1;
+        reached.push('login');
         return HttpResponse.json(authResponse(ACCOUNT_B, 'token-B'));
       }),
     );
@@ -246,12 +248,17 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
     const savedByA = runtime.sdk.usersApi
       .updateMyProfile({ displayName: 'Form of A' })
       .catch((error: unknown) => error);
-    await waitFor(() => expect(refreshes).toBe(1));
-    return { runtime, states, unsubscribe, sent, savedByA, answerRefresh: () => refreshAnswer.resolve() };
+    await waitFor(() => expect(reached).toEqual(['patch', 'refresh']));
+    return {
+      runtime,
+      locks,
+      states,
+      unsubscribe,
+      reached,
+      savedByA,
+      answerRefresh: () => refreshAnswer.resolve(),
+    };
   }
-
-  /** Long enough for a request that does not wait for the lock to reach the server. */
-  const aWhile = () => new Promise((resolve) => setTimeout(resolve, 50));
 
   const signInAsBTakingItsTurn = (runtime: WebAppRuntime) =>
     runtime.authSession.signIn(() =>
@@ -259,18 +266,19 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
     );
 
   it('restricts A, still live when its refresh gets the 403, and then leaves B unrestricted', async () => {
-    const { runtime, states, unsubscribe, sent, savedByA, answerRefresh } =
+    const { runtime, locks, states, unsubscribe, reached, savedByA, answerRefresh } =
       await refreshOfAHoldingTheLock();
-    // B's sign-in waits for the lock A's refresh holds: its login has not gone out.
+    // B's sign-in is queued behind A's refresh, which holds the lock: its login has not gone out.
     const signingIn = signInAsBTakingItsTurn(runtime);
-    await aWhile();
-    expect(sent.logins).toBe(0);
+    await waitFor(() => expect(locks.queued()).toBe(1));
+    expect(reached).toEqual(['patch', 'refresh']);
 
     answerRefresh();
     await signingIn;
     unsubscribe();
 
     expect(await savedByA).toBeInstanceOf(UnauthorizedError);
+    expect(reached).toEqual(['patch', 'refresh', 'login']);
     // A's own session was restricted first, as it should be, and B's sign-in then replaced it.
     const restricted = states.findIndex(
       (state) => state.lifecycle === 'account-restricted' && state.userId === ACCOUNT_A.id,
@@ -281,15 +289,16 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
   });
 
   it('restricts nothing when A signed out first, and leaves B unrestricted', async () => {
-    const { runtime, states, unsubscribe, sent, savedByA, answerRefresh } =
+    const { runtime, locks, states, unsubscribe, reached, savedByA, answerRefresh } =
       await refreshOfAHoldingTheLock();
-    // A signs out: its session ends at once, and its revoke waits for the lock. B's sign-in waits
-    // behind that.
+    // A signs out: its session ends at once, and its revoke is queued behind A's refresh.
     const signingOut = runtime.authSession.logout();
     expect(runtime.authStore.getState().user).toBeNull();
+    await waitFor(() => expect(locks.queued()).toBe(1));
+    // B's sign-in is queued behind the revoke. Neither has gone out.
     const signingIn = signInAsBTakingItsTurn(runtime);
-    await aWhile();
-    expect(sent).toEqual({ logins: 0, revokes: 0 });
+    await waitFor(() => expect(locks.queued()).toBe(2));
+    expect(reached).toEqual(['patch', 'refresh']);
 
     answerRefresh();
     await signingOut;
@@ -299,7 +308,7 @@ describe("a 403 for A's refresh while B's sign-in waits for Web Locks (#804)", (
     expect(await savedByA).toBeInstanceOf(UnauthorizedError);
     expect(states.map((state) => state.lifecycle)).not.toContain('account-restricted');
     // A's revoke took its turn first, then B's sign-in.
-    expect(sent).toEqual({ logins: 1, revokes: 1 });
+    expect(reached).toEqual(['patch', 'refresh', 'revoke', 'login']);
     expectActiveAsB(runtime);
   });
 });
