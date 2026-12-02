@@ -7,6 +7,7 @@ import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
 import com.parkio.user.domain.SmartReturnTodayStatus;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -166,6 +167,50 @@ class SmartReturnDuePromptsPostgresIT {
                 .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
         assertThat(users.getMySmartReturn(backInTwoDays).smartReturnTodayStatus())
                 .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+    }
+
+    @Test
+    void movingAnOvernightPlansReturnTimeStillOpensItsReturnDay() {
+        // Given at 22:00 on the 1st for 01:30 on the 2nd.
+        CLOCK.set(Instant.parse("2026-12-01T19:00:00Z"));
+        UUID moved = user(1, true, true);
+        users.markSmartReturnLeftByCar(moved, new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T22:30:00Z")));
+
+        // At 00:40 on the 2nd, moved to 02:30. Its check runs at 02:15 and completes.
+        CLOCK.set(Instant.parse("2026-12-01T21:40:00Z"));
+        users.updateSmartReturnTime(moved, new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T23:30:00Z")));
+        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T23:15:00Z"), 10))
+                .extracting(SmartReturnCheckCandidate::userId)
+                .containsExactly(moved);
+        users.completeSmartReturnCheck(moved, false, Instant.parse("2026-12-01T23:16:00Z"));
+
+        // 08:00 on the 2nd: the edit was not a new answer, so the return day is open.
+        CLOCK.set(Instant.parse("2026-12-02T05:00:00Z"));
+        assertThat(claim(DAY.plusDays(1), 10)).containsExactly(moved);
+        assertThat(users.getMySmartReturn(moved).smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+    }
+
+    @Test
+    void rowsSavedWithoutAnAnswerDayCountForTheDayTheyAreDatedBy() {
+        // As saved before V24, or by an older instance: no smart_return_answered_date.
+        UUID notByCar = user(1, true, true);
+        UUID overnight = user(2, true, true);
+        answeredWithoutItsDay(notByCar, "NOT_BY_CAR", null, DAY);
+        answeredWithoutItsDay(overnight, "LEFT_BY_CAR", Instant.parse("2026-12-01T21:30:00Z"), DAY.plusDays(1));
+
+        // "Not by car" counts for its day; the plan back after midnight is on its way back.
+        assertThat(claim(DAY, 10)).isEmpty();
+        assertThat(claim(DAY.plusDays(1), 10)).containsExactly(notByCar);
+    }
+
+    private void answeredWithoutItsDay(UUID authUserId, String status, Instant expectedReturnAt, LocalDate day) {
+        int updated = jdbc.update("""
+                UPDATE user_preferences
+                   SET smart_return_today_status = ?, today_expected_return_at = ?, smart_return_today_date = ?,
+                       smart_return_answered_date = NULL
+                 WHERE user_profile_id = (SELECT id FROM user_profiles WHERE auth_user_id = ?)
+                """, status, expectedReturnAt == null ? null : Timestamp.from(expectedReturnAt), day, authUserId);
+        assertThat(updated).isEqualTo(1);
     }
 
     private List<UUID> claim(LocalDate day, int limit) {

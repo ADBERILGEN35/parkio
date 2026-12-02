@@ -139,7 +139,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Vehicle | `GET /users/me/vehicle` · `PUT /users/me/vehicle` `{vehicleType?, plate?}` |
 | Public profile | `GET /users/{userId}/public-profile` → `{userId, displayName, city, trustBand, currentLevel, memberSince}`; no email, phone, vehicle or account status (the owner reads `status` from `GET /users/me`) |
 | Smart Return settings | `GET /users/me/smart-return` · `PUT /users/me/smart-return/settings` |
-| Smart Return today | `POST .../today/left-by-car` `{expectedReturnAt}` · `POST .../today/not-by-car` · `PUT .../today/return-time` `{expectedReturnAt}` · `POST .../today/cancel` (all under `/users/me/smart-return`) |
+| Smart Return today | `POST .../today/left-by-car` `{expectedReturnAt}` · `POST .../today/not-by-car` · `PUT .../today/return-time` `{expectedReturnAt}` · `POST .../today/cancel` (all under `/users/me/smart-return`); `expectedReturnAt` must be in the future and at most 7 days ahead, otherwise 400 `INVALID_REQUEST` |
 
 ### Notifications
 | Call | Endpoint |

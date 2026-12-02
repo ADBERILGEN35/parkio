@@ -1,5 +1,6 @@
 package com.parkio.user.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -19,6 +20,8 @@ public final class UserPreference {
     public static final int MIN_SMART_RETURN_LEAD_MINUTES = 5;
     public static final int MAX_SMART_RETURN_LEAD_MINUTES = 120;
     public static final int DEFAULT_SMART_RETURN_LEAD_MINUTES = 15;
+    /** The latest "left by car" return accepted: at most this far ahead of the answer (#780). */
+    public static final Duration MAX_RETURN_AHEAD = Duration.ofDays(7);
 
     private final UUID id;
     private final UUID userProfileId;
@@ -147,6 +150,9 @@ public final class UserPreference {
         if (expectedReturnAt == null || !expectedReturnAt.isAfter(now)) {
             throw new IllegalArgumentException("expectedReturnAt must be in the future");
         }
+        if (expectedReturnAt.isAfter(now.plus(MAX_RETURN_AHEAD))) {
+            throw new IllegalArgumentException("expectedReturnAt must be at most 7 days ahead");
+        }
         this.smartReturnTodayStatus = SmartReturnTodayStatus.LEFT_BY_CAR;
         this.todayExpectedReturnAt = expectedReturnAt;
         this.todayReturnCheckClaimedAt = null;
@@ -181,8 +187,18 @@ public final class UserPreference {
         this.smartReturnAnsweredDate = smartReturnTodayDate;
     }
 
+    /**
+     * Moving the return time of a plan on its way back is not a new answer: the plan keeps the day it was
+     * given on, so its return day still opens once its check completes (#780). Without such a plan, a
+     * return time is a new "left by car" answer.
+     */
     public void editReturnTime(Instant expectedReturnAt, Instant now, ZoneId zone) {
+        boolean planOnItsWay = planOnItsWayBack(LocalDate.ofInstant(now, zone));
+        LocalDate answeredOn = smartReturnAnsweredDate;
         answerLeftByCar(expectedReturnAt, now, zone);
+        if (planOnItsWay) {
+            this.smartReturnAnsweredDate = answeredOn;
+        }
     }
 
     /**
@@ -198,9 +214,11 @@ public final class UserPreference {
     public boolean answersFor(LocalDate day) {
         Objects.requireNonNull(day, "day");
         LocalDate answeredOn = smartReturnAnsweredDate != null ? smartReturnAnsweredDate : smartReturnTodayDate;
-        if (day.equals(answeredOn)) {
-            return true;
-        }
+        return day.equals(answeredOn) || planOnItsWayBack(day);
+    }
+
+    /** A plan whose return check has not completed, returning on {@code day} or later. */
+    private boolean planOnItsWayBack(LocalDate day) {
         boolean plan = smartReturnTodayStatus == SmartReturnTodayStatus.LEFT_BY_CAR
                 || smartReturnTodayStatus == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
         return plan && todayReturnCheckCompletedAt == null

@@ -914,10 +914,18 @@ guards.
 
 The V1 scheduler uses the configured `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (default:
 `Europe/Istanbul`) for the morning prompt. user-service reads the same variable to date
-each answer and plan (`smart_return_today_date`): one from an earlier local day counts as
-not answered, and its return check never runs, so set the variable to the same value for
-both services. The apps compare that date with the device's local day. Per-user timezone
-support is intentionally a future enhancement. Production follow-up: add field-level encryption for exact home
+each answer and plan, so set it to the same value for both services:
+- `smart_return_today_date` is the day of a plan's return, or the day of another answer. A
+  plan's return check runs only on or before that day.
+- `smart_return_answered_date` is the day an answer was given (#770). Moving the return time
+  of a plan still on its way back keeps it; any other return time is a new answer (#780). A
+  row without it counts for `smart_return_today_date`.
+- Whether a user has answered for a day follows `UserPreference.answersFor`, in both the
+  morning-prompt claim and the "today" state the apps read. See "Once a day" below.
+
+A "left by car" return may be at most 7 days ahead (#780). The apps also compare
+`todayDate` with the device's local day. Per-user timezone support is intentionally a
+future enhancement. Production follow-up: add field-level encryption for exact home
 coordinates before broad public launch if the deployment does not already provide
 equivalent database encryption controls.
 
@@ -939,9 +947,13 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
   day. It also skips a user who has already answered for that day (#757, #770), so the push does
   not ask what is already answered. That is either an answer given that day in the app or on web
   ("left by car", "not by car" or a cancel), whatever the return time, or a plan still on its way
-  back that returns that day or later. A plan's return day opens once its return check completes,
-  so a trip back after midnight is asked about again that morning. The apps' in-app prompt follows
-  the same rule through the "today" state that user-service returns.
+  back that returns that day or later. Moving the return time of a plan still on its way back is
+  not a new answer (#780). A plan's return day opens once its return check completes, so a trip
+  back after midnight is asked about again that morning. The apps' in-app prompt follows the same
+  rule through the "today" state that user-service returns. A tap on the return notification
+  opens mobile's map on the return outcome, parking near home, before that prompt. The outcome
+  ends when the visitor closes it or leaves the map, when the app goes to the background, or when
+  the local day changes (#780).
 - **Late users.** A user who becomes eligible during the window is prompted at the next run.
 - **Lost prompts.** user-service commits the day mark before it answers, so these users get no
   prompt that day, and none of them gets a duplicate:
