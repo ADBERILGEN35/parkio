@@ -17,7 +17,8 @@ export interface GatewayReply {
   readonly data?: unknown;
 }
 
-export type GatewayRoute = (request: GatewayRequest) => GatewayReply;
+/** Answers a request, at once or later: a test can hold a reply until something else happens. */
+export type GatewayRoute = (request: GatewayRequest) => GatewayReply | Promise<GatewayReply>;
 
 export function gatewayErrorBody(code: string) {
   return { code, message: code, traceId: 'trace-test', timestamp: '2026-11-30T10:00:00Z' };
@@ -43,7 +44,7 @@ export function installFakeGateway(
     if (!route) {
       throw new Error(`unexpected request ${request.call}`);
     }
-    const reply = route(request);
+    const reply = await route(request);
     const response = {
       status: reply.status,
       statusText: String(reply.status),
