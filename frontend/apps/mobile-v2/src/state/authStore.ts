@@ -29,8 +29,9 @@ interface AuthState {
    */
   sessionEpoch: number;
   /**
-   * The session generation the api client checks on a 401 (#777, #786): a request acts only on
-   * the session it was sent under, so it is never refreshed for, or replayed under, another one.
+   * The session generation the api client checks on a 401 (#777, #786), and on a 403 for an
+   * account that is not active (#801): a request acts only on the session it was sent under, so it
+   * is never refreshed for, replayed under, or suspended in, another one.
    * It changes when a session starts or ends: a sign-in, a sign-out or hard logout, or another
    * account's session. It stays when a refresh rotates the tokens, when a cold start restores the
    * stored session, when the user's profile or roles change, and on suspension.
