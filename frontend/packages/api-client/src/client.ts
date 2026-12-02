@@ -42,8 +42,11 @@ export interface ApiClientOptions {
    *   the request also fails with its own 401 and no `onAuthFailure`: it is never replayed under
    *   another session (#777), and the session the app has now is not ended for it (#786). A
    *   transient refresh error (offline, timeout, 5xx, 429) still fails it with that error.
+   * A 403 for an account that is not active follows the same rule (#801): when its request's
+   * session has ended or been replaced by the time it arrives, a refresh call's included, the
+   * request fails with its 403 and `onAccountNotActive` is not called (see there).
    * Without it, a 401 refreshes and the request is replayed under whatever session the refresh
-   * returns, as before.
+   * returns, and every such 403 calls `onAccountNotActive`, as before.
    */
   sessionGeneration?: () => number;
 }
