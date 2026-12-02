@@ -5,6 +5,7 @@ import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -59,6 +60,19 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
             @Param("now") Instant now,
             @Param("unpublishableCreatedAtOrBefore") Instant unpublishableCreatedAtOrBefore,
             @Param("batchSize") int batchSize);
+
+    /**
+     * Re-claims one candidate of {@link #findModerationTimeoutCandidates} inside the per-spot
+     * transaction of the moderation timeout job. Empty once the spot has left the pending
+     * states or while another transaction holds the row.
+     */
+    @Query(value = """
+            SELECT * FROM parking_spots
+            WHERE id = :id
+              AND status IN ('PENDING_VALIDATION', 'PENDING_REVIEW')
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<ParkingSpotEntity> lockPendingModeration(@Param("id") UUID id);
 
     /**
      * Invariant counter for {@code parkio.parking.expired_before_approved.count}: spots that

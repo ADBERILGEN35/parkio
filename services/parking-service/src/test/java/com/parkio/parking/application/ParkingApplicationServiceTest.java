@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -66,6 +67,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,6 +78,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Behavioural unit tests for {@link ParkingApplicationService} using in-memory fake
@@ -105,6 +108,7 @@ class ParkingApplicationServiceTest {
     private MutableClock clock;
     private RecordingModerationMetrics moderationMetrics;
     private RecordingOutcomeTriggerPort outcomeTriggers;
+    private PlatformTransactionManager transactionManager;
     private ParkingApplicationService service;
 
     @BeforeEach
@@ -121,6 +125,7 @@ class ParkingApplicationServiceTest {
         clock = new MutableClock(NOW);
         moderationMetrics = new RecordingModerationMetrics();
         outcomeTriggers = new RecordingOutcomeTriggerPort();
+        transactionManager = mock(PlatformTransactionManager.class);
         when(parkingSessions.startSession(any(), any(), anyDouble(), anyDouble(), any(), any()))
                 .thenAnswer(invocation -> ParkingSession.start(
                         invocation.getArgument(0),
@@ -136,7 +141,7 @@ class ParkingApplicationServiceTest {
                 disabledExposureShadow(), new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, clock);
+                }, transactionManager, clock);
     }
 
     private static ExposureShadowOrchestrator disabledExposureShadow() {
@@ -1059,6 +1064,58 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void aSpotThatCannotBeProcessedRollsBackAloneAndTheRestOfTheBatchStillFails() {
+        // Oldest first, so both broken spots come before the healthy ones in the batch.
+        ParkingSpot unloadable = putStuckReview(NOW.minus(Duration.ofDays(90)), NOW.plus(Duration.ofMinutes(5)));
+        ParkingSpot failingWrite = putStuckReview(NOW.minus(Duration.ofDays(60)), NOW.plus(Duration.ofMinutes(5)));
+        ParkingSpot older = putStuckReview(NOW.minus(Duration.ofDays(30)), NOW.plus(Duration.ofMinutes(5)));
+        ParkingSpot newer = putStuckReview(NOW.minus(Duration.ofDays(7)), NOW.plus(Duration.ofMinutes(5)));
+        spots.unloadable.add(unloadable.id());
+        spots.failingSaves.add(failingWrite.id());
+
+        int[] handled = new int[1];
+        List<ILoggingEvent> skipped = serviceLogEvents(() -> handled[0] = service.processModerationTimeouts(10))
+                .stream()
+                .filter(event -> event.getMessage().startsWith("Moderation timeout skipped"))
+                .toList();
+
+        // The healthy spots still failed as stale, with their history and events.
+        assertThat(handled[0]).isEqualTo(2);
+        assertThat(spots.byId.get(older.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(spots.byId.get(newer.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(outbox.events).extracting(ParkingEvent::aggregateId).containsExactly(older.id(), newer.id());
+        assertThat(statusHistory.all).extracting(ParkingSpotStatusHistory::spotId)
+                .containsExactly(older.id(), newer.id());
+        assertThat(moderationMetrics.failures).hasSize(2);
+        // The unloadable spot was never changed: it stays pending, where the overdue gauge counts it.
+        assertThat(spots.byId.get(unloadable.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+        // Each broken spot: a WARN with its id and the cause, a skip, and its own rolled-back
+        // transaction (the fake store has no rollback, so the failed write shows only in what
+        // it did not emit above).
+        assertThat(skipped).extracting(ILoggingEvent::getLevel).containsOnly(Level.WARN);
+        assertThat(skipped).extracting(event -> event.getArgumentArray()[0])
+                .containsExactly(unloadable.id(), failingWrite.id());
+        assertThat(skipped).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNotNull());
+        assertThat(moderationMetrics.timeoutsSkipped).isEqualTo(2);
+        // One transaction selects the batch, then one per spot: two commit, two roll back.
+        verify(transactionManager, times(5)).getTransaction(any());
+        verify(transactionManager, times(3)).commit(any());
+        verify(transactionManager, times(2)).rollback(any());
+    }
+
+    @Test
+    void aFailedBatchSelectionFailsTheRunInsteadOfSkippingSpots() {
+        putStuckReview(NOW.minus(Duration.ofDays(30)), NOW.plus(Duration.ofMinutes(5)));
+        when(transactionManager.getTransaction(any()))
+                .thenThrow(new IllegalStateException("simulated database outage"));
+
+        assertThatThrownBy(() -> service.processModerationTimeouts(10))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("simulated database outage");
+        assertThat(moderationMetrics.timeoutsSkipped).isZero();
+    }
+
+    @Test
     void validationStillPendingAtMaxPublishableAgeFailsAsStaleInsteadOfRetrying() {
         ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
         outbox.events.clear();
@@ -1416,9 +1473,8 @@ class ParkingApplicationServiceTest {
 
     // --- Fakes -----------------------------------------------------------
 
-    /** Captures the moderation observability signals so tests can assert on them. */
-    /** Levels of the "Moderation failed terminally" lines that {@code action} logs. */
-    private static List<Level> terminalFailureLogLevels(Runnable action) {
+    /** What {@code action} logs through the service's logger at INFO and above. */
+    private static List<ILoggingEvent> serviceLogEvents(Runnable action) {
         Logger logger = (Logger) LoggerFactory.getLogger(ParkingApplicationService.class);
         Level previous = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -1431,12 +1487,18 @@ class ParkingApplicationServiceTest {
             logger.detachAppender(appender);
             logger.setLevel(previous);
         }
-        return appender.list.stream()
+        return List.copyOf(appender.list);
+    }
+
+    /** Levels of the "Moderation failed terminally" lines that {@code action} logs. */
+    private static List<Level> terminalFailureLogLevels(Runnable action) {
+        return serviceLogEvents(action).stream()
                 .filter(event -> event.getMessage().startsWith("Moderation failed terminally"))
                 .map(ILoggingEvent::getLevel)
                 .toList();
     }
 
+    /** Captures the moderation observability signals so tests can assert on them. */
     private static final class RecordingModerationMetrics implements ModerationMetricsPort {
         private final List<ParkingSpotStatus> queueLatencyOutcomes = new ArrayList<>();
         private final List<Integer> retries = new ArrayList<>();
@@ -1446,6 +1508,7 @@ class ParkingApplicationServiceTest {
         private final List<String> processingOutcomes = new ArrayList<>();
         private int reviewSlaBreaches;
         private int expiredBeforeApproved;
+        private int timeoutsSkipped;
 
         @Override
         public void recordQueueLatency(Duration latency, ParkingSpotStatus outcome) {
@@ -1468,6 +1531,11 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
+        public void recordTimeoutSkipped() {
+            timeoutsSkipped++;
+        }
+
+        @Override
         public void recordModerationFailure(String reason, ModerationMetricsPort.FailurePath path) {
             failures.add(reason);
             failurePaths.add(path);
@@ -1486,10 +1554,17 @@ class ParkingApplicationServiceTest {
 
     private static final class FakeParkingSpotRepository implements ParkingSpotRepository {
         private final Map<UUID, ParkingSpot> byId = new HashMap<>();
+        /** Rows the store cannot load as a spot, like a pending row whose owner was erased. */
+        private final Set<UUID> unloadable = new HashSet<>();
+        /** Spots whose write fails, like a constraint violation at flush. */
+        private final Set<UUID> failingSaves = new HashSet<>();
         private int saves;
 
         @Override
         public ParkingSpot save(ParkingSpot spot) {
+            if (failingSaves.contains(spot.id())) {
+                throw new IllegalStateException("simulated write failure");
+            }
             saves++;
             byId.put(spot.id(), spot);
             return spot;
@@ -1519,7 +1594,7 @@ class ParkingApplicationServiceTest {
 
         /** Mirrors the store query: pending, and overdue or unpublishable; oldest first. */
         @Override
-        public List<ParkingSpot> findModerationTimeoutCandidates(
+        public List<UUID> findModerationTimeoutCandidateIds(
                 Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
             return byId.values().stream()
                     .filter(ParkingSpot::isPendingModeration)
@@ -1527,7 +1602,17 @@ class ParkingApplicationServiceTest {
                             || !spot.createdAt().isAfter(unpublishableCreatedAtOrBefore))
                     .sorted(Comparator.comparing(ParkingSpot::createdAt))
                     .limit(batchSize)
+                    .map(ParkingSpot::id)
                     .toList();
+        }
+
+        @Override
+        public Optional<ParkingSpot> claimPendingModeration(UUID id) {
+            if (unloadable.contains(id)) {
+                // What the persistence mapper throws for a pending row with media_id NULL.
+                throw new NullPointerException("mediaId");
+            }
+            return findById(id).filter(ParkingSpot::isPendingModeration);
         }
 
         @Override

@@ -27,6 +27,7 @@ import com.parkio.parking.infrastructure.messaging.ModerationActionsKafkaConsume
 import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -118,6 +119,9 @@ class ModerationLifecyclePostgisIT {
 
     @Autowired
     private DecisionShadowOrchestrator decisionShadow;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     /** Media readiness is a cross-service HTTP call; the lifecycle under test is local. */
     @MockitoBean
@@ -443,6 +447,41 @@ class ModerationLifecyclePostgisIT {
         assertThat(parking.processModerationTimeouts(100)).isZero();
     }
 
+    /**
+     * A pending row the domain cannot load (account erasure sets {@code media_id} to NULL on a
+     * spot that was still pending) used to fail the whole batch, so no spot behind it could
+     * ever fail. Each spot now runs in its own transaction: that row rolls back alone, stays
+     * pending and is counted, and the rest of the batch goes on.
+     */
+    @Test
+    void anUnloadablePendingRowDoesNotStopTheRestOfTheBatch() {
+        Instant now = Instant.now();
+        UUID erased = UUID.randomUUID();
+        UUID stale = UUID.randomUUID();
+        // Oldest first, so the broken row heads the batch.
+        insertPending(erased, "PENDING_REVIEW", now.minus(90, ChronoUnit.DAYS), now.plus(10, ChronoUnit.MINUTES));
+        insertPending(stale, "PENDING_REVIEW", now.minus(72, ChronoUnit.DAYS), now.plus(10, ChronoUnit.MINUTES));
+        jdbc.update("UPDATE parking_spots SET media_id = NULL WHERE id = ?", erased);
+        assertThatThrownBy(() -> spots.findById(erased)).isInstanceOf(NullPointerException.class);
+        double skippedBefore = timeoutSkips();
+
+        assertThat(parking.processModerationTimeouts(100)).isEqualTo(1);
+
+        assertThat(reload(stale).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(historyReasons(stale)).containsExactly("STALE_BEFORE_PUBLICATION");
+        assertThat(outboxEventTypes()).containsExactly("ParkingSpotReviewFailed");
+        assertThat(jdbc.queryForObject("SELECT status FROM parking_spots WHERE id = ?", String.class, erased))
+                .isEqualTo("PENDING_REVIEW");
+        assertThat(historyReasons(erased)).isEmpty();
+        assertThat(timeoutSkips()).isEqualTo(skippedBefore + 1);
+
+        // Its lock ended with its transaction: every run tries the row again and skips it again,
+        // and the failed spot is not touched twice.
+        assertThat(parking.processModerationTimeouts(100)).isZero();
+        assertThat(timeoutSkips()).isEqualTo(skippedBefore + 2);
+        assertThat(outboxEventTypes()).containsExactly("ParkingSpotReviewFailed");
+    }
+
     @Test
     void verdictLoadedBeforeTheJobFailedTheSpotCannotOverwriteIt() {
         ParkingSpot created = parking.createSpot(command());
@@ -630,6 +669,10 @@ class ModerationLifecyclePostgisIT {
                 "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL",
                 Integer.class);
         return count == null ? 0 : count;
+    }
+
+    private double timeoutSkips() {
+        return meterRegistry.get("parkio.parking.moderation.timeout.job.skipped.count").counter().count();
     }
 
     private List<String> outboxEventTypes() {

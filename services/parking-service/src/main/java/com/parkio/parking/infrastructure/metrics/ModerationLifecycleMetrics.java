@@ -41,7 +41,11 @@ import org.springframework.stereotype.Component;
  *   <li>{@code parkio.parking.moderation.overdue.count} — spots still pending more than
  *       {@link #OVERDUE_GRACE} past {@code max-publishable-age}, which the moderation timeout
  *       job should already have failed. Read from the database, not from the job, so it keeps
- *       rising when the job has stopped ({@code ParkioSpotReviewOverdue} alert, #807).</li>
+ *       rising when the job has stopped or skips a spot it cannot process
+ *       ({@code ParkioSpotReviewOverdue} alert, #807).</li>
+ *   <li>{@code parkio.parking.moderation.timeout.job.skipped.count} — spots the timeout job
+ *       could not process (load or transition failure) and left pending; the rest of the
+ *       batch went on.</li>
  *   <li>{@code parkio.parking.expired_before_approved.count} — <strong>must stay zero</strong>.
  *       Exported both as a live counter (something just went wrong) and as a gauge over
  *       stored rows (something went wrong at some point), so a regression is visible even
@@ -53,6 +57,7 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
 
     static final String OVERDUE_GAUGE = "parkio.parking.moderation.overdue.count";
     static final String FAILED_COUNTER = "parkio.parking.moderation.failed.count";
+    static final String TIMEOUT_SKIPPED_COUNTER = "parkio.parking.moderation.timeout.job.skipped.count";
 
     /**
      * How far past {@code max-publishable-age} a still-pending spot must be before it counts
@@ -78,6 +83,7 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
     private final Clock clock;
     private final ModerationPolicy moderationPolicy;
     private final Counter expiredBeforeApprovedCounter;
+    private final Counter timeoutSkippedCounter;
 
     private Instant overdueCountedAt;
     private long lastOverdueCount;
@@ -92,6 +98,9 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
                 .description("Spots expired without ever being published — invariant violation, must stay 0")
                 .register(registry);
         FAILURE_PATHS.forEach((reason, paths) -> paths.forEach(path -> failureCounter(reason, path)));
+        this.timeoutSkippedCounter = Counter.builder(TIMEOUT_SKIPPED_COUNTER)
+                .description("Spots the moderation timeout job could not process and left pending")
+                .register(registry);
 
         Gauge.builder("parkio.parking.moderation.pending.count", this,
                         m -> m.spots.countByStatus(ParkingSpotStatus.PENDING_VALIDATION)
@@ -155,6 +164,11 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
                 .tag("status", pendingStatus.name())
                 .register(registry)
                 .increment();
+    }
+
+    @Override
+    public void recordTimeoutSkipped() {
+        timeoutSkippedCounter.increment();
     }
 
     @Override

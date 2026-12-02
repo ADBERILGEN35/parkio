@@ -48,12 +48,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Parking-spot use cases: creation, verification, claiming, lazy expiration, owner
@@ -104,6 +110,8 @@ public class ParkingApplicationService {
     private final OutcomeEvaluationTriggerPort outcomeTriggers;
     private final ExposureShadowOrchestrator exposureShadow;
     private final ParkingOwnerFence ownerFence;
+    /** One transaction per spot of a moderation-timeout batch, so a spot that fails rolls back alone. */
+    private final TransactionTemplate spotTransactions;
     private final Clock clock;
 
     public ParkingApplicationService(ParkingSpotRepository spots,
@@ -121,6 +129,7 @@ public class ParkingApplicationService {
                                      OutcomeEvaluationTriggerPort outcomeTriggers,
                                      ExposureShadowOrchestrator exposureShadow,
                                      ParkingOwnerFence ownerFence,
+                                     PlatformTransactionManager transactionManager,
                                      Clock clock) {
         this.spots = spots;
         this.verifications = verifications;
@@ -137,6 +146,8 @@ public class ParkingApplicationService {
         this.outcomeTriggers = outcomeTriggers;
         this.exposureShadow = exposureShadow;
         this.ownerFence = ownerFence;
+        this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
+        this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.clock = clock;
     }
 
@@ -598,8 +609,13 @@ public class ParkingApplicationService {
     }
 
     /**
-     * Resolves one locked batch of pending spots that are overdue or can no longer be
-     * published, so no submission can sit pending forever.
+     * Resolves one batch of pending spots that are overdue or can no longer be published, so
+     * no submission can sit pending forever.
+     *
+     * <p>Each spot is claimed again ({@code FOR UPDATE SKIP LOCKED}) and handled in its own
+     * transaction. A spot that cannot be loaded or handled rolls back alone: it is logged at
+     * WARN with its id, counted, and left pending, where the overdue gauge reports it, while
+     * the rest of the batch goes on. A spot another worker holds is skipped silently.
      *
      * <p>A spot that reached {@code max-publishable-age} while still pending, at the AI gate
      * or in human review, moves to the terminal {@code REVIEW_FAILED} state with reason
@@ -620,28 +636,48 @@ public class ParkingApplicationService {
      *
      * @return the number of spots that were retried, breached or failed
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public int processModerationTimeouts(int batchSize) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be positive");
         }
         Instant now = clock.instant();
+        List<UUID> candidates = Objects.requireNonNull(spotTransactions.execute(status ->
+                spots.findModerationTimeoutCandidateIds(
+                        now, moderationPolicy.unpublishableCreatedAtOrBefore(now), batchSize)), "candidates");
         int handled = 0;
-        for (ParkingSpot spot : spots.findModerationTimeoutCandidates(
-                now, moderationPolicy.unpublishableCreatedAtOrBefore(now), batchSize)) {
-            if (spot.isPastPublishableAge(now, moderationPolicy)) {
-                moderationMetrics.recordTimeout(spot.status());
-                handled += failPastPublishableAge(spot, now);
-                continue;
+        for (UUID spotId : candidates) {
+            try {
+                handled += Objects.requireNonNull(
+                        spotTransactions.execute(status -> processModerationTimeout(spotId, now)), "handled");
+            } catch (RuntimeException exception) {
+                moderationMetrics.recordTimeoutSkipped();
+                log.warn("Moderation timeout skipped spotId={}: the spot could not be processed and stays "
+                        + "pending; the rest of the batch goes on", spotId, exception);
             }
-            if (!spot.isModerationOverdue(now)) {
-                continue;
-            }
-            moderationMetrics.recordTimeout(spot.status());
-            handled += spot.status() == ParkingSpotStatus.PENDING_VALIDATION
-                    ? retryOrFailValidation(spot, now)
-                    : recordReviewSlaBreach(spot, now);
         }
         return handled;
+    }
+
+    /** One spot of a timeout batch, inside its own transaction. */
+    private int processModerationTimeout(UUID spotId, Instant now) {
+        Optional<ParkingSpot> claimed = spots.claimPendingModeration(spotId);
+        if (claimed.isEmpty()) {
+            // Decided since the batch was selected, or another worker holds it.
+            return 0;
+        }
+        ParkingSpot spot = claimed.get();
+        if (spot.isPastPublishableAge(now, moderationPolicy)) {
+            moderationMetrics.recordTimeout(spot.status());
+            return failPastPublishableAge(spot, now);
+        }
+        if (!spot.isModerationOverdue(now)) {
+            return 0;
+        }
+        moderationMetrics.recordTimeout(spot.status());
+        return spot.status() == ParkingSpotStatus.PENDING_VALIDATION
+                ? retryOrFailValidation(spot, now)
+                : recordReviewSlaBreach(spot, now);
     }
 
     /** The spot can no longer be published; end its wait the way a late approval would. */

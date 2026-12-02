@@ -28,8 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 /**
- * The overdue gauge behind {@code ParkioSpotReviewOverdue} and the failure counter behind
- * {@code ParkioSpotReviewExpired} (#807).
+ * The overdue gauge behind {@code ParkioSpotReviewOverdue}, the failure counter behind
+ * {@code ParkioSpotReviewExpired}, and the counter of spots the timeout job skipped (#807).
  */
 class ModerationLifecycleMetricsTest {
 
@@ -126,8 +126,22 @@ class ModerationLifecycleMetricsTest {
         assertThat(registry.find(ModerationLifecycleMetrics.FAILED_COUNTER).counters()).hasSize(3);
     }
 
+    @Test
+    void skippedSpotCounterStartsAtZeroAndCountsEverySkip() {
+        assertThat(skipped()).isZero();
+
+        metrics.recordTimeoutSkipped();
+        metrics.recordTimeoutSkipped();
+
+        assertThat(skipped()).isEqualTo(2.0);
+    }
+
     private double overdue() {
         return registry.get(ModerationLifecycleMetrics.OVERDUE_GAUGE).gauge().value();
+    }
+
+    private double skipped() {
+        return registry.get(ModerationLifecycleMetrics.TIMEOUT_SKIPPED_COUNTER).counter().count();
     }
 
     private double failures(String reason, String path) {

@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.infrastructure.persistence.mapper.ParkingPersistenceMapper;
 import java.time.Instant;
@@ -45,11 +46,17 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
-    public List<ParkingSpot> findModerationTimeoutCandidates(
+    public List<UUID> findModerationTimeoutCandidateIds(
             Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
+        // Ids only: one row the domain cannot load must not fail the whole selection.
         return jpa.findModerationTimeoutCandidates(now, unpublishableCreatedAtOrBefore, batchSize).stream()
-                .map(ParkingPersistenceMapper::toDomain)
+                .map(ParkingSpotEntity::getId)
                 .toList();
+    }
+
+    @Override
+    public Optional<ParkingSpot> claimPendingModeration(UUID id) {
+        return jpa.lockPendingModeration(id).map(ParkingPersistenceMapper::toDomain);
     }
 
     @Override

@@ -25,6 +25,13 @@ public interface ModerationMetricsPort {
     /** A spot's moderation deadline elapsed (whether or not a retry remained). */
     void recordTimeout(ParkingSpotStatus pendingStatus);
 
+    /**
+     * The moderation timeout job could not process one spot of its batch: the spot could not
+     * be loaded, or its transition failed. That spot stays pending; the rest of the batch
+     * goes on.
+     */
+    void recordTimeoutSkipped();
+
     /** A spot reached the terminal {@code REVIEW_FAILED} state, with {@code reason}, through {@code path}. */
     void recordModerationFailure(String reason, FailurePath path);
 
