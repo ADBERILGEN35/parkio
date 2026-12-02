@@ -96,5 +96,6 @@ export const authResponseSchema = z
     refreshTokenExpiresAt: instantSchema.nullable(),
     refreshToken: z.string().nullable().optional(),
     user: userResponseSchema,
+    csrfToken: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<AuthResponse>;

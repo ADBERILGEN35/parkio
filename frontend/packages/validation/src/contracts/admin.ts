@@ -70,6 +70,7 @@ export const adminAuditListParamsSchema = z
     result: adminAuditResultSchema.optional(),
     occurredFrom: instantSchema.optional(),
     occurredTo: instantSchema.optional(),
+    correlationId: z.string().optional(),
     page: nonNegativeIntegerSchema.optional(),
     size: z.number().int().positive().optional(),
     sort: z.string().optional(),
