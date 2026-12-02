@@ -1072,12 +1072,20 @@ if [ "$VISION_PROVIDER" = "gemini" ]; then
   else
     ok
   fi
+elif [ "$VISION_PROVIDER" = "claude" ]; then
+  # Photos go to Anthropic (US) for analysis; the key never leaves the server env.
+  VISION_KEY=$(env_get PARKIO_AI_VISION_CLAUDE_API_KEY)
+  if [ -z "$VISION_KEY" ] || is_placeholder "$VISION_KEY"; then
+    fail "PARKIO_AI_VISION_CLAUDE_API_KEY" "missing or placeholder while PARKIO_AI_VISION_PROVIDER=claude — ai-validation-service will refuse to start" "create a key in the Claude Console (platform.claude.com) and set it in the git-ignored .env"
+  else
+    ok
+  fi
 elif [ "$ALLOW_PROVIDER" = "1" ] && [ -n "$VISION_PROVIDER" ] && [ "$VISION_PROVIDER" != "heuristic" ]; then
   warn "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' (non-default) explicitly allowed — document the rationale in the deploy notes"
 elif [ "$VISION_PROVIDER" = "heuristic" ] || [ -z "$VISION_PROVIDER" ]; then
   warn "PARKIO_AI_VISION_PROVIDER" "'${VISION_PROVIDER:-<unset -> compose default 'heuristic'>}' — no real vision model: every upload fails closed into PENDING_REVIEW (never ACTIVE without manual review)"
 else
-  fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY), or heuristic for fail-closed manual review"
+  fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY), or heuristic for fail-closed manual review"
 fi
 
 # --------------------------------------------------------------------------- #

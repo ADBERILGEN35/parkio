@@ -53,4 +53,36 @@ class CircuitBreakingVisionProviderClientTest {
                                 .as("open breaker must fail fast"));
         assertThat(calls.get()).isEqualTo(callsBeforeOpen);
     }
+
+    @Test
+    void closeClosesADelegateThatHoldsResources() throws Exception {
+        AtomicInteger closed = new AtomicInteger();
+        abstract class ClosableClient implements VisionProviderClient, AutoCloseable {
+        }
+        VisionProviderClient delegate = new ClosableClient() {
+            @Override
+            public String providerId() {
+                return "claude";
+            }
+
+            @Override
+            public String modelId() {
+                return "test";
+            }
+
+            @Override
+            public VisionAnalysis analyze(byte[] imageBytes, String contentType, ClaimedRegion claimedRegion) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        };
+
+        new CircuitBreakingVisionProviderClient(delegate, CircuitBreaker.ofDefaults("claudeVision")).close();
+
+        assertThat(closed.get()).isEqualTo(1);
+    }
 }

@@ -445,12 +445,18 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
       # Real vision classification. Default stays `heuristic` (fail-closed placeholder);
-      # set PARKIO_AI_VISION_PROVIDER=gemini plus the API key to analyse actual image
-      # bytes. Image content is fetched via media-service's internal endpoint (below),
-      # never via a public URL. The key is a secret: .env only, never committed.
+      # set PARKIO_AI_VISION_PROVIDER=gemini or claude plus that provider's API key to
+      # analyse actual image bytes (claude sends the photo rendition to Anthropic, US).
+      # Image content is fetched via media-service's internal endpoint (below), never via
+      # a public URL. Keys are secrets: .env only, never committed. The Claude defaults
+      # below must equal application.yml's (ClaudeVisionDefaultsTest).
       PARKIO_AI_VISION_PROVIDER: ${PARKIO_AI_VISION_PROVIDER:-heuristic}
       PARKIO_AI_VISION_GEMINI_API_KEY: ${PARKIO_AI_VISION_GEMINI_API_KEY:-}
       PARKIO_AI_VISION_GEMINI_MODEL: ${PARKIO_AI_VISION_GEMINI_MODEL:-gemini-2.5-flash-lite}
+      PARKIO_AI_VISION_CLAUDE_API_KEY: ${PARKIO_AI_VISION_CLAUDE_API_KEY:-}
+      PARKIO_AI_VISION_CLAUDE_MODEL: ${PARKIO_AI_VISION_CLAUDE_MODEL:-claude-haiku-5-5}
+      PARKIO_AI_VISION_CLAUDE_EFFORT: ${PARKIO_AI_VISION_CLAUDE_EFFORT:-low}
+      PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}
       PARKIO_MEDIA_SERVICE_URI: http://media-service:8084
     healthcheck:
       <<: *app-healthcheck

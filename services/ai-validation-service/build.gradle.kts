@@ -33,9 +33,12 @@ dependencies {
     // outbox relay and consumers are added later.
     implementation(libs.spring.boot.starter.kafka)
 
-    // Circuit breaker for outbound Gemini calls (mirrors parking geocoding).
+    // Circuit breaker for outbound vision provider calls (mirrors parking geocoding).
     implementation(libs.spring.boot.starter.aspectj)
     implementation(libs.resilience4j.spring.boot4)
+
+    // Claude vision provider (parkio.ai.vision.provider=claude): official Anthropic Java SDK.
+    implementation(libs.anthropic.java)
 
     runtimeOnly(libs.postgresql)
 

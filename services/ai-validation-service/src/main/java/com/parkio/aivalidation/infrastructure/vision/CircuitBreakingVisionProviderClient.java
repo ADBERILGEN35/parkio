@@ -6,8 +6,9 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 /**
  * Decorates a {@link VisionProviderClient} with a Resilience4j circuit breaker.
  * Open breaker fails immediately (UNCERTAIN path) without spending the full timeout.
+ * Closing it closes a delegate that holds resources (the Claude SDK client).
  */
-public final class CircuitBreakingVisionProviderClient implements VisionProviderClient {
+public final class CircuitBreakingVisionProviderClient implements VisionProviderClient, AutoCloseable {
 
     private final VisionProviderClient delegate;
     private final CircuitBreaker circuitBreaker;
@@ -46,6 +47,13 @@ public final class CircuitBreakingVisionProviderClient implements VisionProvider
         } catch (RuntimeException ex) {
             throw new VisionProviderException(VisionProviderException.Category.UNAVAILABLE,
                     "vision circuit breaker call failed", ex);
+        }
+    }
+
+    @Override
+    public void close() throws Exception {
+        if (delegate instanceof AutoCloseable closeable) {
+            closeable.close();
         }
     }
 }

@@ -713,11 +713,44 @@ run_case "synthetic MapTiler key exits 1" "$SYNTH_MAP" 1
 expect "synthetic MapTiler key blocked" "VITE_MAPTILER_KEY"
 rm -f "$SYNTH_MAP"
 
+# ---- a real vision provider needs its own key (#807) -------------------------
+VISION="${TMPDIR:-/tmp}/preflight-vision-$$.env"
+# vision LINE... — valid.env plus LINE...; env_get reads the last occurrence.
+vision() {
+  cp "$FIXTURES/valid.env" "$VISION"
+  for vision_line in "$@"; do
+    printf '%s\n' "$vision_line" >> "$VISION"
+  done
+}
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+run_case "claude with a key exits 0" "$VISION" 0
+expect_not "claude with a key raises no vision failure" "FAIL PARKIO_AI_VISION_"
+expect_not "claude counts as a real vision model" "no real vision model"
+vision "PARKIO_AI_VISION_PROVIDER=claude"
+run_case "claude without a key exits 1" "$VISION" 1
+expect "missing Claude key reported" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder while PARKIO_AI_VISION_PROVIDER=claude"
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=PLACEHOLDER_claude_key"
+run_case "claude with a placeholder key exits 1" "$VISION" 1
+expect "placeholder Claude key reported" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder"
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key"
+run_case "claude with only a Gemini key exits 1" "$VISION" 1
+expect "a Gemini key does not count for claude" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder"
+vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+run_case "gemini with only a Claude key exits 1" "$VISION" 1
+expect "missing Gemini key reported" "FAIL PARKIO_AI_VISION_GEMINI_API_KEY: missing or placeholder while PARKIO_AI_VISION_PROVIDER=gemini"
+vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key" "PARKIO_AI_VISION_CLAUDE_API_KEY="
+run_case "gemini with a key and an empty Claude key exits 0" "$VISION" 0
+vision "PARKIO_AI_VISION_PROVIDER=openai"
+run_case "an unsupported vision provider exits 1" "$VISION" 1
+expect "the fix names both real providers" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY)"
+rm -f "$VISION"
+
 # ---- committed templates must never pass ------------------------------------
 run_case "docker/.env.hosted-beta.example exits 1" ../../docker/.env.hosted-beta.example 1
 expect "template blocked" "PREFLIGHT: FAIL"
 expect_not "the template's Expo bounds are valid" "FAIL PARKIO_EXPO_PUSH_"
 expect_not "the template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"
+expect_not "the template's empty Claude key is not flagged while the provider is gemini" "FAIL PARKIO_AI_VISION_CLAUDE_"
 run_case "docker/.env.azure-hosted-beta.example exits 1" ../../docker/.env.azure-hosted-beta.example 1
 expect "Azure template blocked" "PREFLIGHT: FAIL"
 expect_not "the Azure template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"

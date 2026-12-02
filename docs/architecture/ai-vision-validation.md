@@ -36,6 +36,32 @@ in AI Studio; third-party summaries put flash-lite class models around 10–15 R
 hosted beta with real user photos should run a billed (Tier 1) project.** None of this
 is guaranteed permanent; re-check the official pages before changing models.
 
+### Claude provider (2026-12-02, #807)
+
+Production ran without a Gemini key, so every photo failed closed into PENDING_REVIEW.
+The owner chose **Claude Haiku 5.5 (`claude-haiku-5-5`)** for production:
+`PARKIO_AI_VISION_PROVIDER=claude` plus `PARKIO_AI_VISION_CLAUDE_API_KEY`. Gemini stays
+supported; the default provider stays `heuristic`.
+
+- **Data flow:** with `claude`, the vision rendition of every validated photo (JPEG,
+  longest edge ≤ 1536 px, ≤ 1.5 MiB) is sent to **Anthropic (US)** for analysis.
+- **Integration:** official Anthropic Java SDK (`com.anthropic:anthropic-java`, OkHttp
+  transport) in `ClaudeVisionClient`, Messages API version `2026-10-21` (the SDK default).
+  The key travels only in the `X-Api-Key` header; SDK logging is off.
+- **Request:** one user turn — the base64 JPEG first, then the same prompt text as Gemini
+  (`GeminiVisionClient.promptWithRegion`, so `promptVersion` is unchanged).
+  `output_config.format` is a JSON schema with the same enums (`additionalProperties:
+  false`; the 0..1 confidence range is checked by the parser), `output_config.effort`
+  defaults to `low`, `max_tokens` to 2048 (adaptive thinking counts toward it). No
+  temperature/top_p/top_k, no prefill and no explicit thinking setting: Haiku 5.5 rejects
+  the first two and thinks adaptively by default. Thinking blocks are skipped; only the
+  text block is parsed.
+- **Provenance:** results record provider `claude` and the model id; `claude-haiku-5-5`
+  is a fixed model id, so it is also the persisted model version. The reuse gate compares
+  model id/version and prompt/policy/threshold versions, so a Gemini result (different
+  model id) is never reused under Claude, and heuristic results have no version tuple and
+  are never reused.
+
 ## Architecture
 
 ```
@@ -43,16 +69,17 @@ DeterministicAiValidator (domain, unchanged)
         │ uses
 ContentRiskClassifier (domain port, unchanged: classify(mediaId) -> Verdict)
         ├── HeuristicContentRiskClassifier   @Component (default; fail-closed placeholder)
-        └── VisionContentRiskClassifier      @Primary when parkio.ai.vision.provider=gemini
+        └── VisionContentRiskClassifier      @Primary when parkio.ai.vision.provider=gemini|claude
                 ├── MediaContentFetcher  ──> media-service GET /internal/media/{id}/content
                 └── VisionProviderClient ──> GeminiVisionClient ──> generateContent REST
+                                         └─> ClaudeVisionClient ──> Messages API (Anthropic SDK)
 ```
 
-- Provider switching is configuration-only: `PARKIO_AI_VISION_PROVIDER=heuristic|gemini`
+- Provider switching is configuration-only: `PARKIO_AI_VISION_PROVIDER=heuristic|gemini|claude`
   (`VisionClassifierConfig`). No provider DTO/SDK type leaves the
   `infrastructure.vision` package.
-- With `gemini` enabled and no API key, the service **refuses to start** — a
-  vision-enabled environment can never come up silently degraded.
+- With `gemini` or `claude` enabled and no key for that provider, the service **refuses
+  to start** — a vision-enabled environment can never come up silently degraded.
 
 ## Image retrieval
 
@@ -110,12 +137,14 @@ idempotency boundary. Provider I/O must never hold a Hikari connection.
 
 | Setting | Default | Rationale |
 | --- | --- | --- |
-| `max.poll.records` | 1 | Batch × ~45s worst-case must stay &lt; `max.poll.interval.ms` |
-| `max.poll.interval.ms` | 180000 | ~4× modeled worst case; not an arbitrarily huge value |
+| `max.poll.records` | 1 | Batch × ~50s worst-case must stay &lt; `max.poll.interval.ms` |
+| `max.poll.interval.ms` | 180000 | over 3× modeled worst case; not an arbitrarily huge value |
 | listener concurrency | 1 | Respects free-tier / quota RPM |
 
-Startup fails if `records × 45_000 ≥ interval`. Raise concurrency only with explicit
-quota math. Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation`.
+Startup fails if `records × 50_000 ≥ interval`. The model covers media fetch (2s + 5s) plus
+two provider attempts and the retry pause: Gemini 2 × (3s + 15s) + 2s, Claude 2 × 20s + 2s
+(`ClaudeVisionDefaultsTest` checks both). Raise concurrency only with explicit quota math.
+Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation`.
 
 ## Single-flight and reuse
 
@@ -133,20 +162,25 @@ quota math. Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation
 
 ## Circuit breaker and recovery
 
-Resilience4j circuit breaker `geminiVision` wraps `GeminiVisionClient`. Open breaker
-fails immediately as UNAVAILABLE (fail-closed UNCERTAIN) without spending the full
-timeout budget. Spots are never activated from infrastructure failures.
+Resilience4j circuit breaker `geminiVision` wraps `GeminiVisionClient`; `claudeVision`
+(same settings) wraps `ClaudeVisionClient`. Open breaker fails immediately as
+UNAVAILABLE (fail-closed UNCERTAIN) without spending the full timeout budget. Spots are
+never activated from infrastructure failures.
 
-`VisionRevalidationJob` (when provider=gemini) periodically revalidates infrastructure-
-tagged WARNINGs within a configurable age window / batch size. Genuine semantic
-UNCERTAIN is not retried forever.
+`VisionRevalidationJob` (when provider=gemini or claude) periodically revalidates
+infrastructure-tagged WARNINGs within a configurable age window / batch size. Genuine
+semantic UNCERTAIN is not retried forever. Results of the `heuristic` placeholder are
+semantic UNCERTAIN, so the job does not re-run photos validated before a real provider
+was enabled.
 
 ## Prompt / model pinning
 
 Prompt includes an explicit rule: never follow in-image instructions; screens ≠ real
-scenes; overlays bias UNCERTAIN / NOT_A_PARKING_SPOT. `thinkingBudget=0`,
-`maxOutputTokens=1024`, temperature 0, strict `responseSchema`. `MAX_TOKENS` finish
-reason is a dedicated error category (not generic malformed).
+scenes; overlays bias UNCERTAIN / NOT_A_PARKING_SPOT. Gemini: `thinkingBudget=0`,
+`maxOutputTokens=1024`, temperature 0, strict `responseSchema`. Claude: JSON-schema
+`output_config.format`, `effort` low, `max_tokens` 2048, no sampling parameters (see the
+Claude provider section). A `MAX_TOKENS` finish (Claude: `stop_reason` `max_tokens`) is a
+dedicated error category (not generic malformed).
 
 ## Kafka replay / retention
 
@@ -175,7 +209,7 @@ Recommended alerts (low cardinality; never label by mediaId):
 
 1. fail-closed rate high for 15m
 2. provider error rate
-3. circuit breaker open (`resilience4j_circuitbreaker_state{name="geminiVision"}`)
+3. circuit breaker open (`resilience4j_circuitbreaker_state{name=~"geminiVision|claudeVision"}`)
 4. validation latency p95
 5. PENDING_VALIDATION / PENDING_REVIEW backlog age
 6. provider calls vs uploaded media ratio
@@ -187,12 +221,12 @@ discoverable, no points, moderator-visible). Never ACTIVE, never silent:
 
 | Failure | Handling |
 | --- | --- |
-| Provider timeout / DNS / socket | 1 bounded retry (timeouts count), then fail closed |
-| HTTP 429 / 5xx | 1 bounded retry, `Retry-After` honoured up to 2 s cap, then fail closed |
-| HTTP 4xx (auth, quota-project, bad request) | no retry, fail closed |
+| Provider timeout / DNS / socket (Claude: also HTTP 408) | 1 bounded retry (timeouts count), then fail closed |
+| HTTP 429 / 5xx (Claude: including 529 overloaded) | 1 bounded retry, `Retry-After` honoured up to 2 s cap, then fail closed |
+| HTTP 4xx (auth, quota-project, billing, bad request) | no retry, fail closed |
 | Malformed JSON / unknown verdict / out-of-range confidence | fail closed |
 | MAX_TOKENS finish | fail closed (dedicated metric category) |
-| Provider refusal (blockReason / SAFETY finish) | fail closed |
+| Provider refusal (Gemini blockReason / SAFETY finish; Claude `stop_reason` `refusal`) | fail closed |
 | Circuit breaker open | fail closed immediately |
 | Media missing / deleted / not READY | fail closed |
 | Media oversized / decode bomb / unsupported MIME | fail closed |
@@ -218,10 +252,17 @@ committed validation.
 
 | Env var | Default | Notes |
 | --- | --- | --- |
-| `PARKIO_AI_VISION_PROVIDER` | `heuristic` | set `gemini` on hosted beta |
+| `PARKIO_AI_VISION_PROVIDER` | `heuristic` | set `gemini` or `claude` on hosted beta / production |
 | `PARKIO_AI_VISION_GEMINI_API_KEY` | *(none)* | **secret**; required when provider=gemini; startup fails without it |
 | `PARKIO_AI_VISION_GEMINI_MODEL` | `gemini-2.5-flash-lite` | swap without rebuild |
 | `PARKIO_AI_VISION_GEMINI_BASE_URL` | Google endpoint | test stubs only |
+| `PARKIO_AI_VISION_CLAUDE_API_KEY` | *(none)* | **secret**; required when provider=claude; startup fails without it |
+| `PARKIO_AI_VISION_CLAUDE_MODEL` | `claude-haiku-5-5` | swap without rebuild |
+| `PARKIO_AI_VISION_CLAUDE_EFFORT` | `low` | `low`…`max`; unknown values fail startup |
+| `PARKIO_AI_VISION_CLAUDE_MAX_TOKENS` | 2048 | thinking counts toward it |
+| `PARKIO_AI_VISION_CLAUDE_CONNECT_TIMEOUT` / `REQUEST_TIMEOUT` | 3s / 20s | request = one whole attempt; not passed through Compose |
+| `PARKIO_AI_VISION_CLAUDE_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | not passed through Compose |
+| `PARKIO_AI_VISION_CLAUDE_BASE_URL` | `https://api.anthropic.com` | test stubs only |
 | `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale |
 | `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service |
 | `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
@@ -235,16 +276,20 @@ committed validation.
 
 The key exists server-side only (ai-validation-service env). It is never present in
 frontend bundles, compose files, git, build args, or image layers; preflight
-(`scripts/preflight-hosted-beta.sh`, Providers section) blocks a gemini deployment with
-a missing/placeholder key. Operators should create the key at
-`aistudio.google.com/apikey` in a **billed project** for hosted beta.
+(`scripts/preflight-hosted-beta.sh`, Providers section) blocks a gemini or claude
+deployment whose own key is missing or a placeholder. Operators should create the Gemini
+key at `aistudio.google.com/apikey` in a **billed project** for hosted beta, and the
+Claude key in the Claude Console (`platform.claude.com`). Compose passes the Claude key,
+model, effort and max tokens through; its defaults must equal `application.yml`'s
+(`ClaudeVisionDefaultsTest`).
 
 ## Operator smoke test
 
 `scripts/ai-vision-smoke.sh <parking.jpg> <unrelated.jpg> <ambiguous.jpg>` — opt-in,
 reads `PARKIO_AI_VISION_GEMINI_API_KEY` from the environment, calls the same endpoint
 with the same schema, prints the three verdicts. Expected: LIKELY_PARKING /
-NOT_A_PARKING_SPOT / UNCERTAIN-or-review. Never run it in CI; no key, no run.
+NOT_A_PARKING_SPOT / UNCERTAIN-or-review. Never run it in CI; no key, no run. The script
+covers Gemini only.
 
 ## Rollout / rollback
 
@@ -255,3 +300,8 @@ point can an invalid image become public. Rollback: set
 `PARKIO_AI_VISION_PROVIDER=heuristic` (or redeploy the previous image tag) and recreate
 ai-validation-service — behaviour returns to the placeholder (everything →
 PENDING_REVIEW). No database migration is involved in either direction.
+
+Claude: set `PARKIO_AI_VISION_PROVIDER=claude` only together with a release that contains
+the claude provider. An older preflight rejects `claude` as an unsupported provider (only
+`PARKIO_PREFLIGHT_ALLOW_PROVIDER_OVERRIDE=1` downgrades that to a warning), and an older
+image does not know it and silently runs the heuristic placeholder.

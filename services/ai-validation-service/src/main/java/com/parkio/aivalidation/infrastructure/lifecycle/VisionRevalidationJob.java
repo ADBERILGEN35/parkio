@@ -5,6 +5,7 @@ import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiValidationResult;
 import com.parkio.aivalidation.domain.AiValidationStatus;
 import com.parkio.aivalidation.domain.DeterministicAiValidator;
+import com.parkio.aivalidation.infrastructure.config.RealVisionProviderCondition;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,6 +17,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -27,7 +29,7 @@ import org.springframework.stereotype.Component;
  * via the application service / classifier single-flight.
  */
 @Component
-@ConditionalOnProperty(name = "parkio.ai.vision.provider", havingValue = "gemini")
+@Conditional(RealVisionProviderCondition.class)
 @ConditionalOnProperty(name = "parkio.ai.vision.revalidation.enabled", havingValue = "true",
         matchIfMissing = true)
 public class VisionRevalidationJob {
