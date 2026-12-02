@@ -28,6 +28,8 @@ cyclonedx = "3.5.1"
 commonsCsv = "1.11.0"
 # LocationTech JTS — OGC-faithful prepared geometry for municipal district coverage (DATA-WP-19).
 jts = "1.20.0"
+# Official Anthropic Java SDK (ai-validation-service `claude` vision provider). Not in the Spring Boot BOM.
+anthropicJava = "3.16.0"
 
 [libraries]
 # Spring Boot starters. Concrete versions are supplied by the Spring Boot BOM,
@@ -109,6 +111,10 @@ flyway-core = { module = "org.flywaydb:flyway-core" }
 flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 commons-csv = { module = "org.apache.commons:commons-csv", version.ref = "commonsCsv" }
 jts-core = { module = "org.locationtech.jts:jts-core", version.ref = "jts" }
+
+# Claude Messages API client (OkHttp transport). Its Jackson 2 and Kotlin runtime follow the Spring Boot
+# BOM; OkHttp follows the Spring Cloud BOM (4.12.0, the version the SDK declares) and Okio follows OkHttp.
+anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthropicJava" }
 
 # Object storage (S3-compatible, used by media-service).
 minio = { module = "io.minio:minio", version.ref = "minio" }

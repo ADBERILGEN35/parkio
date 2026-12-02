@@ -160,8 +160,8 @@ parkio:
   ai:
     vision:
       # Which classifier backs the AI gate. `heuristic` is the fail-closed placeholder
-      # (local dev/tests); `gemini` enables the real vision provider. Hosted-beta /
-      # production must set `gemini` — provider failures still fail closed (UNCERTAIN
+      # (local dev/tests); `gemini` or `claude` enables a real vision provider. Hosted-beta /
+      # production must set one of them — provider failures still fail closed (UNCERTAIN
       # -> WARNING -> parking PENDING_REVIEW; never ACTIVE).
       provider: ${PARKIO_AI_VISION_PROVIDER:heuristic}
       # Final vision payload cap after downscale (default 1.5 MiB).
@@ -176,7 +176,9 @@ parkio:
       accept-confidence: ${PARKIO_AI_VISION_ACCEPT_CONFIDENCE:0.70}
       reject-confidence: ${PARKIO_AI_VISION_REJECT_CONFIDENCE:0.70}
       revalidation:
-        enabled: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:true}
+        # Off by default (PR #813 review): the re-check sweep stays off until #815 is fixed,
+        # and preflight refuses true. Compose passes the same default (ClaudeVisionDefaultsTest).
+        enabled: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:false}
         fixed-delay-ms: ${PARKIO_AI_VISION_REVALIDATION_FIXED_DELAY_MS:300000}
         min-age: ${PARKIO_AI_VISION_REVALIDATION_MIN_AGE:5m}
         max-age: ${PARKIO_AI_VISION_REVALIDATION_MAX_AGE:7d}
@@ -200,6 +202,24 @@ parkio:
         # Bounded retries for 429/5xx/timeout only; Retry-After honoured up to the cap.
         max-retries: ${PARKIO_AI_VISION_GEMINI_MAX_RETRIES:1}
         max-retry-delay: ${PARKIO_AI_VISION_GEMINI_MAX_RETRY_DELAY:2s}
+      claude:
+        # With provider=claude the vision rendition of each photo is sent to Anthropic (US)
+        # for analysis. Secret: environment-injected only. No default — startup fails when
+        # the claude provider is enabled without a key (fail closed at deploy time).
+        api-key: ${PARKIO_AI_VISION_CLAUDE_API_KEY:}
+        # Model id; check platform.claude.com/docs models overview before changing.
+        model: ${PARKIO_AI_VISION_CLAUDE_MODEL:claude-haiku-5-5}
+        base-url: ${PARKIO_AI_VISION_CLAUDE_BASE_URL:https://api.anthropic.com}
+        connect-timeout: ${PARKIO_AI_VISION_CLAUDE_CONNECT_TIMEOUT:3s}
+        # Bound on one whole attempt (connect, send, model time, response read).
+        request-timeout: ${PARKIO_AI_VISION_CLAUDE_REQUEST_TIMEOUT:20s}
+        # Output cap per call; adaptive thinking counts toward it.
+        max-tokens: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:2048}
+        # output_config.effort: low | medium | high | xhigh | max.
+        effort: ${PARKIO_AI_VISION_CLAUDE_EFFORT:low}
+        # Bounded retries for 429/5xx/529/timeout only; Retry-After honoured up to the cap.
+        max-retries: ${PARKIO_AI_VISION_CLAUDE_MAX_RETRIES:1}
+        max-retry-delay: ${PARKIO_AI_VISION_CLAUDE_MAX_RETRY_DELAY:2s}
   kafka:
     # Topic provisioning via NewTopic beans (KafkaTopicsConfig). Replication factor is
     # configurable for production; 1 is the local/dev default (single-broker compose).
@@ -207,7 +227,7 @@ parkio:
     replication-factor: ${PARKIO_KAFKA_REPLICATION_FACTOR:1}
     consumer:
       # Vision listeners use a dedicated factory (AiValidationKafkaConsumerConfig).
-      # Default batch=1 keeps worst-case Gemini latency under max.poll.interval.
+      # Default batch=1 keeps worst-case provider latency under max.poll.interval.
       max-poll-records: ${SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS:1}
       max-poll-interval-ms: ${SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS:180000}
     relay:
@@ -218,12 +238,21 @@ parkio:
       batch-size: 100
       send-timeout-ms: 10000
 
-# Outbound Gemini circuit breaker. Health indicator off so an open breaker does not
-# flip the service health DOWN while fail-closed validation continues.
+# Outbound vision provider circuit breakers (one per provider). Health indicator off so
+# an open breaker does not flip the service health DOWN while fail-closed validation
+# continues.
 resilience4j:
   circuitbreaker:
     instances:
       geminiVision:
+        register-health-indicator: false
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+      claudeVision:
         register-health-indicator: false
         sliding-window-type: COUNT_BASED
         sliding-window-size: 10

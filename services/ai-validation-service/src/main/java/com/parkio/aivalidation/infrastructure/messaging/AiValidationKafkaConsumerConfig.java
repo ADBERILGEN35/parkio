@@ -21,10 +21,11 @@ import org.springframework.util.backoff.FixedBackOff;
  * Kafka consumer wiring for media / parking events. Manual ack after successful handling.
  *
  * <p><b>Poll safety for synchronous vision:</b> worst-case per-record work is roughly
- * media read timeout + Gemini read timeout × (1 + retries) + retry sleep (~35–45s).
+ * media connect + read timeout + provider attempt timeout × (1 + retries) + retry sleep:
+ * ~45s for Gemini (3s + 15s per attempt), ~49s for Claude (20s per attempt).
  * {@code max.poll.records} defaults to <strong>1</strong> so a slow provider cannot
  * exhaust {@code max.poll.interval.ms} via batching. Interval defaults to 180s (not an
- * arbitrarily huge value) — about 4× the modeled worst case with records=1. Concurrency
+ * arbitrarily huge value) — over 3× the modeled worst case with records=1. Concurrency
  * is fixed at 1 to respect provider quotas; raise only with explicit quota math.
  *
  * <p>Error handling: transient failures retry briefly; poison records go to
@@ -36,7 +37,7 @@ public class AiValidationKafkaConsumerConfig {
     public static final String DLT_AIVALIDATION = "parkio.dlt.aivalidation";
 
     /** Modeled worst-case provider work per record (ms) used by safety math/tests. */
-    public static final long MODELED_WORST_CASE_RECORD_MS = 45_000L;
+    public static final long MODELED_WORST_CASE_RECORD_MS = 50_000L;
 
     private final String bootstrapServers;
     private final boolean autoStartup;

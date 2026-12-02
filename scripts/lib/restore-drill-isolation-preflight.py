@@ -31,7 +31,7 @@ OUTBOUND_SECRETS = (
     "PARKIO_ALERT_SLACK_WEBHOOK_URL", "PARKIO_ALERT_WEBHOOK_URL", "PARKIO_ALERT_WEBHOOK_SECRET",
     "PARKIO_ALERT_HEARTBEAT_URL", "PARKIO_ALERT_HEARTBEAT_SECRET",
     "PARKIO_SLACK_BIZ_WEBHOOK_URL", "PARKIO_SLACK_BIZ_WEBHOOK_URL_BIZ", "PARKIO_SLACK_BIZ_WEBHOOK_URL_OPS",
-    "PARKIO_AI_VISION_GEMINI_API_KEY", "PARKIO_EXPO_ACCESS_TOKEN",
+    "PARKIO_AI_VISION_GEMINI_API_KEY", "PARKIO_AI_VISION_CLAUDE_API_KEY", "PARKIO_EXPO_ACCESS_TOKEN",
     "NEW_RELIC_LICENSE_KEY", "NEW_RELIC_API_KEY", "PARKIO_NR_LICENSE_KEY",
     "BACKUP_AZURE_SAS_TOKEN", "AZURE_STORAGE_SAS_TOKEN", "BACKUP_AZURE_STORAGE_KEY",
     "AZURE_STORAGE_KEY", "BACKUP_MC_DEST",
@@ -59,13 +59,15 @@ SECRET_SHAPES = (
     re.compile(r"\b[0-9a-f]{36}NRAL\b", re.I),         # New Relic license key shape
     re.compile(r"[?&]sig=[A-Za-z0-9%+/=]{20,}"),       # Azure SAS signature
     re.compile(r"AIza[0-9A-Za-z_-]{30,}"),             # Google API key shape
+    re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),        # Anthropic API key shape
 )
 
 # During the first drill only databases (and optionally MinIO) may run.
 ALLOWED_CONTAINER_RE = re.compile(r"(^|[-_])(postgres|postgis|minio)([-_]|$)")
 
 DEFAULT_EGRESS = ("hooks.slack.com:443", "api.resend.com:443", "log-api.eu.newrelic.com:443",
-                  "generativelanguage.googleapis.com:443", "exp.host:443", "1.1.1.1:443")
+                  "generativelanguage.googleapis.com:443", "api.anthropic.com:443", "exp.host:443",
+                  "1.1.1.1:443")
 
 
 def read_env_file(path):

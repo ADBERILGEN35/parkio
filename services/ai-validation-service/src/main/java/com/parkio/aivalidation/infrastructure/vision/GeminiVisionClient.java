@@ -40,10 +40,12 @@ public class GeminiVisionClient implements VisionProviderClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiVisionClient.class);
 
-    private static final Set<String> VALID_VERDICTS =
+    /** Verdicts both provider clients accept; anything else is MALFORMED_RESPONSE. */
+    static final Set<String> VALID_VERDICTS =
             Set.of("LIKELY_PARKING", "UNCERTAIN", "NOT_A_PARKING_SPOT");
 
-    private static final Set<String> VALID_REASON_CODES = Set.of(
+    /** Reason codes both provider clients keep; anything else becomes OTHER. */
+    static final Set<String> VALID_REASON_CODES = Set.of(
             "CLEAR_USABLE_SPACE",
             "POSSIBLE_SPACE_UNCERTAIN_WIDTH",
             "POSSIBLE_SPACE_UNCLEAR_ACCESS",

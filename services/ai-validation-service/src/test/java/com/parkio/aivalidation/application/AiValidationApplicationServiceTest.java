@@ -207,14 +207,9 @@ class AiValidationApplicationServiceTest {
         }
 
         @Override
-        public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-                AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return byId.values().stream()
-                    .filter(r -> r.status() == status)
-                    .filter(r -> !r.createdAt().isBefore(oldestInclusive)
-                            && r.createdAt().isBefore(newestExclusive))
-                    .limit(limit)
-                    .toList();
+        public List<AiValidationResult> findLatestInfrastructureFailures(
+                Instant oldestInclusive, Instant newestExclusive, int limit) {
+            return List.of();
         }
     }
 

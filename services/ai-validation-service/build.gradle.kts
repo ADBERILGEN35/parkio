@@ -33,9 +33,16 @@ dependencies {
     // outbox relay and consumers are added later.
     implementation(libs.spring.boot.starter.kafka)
 
-    // Circuit breaker for outbound Gemini calls (mirrors parking geocoding).
+    // Circuit breaker for outbound vision provider calls (mirrors parking geocoding).
     implementation(libs.spring.boot.starter.aspectj)
     implementation(libs.resilience4j.spring.boot4)
+
+    // Claude vision provider (parkio.ai.vision.provider=claude): official Anthropic Java SDK.
+    implementation(libs.anthropic.java) {
+        // victools jsonschema-module-swagger-2 pulls swagger-annotations, whose classes
+        // springdoc's swagger-annotations-jakarta already provides; keep one copy.
+        exclude(group = "io.swagger.core.v3", module = "swagger-annotations")
+    }
 
     runtimeOnly(libs.postgresql)
 

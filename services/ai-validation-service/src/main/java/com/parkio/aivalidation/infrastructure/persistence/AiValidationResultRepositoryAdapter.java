@@ -3,6 +3,7 @@ package com.parkio.aivalidation.infrastructure.persistence;
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiValidationResult;
 import com.parkio.aivalidation.domain.AiValidationStatus;
+import com.parkio.aivalidation.domain.DeterministicAiValidator;
 import com.parkio.aivalidation.infrastructure.persistence.entity.AiValidationResultEntity;
 import com.parkio.aivalidation.infrastructure.persistence.jpa.AiValidationFindingJpaRepository;
 import com.parkio.aivalidation.infrastructure.persistence.jpa.AiValidationResultJpaRepository;
@@ -62,15 +63,20 @@ public class AiValidationResultRepositoryAdapter implements AiValidationResultRe
     }
 
     @Override
-    public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-            AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit) {
+    public List<AiValidationResult> findLatestInfrastructureFailures(
+            Instant oldestInclusive, Instant newestExclusive, int limit) {
         int capped = Math.max(1, Math.min(limit, 500));
         return resultJpa
-                .findByStatusAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
-                        status, oldestInclusive, newestExclusive, PageRequest.of(0, capped))
+                .findLatestPerMediaWithFindingLike(AiValidationStatus.WARNING, oldestInclusive, newestExclusive,
+                        likePrefix(DeterministicAiValidator.VISION_OUTCOME_INFRA_PREFIX), PageRequest.of(0, capped))
                 .stream()
                 .map(this::hydrate)
                 .toList();
+    }
+
+    /** {@code LIKE} pattern for values starting with {@code prefix}; {@code !} escapes wildcards. */
+    static String likePrefix(String prefix) {
+        return prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 
     private AiValidationResult hydrate(AiValidationResultEntity entity) {

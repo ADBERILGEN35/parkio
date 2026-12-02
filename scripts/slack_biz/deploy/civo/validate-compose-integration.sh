@@ -156,6 +156,17 @@ NOTIFICATION_ALLOWED = {
     "PARKIO_EXPO_PUSH_READ_TIMEOUT",
     *SMART_RETURN_PROMPT_KEYS,
 }
+# #807/#813: the Claude vision provider's key, model, effort and max tokens, and the vision revalidation
+# switch. Compose's own defaults would override application.yml; the check below pins each key to exactly
+# this default (no API key; the revalidation sweep off).
+AI_VALIDATION_DEFAULTS = {
+    "PARKIO_AI_VISION_CLAUDE_API_KEY": "",
+    "PARKIO_AI_VISION_CLAUDE_MODEL": "claude-haiku-5-5",
+    "PARKIO_AI_VISION_CLAUDE_EFFORT": "low",
+    "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS": "2048",
+    "PARKIO_AI_VISION_REVALIDATION_ENABLED": "false",
+}
+AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_REGISTRATION_MODE",
     "PARKIO_REGISTRATION_INVITE_CREATION_ENABLED",
@@ -203,6 +214,10 @@ def strip_allowlisted_env(model, from_base=False):
         nenv = m["services"]["notification-service"].setdefault("environment", {})
         for k in NOTIFICATION_ALLOWED:
             nenv.pop(k, None)
+    if "ai-validation-service" in m["services"]:
+        venv = m["services"]["ai-validation-service"].setdefault("environment", {})
+        for k in AI_VALIDATION_ALLOWED:
+            venv.pop(k, None)
     if "web" in m["services"]:
         wenv = m["services"]["web"].setdefault("environment", {})
         for k in WEB_ALLOWED:
@@ -332,6 +347,11 @@ check("notification Smart Return morning prompt defaults match application.yml b
       not prompt_drift,
       ", ".join(f"{k}: compose={c!r} yml={y!r}" for k, (c, y) in sorted(prompt_drift.items()))
       or f"{len(SMART_RETURN_PROMPT_KEYS)} keys")
+# Only the names of drifted keys are printed, never the API key's value.
+venv = dis["services"].get("ai-validation-service", {}).get("environment", {})
+ai_drift = sorted(k for k, v in AI_VALIDATION_DEFAULTS.items() if venv.get(k) != v)
+check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) and revalidation OFF by example/default",
+      not ai_drift, ", ".join(ai_drift) or f"{len(AI_VALIDATION_DEFAULTS)} keys")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:
