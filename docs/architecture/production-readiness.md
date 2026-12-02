@@ -915,10 +915,15 @@ guards.
 A completion applies only to its own claim (#787). Each claimed check carries its claim's
 instant (`claimedAt`, as stored, to the microsecond), and the scheduler sends it back with
 the completion. user-service applies the completion only while that claim is still the
-plan's current claim. After an edit, a new answer or a newer claim, it ignores the
-completion and changes nothing, so the changed plan gets its own check. An expired claim
-stays current until the plan is claimed again, so a slow check's completion still applies.
-A completion without `claimedAt`, from an older notification-service, applies as before.
+plan's current claim. Otherwise it ignores the completion and changes nothing:
+- After an edit or a new answer, the changed plan gets its own check when it is due.
+- After a newer claim, a completion for the older claim is ignored, and the plan keeps the
+  newer claim's check.
+
+A superseded check may already have sent its notification: only its completion is ignored.
+An expired claim stays current until the plan is claimed again, so a slow check's completion
+still applies. A completion without `claimedAt`, from an older notification-service, applies
+as before.
 
 The V1 scheduler uses the configured `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (default:
 `Europe/Istanbul`) for the morning prompt. user-service reads the same variable to date
