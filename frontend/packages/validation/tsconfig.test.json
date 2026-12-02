@@ -1,0 +1,10 @@
+{
+  // The unit tests (src/**/*.test.ts), with the same compiler options as tsconfig.json.
+  // tsconfig.json stays the source-only input.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src"],
+  "exclude": []
+}

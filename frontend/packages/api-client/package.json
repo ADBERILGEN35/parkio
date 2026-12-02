@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && pnpm typecheck:contracts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && pnpm typecheck:contracts",
     "typecheck:contracts": "tsc --noEmit -p tsconfig.type-tests.json",
     "lint": "eslint src",
     "build": "pnpm typecheck",
