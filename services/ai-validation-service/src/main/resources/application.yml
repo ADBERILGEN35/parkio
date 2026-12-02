@@ -176,8 +176,8 @@ parkio:
       accept-confidence: ${PARKIO_AI_VISION_ACCEPT_CONFIDENCE:0.70}
       reject-confidence: ${PARKIO_AI_VISION_REJECT_CONFIDENCE:0.70}
       revalidation:
-        # Off by default (PR #813 review): the re-check sweep stays off in production until
-        # its follow-up fixes land. Compose passes the same default (ClaudeVisionDefaultsTest).
+        # Off by default (PR #813 review): the re-check sweep stays off until #815 is fixed,
+        # and preflight refuses true. Compose passes the same default (ClaudeVisionDefaultsTest).
         enabled: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:false}
         fixed-delay-ms: ${PARKIO_AI_VISION_REVALIDATION_FIXED_DELAY_MS:300000}
         min-age: ${PARKIO_AI_VISION_REVALIDATION_MIN_AGE:5m}

@@ -1088,6 +1088,19 @@ else
   fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY), or heuristic for fail-closed manual review"
 fi
 
+# The vision re-check sweep (VisionRevalidationJob) stays off until #815 is fixed: its results never reach
+# the spot, closed moderation cases reopen, and a photo that keeps failing is re-checked with billed provider
+# calls without end. The value is read as docker compose reads it; Spring switches the job on for true in
+# any letter case.
+VISION_REVALIDATION=$(compose_env_value PARKIO_AI_VISION_REVALIDATION_ENABLED)
+if [ "$?" -eq 4 ]; then
+  fail "PARKIO_AI_VISION_REVALIDATION_ENABLED" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote"
+elif [ "$(printf '%s' "$VISION_REVALIDATION" | tr '[:upper:]' '[:lower:]')" = "true" ]; then
+  fail "PARKIO_AI_VISION_REVALIDATION_ENABLED" "must stay false until #815 is fixed: re-checked photos never reach their spot, closed moderation cases reopen, and a photo that keeps failing is re-checked with billed provider calls without end" "remove the line or set PARKIO_AI_VISION_REVALIDATION_ENABLED=false (https://github.com/ADBERILGEN35/parkio/issues/815)"
+else
+  ok
+fi
+
 # --------------------------------------------------------------------------- #
 category "Deployment safety"
 # --------------------------------------------------------------------------- #

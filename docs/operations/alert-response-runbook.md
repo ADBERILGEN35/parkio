@@ -252,7 +252,7 @@ For claude, each failed photo logs one WARN line with the HTTP status, error typ
 docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
 ```
 
-The photos that failed closed stay in PENDING_REVIEW for moderators. The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off in production; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+The photos that failed closed stay in PENDING_REVIEW for moderators. The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed, and preflight refuses it; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
 
 ## AiVisionProviderRejectingRequests
 
@@ -274,3 +274,31 @@ docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep 'Claude vision
 ```
 
 The alert clears 15m after the last rejection. The photos that failed closed meanwhile stay in PENDING_REVIEW for moderators.
+
+## AiVisionFailClosedShareHigh
+
+More than half of the last day's vision validations in ai-validation-service failed closed into PENDING_REVIEW, out of at least three (reused results do not count). Nothing goes public without a moderator, and the uploader sees no error. This alert catches what the other two AI vision alerts miss: a refusal or an answer cut off at the token limit never counts toward the breaker, a malformed answer or a media fetch failure is not a 4xx, and at beta volume provider errors may be too few to open the breaker. If [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) or [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too, start there.
+
+Find the reason:
+
+```promql
+sum by (reason) (increase(parkio_ai_vision_fail_closed_total{service="ai-validation-service"}[1d]))
+```
+
+| `reason` | Cause | Next step |
+| --- | --- | --- |
+| `refusal` | the model declined to analyse the photos | look at them in the moderation queue; ordinary parking photos being refused points at a model or prompt change, so report it |
+| `max_tokens` | answers cut off at `PARKIO_AI_VISION_CLAUDE_MAX_TOKENS` (2048) | report it; raising the limit costs more per photo and is the owner's decision |
+| `malformed_response` | answers no longer match the response schema | usually a model change: set `PARKIO_AI_VISION_CLAUDE_MODEL` to the last good model, then recreate ai-validation-service |
+| `media_not_found`, `media_too_large`, `media_unsupported_type`, `media_unavailable` | ai-validation-service could not fetch or use the photo from media-service | check media-service and its internal content endpoint |
+| `timeout`, `http_429`, `http_5xx`, `unavailable` | the provider is slow, rate limited or down | as in [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) |
+| `http_4xx` | the provider rejects the requests | as in [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) |
+| `unexpected` | a defect in ai-validation-service | the WARN line names the exception |
+
+Each photo that failed closed logs one WARN line with its reason:
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 24h 2>&1 | grep 'Vision validation failed closed'
+```
+
+The alert clears once passing photos bring the fail-closed share to half or less, or a day after the failures. After a fix, a [silence](./alerting.md#silence--acknowledgement) until then is expected. The photos that failed closed stay in PENDING_REVIEW for moderators.

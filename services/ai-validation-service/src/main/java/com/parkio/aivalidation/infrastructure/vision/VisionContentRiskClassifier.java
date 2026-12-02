@@ -302,7 +302,7 @@ public class VisionContentRiskClassifier implements ContentRiskClassifier {
                                              RuntimeException cause) {
         Duration duration = Duration.between(start, clock.instant());
         metrics.recordFailClosed(reason);
-        metrics.recordOutcome("FAIL_CLOSED", duration);
+        metrics.recordOutcome(VisionMetrics.FAIL_CLOSED_OUTCOME, duration);
         log.warn("Vision validation failed closed (UNCERTAIN) for media {}: reason={} cause={} durationMs={}",
                 mediaId, reason, cause.getClass().getSimpleName(), duration.toMillis());
         ModerationProvenance provenance =

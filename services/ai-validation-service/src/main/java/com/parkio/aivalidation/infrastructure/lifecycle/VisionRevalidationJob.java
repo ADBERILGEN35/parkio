@@ -37,7 +37,7 @@ import org.springframework.stereotype.Component;
  * claude).
  *
  * <p>Off unless {@code parkio.ai.vision.revalidation.enabled=true}
- * ({@code PARKIO_AI_VISION_REVALIDATION_ENABLED}). Known gaps keep it off in production:
+ * ({@code PARKIO_AI_VISION_REVALIDATION_ENABLED}). Known gaps keep it off until #815 is fixed:
  * a re-check result has no parking spot id, so parking-service ignores it, and a photo
  * that keeps failing is re-checked on every sweep.
  */

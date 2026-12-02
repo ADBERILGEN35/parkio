@@ -1,5 +1,6 @@
 package com.parkio.aivalidation.infrastructure.vision;
 
+import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -14,6 +15,10 @@ import java.util.concurrent.atomic.AtomicLong;
 public class VisionMetrics {
 
     static final String PROVIDER_ERRORS = "parkio.ai.vision.provider.errors";
+    static final String VALIDATIONS = "parkio.ai.vision.validations";
+
+    /** The {@code outcome} of a validation that failed closed. */
+    static final String FAIL_CLOSED_OUTCOME = "FAIL_CLOSED";
 
     /**
      * Values of the {@code error_type} tag on {@link #PROVIDER_ERRORS}: the Claude API's
@@ -49,11 +54,16 @@ public class VisionMetrics {
         for (String errorType : HTTP_4XX_ERROR_TYPES) {
             providerErrors(VisionProviderException.Category.HTTP_4XX, errorType);
         }
+        // Likewise every outcome AiVisionFailClosedShareHigh counts: each verdict and FAIL_CLOSED.
+        // REUSED makes no provider call and is left out of the alert.
+        for (ContentRiskClassifier.Verdict verdict : ContentRiskClassifier.Verdict.values()) {
+            validations(verdict.name());
+        }
+        validations(FAIL_CLOSED_OUTCOME);
     }
 
     public void recordOutcome(String outcome, Duration duration) {
-        registry.counter("parkio.ai.vision.validations",
-                "provider", provider, "outcome", outcome).increment();
+        validations(outcome).increment();
         Timer.builder("parkio.ai.vision.duration")
                 .description("End-to-end vision classification latency")
                 .tag("provider", provider)
@@ -73,6 +83,10 @@ public class VisionMetrics {
 
     static String errorTypeTag(String errorType) {
         return errorType != null && API_ERROR_TYPES.contains(errorType) ? errorType : OTHER_ERROR_TYPE;
+    }
+
+    private Counter validations(String outcome) {
+        return registry.counter(VALIDATIONS, "provider", provider, "outcome", outcome);
     }
 
     private Counter providerErrors(VisionProviderException.Category category, String errorType) {

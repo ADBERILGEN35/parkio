@@ -458,7 +458,7 @@ services:
       PARKIO_AI_VISION_CLAUDE_EFFORT: ${PARKIO_AI_VISION_CLAUDE_EFFORT:-low}
       PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}
       # Infrastructure-failure re-check sweep (VisionRevalidationJob, gemini and claude).
-      # Off by default and in production; uploads still validate and fail closed.
+      # Off by default and in production until #815 is fixed; uploads still validate and fail closed.
       PARKIO_AI_VISION_REVALIDATION_ENABLED: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:-false}
       PARKIO_MEDIA_SERVICE_URI: http://media-service:8084
     healthcheck:

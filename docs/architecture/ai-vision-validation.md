@@ -185,7 +185,8 @@ database, so they never use up the batch. Genuine semantic UNCERTAIN is not retr
 forever. Results of the `heuristic` placeholder are semantic UNCERTAIN, so the job does
 not re-run photos validated before a real provider was enabled.
 
-Known gaps keep it off (PR #813 review; follow-up issue):
+Known gaps from the PR #813 review keep it off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed;
+`scripts/preflight-hosted-beta.sh` refuses `PARKIO_AI_VISION_REVALIDATION_ENABLED=true` until then:
 
 - A re-check result carries no parking spot id, so parking-service ignores its event (its
   consumer needs `parkingSpotId`): a spot that went to PENDING_REVIEW stays there for a
@@ -219,7 +220,8 @@ prefer mediaId-scoped manual revalidation over wiping the consumer group.
 Micrometer → `/actuator/prometheus` (tags: `provider`, plus per-metric tags):
 
 - `parkio.ai.vision.validations` (counter; `outcome` = LIKELY_PARKING / UNCERTAIN /
-  NOT_A_PARKING_SPOT / FAIL_CLOSED / REUSED)
+  NOT_A_PARKING_SPOT / FAIL_CLOSED / REUSED; every outcome but REUSED starts at 0, so the
+  fail-closed alert's `increase()` sees the first validation after a restart)
 - `parkio.ai.vision.duration` (timer, same tags)
 - `parkio.ai.vision.provider.errors` (counter; `category` includes `max_tokens`;
   `error_type` is the Claude API's error type for an HTTP error response, such as
@@ -234,14 +236,14 @@ Micrometer → `/actuator/prometheus` (tags: `provider`, plus per-metric tags):
 
 Recommended alerts (low cardinality; never label by mediaId):
 
-1. fail-closed rate high for 15m
+1. fail-closed share high
 2. provider error rate
 3. circuit breaker open (`resilience4j_circuitbreaker_state{name=~"geminiVision|claudeVision"}`)
 4. validation latency p95
 5. PENDING_VALIDATION / PENDING_REVIEW backlog age
 6. provider calls vs uploaded media ratio
 
-Items 2 and 3 are live in `docker/prometheus/alerts.yml` (group `parkio-ai-vision`; promtool
+Items 1 to 3 are live in `docker/prometheus/alerts.yml` (group `parkio-ai-vision`; promtool
 cases in `docker/prometheus/tests/ai-vision.test.yml`). A failing provider fails every photo
 closed into review without any visible error, so these are the signal for an expired key, a
 billing or credit problem, or a provider outage:
@@ -252,6 +254,12 @@ billing or credit problem, or a provider outage:
 - `AiVisionProviderRejectingRequests` (warning): any `http_4xx` provider error in 15m, one
   alert per `error_type` (key, permission, billing or credit, model, spend limit). 4xx is
   never retried, and the request shape is the same for every photo.
+- `AiVisionFailClosedShareHigh` (warning): more than half of the last day's validations
+  failed closed, out of at least 3 (REUSED left out), for 10m. It catches what the two above
+  miss: refusals and truncated answers (never counted by the breaker), malformed answers,
+  media fetch failures, and provider errors too few to open the breaker at beta volume. The
+  day-long window lets a handful of photos a day reach 3; one failed photo among three stays
+  quiet.
 
 For claude, each failed photo also logs one WARN line, `Claude vision request failed`, with
 the HTTP status, error type, error code and request id (never the key or the API's message
@@ -259,7 +267,8 @@ text). A 429 whose `error.details.error_code` is `enforced_spend_limit_reached` 
 spend limit) is not retried and counts as `http_4xx` with `error_type` `rate_limit_error`.
 
 Runbooks: [AiVisionCircuitBreakerOpen](../operations/alert-response-runbook.md#aivisioncircuitbreakeropen),
-[AiVisionProviderRejectingRequests](../operations/alert-response-runbook.md#aivisionproviderrejectingrequests).
+[AiVisionProviderRejectingRequests](../operations/alert-response-runbook.md#aivisionproviderrejectingrequests),
+[AiVisionFailClosedShareHigh](../operations/alert-response-runbook.md#aivisionfailclosedsharehigh).
 
 ## Failure handling (fail closed)
 
@@ -313,7 +322,7 @@ committed validation.
 | `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale |
 | `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service |
 | `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
-| `PARKIO_AI_VISION_REVALIDATION_ENABLED` | false | infrastructure re-check sweep (gemini and claude); keep it off in production; passed through Compose |
+| `PARKIO_AI_VISION_REVALIDATION_ENABLED` | false | infrastructure re-check sweep (gemini and claude); off until #815 is fixed, and preflight refuses true; passed through Compose |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS` | 1 | vision poll batch |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS` | 180000 | poll interval |
 | `PARKIO_AI_VISION_ACCEPT_CONFIDENCE` / `REJECT_CONFIDENCE` | 0.70 | threshold policy |

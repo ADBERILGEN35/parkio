@@ -815,6 +815,27 @@ groups:
           description: "{{ $labels.service }} got non-retryable 4xx answers from {{ $labels.provider }} with error type {{ $labels.error_type }} in the last 15m: an invalid, expired or revoked key, a permission, billing or credit problem, a retired model or a reached spend limit. Those photos failed closed into PENDING_REVIEW. The provider's WARN lines in the {{ $labels.service }} logs carry the status and request id; fix the key, billing or limit in the provider console."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionproviderrejectingrequests"
 
+      - alert: AiVisionFailClosedShareHigh
+        # More than half of the last day's validations failed closed, out of at least three. Refusals, answers
+        # cut off at the token limit, malformed answers, media fetch failures, and provider errors too few for
+        # the breaker to open all fail closed without tripping the two alerts above. REUSED results make no
+        # provider call and are left out; a semantic UNCERTAIN is a validation, not a failure. One failed photo
+        # among three stays quiet. The window is a day: beta sees a handful of photos a day, which rarely puts
+        # three within one hour. VisionMetrics creates the counted series at 0, so increase() sees the first
+        # validation after a restart.
+        expr: |
+          sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome="FAIL_CLOSED"}[1d]))
+            / sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome!="REUSED"}[1d])) > 0.5
+            and on (service, provider)
+          sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome!="REUSED"}[1d])) >= 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Most AI vision validations with {{ $labels.provider }} fail closed"
+          description: "More than half of the {{ $labels.provider }} vision validations in {{ $labels.service }} over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the {{ $labels.service }} logs."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+
   # Alert delivery itself (U06, CL-F04). These alerts travel the same Prometheus -> Alertmanager ->
   # receiver path they watch. While the only integration is the failing one they show in the
   # Prometheus and Alertmanager UIs, not in the operator channel; see docs/operations/alerting.md.
