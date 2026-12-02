@@ -912,6 +912,14 @@ parking-search/notification decision is persisted. Expired in-progress claims ca
 retried, while completed checks and sent notifications remain single-day idempotency
 guards.
 
+A completion applies only to its own claim (#787). Each claimed check carries its claim's
+instant (`claimedAt`, as stored, to the microsecond), and the scheduler sends it back with
+the completion. user-service applies the completion only while that claim is still the
+plan's current claim. After an edit, a new answer or a newer claim, it ignores the
+completion and changes nothing, so the changed plan gets its own check. An expired claim
+stays current until the plan is claimed again, so a slow check's completion still applies.
+A completion without `claimedAt`, from an older notification-service, applies as before.
+
 The V1 scheduler uses the configured `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (default:
 `Europe/Istanbul`) for the morning prompt. user-service reads the same variable to date
 each answer and plan, so set it to the same value for both services:
