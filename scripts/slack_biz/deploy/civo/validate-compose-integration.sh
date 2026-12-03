@@ -167,6 +167,14 @@ AI_VALIDATION_DEFAULTS = {
     "PARKIO_AI_VISION_REVALIDATION_ENABLED": "false",
 }
 AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
+# #808: moderation-service asks parking-service whether a moderator submitted a spot before it records a
+# decision about that spot (a moderator may not decide on their own spot), and refuses the decision when
+# parking-service cannot answer. Only moderation-service may gain the key; the check below pins it to
+# exactly this default, the parking-service of the production Compose network.
+MODERATION_DEFAULTS = {
+    "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
+}
+MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_REGISTRATION_MODE",
     "PARKIO_REGISTRATION_INVITE_CREATION_ENABLED",
@@ -218,6 +226,10 @@ def strip_allowlisted_env(model, from_base=False):
         venv = m["services"]["ai-validation-service"].setdefault("environment", {})
         for k in AI_VALIDATION_ALLOWED:
             venv.pop(k, None)
+    if "moderation-service" in m["services"]:
+        menv = m["services"]["moderation-service"].setdefault("environment", {})
+        for k in MODERATION_ALLOWED:
+            menv.pop(k, None)
     if "web" in m["services"]:
         wenv = m["services"]["web"].setdefault("environment", {})
         for k in WEB_ALLOWED:
@@ -352,6 +364,11 @@ venv = dis["services"].get("ai-validation-service", {}).get("environment", {})
 ai_drift = sorted(k for k, v in AI_VALIDATION_DEFAULTS.items() if venv.get(k) != v)
 check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) and revalidation OFF by example/default",
       not ai_drift, ", ".join(ai_drift) or f"{len(AI_VALIDATION_DEFAULTS)} keys")
+menv = dis["services"].get("moderation-service", {}).get("environment", {})
+moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if menv.get(k) != v}
+check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
+      not moderation_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:
