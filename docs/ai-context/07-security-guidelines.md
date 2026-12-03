@@ -76,7 +76,7 @@ Privilege boundaries / enforcement notes:
   only the actions it may apply (`moderationActionsFor` in `@parkio/types`).
 - **A moderator never decides on a spot they submitted** (`403 OWN_SPOT_DECISION`, #808):
   moderation-service refuses a queue decision or a resolution of a case about the spot before
-  it records anything. A case that carries the spot owner's id is checked locally; for every
+  it records anything. It checks a case that carries the spot owner's id locally; for every
   queue decision and any other spot case, it asks parking-service's internal submitter check and
   fails closed (`503 PARKING_UNAVAILABLE`) when parking-service cannot answer. parking-service
   also ignores such a decision, so approving one's own spot never publishes it or earns the

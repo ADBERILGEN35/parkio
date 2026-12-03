@@ -28,7 +28,7 @@ import org.springframework.web.client.RestClientResponseException;
  * <p>Fail closed: only a {@code 404 SPOT_NOT_FOUND} means "parking-service does not know the spot"
  * (nobody's spot, so {@code false}). Any other failure, including a 404 without that code (such
  * as a parking-service image that predates the endpoint) or an answer without the field, throws
- * {@code PARKING_UNAVAILABLE} (503), so no decision is recorded without the check.
+ * {@code PARKING_UNAVAILABLE} (503), so no decision that needs the check is recorded without it.
  */
 @Component
 public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {

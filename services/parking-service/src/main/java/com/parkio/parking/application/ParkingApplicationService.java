@@ -273,8 +273,9 @@ public class ParkingApplicationService {
 
     /**
      * Whether {@code userId} submitted the spot (#808). moderation-service asks before it records a
-     * moderator's decision about a spot, because a moderator may not decide on a spot they
-     * submitted. Only the yes or no leaves this service, never the owner id.
+     * review-queue decision, or a decision on a spot case that does not carry the owner's id,
+     * because a moderator may not decide on a spot they submitted. Only the yes or no leaves this
+     * service, never the owner id.
      *
      * @throws ParkingException {@code SPOT_NOT_FOUND} when this service does not know the spot
      */
