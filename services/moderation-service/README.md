@@ -123,10 +123,11 @@ From the release that ships the spot review queue (#808), `moderation_cases.reas
 case list fails. That release adds no migration, so the schema check does not catch this: no
 earlier moderation-service image is an acceptable rollback for it. Recover with a forward fix.
 
-The same release asks parking-service's submitter check before every spot decision. A
-parking-service image without that endpoint answers `404` without `SPOT_NOT_FOUND`, so every
-spot decision is refused with `503 PARKING_UNAVAILABLE` until parking-service runs a release
-that has it: deploy parking-service with or before moderation-service, and do not roll
+The same release asks parking-service's submitter check before every review-queue decision
+and before every decision on a spot case that does not carry the owner's id. A
+parking-service image without that endpoint answers `404` without `SPOT_NOT_FOUND`, so those
+decisions are refused with `503 PARKING_UNAVAILABLE` until parking-service runs a release that
+has it: deploy parking-service with or before moderation-service, and do not roll
 parking-service back alone past that release.
 
 ## Event handling (inbox)

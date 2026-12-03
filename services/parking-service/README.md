@@ -168,10 +168,10 @@ owner ids. `submittedByYou` is `true` for a spot the calling moderator submitted
 decide on it, and the web queue offers them no decision.
 
 moderation-service asks `GET /internal/parking/spots/{spotId}/submitter-check` (the shared
-`X-Gateway-Auth` secret, with the moderator in `X-User-Id`) before it records a moderator's
-decision about a spot. It answers `{ "spotId", "submittedByUser": true|false }`, never the
-owner id, and `404 SPOT_NOT_FOUND` for an unknown spot. Like every `/internal/**` path, the
-gateway does not route it.
+`X-Gateway-Auth` secret, with the moderator in `X-User-Id`) before it records a review-queue
+decision, or a decision on a spot case that does not carry the owner's id. It answers
+`{ "spotId", "submittedByUser": true|false }`, never the owner id, and `404 SPOT_NOT_FOUND` for
+an unknown spot. Like every `/internal/**` path, the gateway does not route it.
 
 ## Spot photo access (parking-mediated signed URLs)
 
