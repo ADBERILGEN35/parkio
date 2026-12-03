@@ -780,6 +780,34 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void moderatorApprovalPastMaxPublishableAgeFailsTheSpotAsStale() {
+        // Owner decision for #808: an approval from the review queue gets no extra time. Past
+        // max-publishable-age it fails the spot instead of publishing it, even when the timeout
+        // job has not failed the spot yet.
+        ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        outbox.events.clear();
+        statusHistory.all.clear();
+        Instant approvedAt = NOW.plus(MAX_PUBLISHABLE_AGE).plus(Duration.ofMinutes(1));
+        clock.set(approvedAt);
+
+        service.approveSpotByModerator(spot.id(), UUID.randomUUID(), approvedAt);
+
+        ParkingSpot failed = spots.byId.get(spot.id());
+        assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(failed.activatedAt()).isNull();
+        assertThat(failed.expiresAt()).isNull();
+        assertThat(statusHistory.all).singleElement().satisfies(h -> {
+            assertThat(h.previousStatus()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+            assertThat(h.newStatus()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+            assertThat(h.reason()).isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION);
+        });
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotReviewFailedEvent.class)
+                .satisfies(e -> assertThat(((ParkingSpotReviewFailedEvent) e).reason())
+                        .isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION));
+    }
+
+    @Test
     void duplicateApprovalEventsAreIdempotentAndDoNotExtendLifetime() {
         ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
         Instant approvedAt = NOW.plus(Duration.ofMinutes(1));
