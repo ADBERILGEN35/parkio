@@ -2,6 +2,7 @@ package com.parkio.moderation.presentation;
 
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.command.CreateReportCommand;
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.UserReport;
@@ -15,6 +16,7 @@ import com.parkio.moderation.presentation.dto.CreateReportRequest;
 import com.parkio.moderation.presentation.dto.ReportResponse;
 import com.parkio.moderation.presentation.dto.ResolveAppealRequest;
 import com.parkio.moderation.presentation.dto.ResolveCaseRequest;
+import com.parkio.moderation.presentation.dto.SpotReviewDecisionRequest;
 import com.parkio.moderation.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -167,6 +169,23 @@ public class ModerationController {
         }
         return CaseResponse.from(moderationService.resolveCase(
                 new ResolveCaseCommand(caseId, moderatorId, request.action(), request.note(), isAdmin)));
+    }
+
+    /**
+     * Approves or rejects a spot waiting in the review queue (#808); the queue itself is
+     * listed by parking-service. Answers with the case that records the decision.
+     */
+    @Operation(summary = "Approve or reject a spot waiting for review (moderator)")
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping("/spot-reviews/{spotId}/decision")
+    public CaseResponse decideSpotReview(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("spotId") UUID spotId,
+            @Valid @RequestBody SpotReviewDecisionRequest request) {
+        UUID moderatorId = requireModerator(userId, roles);
+        return CaseResponse.from(moderationService.decideSpotReview(new DecideSpotReviewCommand(
+                spotId, moderatorId, request.decision().action(), request.note())));
     }
 
     @Operation(summary = "List appeals (moderator)")

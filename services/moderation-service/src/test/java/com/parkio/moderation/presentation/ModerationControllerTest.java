@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
 import com.parkio.moderation.domain.ModerationAction;
@@ -190,5 +191,75 @@ class ModerationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accepted\":true,\"note\":\"ok\"}"))
                 .andExpect(status().isOk());
+    }
+
+    // --- #808: deciding a spot waiting in the review queue ---
+
+    @Test
+    void spotReviewDecisionRequiresAModeratorRole() throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "USER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verify(service, never()).decideSpotReview(any());
+    }
+
+    @Test
+    void moderatorDecidesASpotReviewAndGetsTheRecordedCase() throws Exception {
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase decided = new ModerationCase(ModerationCase.spotReviewCaseId(spot),
+                ModerationTargetType.PARKING_SPOT, spot, null, ModerationReason.AI_UNCERTAIN,
+                ModerationSeverity.LOW, ModerationStatus.RESOLVED, null, 0, ModerationAction.REJECT,
+                "blurry", now, now, now, 1L);
+        when(service.decideSpotReview(any())).thenReturn(decided);
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + spot + "/decision")
+                        .header("X-User-Id", moderator.toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"REJECT\",\"note\":\"blurry\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.targetId").value(spot.toString()))
+                .andExpect(jsonPath("$.reason").value("AI_UNCERTAIN"))
+                .andExpect(jsonPath("$.resolutionAction").value("REJECT"));
+        verify(service).decideSpotReview(
+                new DecideSpotReviewCommand(spot, moderator, ModerationAction.REJECT, "blurry"));
+    }
+
+    @Test
+    void spotReviewDecisionIsOnlyApproveOrReject() throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"SUSPEND_USER\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\",\"note\":\"" + "x".repeat(1001) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(service, never()).decideSpotReview(any());
+    }
+
+    @Test
+    void decidingAnAlreadyDecidedSpotIsAConflict() throws Exception {
+        when(service.decideSpotReview(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.INVALID_CASE_STATE, "This spot already has a moderation decision."));
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_CASE_STATE"));
     }
 }

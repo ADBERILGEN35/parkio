@@ -2,6 +2,7 @@ package com.parkio.moderation.domain;
 
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -61,6 +62,24 @@ public final class ModerationCase {
                                       ModerationReason reason, ModerationSeverity severity, Instant now) {
         return new ModerationCase(UUID.randomUUID(), targetType, targetId, ownerUserId, reason, severity,
                 ModerationStatus.OPEN, null, 1, null, null, now, now, null, null);
+    }
+
+    /**
+     * Opens the case that carries a decision taken from the spot review queue (#808) on a spot
+     * the AI could not decide. No report fed it, so its report count is zero. Its id is
+     * {@link #spotReviewCaseId}, so two decisions racing for one spot collide on one row
+     * instead of both going through.
+     */
+    public static ModerationCase openSpotReview(UUID spotId, Instant now) {
+        ModerationReason reason = ModerationReason.AI_UNCERTAIN;
+        return new ModerationCase(spotReviewCaseId(spotId), ModerationTargetType.PARKING_SPOT, spotId, null,
+                reason, reason.defaultSeverity(), ModerationStatus.OPEN, null, 0, null, null, now, now, null, null);
+    }
+
+    /** The id of the spot review case of {@code spotId}: always the same for one spot. */
+    public static UUID spotReviewCaseId(UUID spotId) {
+        Objects.requireNonNull(spotId, "spotId");
+        return UUID.nameUUIDFromBytes(("parkio:spot-review:" + spotId).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Records that another report fed into this still-open case. */
