@@ -92,6 +92,11 @@ class ModerationActionsKafkaConsumerTest {
                 org.mockito.ArgumentMatchers.eq(spotId),
                 org.mockito.ArgumentMatchers.eq(eventId),
                 org.mockito.ArgumentMatchers.eq(Instant.parse("2026-06-09T12:00:00Z")));
+        // Without fromReviewQueue (events written before #808) it is a decision on a case.
+        verify(parking, never()).approveSpotFromReviewQueue(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
         verify(parking, never()).rejectSpotByModerator(
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(),
@@ -101,7 +106,83 @@ class ModerationActionsKafkaConsumerTest {
         verify(ack, org.mockito.Mockito.times(2)).acknowledge();
     }
 
+    @Test
+    void sendsAReviewQueueApprovalToTheReviewQueuePath() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        when(jdbc.update(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(eventId),
+                org.mockito.ArgumentMatchers.eq("ParkingSpotApprovedByModerator"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(1);
+
+        consumer.onMessage(record(eventId, spotId, true), "ParkingSpotApprovedByModerator", null, ack);
+
+        // #808: parking-service applies a queue decision only to a spot still in PENDING_REVIEW.
+        verify(parking).approveSpotFromReviewQueue(
+                spotId, eventId, Instant.parse("2026-06-09T12:00:00Z"));
+        verify(parking, never()).approveSpotByModerator(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void sendsAReviewQueueRejectionToTheReviewQueuePath() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        when(jdbc.update(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(eventId),
+                org.mockito.ArgumentMatchers.eq("ParkingSpotRejectedByModerator"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(1);
+
+        consumer.onMessage(record(eventId, spotId, true), "ParkingSpotRejectedByModerator", null, ack);
+
+        verify(parking).rejectSpotFromReviewQueue(
+                org.mockito.ArgumentMatchers.eq(spotId),
+                org.mockito.ArgumentMatchers.eq(eventId),
+                org.mockito.ArgumentMatchers.eq(Instant.parse("2026-06-09T12:00:00Z")),
+                org.mockito.ArgumentMatchers.notNull());
+        verify(parking, never()).rejectSpotByModerator(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void treatsADecisionMarkedAsNotFromTheQueueAsADecisionOnACase() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        when(jdbc.update(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(eventId),
+                org.mockito.ArgumentMatchers.eq("ParkingSpotApprovedByModerator"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(1);
+
+        consumer.onMessage(record(eventId, spotId, false), "ParkingSpotApprovedByModerator", null, ack);
+
+        verify(parking).approveSpotByModerator(spotId, eventId, Instant.parse("2026-06-09T12:00:00Z"));
+        verify(parking, never()).approveSpotFromReviewQueue(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
     private ConsumerRecord<String, String> record(UUID eventId, UUID spotId) throws Exception {
+        return record(eventId, spotId, null);
+    }
+
+    /** {@code fromReviewQueue} null leaves the field out, as events written before #808 do. */
+    private ConsumerRecord<String, String> record(UUID eventId, UUID spotId, Boolean fromReviewQueue)
+            throws Exception {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("eventId", eventId.toString());
         payload.put("parkingSpotId", spotId.toString());
@@ -110,6 +191,9 @@ class ModerationActionsKafkaConsumerTest {
         payload.put("moderationCaseId", UUID.randomUUID().toString());
         payload.put("reason", "ILLEGAL_OR_RISKY");
         payload.put("occurredAt", "2026-06-09T12:00:00Z");
+        if (fromReviewQueue != null) {
+            payload.put("fromReviewQueue", fromReviewQueue);
+        }
 
         ObjectNode envelope = objectMapper.createObjectNode();
         envelope.put("eventId", eventId.toString());

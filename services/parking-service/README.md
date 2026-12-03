@@ -76,7 +76,12 @@ Only `ParkingSpotRejectedByModerator` is authoritative for rejection and owner
 penalties. Parking consumes that moderation action idempotently through
 `inbox_events`, changes the spot to `REJECTED`, and records
 `MODERATOR_REJECTED` history without emitting another parking rejection event.
-This prevents a parking-to-moderation event loop. The consumer is controlled by
+This prevents a parking-to-moderation event loop. A moderator decision from the spot
+review queue (#808, `fromReviewQueue: true` on `ParkingSpotApprovedByModerator` /
+`ParkingSpotRejectedByModerator`) applies only to a spot still in `PENDING_REVIEW`: for
+any other spot, or one this service does not know, it is logged and acknowledged without
+a change (processing outcome `NOT_IN_REVIEW` / `UNKNOWN_SPOT`), so it never reaches the
+dead-letter topic. The consumer is controlled by
 `parkio.kafka.moderation-consumer.enabled` /
 `PARKIO_MODERATION_CONSUMER_ENABLED` (default `true`).
 

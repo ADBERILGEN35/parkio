@@ -97,6 +97,19 @@ public class ParkingApplicationService {
     static final String OUTCOME_REVIEW_ALREADY_FAILED = "REVIEW_ALREADY_FAILED";
 
     /**
+     * Processing-duration outcome for a review-queue decision (#808) about a spot that is not in
+     * {@code PENDING_REVIEW}: the queue lists only those, so the decision is ignored.
+     */
+    static final String OUTCOME_NOT_IN_REVIEW = "NOT_IN_REVIEW";
+
+    /**
+     * Processing-duration outcome for a review-queue decision (#808) about a spot this service
+     * does not know (never created here, or erased since): it is ignored instead of being retried
+     * into the dead-letter topic.
+     */
+    static final String OUTCOME_UNKNOWN_SPOT = "UNKNOWN_SPOT";
+
+    /**
      * Most spots one review-queue read returns. Only spots younger than
      * {@code max-publishable-age} are listed, so the queue stays far below this.
      */
@@ -354,7 +367,7 @@ public class ParkingApplicationService {
             Instant occurredAt,
             UUID moderatorUserId,
             String resolutionNote) {
-        applyModeratorDecision(spotId, moderationRequestId, occurredAt, false, moderatorUserId, resolutionNote);
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, false, moderatorUserId, resolutionNote, false);
     }
 
     /**
@@ -365,11 +378,29 @@ public class ParkingApplicationService {
      * whose review already failed is logged and ignored.
      */
     public void approveSpotByModerator(UUID spotId, UUID moderationRequestId, Instant occurredAt) {
-        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null);
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null, false);
+    }
+
+    /**
+     * Applies an approval made in the moderation review queue (#808). The queue lists only spots
+     * waiting in {@code PENDING_REVIEW}, so the approval publishes a spot only from that state,
+     * with the same {@code max-publishable-age} check as {@link #approveSpotByModerator}. A queue
+     * decision about a spot in any other state (still waiting for the AI check, published,
+     * rejected) or about a spot this service does not know is logged and ignored. It is settled
+     * here, so the consumer acknowledges it instead of retrying it into the dead-letter topic.
+     */
+    public void approveSpotFromReviewQueue(UUID spotId, UUID moderationRequestId, Instant occurredAt) {
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null, true);
+    }
+
+    /** The rejection counterpart of {@link #approveSpotFromReviewQueue}. */
+    public void rejectSpotFromReviewQueue(
+            UUID spotId, UUID moderationRequestId, Instant occurredAt, UUID moderatorUserId) {
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, false, moderatorUserId, null, true);
     }
 
     private void applyModeratorDecision(UUID spotId, UUID moderationRequestId, Instant occurredAt, boolean approve) {
-        applyModeratorDecision(spotId, moderationRequestId, occurredAt, approve, null, null);
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, approve, null, null, false);
     }
 
     private void applyModeratorDecision(
@@ -378,7 +409,8 @@ public class ParkingApplicationService {
             Instant occurredAt,
             boolean approve,
             UUID moderatorUserId,
-            String resolutionNote) {
+            String resolutionNote,
+            boolean fromReviewQueue) {
         long startedNanos = System.nanoTime();
         // Late moderator events for an erased moderator must not persist rejected_by = U.
         // Inbox claim happens in the Kafka consumer before this method runs.
@@ -389,7 +421,14 @@ public class ParkingApplicationService {
             moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), "ERASED_ACTOR");
             return;
         }
-        ParkingSpot spot = requireSpot(spotId);
+        Optional<ParkingSpot> found = spots.findById(spotId);
+        if (found.isEmpty() && fromReviewQueue) {
+            log.info("Ignoring review-queue decision for an unknown spot spotId={} moderationRequestId={}",
+                    spotId, moderationRequestId);
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_UNKNOWN_SPOT);
+            return;
+        }
+        ParkingSpot spot = found.orElseThrow(() -> new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND));
         Instant now = clock.instant();
         ParkingSpotStatus previous = spot.status();
         String reason = approve ? "MODERATOR_APPROVED" : "MODERATOR_REJECTED";
@@ -408,6 +447,16 @@ public class ParkingApplicationService {
                             + "occurredAt={} decidedAt={}",
                     spotId, moderationRequestId, reason, occurredAt, spot.moderationDecidedAt());
             moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), "STALE");
+            return;
+        }
+        if (fromReviewQueue && previous != ParkingSpotStatus.PENDING_REVIEW) {
+            // The queue lists only spots in PENDING_REVIEW. A queue decision must neither publish a
+            // spot still waiting for the AI check nor take down a published one: those are decided
+            // through a moderation case.
+            log.info("Ignoring review-queue decision for a spot that is not in review spotId={} "
+                            + "moderationRequestId={} transition={} status={}",
+                    spotId, moderationRequestId, reason, previous);
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_NOT_IN_REVIEW);
             return;
         }
         spot.trackModerationRequest(moderationRequestId);

@@ -22,6 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Applies authoritative moderator rejections to parking state. No parking event is
  * emitted, so this consumer cannot close the parking-to-moderation event loop.
+ *
+ * <p>A decision made in the spot review queue (#808) carries {@code fromReviewQueue = true}
+ * and applies only to a spot still in {@code PENDING_REVIEW}; a decision on a case applies as
+ * before. An event without the field is a decision on a case.
  */
 @Component
 @ConditionalOnProperty(
@@ -74,12 +78,20 @@ public class ModerationActionsKafkaConsumer {
                 ModeratorDecision event =
                         objectMapper.treeToValue(envelope.payload(), ModeratorDecision.class);
                 if (markProcessing(event.eventId(), eventType)) {
-                    parking.rejectSpotByModerator(
-                            event.parkingSpotId(),
-                            event.eventId(),
-                            envelope.occurredAt(),
-                            event.moderatorUserId(),
-                            null);
+                    if (event.madeInReviewQueue()) {
+                        parking.rejectSpotFromReviewQueue(
+                                event.parkingSpotId(),
+                                event.eventId(),
+                                envelope.occurredAt(),
+                                event.moderatorUserId());
+                    } else {
+                        parking.rejectSpotByModerator(
+                                event.parkingSpotId(),
+                                event.eventId(),
+                                envelope.occurredAt(),
+                                event.moderatorUserId(),
+                                null);
+                    }
                 }
             } else if (APPROVED_BY_MODERATOR.equals(eventType)) {
                 // The human exit from PENDING_REVIEW. Without it a spot the AI was unsure
@@ -87,8 +99,13 @@ public class ModerationActionsKafkaConsumer {
                 ModeratorDecision event =
                         objectMapper.treeToValue(envelope.payload(), ModeratorDecision.class);
                 if (markProcessing(event.eventId(), eventType)) {
-                    parking.approveSpotByModerator(
-                            event.parkingSpotId(), event.eventId(), envelope.occurredAt());
+                    if (event.madeInReviewQueue()) {
+                        parking.approveSpotFromReviewQueue(
+                                event.parkingSpotId(), event.eventId(), envelope.occurredAt());
+                    } else {
+                        parking.approveSpotByModerator(
+                                event.parkingSpotId(), event.eventId(), envelope.occurredAt());
+                    }
                 }
             } else {
                 log.debug("Ignoring unsupported event type {} on {}", eventType, TOPIC);
@@ -111,7 +128,15 @@ public class ModerationActionsKafkaConsumer {
                 Timestamp.from(clock.instant())) == 1;
     }
 
-    /** Shared shape of the moderator approve/reject payloads (both are spot-targeted). */
-    private record ModeratorDecision(UUID eventId, UUID parkingSpotId, UUID moderatorUserId) {
+    /**
+     * Shared shape of the moderator approve/reject payloads (both are spot-targeted).
+     * {@code fromReviewQueue} is optional: events written before #808 do not carry it.
+     */
+    private record ModeratorDecision(
+            UUID eventId, UUID parkingSpotId, UUID moderatorUserId, Boolean fromReviewQueue) {
+
+        boolean madeInReviewQueue() {
+            return Boolean.TRUE.equals(fromReviewQueue);
+        }
     }
 }
