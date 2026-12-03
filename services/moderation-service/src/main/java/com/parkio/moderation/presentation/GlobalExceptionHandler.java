@@ -82,7 +82,8 @@ public class GlobalExceptionHandler {
     private static HttpStatus statusFor(ModerationErrorCode code) {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
-            case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case FORBIDDEN, OWN_SPOT_DECISION -> HttpStatus.FORBIDDEN;
+            case PARKING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case CASE_NOT_FOUND, APPEAL_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_REPORT, DUPLICATE_APPEAL, CASE_NOT_RESOLVED, CASE_NOT_APPEALABLE,
                  INVALID_CASE_STATE, INVALID_APPEAL_STATE -> HttpStatus.CONFLICT;

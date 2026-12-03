@@ -262,4 +262,42 @@ class ModerationControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_CASE_STATE"));
     }
+
+    @Test
+    void decidingOnASpotTheModeratorSubmittedIsForbidden() throws Exception {
+        // Owner decision for #808: a moderator may not decide on their own spot.
+        when(service.decideSpotReview(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.OWN_SPOT_DECISION, "A moderator cannot decide on a spot they submitted."));
+        when(service.resolveCase(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.OWN_SPOT_DECISION, "A moderator cannot decide on a spot they submitted."));
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_SPOT_DECISION"));
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"APPROVE\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_SPOT_DECISION"));
+    }
+
+    @Test
+    void aSpotDecisionWhoseSubmitterCannotBeCheckedIsUnavailable() throws Exception {
+        when(service.decideSpotReview(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.PARKING_UNAVAILABLE, "Could not check who submitted the spot."));
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"REJECT\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PARKING_UNAVAILABLE"));
+    }
 }

@@ -423,6 +423,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
+      # Asked before a spot decision is recorded: a moderator may not decide on a spot they
+      # submitted (#808). Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
+      PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]
