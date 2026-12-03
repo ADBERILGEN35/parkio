@@ -73,9 +73,10 @@ function SpotResultCardImpl({
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
   const now = nowMs === undefined ? new Date() : new Date(nowMs);
-  // Nobody has confirmed a spot that is still waiting on moderation, so it has no freshness:
-  // it shows its real age, the time since it was submitted (#808).
+  // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
+  // it has no freshness: it shows its real age, the time since it was submitted (#808).
   const awaitingReview = isPendingModeration(spot.status);
+  const showsSubmissionAge = awaitingReview || spot.status === 'REVIEW_FAILED';
   const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
@@ -113,9 +114,9 @@ function SpotResultCardImpl({
         </div>
       </div>
 
-      {awaitingReview ? (
+      {showsSubmissionAge ? (
         <p className="m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold text-on-surface-variant">
-          <Icon name="hourglass_top" className="text-[14px] leading-none" />
+          <Icon name={awaitingReview ? 'hourglass_top' : 'history'} className="text-[14px] leading-none" />
           {t('spotDetail.submittedAgo', {
             ns: 'parking',
             time: formatRelativeAgo(spot.createdAt, undefined, now),

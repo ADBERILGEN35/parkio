@@ -217,6 +217,18 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
   });
 
+  it('shows a review-failed spot with the age of its submission, not as fresh', async () => {
+    // The failure moved `updatedAt`, but nobody ever confirmed the spot.
+    serveSpot({ ...pendingSpot('REVIEW_FAILED'), ...agedInReview() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Review failed')).toBeInTheDocument();
+    expect(screen.getByText(/submitted 73d ago/)).toBeInTheDocument();
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
+  });
+
   it('keeps the freshness of a published spot on its last update', async () => {
     serveSpot({ ...pendingSpot('ACTIVE'), ...agedInReview(), expiresAt: new Date(Date.now() + DAY_MS).toISOString() });
 
@@ -303,6 +315,21 @@ describe('MySpotsPage lifecycle consistency', () => {
     server.use(
       http.get(`${API_BASE}/parking/my-spots`, () =>
         HttpResponse.json([{ ...ownedSpot('PENDING_REVIEW'), ...agedInReview() }]),
+      ),
+    );
+
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
+
+    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
+  });
+
+  it('shows a review-failed spot with the age of its submission, never as new', async () => {
+    await withLocale('tr');
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots`, () =>
+        HttpResponse.json([{ ...ownedSpot('REVIEW_FAILED'), ...agedInReview() }]),
       ),
     );
 

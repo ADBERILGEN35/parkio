@@ -189,9 +189,10 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
     : awaitingReview || !spot.expiresAt
       ? t('spotDetail.lifetimeNotStarted')
       : formatRemaining(spot.expiresAt);
-  // Nobody has confirmed a spot that is still waiting on moderation, so it has no freshness:
-  // it shows its real age, the time since it was submitted (#808).
-  const age = awaitingReview
+  // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
+  // it has no freshness: it shows its real age, the time since it was submitted (#808).
+  const showsSubmissionAge = awaitingReview || reviewFailed;
+  const age = showsSubmissionAge
     ? t('spotDetail.submittedAgo', { time: formatRelativeAgo(spot.createdAt) })
     : t('spotDetail.updatedAgo', { time: formatRelativeAgo(spot.updatedAt) });
 
@@ -199,7 +200,7 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
         <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
-        {awaitingReview ? null : (
+        {showsSubmissionAge ? null : (
           <span
             className={cn(
               'inline-flex items-center gap-xs text-label-sm font-semibold',
