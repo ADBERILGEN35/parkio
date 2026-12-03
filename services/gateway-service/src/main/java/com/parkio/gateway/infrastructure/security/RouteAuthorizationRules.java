@@ -74,6 +74,10 @@ public class RouteAuthorizationRules {
                 // are further restricted to ADMIN inside moderation-service (the gateway
                 // cannot inspect the request body), so MODERATOR is allowed through here.
                 new Rule(null, parser.parse("/api/v1/moderation/**"), Type.REQUIRE_ROLES, PRIVILEGED_ROLES),
+                // The spot review queue lists spots no one else can see yet (#808): a moderator
+                // surface, gated here as well as inside parking-service.
+                new Rule(HttpMethod.GET, parser.parse("/api/v1/parking/review-queue"), Type.REQUIRE_ROLES,
+                        PRIVILEGED_ROLES),
                 // A user may read their own analytics; this carve-out must precede the
                 // admin-only platform-analytics rule (first match wins). Ownership is
                 // enforced in analytics-service.

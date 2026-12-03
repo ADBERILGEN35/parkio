@@ -264,6 +264,30 @@ class AuthorizationGlobalFilterTest {
     }
 
     @Test
+    void spotReviewQueueAndItsDecisionsAreForModeratorsOnly() {
+        String spotId = "00000000-0000-0000-0000-000000000002";
+        for (ServerWebExchange exchange : new ServerWebExchange[] {
+                exchange(HttpMethod.GET, "/api/v1/parking/review-queue", "USER"),
+                exchange(HttpMethod.POST, "/api/v1/moderation/spot-reviews/" + spotId + "/decision", "USER")}) {
+            CapturingChain chain = new CapturingChain();
+
+            filter.filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).isFalse();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+        for (ServerWebExchange exchange : new ServerWebExchange[] {
+                exchange(HttpMethod.GET, "/api/v1/parking/review-queue", "MODERATOR"),
+                exchange(HttpMethod.POST, "/api/v1/moderation/spot-reviews/" + spotId + "/decision", "ADMIN")}) {
+            CapturingChain chain = new CapturingChain();
+
+            filter.filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).isTrue();
+        }
+    }
+
+    @Test
     void unprivilegedRouteWithoutAnyRuleIsAllowed() {
         CapturingChain chain = new CapturingChain();
         ServerWebExchange exchange = exchange(HttpMethod.GET, "/api/v1/users/me", "USER");
