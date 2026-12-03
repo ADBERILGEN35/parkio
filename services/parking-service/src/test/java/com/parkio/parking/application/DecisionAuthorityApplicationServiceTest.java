@@ -300,6 +300,11 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
+        public List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit) {
+            return List.of();
+        }
+
+        @Override
         public List<ParkingSpot> findNearby(double latitude, double longitude, double radiusMeters, int limit) {
             return List.of();
         }

@@ -38,6 +38,16 @@ public interface ParkingSpotRepository {
     Optional<ParkingSpot> claimPendingModeration(UUID id);
 
     /**
+     * Spots waiting for a human review decision ({@code PENDING_REVIEW}) that carry a photo
+     * and were submitted strictly after {@code createdAfter}, oldest submission first, at most
+     * {@code limit}: the moderation review queue (#808). Callers pass
+     * {@code ModerationPolicy#unpublishableCreatedAtOrBefore}, so spots no decision could
+     * publish any more never crowd out the ones that still can be. Read-only and lock-free;
+     * the decision reaches the spot later, through the moderation event path.
+     */
+    List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit);
+
+    /**
      * Candidate spots within {@code radiusMeters} of the point, nearest first. The
      * production adapter pre-filters by status/expiry via PostGIS; the application
      * layer still enforces visibility as the authoritative rule.

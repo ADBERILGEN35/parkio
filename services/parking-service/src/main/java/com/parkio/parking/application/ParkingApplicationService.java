@@ -19,6 +19,7 @@ import com.parkio.parking.application.port.ParkingSpotVerificationRepository;
 import com.parkio.parking.application.port.ParkingSpotViewLogRepository;
 import com.parkio.parking.application.result.AiValidationApplyOutcome;
 import com.parkio.parking.application.result.SpotMediaAccess;
+import com.parkio.parking.application.result.SpotReviewQueueItem;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotRejection;
@@ -94,6 +95,12 @@ public class ParkingApplicationService {
      * after the spot already ended in {@code REVIEW_FAILED}; it is ignored, never applied.
      */
     static final String OUTCOME_REVIEW_ALREADY_FAILED = "REVIEW_ALREADY_FAILED";
+
+    /**
+     * Most spots one review-queue read returns. Only spots younger than
+     * {@code max-publishable-age} are listed, so the queue stays far below this.
+     */
+    static final int REVIEW_QUEUE_LIMIT = 100;
 
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
@@ -195,10 +202,11 @@ public class ParkingApplicationService {
 
     /**
      * Issues a short-lived signed URL for the photo of a spot the requester may
-     * see. The owner can always access their own spot's photo; everyone else only
-     * while the spot is publicly visible (ACTIVE/VERIFIED, not expired, not
-     * illegal/risky — the same rule as nearby search). Hidden, rejected, filled or
-     * expired spots answer {@code SPOT_NOT_FOUND} (404) so spot ids cannot be
+     * see. The owner can always access their own spot's photo; a moderator can access
+     * the photo of a spot waiting on moderation, which the review queue needs to decide it
+     * (#808); everyone else only while the spot is publicly visible (ACTIVE/VERIFIED, not
+     * expired, not illegal/risky — the same rule as nearby search). Hidden, rejected,
+     * filled or expired spots answer {@code SPOT_NOT_FOUND} (404) so spot ids cannot be
      * probed/enumerated.
      *
      * <p>Read-only: visibility is evaluated against the clock without persisting a
@@ -207,13 +215,39 @@ public class ParkingApplicationService {
      */
     @Transactional(readOnly = true)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId) {
+        return getSpotMediaAccessUrl(spotId, requesterUserId, false);
+    }
+
+    /** As {@link #getSpotMediaAccessUrl(UUID, UUID)}, for a requester who may hold a moderator role. */
+    @Transactional(readOnly = true)
+    public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (!spot.isOwnedBy(requesterUserId) && !spot.isVisibleForSearch(now)) {
+        boolean moderatorReview = canModerate && spot.isPendingModeration();
+        if (!spot.isOwnedBy(requesterUserId) && !moderatorReview && !spot.isVisibleForSearch(now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
         MediaAccessPort.MediaAccessGrant grant = mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId);
         return new SpotMediaAccess(spot.id(), grant.mediaId(), grant.accessUrl(), grant.expiresAt());
+    }
+
+    /**
+     * The moderation review queue (#808): spots waiting for a human decision, oldest
+     * submission first, each with the moment its report stops being publishable. Moderator
+     * only. Spots already past that age are left out: no decision could publish them any
+     * more, and the moderation timeout job fails them on its next run.
+     */
+    @Transactional(readOnly = true)
+    public List<SpotReviewQueueItem> listSpotsAwaitingReview(boolean canModerate) {
+        if (!canModerate) {
+            throw new ParkingException(ParkingErrorCode.FORBIDDEN, "Moderator or admin role required.");
+        }
+        Instant now = clock.instant();
+        return spots.findAwaitingReview(moderationPolicy.unpublishableCreatedAtOrBefore(now), REVIEW_QUEUE_LIMIT)
+                .stream()
+                .filter(spot -> !spot.isPastPublishableAge(now, moderationPolicy))
+                .map(spot -> new SpotReviewQueueItem(spot, moderationPolicy.publishableUntil(spot.createdAt())))
+                .toList();
     }
 
     @Transactional(readOnly = true)

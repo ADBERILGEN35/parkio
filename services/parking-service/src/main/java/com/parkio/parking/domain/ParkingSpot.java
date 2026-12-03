@@ -297,6 +297,9 @@ public final class ParkingSpot {
      * {@link ModerationPolicy#publishableUntil}). A spot that can no longer be published
      * gets no retry: no verdict could publish it.
      *
+     * <p>Pipeline bookkeeping only: the owner sees nothing change, so {@code updatedAt} keeps
+     * the last change they could see and an old spot never looks new (#808).
+     *
      * @return {@code true} when another attempt is available and was recorded
      */
     public boolean recordValidationRetry(Instant now, ModerationPolicy policy) {
@@ -308,7 +311,6 @@ public final class ParkingSpot {
         this.moderationAttempts++;
         this.moderationDeadlineAt = policy.capAtPublishableAge(
                 now.plus(policy.validationDeadlineFor(moderationAttempts)), createdAt);
-        this.updatedAt = now;
         return true;
     }
 
@@ -735,6 +737,9 @@ public final class ParkingSpot {
      * the age at which it fails ({@link #failIfPastPublishableAge}). A spot that can no
      * longer be published is not kept waiting: this returns {@code false} for it.
      *
+     * <p>Operational metadata only: the owner sees nothing change, so {@code updatedAt} is
+     * left alone and a spot waiting in review never looks new again (#808).
+     *
      * @return {@code true} if SLA metadata was updated
      */
     public boolean recordReviewSlaBreach(Instant now, ModerationPolicy policy) {
@@ -745,7 +750,6 @@ public final class ParkingSpot {
             reviewSlaBreachedAt = now;
         }
         moderationDeadlineAt = policy.capAtPublishableAge(now.plus(policy.reviewTimeout()), createdAt);
-        updatedAt = now;
         return true;
     }
 
