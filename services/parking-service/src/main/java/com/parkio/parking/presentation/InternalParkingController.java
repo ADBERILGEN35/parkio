@@ -33,9 +33,9 @@ public class InternalParkingController {
 
     /**
      * Whether the user in {@code X-User-Id} submitted the spot (#808). moderation-service asks
-     * before it records a moderator's decision about a spot: a moderator may not decide on a spot
-     * they submitted. Answers yes or no, never the owner id; an unknown spot is
-     * {@code 404 SPOT_NOT_FOUND}.
+     * before it records a review-queue decision, or a decision on a spot case that does not carry
+     * the owner's id: a moderator may not decide on a spot they submitted. Answers yes or no,
+     * never the owner id; an unknown spot is {@code 404 SPOT_NOT_FOUND}.
      */
     @GetMapping("/spots/{spotId}/submitter-check")
     public InternalSpotSubmitterCheckResponse checkSubmitter(

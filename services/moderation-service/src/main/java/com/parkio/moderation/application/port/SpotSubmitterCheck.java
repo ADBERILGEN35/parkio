@@ -9,7 +9,7 @@ import java.util.UUID;
  *
  * <p>Fails closed: when parking-service cannot answer, the adapter throws a
  * {@code ModerationException} with {@code PARKING_UNAVAILABLE} instead of guessing, so no decision
- * is recorded without the check.
+ * that needs the check is recorded without it.
  */
 public interface SpotSubmitterCheck {
 
