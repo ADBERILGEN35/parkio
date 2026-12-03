@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>A decision made in the spot review queue (#808) carries {@code fromReviewQueue = true}
  * and applies only to a spot still in {@code PENDING_REVIEW}; a decision on a case applies as
- * before. An event without the field is a decision on a case.
+ * before. An event without the field is a decision on a case. Either decision is ignored when
+ * its {@code moderatorUserId} submitted the spot.
  */
 @Component
 @ConditionalOnProperty(
@@ -101,10 +102,16 @@ public class ModerationActionsKafkaConsumer {
                 if (markProcessing(event.eventId(), eventType)) {
                     if (event.madeInReviewQueue()) {
                         parking.approveSpotFromReviewQueue(
-                                event.parkingSpotId(), event.eventId(), envelope.occurredAt());
+                                event.parkingSpotId(),
+                                event.eventId(),
+                                envelope.occurredAt(),
+                                event.moderatorUserId());
                     } else {
                         parking.approveSpotByModerator(
-                                event.parkingSpotId(), event.eventId(), envelope.occurredAt());
+                                event.parkingSpotId(),
+                                event.eventId(),
+                                envelope.occurredAt(),
+                                event.moderatorUserId());
                     }
                 }
             } else {

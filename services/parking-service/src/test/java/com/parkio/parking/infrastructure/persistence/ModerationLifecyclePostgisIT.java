@@ -559,7 +559,7 @@ class ModerationLifecyclePostgisIT {
 
         List<UUID> queue = spots.findAwaitingReview(moderationPolicy.unpublishableCreatedAtOrBefore(now), 1)
                 .stream().map(ParkingSpot::id).toList();
-        List<UUID> all = parking.listSpotsAwaitingReview(true).stream().map(item -> item.spot().id()).toList();
+        List<UUID> all = parking.listSpotsAwaitingReview(UUID.randomUUID(), true).stream().map(item -> item.spot().id()).toList();
 
         assertThat(queue).containsExactly(older);
         assertThat(all).containsExactly(older, newer);

@@ -110,6 +110,13 @@ public class ParkingApplicationService {
     static final String OUTCOME_UNKNOWN_SPOT = "UNKNOWN_SPOT";
 
     /**
+     * Processing-duration outcome for a moderator decision about a spot the deciding moderator
+     * submitted (#808): moderation-service refuses those, so one reaching this service is ignored
+     * and never publishes the spot, which would earn its owner the upload reward.
+     */
+    static final String OUTCOME_OWN_SPOT = "OWN_SPOT";
+
+    /**
      * Most spots one review-queue read returns. Only spots younger than
      * {@code max-publishable-age} are listed, so the queue stays far below this.
      */
@@ -251,7 +258,7 @@ public class ParkingApplicationService {
      * more, and the moderation timeout job fails them on its next run.
      */
     @Transactional(readOnly = true)
-    public List<SpotReviewQueueItem> listSpotsAwaitingReview(boolean canModerate) {
+    public List<SpotReviewQueueItem> listSpotsAwaitingReview(UUID requesterUserId, boolean canModerate) {
         if (!canModerate) {
             throw new ParkingException(ParkingErrorCode.FORBIDDEN, "Moderator or admin role required.");
         }
@@ -259,8 +266,21 @@ public class ParkingApplicationService {
         return spots.findAwaitingReview(moderationPolicy.unpublishableCreatedAtOrBefore(now), REVIEW_QUEUE_LIMIT)
                 .stream()
                 .filter(spot -> !spot.isPastPublishableAge(now, moderationPolicy))
-                .map(spot -> new SpotReviewQueueItem(spot, moderationPolicy.publishableUntil(spot.createdAt())))
+                .map(spot -> new SpotReviewQueueItem(spot, moderationPolicy.publishableUntil(spot.createdAt()),
+                        spot.isOwnedBy(requesterUserId)))
                 .toList();
+    }
+
+    /**
+     * Whether {@code userId} submitted the spot (#808). moderation-service asks before it records a
+     * moderator's decision about a spot, because a moderator may not decide on a spot they
+     * submitted. Only the yes or no leaves this service, never the owner id.
+     *
+     * @throws ParkingException {@code SPOT_NOT_FOUND} when this service does not know the spot
+     */
+    @Transactional(readOnly = true)
+    public boolean isSpotSubmittedBy(UUID spotId, UUID userId) {
+        return requireSpot(spotId).isOwnedBy(userId);
     }
 
     @Transactional(readOnly = true)
@@ -378,7 +398,16 @@ public class ParkingApplicationService {
      * whose review already failed is logged and ignored.
      */
     public void approveSpotByModerator(UUID spotId, UUID moderationRequestId, Instant occurredAt) {
-        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null, false);
+        approveSpotByModerator(spotId, moderationRequestId, occurredAt, null);
+    }
+
+    /**
+     * {@link #approveSpotByModerator(UUID, UUID, Instant)} with the approving moderator, when the
+     * event names one: an approval by the moderator who submitted the spot is ignored (#808).
+     */
+    public void approveSpotByModerator(
+            UUID spotId, UUID moderationRequestId, Instant occurredAt, UUID moderatorUserId) {
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, moderatorUserId, null, false);
     }
 
     /**
@@ -390,7 +419,16 @@ public class ParkingApplicationService {
      * here, so the consumer acknowledges it instead of retrying it into the dead-letter topic.
      */
     public void approveSpotFromReviewQueue(UUID spotId, UUID moderationRequestId, Instant occurredAt) {
-        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, null, null, true);
+        approveSpotFromReviewQueue(spotId, moderationRequestId, occurredAt, null);
+    }
+
+    /**
+     * {@link #approveSpotFromReviewQueue(UUID, UUID, Instant)} with the approving moderator, when
+     * the event names one: an approval by the moderator who submitted the spot is ignored.
+     */
+    public void approveSpotFromReviewQueue(
+            UUID spotId, UUID moderationRequestId, Instant occurredAt, UUID moderatorUserId) {
+        applyModeratorDecision(spotId, moderationRequestId, occurredAt, true, moderatorUserId, null, true);
     }
 
     /** The rejection counterpart of {@link #approveSpotFromReviewQueue}. */
@@ -413,8 +451,9 @@ public class ParkingApplicationService {
             boolean fromReviewQueue) {
         long startedNanos = System.nanoTime();
         // Late moderator events for an erased moderator must not persist rejected_by = U.
+        // An approval stores nothing about the moderator, so it still applies.
         // Inbox claim happens in the Kafka consumer before this method runs.
-        if (moderatorUserId != null && !ownerFence.admitWrite(moderatorUserId)) {
+        if (!approve && moderatorUserId != null && !ownerFence.admitWrite(moderatorUserId)) {
             log.info("Ignoring moderator decision from erased moderator spotId={} "
                             + "moderationRequestId={} moderatorUserId={}",
                     spotId, moderationRequestId, moderatorUserId);
@@ -433,6 +472,16 @@ public class ParkingApplicationService {
         ParkingSpotStatus previous = spot.status();
         String reason = approve ? "MODERATOR_APPROVED" : "MODERATOR_REJECTED";
 
+        if (moderatorUserId != null && spot.isOwnedBy(moderatorUserId)) {
+            // A moderator never decides on a spot they submitted (#808): moderation-service refuses
+            // the decision, so this is a backstop. Publishing the spot here would earn its owner the
+            // upload reward through ParkingSpotActivated.
+            log.warn("Ignoring a moderator decision about the moderator's own spot spotId={} "
+                            + "moderationRequestId={} transition={}",
+                    spotId, moderationRequestId, reason);
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_OWN_SPOT);
+            return;
+        }
         if (previous == ParkingSpotStatus.REVIEW_FAILED) {
             // The review already ended (typically at max-publishable-age); a late decision is
             // settled here, so the consumer acknowledges it and its inbox row stays claimed.

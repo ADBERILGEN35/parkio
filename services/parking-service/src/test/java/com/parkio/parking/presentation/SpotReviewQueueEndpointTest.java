@@ -37,8 +37,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /**
  * HTTP-contract tests for the moderation review queue (#808):
  * {@code GET /api/v1/parking/review-queue} lists the spots in review for moderators only,
- * oldest first, with their submission time and publishable deadline and without owner ids;
- * and a moderator can open the photo of a spot in review, which stays hidden from everyone else.
+ * oldest first, with their submission time and publishable deadline and without owner ids,
+ * marking the spots the reading moderator submitted; a moderator can open the photo of a spot in
+ * review, which stays hidden from everyone else; and moderation-service can ask, on
+ * {@code /internal/parking/spots/{spotId}/submitter-check}, whether a user submitted a spot.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -98,6 +100,7 @@ class SpotReviewQueueEndpointTest {
                 .andExpect(jsonPath("$[1].id").value(newer))
                 .andExpect(jsonPath("$[0].status").value("PENDING_REVIEW"))
                 .andExpect(jsonPath("$[0].mediaId").isNotEmpty())
+                .andExpect(jsonPath("$[0].submittedByYou").value(false))
                 .andReturn();
 
         String body = result.getResponse().getContentAsString();
@@ -142,6 +145,61 @@ class SpotReviewQueueEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.spotId").value(inReview))
                 .andExpect(jsonPath("$.accessUrl").isNotEmpty());
+    }
+
+    @Test
+    void queueMarksTheSpotTheReadingModeratorSubmittedWithoutNamingAnyOwner() throws Exception {
+        // #808: a moderator may not decide on their own spot, so the queue tells them which it is.
+        UUID moderatorId = UUID.randomUUID();
+        String own = createSpot(moderatorId, "WARNING");
+        submittedAt(own, Instant.now().minus(Duration.ofMinutes(3)));
+
+        MvcResult result = mockMvc.perform(authenticated(get("/api/v1/parking/review-queue"), moderatorId)
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(own))
+                .andExpect(jsonPath("$[0].submittedByYou").value(true))
+                .andReturn();
+        assertThat(result.getResponse().getContentAsString()).doesNotContain(moderatorId.toString());
+
+        mockMvc.perform(moderator(get("/api/v1/parking/review-queue")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].submittedByYou").value(false));
+    }
+
+    @Test
+    void internalSubmitterCheckAnswersYesOrNoAndNeverNamesTheOwner() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String spot = createSpot(owner, "WARNING");
+
+        mockMvc.perform(authenticated(get("/internal/parking/spots/{spotId}/submitter-check", spot), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spotId").value(spot))
+                .andExpect(jsonPath("$.submittedByUser").value(true));
+        MvcResult other = mockMvc.perform(authenticated(
+                        get("/internal/parking/spots/{spotId}/submitter-check", spot), UUID.randomUUID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.submittedByUser").value(false))
+                .andReturn();
+        assertThat(other.getResponse().getContentAsString()).doesNotContain(owner.toString());
+    }
+
+    @Test
+    void internalSubmitterCheckRefusesUnknownSpotsMissingUsersAndCallersWithoutTheSecret() throws Exception {
+        String spot = createSpot(UUID.randomUUID(), "WARNING");
+
+        mockMvc.perform(authenticated(get("/internal/parking/spots/{spotId}/submitter-check", UUID.randomUUID()),
+                        UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SPOT_NOT_FOUND"));
+        mockMvc.perform(get("/internal/parking/spots/{spotId}/submitter-check", spot)
+                        .header("X-Gateway-Auth", GATEWAY_SECRET))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("MISSING_USER_ID"));
+        mockMvc.perform(get("/internal/parking/spots/{spotId}/submitter-check", spot)
+                        .header("X-User-Id", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GATEWAY_AUTH_REQUIRED"));
     }
 
     /** Creates a spot as {@code owner} and applies the given AI verdict to it. */

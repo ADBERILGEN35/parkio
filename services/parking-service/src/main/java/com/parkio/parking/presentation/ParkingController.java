@@ -163,8 +163,8 @@ public class ParkingController {
     public List<SpotReviewQueueItemResponse> listReviewQueue(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles) {
-        requireUserId(userId);
-        return parkingService.listSpotsAwaitingReview(hasModeratorRole(roles)).stream()
+        UUID requesterUserId = requireUserId(userId);
+        return parkingService.listSpotsAwaitingReview(requesterUserId, hasModeratorRole(roles)).stream()
                 .map(SpotReviewQueueItemResponse::from)
                 .toList();
     }
