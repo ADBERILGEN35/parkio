@@ -55,6 +55,7 @@ the application service (defense in depth, fail closed).
 | `GET /cases/{caseId}` | A single case |
 | `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`) |
 | `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`) |
+| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision |
 | `GET /appeals` | Read the appeal queue |
 
 ### Admin only (`ADMIN`)
@@ -83,6 +84,14 @@ the application service (defense in depth, fail closed).
   sets `appealable` in `GET /cases/me` and in the `ModerationCaseResolved` event.
 - `resolve` with `APPROVE` dismisses the case (`REJECTED` status); any other action
   upholds it (`RESOLVED`). Decisions and user violations are **append-only / auditable**.
+- `AI_UNCERTAIN` is a case-only reason, for the spot review queue: a report that uses it
+  is refused (`403`).
+- A spot review decision records what the moderator decided, not its effect. parking-service
+  applies it only to a spot still in `PENDING_REVIEW`, and an approval that reaches it at or
+  after the spot's `max-publishable-age` fails the spot (`REVIEW_FAILED`) instead of publishing it.
+- The one-decision-per-spot check is not atomic: two decisions made at the same moment can
+  both be recorded. parking-service applies them in the order they arrive and ignores a
+  queue decision once the spot has left `PENDING_REVIEW`.
 
 ## Events (outbox)
 
@@ -90,9 +99,18 @@ Each state change appends to the transactional `outbox_events` table (published
 atomically with the change; a Kafka relay is backlog). Emitted events:
 `ModerationCaseOpenedEvent`, `ModerationCaseResolvedEvent`,
 `ParkingSpotRejectedByModeratorEvent` (PARKING_SPOT case resolved with
-`REJECT`/`MARK_RISKY`), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
+`REJECT`/`MARK_RISKY`), `ParkingSpotApprovedByModeratorEvent` (PARKING_SPOT case
+resolved with `APPROVE`; both carry `fromReviewQueue`, `true` for a spot review queue
+decision), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
 `AppealCreatedEvent`, `AppealResolvedEvent`. Accepting an appeal against a
 `SUSPEND_USER` case emits `UserRestoredEvent`.
+
+## Rollback
+
+From the release that ships the spot review queue (#808), `moderation_cases.reason` can hold
+`AI_UNCERTAIN`. An earlier image does not know that value and cannot load those cases, so its
+case list fails. That release adds no migration, so the schema check does not catch this: no
+earlier moderation-service image is an acceptable rollback for it. Recover with a forward fix.
 
 ## Event handling (inbox)
 

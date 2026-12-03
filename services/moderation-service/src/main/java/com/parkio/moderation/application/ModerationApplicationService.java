@@ -226,7 +226,8 @@ public class ModerationApplicationService {
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
         }
         ModerationCase moderationCase = requireCase(command.caseId());
-        return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant());
+        return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
+                false);
     }
 
     /**
@@ -238,9 +239,17 @@ public class ModerationApplicationService {
      * {@link ModerationCase#openSpotReview spot review case}, so no case is left open behind it.
      *
      * <p>A spot that already has a moderator decision is refused ({@code INVALID_CASE_STATE}),
-     * so a second moderator or a stale queue page cannot decide it again; two decisions racing
-     * for one spot collide on its review case id instead. The rejection carries no owner id,
-     * like every case not opened from a community rejection: no owner penalty follows.
+     * so a second moderator or a stale queue page cannot decide it again. The check is not
+     * atomic: two decisions made at the same moment (two from the queue, or one from the queue
+     * and one on the spot's open case) can both be recorded. parking-service applies them in
+     * the order they arrive and ignores a queue decision once the spot has left
+     * {@code PENDING_REVIEW}, so the spot ends in one state while the audit keeps both.
+     *
+     * <p>The audit records the moderator's decision, not its effect: parking-service checks the
+     * spot's time to publish when the approval arrives, and fails the spot as stale instead of
+     * publishing it when that time has run out. The decision events carry
+     * {@code fromReviewQueue = true}. The rejection carries no owner id, like every case not
+     * opened from a community rejection: no owner penalty follows.
      */
     public ModerationCase decideSpotReview(DecideSpotReviewCommand command) {
         ModerationAction action = command.action();
@@ -263,12 +272,17 @@ public class ModerationApplicationService {
                     outbox.append(ModerationCaseOpenedEvent.of(opened, now));
                     return opened;
                 });
-        return applyResolution(reviewCase, command.moderatorId(), action, command.note(), now);
+        return applyResolution(reviewCase, command.moderatorId(), action, command.note(), now, true);
     }
 
-    /** Resolves a case, records the decision/violation, and emits the resulting events. */
+    /**
+     * Resolves a case, records the decision/violation, and emits the resulting events.
+     * {@code fromReviewQueue} marks a spot decision made in the review queue, which
+     * parking-service applies only to a spot still waiting in {@code PENDING_REVIEW}.
+     */
     private ModerationCase applyResolution(ModerationCase moderationCase, UUID moderatorId,
-                                           ModerationAction action, String note, Instant now) {
+                                           ModerationAction action, String note, Instant now,
+                                           boolean fromReviewQueue) {
         moderationCase.resolve(action, note, now);
         cases.save(moderationCase);
         decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
@@ -278,7 +292,7 @@ public class ModerationApplicationService {
             if (action == ModerationAction.REJECT || action == ModerationAction.MARK_RISKY) {
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
                         moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
-                        moderationCase.reason().name(), now));
+                        moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
                 // in PENDING_REVIEW awaiting exactly this decision, and AI emits only one verdict
@@ -286,7 +300,7 @@ public class ModerationApplicationService {
                 // start its advertised lifetime from now, so the delay costs the owner nothing).
                 outbox.append(ParkingSpotApprovedByModeratorEvent.of(moderationCase.id(),
                         moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
-                        moderationCase.reason().name(), now));
+                        moderationCase.reason().name(), now, fromReviewQueue));
             }
         }
 

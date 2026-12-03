@@ -13,6 +13,12 @@ import java.util.UUID;
  * community parking signal carry it); it is null for cases opened from a user
  * report or an AI/media signal, in which case downstream owner penalties/notifications are
  * skipped.
+ *
+ * <p>{@code fromReviewQueue} is true for a decision made in the spot review queue (#808),
+ * which is meant only for a spot still waiting in {@code PENDING_REVIEW}: parking-service
+ * ignores such a decision for a spot in any other state, or for a spot it does not know.
+ * It is false for a decision on a case. Added to version 1 as an optional field: a reader
+ * that does not know it ignores it.
  */
 public record ParkingSpotRejectedByModeratorEvent(
         UUID eventId,
@@ -21,16 +27,18 @@ public record ParkingSpotRejectedByModeratorEvent(
         UUID moderatorUserId,
         UUID moderationCaseId,
         String reason,
-        Instant occurredAt) implements ModerationEvent {
+        Instant occurredAt,
+        boolean fromReviewQueue) implements ModerationEvent {
 
     public static final String TYPE = "ParkingSpotRejectedByModerator";
     public static final String AGGREGATE_TYPE = "ParkingSpot";
 
     public static ParkingSpotRejectedByModeratorEvent of(UUID moderationCaseId, UUID parkingSpotId,
                                                          UUID ownerUserId, UUID moderatorUserId,
-                                                         String reason, Instant occurredAt) {
+                                                         String reason, Instant occurredAt,
+                                                         boolean fromReviewQueue) {
         return new ParkingSpotRejectedByModeratorEvent(UUID.randomUUID(), parkingSpotId, ownerUserId,
-                moderatorUserId, moderationCaseId, reason, occurredAt);
+                moderatorUserId, moderationCaseId, reason, occurredAt, fromReviewQueue);
     }
 
     @Override

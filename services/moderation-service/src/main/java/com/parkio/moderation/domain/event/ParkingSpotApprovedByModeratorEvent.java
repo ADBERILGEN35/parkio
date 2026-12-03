@@ -16,6 +16,12 @@ import java.util.UUID;
  *
  * <p>{@code ownerUserId} is the spot owner when the case knows it, and null for cases
  * opened from a report or an AI/media signal.
+ *
+ * <p>{@code fromReviewQueue} is true for a decision made in the spot review queue (#808),
+ * which is meant only for a spot still waiting in {@code PENDING_REVIEW}: parking-service
+ * ignores such a decision for a spot in any other state, or for a spot it does not know.
+ * It is false for a decision on a case. Added to version 1 as an optional field: a reader
+ * that does not know it ignores it.
  */
 public record ParkingSpotApprovedByModeratorEvent(
         UUID eventId,
@@ -24,16 +30,18 @@ public record ParkingSpotApprovedByModeratorEvent(
         UUID moderatorUserId,
         UUID moderationCaseId,
         String reason,
-        Instant occurredAt) implements ModerationEvent {
+        Instant occurredAt,
+        boolean fromReviewQueue) implements ModerationEvent {
 
     public static final String TYPE = "ParkingSpotApprovedByModerator";
     public static final String AGGREGATE_TYPE = "ParkingSpot";
 
     public static ParkingSpotApprovedByModeratorEvent of(UUID moderationCaseId, UUID parkingSpotId,
                                                          UUID ownerUserId, UUID moderatorUserId,
-                                                         String reason, Instant occurredAt) {
+                                                         String reason, Instant occurredAt,
+                                                         boolean fromReviewQueue) {
         return new ParkingSpotApprovedByModeratorEvent(UUID.randomUUID(), parkingSpotId, ownerUserId,
-                moderatorUserId, moderationCaseId, reason, occurredAt);
+                moderatorUserId, moderationCaseId, reason, occurredAt, fromReviewQueue);
     }
 
     @Override

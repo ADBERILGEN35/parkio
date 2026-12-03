@@ -221,6 +221,8 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.parkingSpotId()).isEqualTo(spot);
         assertThat(emitted.moderatorUserId()).isEqualTo(moderator);
         assertThat(emitted.moderationCaseId()).isEqualTo(caseId);
+        // A decision on a case is not a queue decision: parking-service applies it as before.
+        assertThat(emitted.fromReviewQueue()).isFalse();
     }
 
     // --- spot review queue (#808) -----------------------------------------------------------
@@ -260,6 +262,8 @@ class ModerationApplicationServiceTest {
         assertThat(approval.moderatorUserId()).isEqualTo(moderator);
         assertThat(approval.moderationCaseId()).isEqualTo(decided.id());
         assertThat(approval.reason()).isEqualTo("AI_UNCERTAIN");
+        // parking-service applies a queue decision only to a spot still in PENDING_REVIEW.
+        assertThat(approval.fromReviewQueue()).isTrue();
         // No case is left open behind the decision.
         assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
     }
@@ -284,6 +288,7 @@ class ModerationApplicationServiceTest {
         assertThat(rejection.parkingSpotId()).isEqualTo(spot);
         assertThat(rejection.moderatorUserId()).isEqualTo(moderator);
         assertThat(rejection.ownerUserId()).isNull();
+        assertThat(rejection.fromReviewQueue()).isTrue();
         assertThat(violations.saved).isEmpty();
     }
 
@@ -301,6 +306,8 @@ class ModerationApplicationServiceTest {
         assertThat(outbox.events).hasExactlyElementsOfTypes(
                 ModerationCaseResolvedEvent.class,
                 ParkingSpotApprovedByModeratorEvent.class);
+        // Made in the queue, so it is a queue decision even though it resolves another case.
+        assertThat(((ParkingSpotApprovedByModeratorEvent) outbox.events.get(1)).fromReviewQueue()).isTrue();
     }
 
     @Test
@@ -394,6 +401,7 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.ownerUserId()).isEqualTo(owner);
         assertThat(emitted.parkingSpotId()).isEqualTo(spot);
         assertThat(emitted.reason()).isEqualTo("ILLEGAL_OR_RISKY");
+        assertThat(emitted.fromReviewQueue()).isFalse();
     }
 
     @Test
