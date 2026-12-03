@@ -73,6 +73,79 @@ REVIEW_FAILED (terminal)
   It is a platform failure, not a contributor penalty — no points are deducted and the
   owner is invited to resubmit.
 
+## Human review: the spot review queue
+
+A spot the AI gate could not decide on (`PENDING_REVIEW`) waits in the spot review queue on
+**Admin › Moderation** (#808). parking-service serves the queue
+(`GET /api/v1/parking/review-queue`, MODERATOR or ADMIN at the gateway and in the service): the
+spots in review that have a photo and can still be published, oldest first, at most 100, each
+with its submission time (`createdAt`, the spot's real age) and `publishableUntil`
+(`createdAt + max-publishable-age`). A moderator opens the photo through the spot's
+`media-access-url` endpoint, which lets moderators in while the spot is pending moderation.
+
+moderation-service records a decision
+(`POST /api/v1/moderation/spot-reviews/{spotId}/decision`, `APPROVE` or `REJECT`, with an
+optional internal note of at most 1000 characters) like any case resolution: on the spot's open
+case if it has one, otherwise on a review case it opens and resolves at once (reason
+`AI_UNCERTAIN`, one per spot). The case, its `moderation_decisions` row and the
+`ModerationCaseResolved` event are the audit trail; the approved or rejected spot event takes
+the decision to parking-service through the outbox, with `fromReviewQueue: true`. The audit
+records what the moderator decided, not its effect: a late approval is audited as `APPROVE`
+while parking-service fails the spot.
+
+A moderator may not decide on a spot they submitted (owner decision, 2026-12-03): approving
+their own spot would publish it and earn them its upload reward. moderation-service refuses
+such a decision with 403 `OWN_SPOT_DECISION` before it records anything, from the queue and on
+any case about a spot (`POST /api/v1/moderation/cases/{caseId}/resolve`, every action): the
+spot's open case stays open, no review case is opened and no event is published. A case that
+carries the spot owner's id is checked locally; for the queue and any other spot case,
+moderation-service asks parking-service (`GET /internal/parking/spots/{spotId}/submitter-check`,
+service to service with the shared `X-Gateway-Auth` secret), which answers yes or no and never
+names the owner. When parking-service cannot answer, the decision is refused with 503
+`PARKING_UNAVAILABLE`; a spot parking-service does not know (404 `SPOT_NOT_FOUND`) is nobody's.
+The queue marks a spot the reading moderator submitted with `submittedByYou: true`, and the web
+page shows it with its decision closed and says why. As a backstop, parking-service ignores and
+acknowledges a moderator decision whose `moderatorUserId` submitted the spot (processing outcome
+`OWN_SPOT`): the spot stays as it is, and no `ParkingSpotActivated` reaches gamification's
+upload reward.
+
+A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. That check is not
+atomic: two decisions made at the same moment (two from the queue, or one from the queue and one
+on the spot's open case from the case list) can both be recorded. parking-service applies them
+in the order they arrive, so the spot still ends in one state, and the audit shows both.
+
+parking-service applies a queue decision only to a spot that is still in `PENDING_REVIEW`. It
+ignores, logs and acknowledges a queue decision about a spot in any other state (processing
+outcome `NOT_IN_REVIEW`: a queue decision neither publishes a spot still waiting for the AI
+check nor takes down a published one) and about a spot it does not know (`UNKNOWN_SPOT`, for
+example an erased one), so neither goes to the dead-letter topic. A decision on a case applies
+as before.
+
+The queue does not change the time limit (owner decision, 2026-12-03): an approval publishes
+only before `max-publishable-age`, checked with parking-service's clock when the approval
+arrives, and a spot nobody decides fails at that age as before. The web page closes a row's
+decision at `publishableUntil`, checks the time again on every click, and does not promise a
+publication: it warns when moderation-service recorded the approval at or after
+`publishableUntil`. The note stays with the decision and is not sent to the owner. The review
+case carries no owner id, so a rejection from the queue deducts no points.
+
+**Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
+cases, which an earlier moderation-service image cannot load (its case list fails). That
+release adds no migration, so the schema check does not catch it: recovery is a forward fix,
+and the release's pin evidence must not name the earlier moderation-service image as its
+rollback.
+
+**Deploy order.** From the same release, moderation-service asks parking-service before it
+records a decision about a spot. Deploy parking-service with or before moderation-service, and
+do not roll parking-service back alone past this release: an earlier parking-service has no
+submitter check, so moderation-service refuses every queue decision, and every decision on a
+spot case that does not carry the owner's id, with 503 `PARKING_UNAVAILABLE` until
+parking-service is back on this release. Cases about users and media are not affected.
+
+Pipeline bookkeeping the owner cannot see (a recorded review SLA breach, a scheduled AI retry)
+does not move the spot's `updated_at`, so an old spot in review never looks new; the web shows a
+spot in review with its submission age.
+
 ## Guarantees and where they are enforced
 
 | Guarantee | Enforced by |
@@ -86,7 +159,9 @@ REVIEW_FAILED (terminal)
 | Rejected/expired/failed never become visible | those statuses are terminal; every publish path guards on `status.isPendingModeration()` |
 | Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED`; any spot still pending at `max-publishable-age` → `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects by age as well as by deadline, oldest first, with no lower age bound. Each spot runs in its own transaction: one the job cannot load or update is logged, counted and left pending (`ParkioSpotReviewOverdue` reports it), and the rest of the batch goes on |
 | A late verdict for a failed review changes nothing | `applyAiValidationResult` / moderator decisions log and ignore it (processing outcome `REVIEW_ALREADY_FAILED`); the consumer's inbox row stays claimed and the record is acknowledged. A verdict racing the job loses on the row's optimistic lock and is ignored on redelivery |
-| Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly |
+| A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
+| A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (the case's owner id, otherwise parking-service's internal submitter check; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
+| Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly for them. Decisions reach parking-service only as events; moderation-service's read-only submitter check (#808) runs before a decision is recorded |
 
 ## V16 migration safety
 
@@ -113,7 +188,7 @@ All on parking-service `/actuator/prometheus`.
 | `parkio_parking_expired_before_approved_count_total` | live invariant violations | **any non-zero → page** |
 | `parkio_parking_expired_before_approved` | stored rows expired without publication | **any non-zero → page** |
 | `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
-| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: until the admin review queue exists (#808), most reviews pass it |
+| `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: such a spot still waits in the [spot review queue](#human-review-the-spot-review-queue) and can be decided until `max-publishable-age` |
 | `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |
 | `parkio_parking_moderation_pending_count` | backlog depth | sustained growth |
 | `parkio_parking_moderation_queue_latency_seconds` | submission → verdict, tagged by outcome | p95 regression |

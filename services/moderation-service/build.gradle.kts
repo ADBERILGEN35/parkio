@@ -9,6 +9,8 @@ dependencies {
     implementation(libs.springdoc.openapi.starter.webmvc.ui)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.boot.jackson2)
+    // RestClient.Builder for the parking-service submitter check (#808).
+    implementation(libs.spring.boot.starter.restclient)
     // Prometheus metrics export: /actuator/prometheus (scraped by docker/prometheus).
     runtimeOnly(libs.micrometer.registry.prometheus)
     // Distributed tracing: export OTLP spans to Tempo (Micrometer Observation -> OpenTelemetry).

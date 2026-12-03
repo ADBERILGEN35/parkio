@@ -1,6 +1,7 @@
 package com.parkio.moderation.application;
 
 import com.parkio.moderation.application.command.CreateReportCommand;
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.MediaRejectedEvent;
@@ -12,6 +13,7 @@ import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
@@ -79,6 +81,7 @@ public class ModerationApplicationService {
     private final OutboxEventAppender outbox;
     private final InboxEventRepository inbox;
     private final ModerationOwnerFence ownerFence;
+    private final SpotSubmitterCheck spotSubmitters;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -89,6 +92,7 @@ public class ModerationApplicationService {
                                         OutboxEventAppender outbox,
                                         InboxEventRepository inbox,
                                         ModerationOwnerFence ownerFence,
+                                        SpotSubmitterCheck spotSubmitters,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -98,6 +102,7 @@ public class ModerationApplicationService {
         this.outbox = outbox;
         this.inbox = inbox;
         this.ownerFence = ownerFence;
+        this.spotSubmitters = spotSubmitters;
         this.clock = clock;
     }
 
@@ -113,6 +118,10 @@ public class ModerationApplicationService {
                 && !ownerFence.admitWrite(command.targetId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Target user is erased; report refused.");
+        }
+        if (!command.reason().isReportable()) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "This reason is recorded by moderation only and cannot be reported.");
         }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
@@ -207,7 +216,10 @@ public class ModerationApplicationService {
         return cases.save(moderationCase);
     }
 
-    /** Resolves a case, records the decision/violation, and emits the resulting events. */
+    /**
+     * Resolves a case, records the decision/violation, and emits the resulting events. A moderator
+     * may not resolve a case about a spot they submitted (#808): {@code OWN_SPOT_DECISION}.
+     */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
         if (action == ModerationAction.MARK_FILLED) {
@@ -221,36 +233,104 @@ public class ModerationApplicationService {
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
         }
         ModerationCase moderationCase = requireCase(command.caseId());
-        Instant now = clock.instant();
+        if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT
+                && decidesOnOwnSpot(moderationCase, command.moderatorId())) {
+            throw ownSpotDecision();
+        }
+        return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
+                false);
+    }
 
-        moderationCase.resolve(action, command.note(), now);
+    /**
+     * Decides a spot waiting in the review queue (#808): {@code APPROVE} publishes it,
+     * {@code REJECT} rejects it. The decision is recorded like any case resolution (the case,
+     * an append-only {@link ModerationDecision} and the resolution events) and reaches
+     * parking-service through the same approval / rejection events. It resolves the spot's
+     * open case when it has one, and otherwise opens and resolves its
+     * {@link ModerationCase#openSpotReview spot review case}, so no case is left open behind it.
+     *
+     * <p>A moderator may not decide on a spot they submitted (owner decision, #808): parking-service,
+     * which owns the spots, is asked first, and the decision is refused with
+     * {@code OWN_SPOT_DECISION} before anything is recorded or sent. Publishing the spot would earn
+     * its owner the upload reward. When parking-service cannot answer, the decision is refused with
+     * {@code PARKING_UNAVAILABLE} instead of being recorded unchecked.
+     *
+     * <p>A spot that already has a moderator decision is refused ({@code INVALID_CASE_STATE}),
+     * so a second moderator or a stale queue page cannot decide it again. The check is not
+     * atomic: two decisions made at the same moment (two from the queue, or one from the queue
+     * and one on the spot's open case) can both be recorded. parking-service applies them in
+     * the order they arrive and ignores a queue decision once the spot has left
+     * {@code PENDING_REVIEW}, so the spot ends in one state while the audit keeps both.
+     *
+     * <p>The audit records the moderator's decision, not its effect: parking-service checks the
+     * spot's time to publish when the approval arrives, and fails the spot as stale instead of
+     * publishing it when that time has run out. The decision events carry
+     * {@code fromReviewQueue = true}. The rejection carries no owner id, like every case not
+     * opened from a community rejection: no owner penalty follows.
+     */
+    public ModerationCase decideSpotReview(DecideSpotReviewCommand command) {
+        ModerationAction action = command.action();
+        if (action != ModerationAction.APPROVE && action != ModerationAction.REJECT) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "A spot review is decided with APPROVE or REJECT.");
+        }
+        if (!ownerFence.admitWrite(command.moderatorId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "Moderator is erased; decision refused.");
+        }
+        if (cases.hasSpotDecision(command.spotId())) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "This spot already has a moderation decision.");
+        }
+        if (spotSubmitters.isSubmittedBy(command.spotId(), command.moderatorId())) {
+            throw ownSpotDecision();
+        }
+        Instant now = clock.instant();
+        ModerationCase reviewCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, command.spotId())
+                .orElseGet(() -> {
+                    ModerationCase opened = cases.save(ModerationCase.openSpotReview(command.spotId(), now));
+                    outbox.append(ModerationCaseOpenedEvent.of(opened, now));
+                    return opened;
+                });
+        return applyResolution(reviewCase, command.moderatorId(), action, command.note(), now, true);
+    }
+
+    /**
+     * Resolves a case, records the decision/violation, and emits the resulting events.
+     * {@code fromReviewQueue} marks a spot decision made in the review queue, which
+     * parking-service applies only to a spot still waiting in {@code PENDING_REVIEW}.
+     */
+    private ModerationCase applyResolution(ModerationCase moderationCase, UUID moderatorId,
+                                           ModerationAction action, String note, Instant now,
+                                           boolean fromReviewQueue) {
+        moderationCase.resolve(action, note, now);
         cases.save(moderationCase);
-        decisions.save(ModerationDecision.record(moderationCase.id(), command.moderatorId(), action, command.note(), now));
-        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, command.moderatorId(), now));
+        decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
+        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now));
 
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             if (action == ModerationAction.REJECT || action == ModerationAction.MARK_RISKY) {
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), command.moderatorId(),
-                        moderationCase.reason().name(), now));
+                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
                 // in PENDING_REVIEW awaiting exactly this decision, and AI emits only one verdict
                 // per spot. Emitting the approval is what lets parking-service publish it (and
                 // start its advertised lifetime from now, so the delay costs the owner nothing).
                 outbox.append(ParkingSpotApprovedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), command.moderatorId(),
-                        moderationCase.reason().name(), now));
+                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.reason().name(), now, fromReviewQueue));
             }
         }
 
         if (moderationCase.targetType() == ModerationTargetType.USER) {
             if (action == ModerationAction.SUSPEND_USER) {
                 outbox.append(UserSuspendedEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        command.moderatorId(), now));
+                        moderatorId, now));
             } else if (action == ModerationAction.RESTORE_USER) {
                 outbox.append(UserRestoredEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        command.moderatorId(), now));
+                        moderatorId, now));
             }
             if (action.isUserPenalty()) {
                 if (ownerFence.admitWrite(moderationCase.targetId())) {
@@ -363,6 +443,22 @@ public class ModerationApplicationService {
     }
 
     // --- Internals ---
+
+    /**
+     * Whether the moderator submitted the case's spot. A case opened from a community rejection
+     * or verification already carries the spot's owner; any other spot case asks parking-service.
+     */
+    private boolean decidesOnOwnSpot(ModerationCase spotCase, UUID moderatorId) {
+        if (spotCase.ownerUserId() != null) {
+            return spotCase.ownerUserId().equals(moderatorId);
+        }
+        return spotSubmitters.isSubmittedBy(spotCase.targetId(), moderatorId);
+    }
+
+    private static ModerationException ownSpotDecision() {
+        return new ModerationException(ModerationErrorCode.OWN_SPOT_DECISION,
+                "A moderator cannot decide on a spot they submitted; another moderator decides.");
+    }
 
     private ModerationCase openOrReuseCase(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
                                            ModerationReason reason, Instant now) {

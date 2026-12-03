@@ -287,6 +287,10 @@
     "tr": "Kendi paylaştığınız yeri doğrulayamazsınız.",
     "en": "You cannot verify a spot you shared."
   },
+  "OWN_SPOT_DECISION": {
+    "tr": "Kendi paylaştığınız yer hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
+    "en": "You cannot decide on a spot you shared; another moderator decides."
+  },
   "PARKING_SESSION_NOT_ACTIVE": {
     "tr": "Bu park oturumu artık etkin değil.",
     "en": "This parking session is no longer active."
@@ -298,6 +302,10 @@
   "PARKING_SESSION_NOT_TERMINAL": {
     "tr": "Etkin bir park oturumu silinemez; önce oturumu bitirin.",
     "en": "An active parking session cannot be deleted; end it first."
+  },
+  "PARKING_UNAVAILABLE": {
+    "tr": "Yeri kimin paylaştığı şu anda kontrol edilemiyor. Lütfen yeniden deneyin.",
+    "en": "Could not check who shared this spot. Please try again."
   },
   "PASSWORD_TOO_LONG": {
     "tr": "Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.",

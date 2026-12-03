@@ -1,5 +1,29 @@
 {
   "title": "Moderasyon",
+  "spotReviews": {
+    "title": "İnceleme bekleyen yerler",
+    "description": "Yapay zekâ kontrolü bu yerler için karar veremedi; bu yüzden henüz başka kimse görmüyor. Her birini yayınlanabilir durumdayken yayınlayın ya da reddedin; her karar kayda geçer.",
+    "emptyTitle": "Bekleyen yer yok",
+    "emptyDescription": "Yapay zekânın karar veremediği yerler, yayınlanabildikleri sürece burada görünür.",
+    "refreshFailed": "Liste yenilenemedi. Yerler en son yüklendikleri hâliyle gösteriliyor.",
+    "submitted": "{{when}} gönderildi · {{time}}",
+    "windowOpen": "{{time}} tarihine kadar yayınlanabilir · {{remaining}}",
+    "lessThanAMinute": "1 dk'dan az kaldı",
+    "windowClosed": "Yayınlamak için geç: inceleme başarısız olarak işaretlenecek.",
+    "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
+    "manualLocation": "Konum elle belirlendi",
+    "photoAlt": "İnceleme bekleyen yerin fotoğrafı",
+    "photoLoading": "Fotoğraf yükleniyor…",
+    "photoUnavailable": "Fotoğraf kullanılamıyor",
+    "noteLabel": "İç not (isteğe bağlı)",
+    "noteHint": "Kararla birlikte saklanır. Yerin sahibi bu notu görmez.",
+    "approve": "Yayınla",
+    "reject": "Reddet",
+    "approved": "Onay kaydedildi. Yayınlanma süresi dolmadıysa Parkio yeri yayınlar.",
+    "approvedTooLate": "Onay, yayınlanma süresi dolduktan sonra kaydedildi: yer yayınlanmayacak.",
+    "rejected": "Ret kaydedildi.",
+    "alreadyDecided": "Bu yer için zaten karar verilmiş."
+  },
   "cases": {
     "title": "Vakalar",
     "filterByStatus": "Duruma göre filtrele",
@@ -27,6 +51,7 @@
     "resolution": "Çözüm: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
+    "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
     "assignToMe": "Bana ata",
     "assigning": "Atanıyor…",
     "assignSuccess": "Vaka size atandı.",
@@ -91,7 +116,8 @@
     "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor",
     "PRIVATE_PROPERTY": "Özel mülk",
     "SPAM_BEHAVIOR": "Spam",
-    "ABUSE_REPORT": "Hakaret veya kötüye kullanım"
+    "ABUSE_REPORT": "Hakaret veya kötüye kullanım",
+    "AI_UNCERTAIN": "Yapay zekâ karar veremedi"
   },
   "targetType": {
     "PARKING_SPOT": "Park yeri",

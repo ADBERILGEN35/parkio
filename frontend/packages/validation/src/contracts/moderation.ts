@@ -3,12 +3,15 @@ import {
   APPEAL_NOTE_MAX_LENGTH,
   APPEAL_STATUSES,
   MODERATION_ACTIONS,
+  MODERATION_CASE_REASONS,
   MODERATION_REASONS,
   MODERATION_SEVERITIES,
   MODERATION_STATUSES,
   MODERATION_TARGET_TYPES,
   REPORT_DESCRIPTION_MAX_LENGTH,
   RESOLUTION_NOTE_MAX_LENGTH,
+  SPOT_REVIEW_DECISIONS,
+  SPOT_REVIEW_NOTE_MAX_LENGTH,
   type CaseAboutMe,
   type CreateAppealRequest,
   type CreateReportRequest,
@@ -17,6 +20,7 @@ import {
   type ModerationReport,
   type ResolveAppealRequest,
   type ResolveCaseRequest,
+  type SpotReviewDecisionRequest,
 } from '@parkio/types';
 import { instantSchema, nonNegativeIntegerSchema, uuidSchema } from './primitives';
 
@@ -50,6 +54,14 @@ export const resolveAppealRequestSchema = z
   })
   .strict() satisfies z.ZodType<ResolveAppealRequest>;
 
+/** `POST /moderation/spot-reviews/{spotId}/decision` (#808): publish or reject the spot. */
+export const spotReviewDecisionRequestSchema = z
+  .object({
+    decision: z.enum(SPOT_REVIEW_DECISIONS),
+    note: z.string().max(SPOT_REVIEW_NOTE_MAX_LENGTH).nullable().optional(),
+  })
+  .strict() satisfies z.ZodType<SpotReviewDecisionRequest>;
+
 export const moderationReportResponseSchema = z
   .object({
     id: uuidSchema,
@@ -82,7 +94,7 @@ export const moderationCaseResponseSchema = z
     id: uuidSchema,
     targetType: z.enum(MODERATION_TARGET_TYPES),
     targetId: uuidSchema,
-    reason: z.enum(MODERATION_REASONS),
+    reason: z.enum(MODERATION_CASE_REASONS),
     severity: z.enum(MODERATION_SEVERITIES),
     status: z.enum(MODERATION_STATUSES),
     assignedModeratorId: uuidSchema.nullable(),
@@ -98,7 +110,7 @@ export const moderationCaseResponseSchema = z
 export const caseAboutMeResponseSchema = z
   .object({
     id: uuidSchema,
-    reason: z.enum(MODERATION_REASONS),
+    reason: z.enum(MODERATION_CASE_REASONS),
     resolutionAction: z.enum(MODERATION_ACTIONS),
     resolvedAt: instantSchema,
     appealable: z.boolean(),

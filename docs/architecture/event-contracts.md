@@ -773,18 +773,25 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The rejected spot (partition key). |
 | `ownerUserId` | UUID (string) | no | Spot owner (authUserId). Present when the case knows the owner (including `ParkingSpotVerified` illegal/risky signals); **null** for cases opened from a user report or an AI/media signal. Consumers apply owner-targeted side effects only when present. |
-| `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. |
+| `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. parking-service ignores (and acknowledges) a decision whose moderator submitted the spot: moderation-service refuses one before it is recorded, so this is a backstop (#808). |
 | `moderationCaseId` | UUID (string) | yes | The resolved moderation case. |
-| `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). |
+| `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). A decision from the spot review queue on a spot with no other open case has `AI_UNCERTAIN` (#808). |
 | `occurredAt` | timestamp (UTC) | yes | When the moderator rejected the spot. |
+| `fromReviewQueue` | boolean | no | `true` for a decision made in the spot review queue (#808). parking-service applies such a decision only to a spot in `PENDING_REVIEW`, and ignores it (acknowledged, no dead-letter) for a spot in any other state or one it does not know. `false` for a decision on a case. Events written before #808 do not carry it: absent counts as `false`. |
 
 - **Version:** 1. **Compatibility:** append-only. `ownerUserId` is optional by design;
-  consumers must tolerate its absence (skip owner-targeted side effects).
+  consumers must tolerate its absence (skip owner-targeted side effects). `fromReviewQueue`
+  is an additive, optional field (#808); every consumer ignores fields it does not know.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
 > the same relay and consumed by user/auth/gamification/notification per
 > `kafka-transport.md`; their payloads are documented in code (`domain.event`).
+> `ParkingSpotApprovedByModerator` (on `…action`) has the payload of the rejection above,
+> `fromReviewQueue` included. parking-service is the only consumer that acts on it: it
+> publishes the spot while `max-publishable-age` allows, and otherwise fails it as
+> `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. An approval by the spot's own submitter
+> publishes nothing (#808), so it never leads to the upload reward.
 > `ModerationCaseResolved` carries an additive, optional `appealable` (boolean): whether the
 > case's target user can appeal the decision (`ModerationCase.isAppealableBy`, the rule
 > `POST /appeals` applies). notification-service names the case in its decision

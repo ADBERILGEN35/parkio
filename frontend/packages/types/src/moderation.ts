@@ -9,7 +9,10 @@ export const MODERATION_TARGET_TYPES = ['PARKING_SPOT', 'USER', 'MEDIA'] as cons
 
 export type ModerationTargetType = (typeof MODERATION_TARGET_TYPES)[number];
 
-/** Mirrors `ModerationReason` — why a target is being reported. */
+/**
+ * The `ModerationReason` values a user can report (`ModerationReason.isReportable()`) — why
+ * a target is being reported. A case can also carry {@link MODERATION_CASE_REASONS}.
+ */
 export const MODERATION_REASONS = [
   'FAKE_PHOTO',
   'DUPLICATE_PHOTO',
@@ -24,6 +27,15 @@ export const MODERATION_REASONS = [
 ] as const;
 
 export type ModerationReason = (typeof MODERATION_REASONS)[number];
+
+/**
+ * Mirrors every `ModerationReason` a case can carry: the reportable ones plus `AI_UNCERTAIN`,
+ * which only moderation records — a spot the AI gate could not decide on, decided from the
+ * spot review queue (#808). moderation-service refuses a report with `AI_UNCERTAIN`.
+ */
+export const MODERATION_CASE_REASONS = [...MODERATION_REASONS, 'AI_UNCERTAIN'] as const;
+
+export type ModerationCaseReason = (typeof MODERATION_CASE_REASONS)[number];
 
 /** Mirrors `AppealStatus` — lifecycle of an appeal. */
 export const APPEAL_STATUSES = ['OPEN', 'ACCEPTED', 'REJECTED'] as const;
@@ -143,7 +155,7 @@ export type AppealResponse = ModerationAppeal;
  */
 export interface CaseAboutMe {
   id: string;
-  reason: ModerationReason;
+  reason: ModerationCaseReason;
   resolutionAction: ModerationAction;
   resolvedAt: string;
   appealable: boolean;
@@ -158,7 +170,7 @@ export interface ModerationCase {
   id: string;
   targetType: ModerationTargetType;
   targetId: string;
-  reason: ModerationReason;
+  reason: ModerationCaseReason;
   severity: ModerationSeverity;
   status: ModerationStatus;
   assignedModeratorId: string | null;
@@ -182,5 +194,23 @@ export interface ResolveCaseRequest {
 /** Mirrors `ResolveAppealRequest` — accepted required, note optional (max 2000). */
 export interface ResolveAppealRequest {
   accepted: boolean;
+  note?: string | null;
+}
+
+/** The two outcomes of a spot review (#808) — mirrors `SpotReviewDecisionRequest.Decision`. */
+export const SPOT_REVIEW_DECISIONS = ['APPROVE', 'REJECT'] as const;
+
+export type SpotReviewDecision = (typeof SPOT_REVIEW_DECISIONS)[number];
+
+/** Backend `@Size(max = 1000)`: the note is kept with the decision record. */
+export const SPOT_REVIEW_NOTE_MAX_LENGTH = 1000;
+
+/**
+ * Mirrors `SpotReviewDecisionRequest` (`POST /moderation/spot-reviews/{spotId}/decision`).
+ * APPROVE publishes the spot, REJECT rejects it. `note` is internal: it is kept with the
+ * decision and not sent to the spot owner.
+ */
+export interface SpotReviewDecisionRequest {
+  decision: SpotReviewDecision;
   note?: string | null;
 }

@@ -333,6 +333,30 @@ class ParkingSpotTest {
         assertThat(spot.moderationDeadlineAt()).isEqualTo(deadlineBefore);
     }
 
+    // --- pipeline bookkeeping never makes an old spot look new (#808) -------------------
+
+    @Test
+    void reviewSlaBreachKeepsUpdatedAtAtTheLastChangeTheOwnerCouldSee() {
+        ParkingSpot spot = createPendingReview();
+        Instant enteredReviewAt = spot.updatedAt();
+
+        assertThat(spot.recordReviewSlaBreach(spot.moderationDeadlineAt(), POLICY)).isTrue();
+
+        assertThat(spot.updatedAt()).isEqualTo(enteredReviewAt);
+        assertThat(spot.createdAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void validationRetryKeepsUpdatedAtAtTheLastChangeTheOwnerCouldSee() {
+        ParkingSpot spot = createSpot();
+        Instant submittedAt = spot.updatedAt();
+
+        assertThat(spot.recordValidationRetry(spot.moderationDeadlineAt(), POLICY)).isTrue();
+
+        assertThat(spot.moderationAttempts()).isEqualTo(1);
+        assertThat(spot.updatedAt()).isEqualTo(submittedAt);
+    }
+
     @Test
     void reviewWindowStartedLateIsCappedAtPublishableAge() {
         ParkingSpot spot = createSpot();

@@ -2,6 +2,7 @@ package com.parkio.parking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +34,7 @@ import com.parkio.parking.application.port.ParkingSpotVerificationRepository;
 import com.parkio.parking.application.port.ParkingSpotViewLogRepository;
 import com.parkio.parking.application.result.AiValidationApplyOutcome;
 import com.parkio.parking.application.result.SpotMediaAccess;
+import com.parkio.parking.application.result.SpotReviewQueueItem;
 import com.parkio.parking.domain.LegalStatus;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingContext;
@@ -109,6 +111,8 @@ class ParkingApplicationServiceTest {
     private RecordingModerationMetrics moderationMetrics;
     private RecordingOutcomeTriggerPort outcomeTriggers;
     private PlatformTransactionManager transactionManager;
+    /** Users the owner fence treats as erased; empty unless a test adds one. */
+    private final Set<UUID> erasedUsers = new java.util.HashSet<>();
     private ParkingApplicationService service;
 
     @BeforeEach
@@ -139,7 +143,7 @@ class ParkingApplicationServiceTest {
                 outbox, mediaAccess, mediaReadiness, new ParkingSearchSettings(1000, 10, 50000, 50),
                 parkingSessions, POLICY, moderationMetrics, outcomeTriggers,
                 disabledExposureShadow(), new com.parkio.parking.application.port.ParkingOwnerFence() {
-                    @Override public boolean admitWrite(java.util.UUID userId) { return true; }
+                    @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 }, transactionManager, clock);
     }
@@ -779,6 +783,169 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void moderatorApprovalPastMaxPublishableAgeFailsTheSpotAsStale() {
+        // Owner decision for #808: an approval from the review queue gets no extra time. Past
+        // max-publishable-age it fails the spot instead of publishing it, even when the timeout
+        // job has not failed the spot yet.
+        ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        outbox.events.clear();
+        statusHistory.all.clear();
+        Instant approvedAt = NOW.plus(MAX_PUBLISHABLE_AGE).plus(Duration.ofMinutes(1));
+        clock.set(approvedAt);
+
+        service.approveSpotByModerator(spot.id(), UUID.randomUUID(), approvedAt);
+
+        ParkingSpot failed = spots.byId.get(spot.id());
+        assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(failed.activatedAt()).isNull();
+        assertThat(failed.expiresAt()).isNull();
+        assertThat(statusHistory.all).singleElement().satisfies(h -> {
+            assertThat(h.previousStatus()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+            assertThat(h.newStatus()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+            assertThat(h.reason()).isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION);
+        });
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotReviewFailedEvent.class)
+                .satisfies(e -> assertThat(((ParkingSpotReviewFailedEvent) e).reason())
+                        .isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION));
+    }
+
+    @Test
+    void reviewQueueApprovalPublishesTheSpotUntilJustBeforeMaxPublishableAge() {
+        // The exact boundary (#808): a spot can be published strictly before
+        // createdAt + max-publishable-age, the publishableUntil the queue shows.
+        ParkingSpot spot = submitForReview(NOW);
+        outbox.events.clear();
+        Instant lastMoment = NOW.plus(MAX_PUBLISHABLE_AGE).minusMillis(1);
+        clock.set(lastMoment);
+
+        service.approveSpotFromReviewQueue(spot.id(), UUID.randomUUID(), lastMoment);
+
+        ParkingSpot published = spots.byId.get(spot.id());
+        assertThat(published.status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(published.activatedAt()).isEqualTo(lastMoment);
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotActivatedEvent.class);
+    }
+
+    @Test
+    void reviewQueueApprovalAtExactlyMaxPublishableAgeFailsTheSpotAsStale() {
+        ParkingSpot spot = submitForReview(NOW);
+        outbox.events.clear();
+        Instant publishableUntil = NOW.plus(MAX_PUBLISHABLE_AGE);
+        clock.set(publishableUntil);
+
+        service.approveSpotFromReviewQueue(spot.id(), UUID.randomUUID(), publishableUntil);
+
+        ParkingSpot failed = spots.byId.get(spot.id());
+        assertThat(failed.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+        assertThat(failed.activatedAt()).isNull();
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotReviewFailedEvent.class)
+                .satisfies(e -> assertThat(((ParkingSpotReviewFailedEvent) e).reason())
+                        .isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION));
+    }
+
+    @Test
+    void reviewQueueDecisionsApplyOnlyToSpotsInReview() {
+        // The queue lists only spots in PENDING_REVIEW (#808). A queue decision about another spot
+        // neither publishes one still waiting for the AI check nor takes down a published one;
+        // those are decided through a case.
+        ParkingSpot validating = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        ParkingSpot published = createPublishedSpot(UUID.randomUUID());
+        ParkingSpotStatus publishedStatus = spots.byId.get(published.id()).status();
+        int savesBefore = spots.saves;
+        outbox.events.clear();
+        statusHistory.all.clear();
+        moderationMetrics.processingOutcomes.clear();
+
+        service.approveSpotFromReviewQueue(validating.id(), UUID.randomUUID(), clock.instant());
+        service.rejectSpotFromReviewQueue(published.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID());
+
+        assertThat(spots.byId.get(validating.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
+        assertThat(spots.byId.get(published.id()).status()).isEqualTo(publishedStatus);
+        assertThat(spots.byId.get(published.id()).rejection()).isNull();
+        assertThat(spots.saves).isEqualTo(savesBefore);
+        assertThat(outbox.events).isEmpty();
+        assertThat(statusHistory.all).isEmpty();
+        assertThat(moderationMetrics.processingOutcomes).containsExactly(
+                ParkingApplicationService.OUTCOME_NOT_IN_REVIEW,
+                ParkingApplicationService.OUTCOME_NOT_IN_REVIEW);
+    }
+
+    @Test
+    void reviewQueueDecisionsForAnUnknownSpotAreIgnoredInsteadOfFailing() {
+        // An unknown or erased spot settles here, so the event is not retried into the
+        // dead-letter topic. A decision on a case still reports the missing spot.
+        UUID unknown = UUID.randomUUID();
+        moderationMetrics.processingOutcomes.clear();
+
+        service.approveSpotFromReviewQueue(unknown, UUID.randomUUID(), clock.instant());
+        service.rejectSpotFromReviewQueue(unknown, UUID.randomUUID(), clock.instant(), UUID.randomUUID());
+
+        assertThat(spots.byId).doesNotContainKey(unknown);
+        assertThat(outbox.events).isEmpty();
+        assertThat(moderationMetrics.processingOutcomes).containsExactly(
+                ParkingApplicationService.OUTCOME_UNKNOWN_SPOT,
+                ParkingApplicationService.OUTCOME_UNKNOWN_SPOT);
+        assertThatThrownBy(() -> service.approveSpotByModerator(unknown, UUID.randomUUID(), clock.instant()))
+                .isInstanceOf(ParkingException.class);
+    }
+
+    @Test
+    void aModeratorDecisionAboutTheirOwnSpotIsIgnoredAndEarnsNoUploadReward() {
+        // Owner decision for #808: a moderator may not decide on a spot they submitted.
+        // moderation-service refuses the decision; this is the backstop. Publishing the spot would
+        // emit ParkingSpotActivated, on which gamification-service gives the owner the upload reward.
+        UUID moderator = UUID.randomUUID();
+        ParkingSpot own = submitForReview(NOW, moderator);
+        clock.set(NOW.plus(Duration.ofMinutes(5)));
+        int savesBefore = spots.saves;
+        outbox.events.clear();
+        statusHistory.all.clear();
+        moderationMetrics.processingOutcomes.clear();
+
+        service.approveSpotFromReviewQueue(own.id(), UUID.randomUUID(), clock.instant(), moderator);
+        service.approveSpotByModerator(own.id(), UUID.randomUUID(), clock.instant(), moderator);
+        service.rejectSpotFromReviewQueue(own.id(), UUID.randomUUID(), clock.instant(), moderator);
+        service.rejectSpotByModerator(own.id(), UUID.randomUUID(), clock.instant(), moderator, "Mine");
+
+        ParkingSpot unchanged = spots.byId.get(own.id());
+        assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+        assertThat(unchanged.activatedAt()).isNull();
+        assertThat(unchanged.rejection()).isNull();
+        assertThat(spots.saves).isEqualTo(savesBefore);
+        assertThat(outbox.events).isEmpty();
+        assertThat(statusHistory.all).isEmpty();
+        assertThat(moderationMetrics.processingOutcomes).containsExactly(
+                ParkingApplicationService.OUTCOME_OWN_SPOT,
+                ParkingApplicationService.OUTCOME_OWN_SPOT,
+                ParkingApplicationService.OUTCOME_OWN_SPOT,
+                ParkingApplicationService.OUTCOME_OWN_SPOT);
+
+        // Another moderator's approval publishes it: only that one earns the owner the reward.
+        service.approveSpotFromReviewQueue(own.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID());
+
+        assertThat(spots.byId.get(own.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotActivatedEvent.class)
+                .satisfies(e -> assertThat(((ParkingSpotActivatedEvent) e).ownerUserId()).isEqualTo(moderator));
+    }
+
+    @Test
+    void anApprovalStillAppliesWhenTheApprovingModeratorWasErasedSince() {
+        // Only a rejection stores its moderator (rejected_by), so only a rejection from an erased
+        // moderator is dropped; an approval that names its moderator for the own-spot check is not.
+        ParkingSpot spot = submitForReview(NOW);
+        UUID erasedModerator = UUID.randomUUID();
+        erasedUsers.add(erasedModerator);
+        clock.set(NOW.plus(Duration.ofMinutes(5)));
+        outbox.events.clear();
+
+        service.approveSpotFromReviewQueue(spot.id(), UUID.randomUUID(), clock.instant(), erasedModerator);
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(outbox.events).singleElement().isInstanceOf(ParkingSpotActivatedEvent.class);
+    }
+
+    @Test
     void duplicateApprovalEventsAreIdempotentAndDoNotExtendLifetime() {
         ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
         Instant approvedAt = NOW.plus(Duration.ofMinutes(1));
@@ -908,6 +1075,123 @@ class ParkingApplicationServiceTest {
         assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
     }
 
+    // --- bookkeeping never makes an old spot look new, and the review queue (#808) --------
+
+    /** Submits a spot at {@code at} and sends it to human review at the same instant. */
+    private ParkingSpot submitForReview(Instant at) {
+        return submitForReview(at, UUID.randomUUID());
+    }
+
+    /** {@link #submitForReview(Instant)} for a spot {@code owner} submitted. */
+    private ParkingSpot submitForReview(Instant at, UUID owner) {
+        clock.set(at);
+        ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+        return spots.byId.get(spot.id());
+    }
+
+    @Test
+    void reviewSlaBreachKeepsTheLastUpdateTheOwnerCouldSee() {
+        ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        Instant enteredReviewAt = NOW.plusSeconds(20);
+        clock.set(enteredReviewAt);
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        clock.set(enteredReviewAt.plus(REVIEW_TIMEOUT).plusSeconds(1));
+
+        assertThat(service.processModerationTimeouts(10)).isEqualTo(1);
+
+        ParkingSpot pending = spots.byId.get(spot.id());
+        assertThat(pending.reviewSlaBreachedAt()).isEqualTo(clock.instant());
+        assertThat(pending.updatedAt()).isEqualTo(enteredReviewAt);
+        assertThat(pending.createdAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void validationRetryKeepsTheLastUpdateTheOwnerCouldSee() {
+        ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        clock.set(spot.moderationDeadlineAt().plusSeconds(1));
+
+        assertThat(service.processModerationTimeouts(10)).isEqualTo(1);
+
+        ParkingSpot pending = spots.byId.get(spot.id());
+        assertThat(pending.moderationAttempts()).isEqualTo(1);
+        assertThat(pending.updatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void reviewQueueListsOnlySpotsInReviewOldestFirstWithTheirRealAge() {
+        ParkingSpot older = submitForReview(NOW);
+        ParkingSpot newer = submitForReview(NOW.plus(Duration.ofMinutes(5)));
+        ParkingSpot validating = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
+        ParkingSpot published = createPublishedSpot(UUID.randomUUID());
+        // The older spot's review SLA breaches: bookkeeping, which must not reorder or renew it.
+        clock.set(NOW.plus(REVIEW_TIMEOUT).plusSeconds(1));
+        service.processModerationTimeouts(10);
+
+        List<SpotReviewQueueItem> queue = service.listSpotsAwaitingReview(UUID.randomUUID(), true);
+
+        assertThat(queue).extracting(item -> item.spot().id()).containsExactly(older.id(), newer.id());
+        assertThat(queue.get(0).spot().createdAt()).isEqualTo(NOW);
+        assertThat(queue.get(0).publishableUntil()).isEqualTo(NOW.plus(MAX_PUBLISHABLE_AGE));
+        assertThat(queue.get(1).spot().createdAt()).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
+        assertThat(queue.get(1).publishableUntil())
+                .isEqualTo(NOW.plus(Duration.ofMinutes(5)).plus(MAX_PUBLISHABLE_AGE));
+        assertThat(queue).extracting(item -> item.spot().id())
+                .doesNotContain(validating.id(), published.id());
+    }
+
+    @Test
+    void reviewQueueLeavesOutSpotsNoDecisionCouldPublishAnyMore() {
+        ParkingSpot tooOld = submitForReview(NOW);
+        ParkingSpot fresh = submitForReview(NOW.plus(Duration.ofMinutes(10)));
+        // At the age, before the timeout job has run: the old spot is still in review.
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE));
+        assertThat(spots.byId.get(tooOld.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_REVIEW);
+
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true))
+                .extracting(item -> item.spot().id())
+                .containsExactly(fresh.id());
+    }
+
+    @Test
+    void reviewQueueMarksTheSpotsTheReadingModeratorSubmitted() {
+        // #808: a moderator may not decide on their own spot, so the queue tells them which it is.
+        UUID moderator = UUID.randomUUID();
+        ParkingSpot someoneElses = submitForReview(NOW);
+        ParkingSpot own = submitForReview(NOW.plus(Duration.ofMinutes(1)), moderator);
+
+        assertThat(service.listSpotsAwaitingReview(moderator, true))
+                .extracting(item -> item.spot().id(), SpotReviewQueueItem::submittedByRequester)
+                .containsExactly(tuple(someoneElses.id(), false), tuple(own.id(), true));
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true))
+                .extracting(SpotReviewQueueItem::submittedByRequester)
+                .containsExactly(false, false);
+    }
+
+    @Test
+    void tellsWhetherAUserSubmittedASpotWithoutNamingTheOwner() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = submitForReview(NOW, owner);
+
+        assertThat(service.isSpotSubmittedBy(spot.id(), owner)).isTrue();
+        assertThat(service.isSpotSubmittedBy(spot.id(), UUID.randomUUID())).isFalse();
+        assertThatThrownBy(() -> service.isSpotSubmittedBy(UUID.randomUUID(), owner))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.SPOT_NOT_FOUND);
+    }
+
+    @Test
+    void reviewQueueIsForModeratorsOnly() {
+        submitForReview(NOW);
+
+        assertThatThrownBy(() -> service.listSpotsAwaitingReview(UUID.randomUUID(), false))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.FORBIDDEN);
+    }
+
     @Test
     void reviewFailedSpotCanNeverBecomeVisibleAfterwards() {
         ParkingSpot spot = service.createSpot(createCommand(UUID.randomUUID(), LegalStatus.LEGAL));
@@ -985,7 +1269,7 @@ class ParkingApplicationServiceTest {
 
         Instant atAge = NOW.plus(MAX_PUBLISHABLE_AGE);
         clock.set(atAge);
-        // Nobody answered in time: the expected outcome until the review queue exists, so INFO.
+        // Nobody answered in time: an expected outcome, so INFO.
         assertThat(terminalFailureLogLevels(() -> assertThat(service.processModerationTimeouts(10)).isEqualTo(1)))
                 .containsExactly(Level.INFO);
 
@@ -1151,6 +1435,8 @@ class ParkingApplicationServiceTest {
         service.approveSpotByModerator(spot.id(), UUID.randomUUID(), failedAt.minusSeconds(30));
         service.approveSpotByModerator(spot.id(), UUID.randomUUID(), clock.instant());
         service.rejectSpotByModerator(spot.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID(), "late");
+        // A late decision from the review queue (#808) is settled the same way.
+        service.approveSpotFromReviewQueue(spot.id(), UUID.randomUUID(), clock.instant());
 
         ParkingSpot unchanged = spots.byId.get(spot.id());
         assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
@@ -1162,6 +1448,7 @@ class ParkingApplicationServiceTest {
         assertThat(statusHistory.all).isEmpty();
         assertThat(outcomeTriggers.enqueued).isEmpty();
         assertThat(moderationMetrics.processingOutcomes).containsExactly(
+                ParkingApplicationService.OUTCOME_REVIEW_ALREADY_FAILED,
                 ParkingApplicationService.OUTCOME_REVIEW_ALREADY_FAILED,
                 ParkingApplicationService.OUTCOME_REVIEW_ALREADY_FAILED,
                 ParkingApplicationService.OUTCOME_REVIEW_ALREADY_FAILED);
@@ -1436,6 +1723,28 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void moderatorGetsThePhotoOfASpotInReviewButNotOfADecidedHiddenSpot() {
+        ParkingSpot inReview = submitForReview(NOW);
+        UUID moderator = UUID.randomUUID();
+
+        SpotMediaAccess access = service.getSpotMediaAccessUrl(inReview.id(), moderator, true);
+
+        assertThat(access.spotId()).isEqualTo(inReview.id());
+        assertThat(access.mediaId()).isEqualTo(inReview.mediaId());
+        assertThat(mediaAccess.lastRequesterUserId).isEqualTo(moderator);
+        // Without the role the spot stays hidden, exactly as before.
+        assertMediaAccessNotFound(inReview.id(), moderator);
+        // The role opens only spots that wait on moderation, not every hidden spot.
+        ParkingSpot rejected = buildSpot(UUID.randomUUID(), ParkingSpotStatus.REJECTED,
+                NOW.plus(5, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+        spots.save(rejected);
+        assertThatThrownBy(() -> service.getSpotMediaAccessUrl(rejected.id(), moderator, true))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.SPOT_NOT_FOUND);
+    }
+
+    @Test
     void unknownSpotMediaAccessIsNotFound() {
         assertMediaAccessNotFound(UUID.randomUUID(), UUID.randomUUID());
     }
@@ -1613,6 +1922,17 @@ class ParkingApplicationServiceTest {
                 throw new NullPointerException("mediaId");
             }
             return findById(id).filter(ParkingSpot::isPendingModeration);
+        }
+
+        /** Mirrors the store query: in review, with a photo, submitted after the cutoff; oldest first. */
+        @Override
+        public List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit) {
+            return byId.values().stream()
+                    .filter(spot -> spot.status() == ParkingSpotStatus.PENDING_REVIEW)
+                    .filter(spot -> spot.createdAt().isAfter(createdAfter))
+                    .sorted(Comparator.comparing(ParkingSpot::createdAt).thenComparing(ParkingSpot::id))
+                    .limit(limit)
+                    .toList();
         }
 
         @Override

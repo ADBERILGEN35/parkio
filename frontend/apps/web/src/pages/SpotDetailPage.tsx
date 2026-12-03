@@ -189,20 +189,28 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
     : awaitingReview || !spot.expiresAt
       ? t('spotDetail.lifetimeNotStarted')
       : formatRemaining(spot.expiresAt);
+  // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
+  // it has no freshness: it shows its real age, the time since it was submitted (#808).
+  const showsSubmissionAge = awaitingReview || reviewFailed;
+  const age = showsSubmissionAge
+    ? t('spotDetail.submittedAgo', { time: formatRelativeAgo(spot.createdAt) })
+    : t('spotDetail.updatedAgo', { time: formatRelativeAgo(spot.updatedAt) });
 
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
         <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
-        <span
-          className={cn(
-            'inline-flex items-center gap-xs text-label-sm font-semibold',
-            freshness.className,
-          )}
-        >
-          <Icon name={freshness.icon} className="text-[14px] leading-none" />
-          {freshnessLabel(freshness.freshness, t)}
-        </span>
+        {showsSubmissionAge ? null : (
+          <span
+            className={cn(
+              'inline-flex items-center gap-xs text-label-sm font-semibold',
+              freshness.className,
+            )}
+          >
+            <Icon name={freshness.icon} className="text-[14px] leading-none" />
+            {freshnessLabel(freshness.freshness, t)}
+          </span>
+        )}
         <SoftBadge tone={LEGAL_STATUS_TONES[spot.legalStatus]}>
           {enumLabel(spot.legalStatus, t, ['legalStatus'])}
         </SoftBadge>
@@ -214,8 +222,7 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
-        {lifetime} ·{' '}
-        {t('spotDetail.updatedAgo', { time: formatRelativeAgo(spot.updatedAt) })}
+        {lifetime} · {age}
       </p>
 
       {reviewFailed ? (

@@ -120,6 +120,7 @@ async function installLocaleMockApi(page: Page) {
     if (method === 'GET' && path === '/analytics/metrics') return json([]);
     if (method === 'GET' && path === '/moderation/cases') return json([]);
     if (method === 'GET' && path === '/moderation/appeals') return json([]);
+    if (method === 'GET' && path === '/parking/review-queue') return json([]);
     if (method === 'GET' && path === '/gamification/me/level') {
       return json({
         userId: USER_ID,

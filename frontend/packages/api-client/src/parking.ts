@@ -16,6 +16,7 @@ import type {
   RoadsideSegmentNearbyParams,
   Spot,
   SpotMediaAccessUrl,
+  SpotReviewQueueItem,
   StartParkingSessionRequest,
   VerifySpotRequest,
 } from '@parkio/types';
@@ -221,6 +222,18 @@ export function createParkingApi(client: AxiosInstance) {
       return withUuidPathId(spotId, 'spotId', (id) =>
         client.get<Spot>(`/parking/my-spots/${id}`, { signal: options?.signal }).then((r) => r.data),
       );
+    },
+
+    /**
+     * MODERATOR or ADMIN (403 FORBIDDEN otherwise, #808): the spots waiting for a review
+     * decision, oldest first, each with its submission time and the moment an approval stops
+     * publishing it. `moderationApi.decideSpotReview` decides one; `getSpotMediaAccessUrl`
+     * gives a moderator the photo of a spot in review.
+     */
+    getSpotReviewQueue(options?: RequestOptions): Promise<SpotReviewQueueItem[]> {
+      return client
+        .get<SpotReviewQueueItem[]>('/parking/review-queue', { signal: options?.signal })
+        .then((r) => r.data);
     },
 
     startParkingSession(

@@ -100,6 +100,7 @@
     "created": "Oluşturulma",
     "photoExpires": "Fotoğraf bağlantısının süresi {{time}} tarihinde doluyor. Görüntü yüklenmezse bu sayfayı yenileyin.",
     "updatedAgo": "güncellendi {{time}}",
+    "submittedAgo": "paylaşıldı {{time}}",
     "media": "Fotoğraf",
     "signals": "Sinyaller",
     "actions": "İşlemler",

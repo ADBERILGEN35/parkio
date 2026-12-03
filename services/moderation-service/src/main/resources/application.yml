@@ -149,6 +149,14 @@ parkio:
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
+  parking:
+    client:
+      # parking-service says whether a moderator submitted a spot (#808): a moderator may not
+      # decide on a spot they submitted. When it cannot answer, the decision is refused with
+      # 503 PARKING_UNAVAILABLE (fail closed).
+      base-url: ${PARKIO_PARKING_SERVICE_URI:http://localhost:8083}
+      connect-timeout: 2s
+      read-timeout: 3s
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.

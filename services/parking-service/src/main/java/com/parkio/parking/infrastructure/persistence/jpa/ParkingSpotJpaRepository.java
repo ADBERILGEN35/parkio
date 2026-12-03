@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -73,6 +74,15 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     Optional<ParkingSpotEntity> lockPendingModeration(@Param("id") UUID id);
+
+    /**
+     * The moderation review queue (#808): spots in {@code status} that carry a photo and were
+     * submitted strictly after {@code createdAfter}, oldest submission first, bounded by
+     * {@code page}. A row without a photo cannot be reviewed and cannot be loaded as a spot
+     * either, so it is left out rather than failing the list.
+     */
+    List<ParkingSpotEntity> findByStatusAndMediaIdIsNotNullAndCreatedAtAfterOrderByCreatedAtAscIdAsc(
+            ParkingSpotStatus status, Instant createdAfter, Pageable page);
 
     /**
      * Invariant counter for {@code parkio.parking.expired_before_approved.count}: spots that

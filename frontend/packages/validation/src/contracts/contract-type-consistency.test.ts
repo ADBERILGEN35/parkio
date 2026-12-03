@@ -80,6 +80,8 @@ import type {
   SmartReturnTodayRequest,
   SpotMediaAccessUrlResponse,
   SpotResponse,
+  SpotReviewDecisionRequest,
+  SpotReviewQueueItemResponse,
   StartParkingSessionRequest,
   SubmitWaitlistRequest,
   UnreadNotificationCountResponse,
@@ -204,6 +206,7 @@ import {
   moderationReportResponseSchema,
   resolveAppealRequestSchema,
   resolveCaseRequestSchema,
+  spotReviewDecisionRequestSchema,
 } from './moderation';
 import {
   deviceTokenResponseSchema,
@@ -222,6 +225,7 @@ import {
   publicSpotResponseSchema,
   spotMediaAccessUrlResponseSchema,
   spotResponseSchema,
+  spotReviewQueueItemResponseSchema,
   startParkingSessionRequestSchema,
   verifySpotRequestSchema,
 } from './parking';
@@ -279,6 +283,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof publicSpotResponseSchema, PublicSpotResponse>>,
   Assert<SchemaMatches<typeof spotResponseSchema, SpotResponse>>,
   Assert<SchemaMatches<typeof spotMediaAccessUrlResponseSchema, SpotMediaAccessUrlResponse>>,
+  Assert<SchemaMatches<typeof spotReviewQueueItemResponseSchema, SpotReviewQueueItemResponse>>,
   Assert<SchemaMatches<typeof parkingSessionResponseSchema, ParkingSessionResponse>>,
   Assert<SchemaMatches<typeof parkingSessionHistoryResponseSchema, ParkingSessionHistoryResponse>>,
   Assert<SchemaMatches<typeof communityClaimResponseSchema, CommunityClaimResponse>>,
@@ -307,6 +312,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof createAppealRequestSchema, CreateAppealRequest>>,
   Assert<SchemaMatches<typeof resolveCaseRequestSchema, ResolveCaseRequest>>,
   Assert<SchemaMatches<typeof resolveAppealRequestSchema, ResolveAppealRequest>>,
+  Assert<SchemaMatches<typeof spotReviewDecisionRequestSchema, SpotReviewDecisionRequest>>,
   Assert<SchemaMatches<typeof moderationReportResponseSchema, ModerationReport>>,
   Assert<SchemaMatches<typeof moderationAppealResponseSchema, ModerationAppeal>>,
   Assert<SchemaMatches<typeof moderationCaseResponseSchema, ModerationCase>>,

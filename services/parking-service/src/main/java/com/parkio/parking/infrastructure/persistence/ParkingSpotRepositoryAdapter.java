@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.infrastructure.persistence.mapper.ParkingPersistenceMapper;
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link ParkingSpotRepository} port to Spring Data JPA + PostGIS. */
@@ -57,6 +59,14 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     @Override
     public Optional<ParkingSpot> claimPendingModeration(UUID id) {
         return jpa.lockPendingModeration(id).map(ParkingPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit) {
+        return jpa.findByStatusAndMediaIdIsNotNullAndCreatedAtAfterOrderByCreatedAtAscIdAsc(
+                        ParkingSpotStatus.PENDING_REVIEW, createdAfter, PageRequest.of(0, limit)).stream()
+                .map(ParkingPersistenceMapper::toDomain)
+                .toList();
     }
 
     @Override

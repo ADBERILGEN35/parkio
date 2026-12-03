@@ -17,6 +17,12 @@ public interface ModerationCaseRepository {
     /** A still-open (OPEN or IN_REVIEW) case for the target, if any — used to dedupe cases. */
     Optional<ModerationCase> findActiveByTarget(ModerationTargetType targetType, UUID targetId);
 
+    /**
+     * Whether a moderator already decided the spot: a case on it was resolved with an action
+     * that publishes or rejects a spot ({@code APPROVE}, {@code REJECT} or {@code MARK_RISKY}).
+     */
+    boolean hasSpotDecision(UUID spotId);
+
     List<ModerationCase> findRecent();
 
     List<ModerationCase> findByStatus(ModerationStatus status);

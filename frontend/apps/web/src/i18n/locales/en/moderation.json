@@ -1,5 +1,29 @@
 {
   "title": "Moderation",
+  "spotReviews": {
+    "title": "Spots waiting for review",
+    "description": "The AI check could not decide on these spots, so no one else can see them yet. Publish or reject each one while it can still be published; every decision is recorded.",
+    "emptyTitle": "No spots waiting",
+    "emptyDescription": "Spots the AI could not decide on show up here while they can still be published.",
+    "refreshFailed": "Could not refresh the list. It shows the spots as they were last loaded.",
+    "submitted": "Submitted {{when}} · {{time}}",
+    "windowOpen": "Can be published until {{time}} · {{remaining}}",
+    "lessThanAMinute": "less than a minute left",
+    "windowClosed": "Too late to publish: it will be marked as review failed.",
+    "ownSpot": "You shared this spot, so you cannot decide on it. Another moderator decides.",
+    "manualLocation": "Location set by hand",
+    "photoAlt": "Photo of the spot waiting for review",
+    "photoLoading": "Loading photo…",
+    "photoUnavailable": "Photo unavailable",
+    "noteLabel": "Internal note (optional)",
+    "noteHint": "Kept with the decision. The spot owner does not see it.",
+    "approve": "Publish",
+    "reject": "Reject",
+    "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
+    "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
+    "rejected": "Rejection recorded.",
+    "alreadyDecided": "This spot already has a decision."
+  },
   "cases": {
     "title": "Cases",
     "filterByStatus": "Filter by status",
@@ -27,6 +51,7 @@
     "resolution": "Resolution: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
+    "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
     "assignToMe": "Assign to me",
     "assigning": "Assigning…",
     "assignSuccess": "Case assigned to you.",
@@ -91,7 +116,8 @@
     "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit",
     "PRIVATE_PROPERTY": "Private property",
     "SPAM_BEHAVIOR": "Spam",
-    "ABUSE_REPORT": "Abuse or harassment"
+    "ABUSE_REPORT": "Abuse or harassment",
+    "AI_UNCERTAIN": "AI could not decide"
   },
   "targetType": {
     "PARKING_SPOT": "Parking spot",

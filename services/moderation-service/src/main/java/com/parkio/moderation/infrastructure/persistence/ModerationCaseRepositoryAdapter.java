@@ -1,6 +1,7 @@
 package com.parkio.moderation.infrastructure.persistence;
 
 import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
@@ -17,6 +18,10 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
 
     private static final List<ModerationStatus> ACTIVE_STATUSES =
             List.of(ModerationStatus.OPEN, ModerationStatus.IN_REVIEW);
+
+    /** Resolutions that send a spot decision to parking-service (see {@code resolveCase}). */
+    private static final List<ModerationAction> SPOT_DECISION_ACTIONS =
+            List.of(ModerationAction.APPROVE, ModerationAction.REJECT, ModerationAction.MARK_RISKY);
 
     private final ModerationCaseJpaRepository jpa;
 
@@ -38,6 +43,12 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     public Optional<ModerationCase> findActiveByTarget(ModerationTargetType targetType, UUID targetId) {
         return jpa.findFirstByTargetTypeAndTargetIdAndStatusIn(targetType, targetId, ACTIVE_STATUSES)
                 .map(ModerationPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public boolean hasSpotDecision(UUID spotId) {
+        return jpa.existsByTargetTypeAndTargetIdAndResolutionActionIn(
+                ModerationTargetType.PARKING_SPOT, spotId, SPOT_DECISION_ACTIONS);
     }
 
     @Override

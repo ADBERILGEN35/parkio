@@ -15,6 +15,7 @@ import com.parkio.parking.presentation.dto.CreateSpotRequest;
 import com.parkio.parking.presentation.dto.PublicSpotResponse;
 import com.parkio.parking.presentation.dto.SpotMediaAccessUrlResponse;
 import com.parkio.parking.presentation.dto.SpotResponse;
+import com.parkio.parking.presentation.dto.SpotReviewQueueItemResponse;
 import com.parkio.parking.presentation.dto.VerifySpotRequest;
 import com.parkio.parking.presentation.openapi.CommunityClaimOpenApiExamples;
 import com.parkio.parking.presentation.openapi.StandardApiResponses;
@@ -143,9 +144,29 @@ public class ParkingController {
     @GetMapping("/spots/{spotId}/media-access-url")
     public SpotMediaAccessUrlResponse getSpotMediaAccessUrl(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
             @PathVariable("spotId") UUID spotId) {
         UUID requesterUserId = requireUserId(userId);
-        return SpotMediaAccessUrlResponse.from(parkingService.getSpotMediaAccessUrl(spotId, requesterUserId));
+        return SpotMediaAccessUrlResponse.from(
+                parkingService.getSpotMediaAccessUrl(spotId, requesterUserId, hasModeratorRole(roles)));
+    }
+
+    /**
+     * Spots waiting for a human review decision, oldest first, with their submission time
+     * and the moment they stop being publishable (#808). The decision itself is taken in
+     * moderation-service, which records it and tells this service through the event path.
+     */
+    @Operation(summary = "List spots waiting for a review decision (moderator)")
+    @SecurityRequirement(name = "bearerAuth")
+    @StandardApiResponses
+    @GetMapping("/review-queue")
+    public List<SpotReviewQueueItemResponse> listReviewQueue(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles) {
+        UUID requesterUserId = requireUserId(userId);
+        return parkingService.listSpotsAwaitingReview(requesterUserId, hasModeratorRole(roles)).stream()
+                .map(SpotReviewQueueItemResponse::from)
+                .toList();
     }
 
     @Operation(summary = "Verify a parking spot")

@@ -9,7 +9,9 @@ import type {
   ModerationStatus,
   ResolveAppealRequest,
   ResolveCaseRequest,
+  SpotReviewDecisionRequest,
 } from '@parkio/types';
+import { withUuidPathId } from './pathId';
 import type { RequestOptions } from './request-options';
 
 /**
@@ -78,6 +80,20 @@ export function createModerationApi(client: AxiosInstance) {
       return client
         .post<ModerationCase>(`/moderation/cases/${caseId}/resolve`, request)
         .then((r) => r.data);
+    },
+
+    /**
+     * Decides a spot from the review queue (`parkingApi.getSpotReviewQueue`, #808): APPROVE
+     * publishes it, REJECT rejects it. The decision is recorded on a case, which this returns.
+     * 409 INVALID_CASE_STATE when the spot already has a decision; 409 CONFLICT when another
+     * moderator decided it at the same moment.
+     */
+    decideSpotReview(spotId: string, request: SpotReviewDecisionRequest): Promise<ModerationCase> {
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client
+          .post<ModerationCase>(`/moderation/spot-reviews/${id}/decision`, request)
+          .then((r) => r.data),
+      );
     },
 
     /** Recent appeals in every status — the backend takes no filter params. */

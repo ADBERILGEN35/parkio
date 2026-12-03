@@ -537,6 +537,34 @@ class ModerationLifecyclePostgisIT {
         assertThat(outboxEventTypes()).contains("ParkingSpotActivated");
     }
 
+    /**
+     * The review queue (#808) on real PostgreSQL: only spots in review that can still be
+     * published, oldest submission first; a row without a photo is left out instead of failing
+     * the list, and a row past the age never takes a fresh spot's place.
+     */
+    @Test
+    void reviewQueueListsPublishableSpotsInReviewOldestFirstOnRealPostgres() {
+        Instant now = Instant.now();
+        UUID tooOld = UUID.randomUUID();
+        UUID noPhoto = UUID.randomUUID();
+        UUID older = UUID.randomUUID();
+        UUID newer = UUID.randomUUID();
+        UUID validating = UUID.randomUUID();
+        insertPending(tooOld, "PENDING_REVIEW", now.minus(72, ChronoUnit.DAYS), now.plus(10, ChronoUnit.MINUTES));
+        insertPending(noPhoto, "PENDING_REVIEW", now.minus(20, ChronoUnit.MINUTES), now.plus(10, ChronoUnit.MINUTES));
+        jdbc.update("UPDATE parking_spots SET media_id = NULL WHERE id = ?", noPhoto);
+        insertPending(newer, "PENDING_REVIEW", now.minus(5, ChronoUnit.MINUTES), now.plus(10, ChronoUnit.MINUTES));
+        insertPending(older, "PENDING_REVIEW", now.minus(15, ChronoUnit.MINUTES), now.plus(10, ChronoUnit.MINUTES));
+        insertPending(validating, "PENDING_VALIDATION", now.minus(1, ChronoUnit.MINUTES), now.plus(1, ChronoUnit.MINUTES));
+
+        List<UUID> queue = spots.findAwaitingReview(moderationPolicy.unpublishableCreatedAtOrBefore(now), 1)
+                .stream().map(ParkingSpot::id).toList();
+        List<UUID> all = parking.listSpotsAwaitingReview(UUID.randomUUID(), true).stream().map(item -> item.spot().id()).toList();
+
+        assertThat(queue).containsExactly(older);
+        assertThat(all).containsExactly(older, newer);
+    }
+
     private void insertPendingWithDeadline(UUID id, Instant deadline) {
         insertPending(id, "PENDING_VALIDATION", deadline.minusSeconds(30), deadline);
     }

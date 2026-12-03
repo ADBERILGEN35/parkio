@@ -336,10 +336,10 @@ ORDER BY created_at;
 
 ## ParkioSpotReviewExpired
 
-The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. Until the admin review queue exists (#808), this alert is how the owner learns that a spot needed a review and got none in time. It clears an hour after the last such failure.
+The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. A spot that needs a human review waits in the spot review queue on Admin › Moderation (#808); this alert tells you that one waited there until it could no longer be published. It clears an hour after the last such failure.
 
 - Nothing needs repairing. `REVIEW_FAILED` is terminal by design: the owner sees that the review could not be completed, that their score is unaffected, and that they can share the spot again.
-- A spot that failed in `PENDING_VALIDATION` got no AI verdict. Check ai-validation-service and the parking consumer's dead letters; see [Recovering a stalled pipeline](./spot-moderation-lifecycle-runbook.md#recovering-a-stalled-pipeline). A spot that failed in `PENDING_REVIEW` waited for a moderator.
+- A spot that failed in `PENDING_VALIDATION` got no AI verdict. Check ai-validation-service and the parking consumer's dead letters; see [Recovering a stalled pipeline](./spot-moderation-lifecycle-runbook.md#recovering-a-stalled-pipeline). A spot that failed in `PENDING_REVIEW` waited in the spot review queue with no decision: check that someone with the moderator or admin role watches Admin › Moderation.
 - The first deploy of #807 fails every spot that was stuck in review, however old, so the alert fires once after that deploy.
 
 A verdict that arrives after `max-publishable-age` fails the spot too, with the same reason, and is counted with `path="late_verdict"`. That can happen only before the job's next run gets to the spot, so it does not fire this alert. A stopped job fires [ParkioSpotReviewOverdue](#parkiospotreviewoverdue) instead.
