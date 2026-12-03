@@ -89,13 +89,35 @@ optional internal note of at most 1000 characters) like any case resolution: on 
 case if it has one, otherwise on a review case it opens and resolves at once (reason
 `AI_UNCERTAIN`, one per spot). The case, its `moderation_decisions` row and the
 `ModerationCaseResolved` event are the audit trail; the approved or rejected spot event takes
-the decision to parking-service through the outbox. A spot that already has a decision is
-refused with 409 `INVALID_CASE_STATE`.
+the decision to parking-service through the outbox, with `fromReviewQueue: true`. The audit
+records what the moderator decided, not its effect: a late approval is audited as `APPROVE`
+while parking-service fails the spot.
 
-The queue does not change the time limit: an approval publishes only before
-`max-publishable-age`, and a spot nobody decides fails at that age as before. The note stays
-with the decision and is not sent to the owner. The review case carries no owner id, so a
-rejection from the queue deducts no points.
+A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. That check is not
+atomic: two decisions made at the same moment (two from the queue, or one from the queue and one
+on the spot's open case from the case list) can both be recorded. parking-service applies them
+in the order they arrive, so the spot still ends in one state, and the audit shows both.
+
+parking-service applies a queue decision only to a spot that is still in `PENDING_REVIEW`. It
+ignores, logs and acknowledges a queue decision about a spot in any other state (processing
+outcome `NOT_IN_REVIEW`: a queue decision neither publishes a spot still waiting for the AI
+check nor takes down a published one) and about a spot it does not know (`UNKNOWN_SPOT`, for
+example an erased one), so neither goes to the dead-letter topic. A decision on a case applies
+as before.
+
+The queue does not change the time limit (owner decision, 2026-12-03): an approval publishes
+only before `max-publishable-age`, checked with parking-service's clock when the approval
+arrives, and a spot nobody decides fails at that age as before. The web page closes a row's
+decision at `publishableUntil`, checks the time again on every click, and does not promise a
+publication: it warns when moderation-service recorded the approval at or after
+`publishableUntil`. The note stays with the decision and is not sent to the owner. The review
+case carries no owner id, so a rejection from the queue deducts no points.
+
+**Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
+cases, which an earlier moderation-service image cannot load (its case list fails). That
+release adds no migration, so the schema check does not catch it: recovery is a forward fix,
+and the release's pin evidence must not name the earlier moderation-service image as its
+rollback.
 
 Pipeline bookkeeping the owner cannot see (a recorded review SLA breach, a scheduled AI retry)
 does not move the spot's `updated_at`, so an old spot in review never looks new; the web shows a
@@ -114,6 +136,7 @@ spot in review with its submission age.
 | Rejected/expired/failed never become visible | those statuses are terminal; every publish path guards on `status.isPendingModeration()` |
 | Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED`; any spot still pending at `max-publishable-age` → `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects by age as well as by deadline, oldest first, with no lower age bound. Each spot runs in its own transaction: one the job cannot load or update is logged, counted and left pending (`ParkioSpotReviewOverdue` reports it), and the rest of the batch goes on |
 | A late verdict for a failed review changes nothing | `applyAiValidationResult` / moderator decisions log and ignore it (processing outcome `REVIEW_ALREADY_FAILED`); the consumer's inbox row stays claimed and the record is acknowledged. A verdict racing the job loses on the row's optimistic lock and is ignored on redelivery |
+| A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
 | Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly |
 
 ## V16 migration safety
