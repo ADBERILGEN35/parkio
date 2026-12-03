@@ -44,6 +44,7 @@ const queueItem = {
   status: 'PENDING_REVIEW',
   createdAt: '2026-12-03T09:40:00Z',
   publishableUntil: '2026-12-03T10:10:00Z',
+  submittedByYou: false,
 };
 
 /** The spot review queue (#808): parking-service lists the spots, moderation-service decides one. */

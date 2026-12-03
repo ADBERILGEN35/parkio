@@ -160,6 +160,7 @@ export const spotReviewQueueItemResponseSchema = z
     status: z.enum(PARKING_STATUSES),
     createdAt: instantSchema,
     publishableUntil: instantSchema,
+    submittedByYou: z.boolean(),
   })
   .strip() satisfies z.ZodType<SpotReviewQueueItemResponse>;
 

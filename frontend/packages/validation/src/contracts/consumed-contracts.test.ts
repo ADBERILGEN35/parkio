@@ -388,6 +388,7 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
         status: 'PENDING_REVIEW',
         createdAt: instant,
         publishableUntil: instant,
+        submittedByYou: false,
       },
     ],
   },

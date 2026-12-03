@@ -65,6 +65,10 @@ function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
     http.get(`${API_BASE}/parking/spots/:spotId`, () =>
       HttpResponse.json({ code: 'SPOT_NOT_FOUND', message: 'Not found', traceId: 't' }, { status: 404 }),
     ),
+    // ...and asks whether the moderator submitted it (#808): not among their own spots.
+    http.get(`${API_BASE}/parking/my-spots/:spotId`, () =>
+      HttpResponse.json({ code: 'SPOT_NOT_FOUND', message: 'Not found', traceId: 't' }, { status: 404 }),
+    ),
   );
 }
 
@@ -94,6 +98,7 @@ function waitingSpot(
     status: 'PENDING_REVIEW',
     createdAt: new Date(now - ageMinutes * MINUTE_MS - MINUTE_MS / 2).toISOString(),
     publishableUntil: new Date(now + minutesLeft * MINUTE_MS + MINUTE_MS / 2).toISOString(),
+    submittedByYou: false,
   };
 }
 
@@ -257,6 +262,70 @@ describe('ModerationPage resolve actions', () => {
 
     expect(await screen.findByText('Moderatör veya yönetici rolü gerekir.')).toBeInTheDocument();
     expect(screen.queryByText('Bu işlem için yönetici rolü gerekir.')).not.toBeInTheDocument();
+  });
+
+  // #808 owner decision: moderation-service refuses a moderator's decision on a spot they shared.
+  it('says in Turkish why a case about the moderator\'s own spot cannot be resolved', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(
+          apiErrorBody('OWN_SPOT_DECISION', 'A moderator cannot decide on a spot they submitted.'),
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'APPROVE');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    expect(
+      await screen.findByText(
+        'Kendi paylaştığınız yer hakkında karar veremezsiniz; kararı başka bir moderatör verir.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Moderatör veya yönetici rolü gerekir.')).not.toBeInTheDocument();
+  });
+
+  it('closes the resolve form of a case about a spot the moderator shared, and says why in Turkish', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    const resolutions: unknown[] = [];
+    server.use(
+      // The spot is among the moderator's own spots.
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, ({ params }) =>
+        HttpResponse.json({ id: params.spotId, status: 'ACTIVE' }),
+      ),
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, async ({ request }) => {
+        resolutions.push(await request.json());
+        return HttpResponse.json({ ...openCase, status: 'RESOLVED' });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+
+    const reason =
+      'Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.';
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    const resolve = screen.getByRole('button', { name: 'Vakayı çöz' });
+    expect(resolve).toBeDisabled();
+    expect(resolve).toHaveAccessibleDescription(reason);
+    const action = screen.getByLabelText(/Eylemle çöz/);
+    expect(action).toBeDisabled();
+    expect(action).toHaveAccessibleDescription(reason);
+    expect(screen.getByLabelText(/Not \(isteğe bağlı\)/)).toBeDisabled();
+
+    // Even a submitted form sends nothing.
+    fireEvent.change(action, { target: { value: 'APPROVE' } });
+    fireEvent.submit(resolve.closest('form')!);
+    await new Promise((resolveTick) => setTimeout(resolveTick, 50));
+    expect(resolutions).toHaveLength(0);
   });
 
   it('shows a refused appeal resolution as needing the admin role, in Turkish', async () => {
@@ -570,5 +639,66 @@ describe('ModerationPage spot review queue', () => {
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
     expect(await screen.findByText('AI could not decide')).toBeInTheDocument();
+  });
+
+  // Owner decision for #808: a moderator may not decide on a spot they shared.
+  it('does not let a moderator decide on a spot they shared, and says why in Turkish', async () => {
+    await withLocale('tr');
+    useModerationHandlers([
+      { ...waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5), submittedByYou: true },
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 10, 20),
+    ]);
+    let decisions = 0;
+    server.use(
+      http.post(SPOT_DECISION_URL, () => {
+        decisions += 1;
+        return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'APPROVE'));
+      }),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const list = await screen.findByRole('list', { name: 'İnceleme bekleyen yerler' });
+    const [own, other] = within(list).getAllByRole('listitem');
+    const reason =
+      'Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.';
+    expect(within(own).getByText(reason)).toBeInTheDocument();
+    const publish = within(own).getByRole('button', { name: 'Yayınla' });
+    const reject = within(own).getByRole('button', { name: 'Reddet' });
+    expect(publish).toBeDisabled();
+    expect(reject).toBeDisabled();
+    expect(publish).toHaveAccessibleDescription(reason);
+    expect(within(own).getByLabelText(/İç not/)).toBeDisabled();
+    fireEvent.click(publish);
+    fireEvent.click(reject);
+
+    // Another moderator's spot is decided as before.
+    expect(within(other).getByRole('button', { name: 'Yayınla' })).toBeEnabled();
+    expect(within(other).queryByText(reason)).not.toBeInTheDocument();
+    expect(decisions).toBe(0);
+  });
+
+  it('shows why moderation-service refused a decision on the moderator\'s own spot', async () => {
+    // A queue loaded before the spot's owner could be told apart: the server still refuses.
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json(
+          apiErrorBody('OWN_SPOT_DECISION', 'A moderator cannot decide on a spot they submitted.'),
+          { status: 403 },
+        ),
+      ),
+    );
+    const showSuccess = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Publish' }));
+
+    expect(
+      await within(item).findByText('You cannot decide on a spot you shared; another moderator decides.'),
+    ).toBeInTheDocument();
+    expect(within(item).queryByText('Moderator or admin role required.')).not.toBeInTheDocument();
+    expect(showSuccess).not.toHaveBeenCalled();
   });
 });

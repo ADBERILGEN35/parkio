@@ -124,6 +124,11 @@ export const moderationKeys = {
    * surface: under `all`, so logout clears it with the rest of moderation.
    */
   spotReviewQueue: () => [...moderationKeys.all, 'spot-review-queue'] as const,
+  /**
+   * Whether the signed-in moderator submitted the spot a case is about (#808), so the case
+   * detail can close its resolve form. Under `all`: the answer belongs to this user.
+   */
+  ownSpot: (spotId: string) => [...moderationKeys.all, 'own-spot', spotId] as const,
 };
 
 export const analyticsKeys = {

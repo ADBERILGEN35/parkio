@@ -194,7 +194,8 @@ export interface SpotMediaAccessUrl {
  * A spot waiting for a moderator's decision — mirrors `SpotReviewQueueItemResponse`
  * (`GET /parking/review-queue`, moderator or admin, #808). `createdAt` is the submission
  * time, so the spot's real age; from `publishableUntil` on, an approval no longer publishes
- * it. Like {@link PublicSpot}, it carries no owner id and no trust signals.
+ * it. Like {@link PublicSpot}, it carries no owner id and no trust signals. `submittedByYou` is
+ * true for a spot the moderator reading the queue shared: they may not decide on it.
  */
 export interface SpotReviewQueueItem {
   id: string;
@@ -211,6 +212,7 @@ export interface SpotReviewQueueItem {
   status: ParkingStatus;
   createdAt: string;
   publishableUntil: string;
+  submittedByYou: boolean;
 }
 
 /** Backend DTO name alias. */

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { ParkioApiError } from '@parkio/api-client';
+import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
 import {
   ADMIN_MODERATION_ACTIONS,
   MODERATION_STATUSES,
@@ -240,6 +240,7 @@ function SpotReviewItem({
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
   const noteId = useId();
+  const ownSpotId = useId();
   const [note, setNote] = useState('');
   const deadlineMs = Date.parse(item.publishableUntil);
   const { nowMs, refresh } = useDeadlineClock(deadlineMs);
@@ -249,6 +250,8 @@ function SpotReviewItem({
   const windowOpen = deadlineMs > nowMs;
   // Set on the click itself, before React re-renders: a second click sends no second decision.
   const inFlight = useRef(false);
+  // A moderator may not decide on a spot they shared (#808); moderation-service refuses it too.
+  const ownSpot = item.submittedByYou;
 
   const decideMutation = useMutation({
     mutationFn: (decision: SpotReviewDecision) =>
@@ -280,7 +283,7 @@ function SpotReviewItem({
   });
 
   const decide = (decision: SpotReviewDecision) => {
-    if (inFlight.current) return;
+    if (inFlight.current || ownSpot) return;
     // The countdown can lag behind the clock: check the time again before sending a decision.
     if (!(refresh() < deadlineMs)) return;
     inFlight.current = true;
@@ -288,7 +291,8 @@ function SpotReviewItem({
   };
 
   const msLeft = deadlineMs - nowMs;
-  const disabled = decideMutation.isPending || !windowOpen;
+  const disabled = decideMutation.isPending || !windowOpen || ownSpot;
+  const describedBy = ownSpot ? ownSpotId : undefined;
 
   return (
     <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
@@ -350,6 +354,15 @@ function SpotReviewItem({
       </div>
 
       <div className="mt-md flex flex-col gap-sm">
+        {ownSpot ? (
+          <p
+            id={ownSpotId}
+            className="m-0 flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface"
+          >
+            <Icon name="person" className="text-[16px] leading-none" />
+            <span>{t('spotReviews.ownSpot')}</span>
+          </p>
+        ) : null}
         <label htmlFor={noteId} className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
           {t('spotReviews.noteLabel')}
           <span className="text-label-sm font-normal text-on-surface-variant">
@@ -363,14 +376,20 @@ function SpotReviewItem({
           value={note}
           onChange={(event) => setNote(event.target.value)}
           disabled={disabled}
+          aria-describedby={describedBy}
           className={TEXTAREA_CLASS}
         />
         <div className="flex flex-wrap gap-sm">
-          <Button onClick={() => decide('APPROVE')} disabled={disabled}>
+          <Button onClick={() => decide('APPROVE')} disabled={disabled} aria-describedby={describedBy}>
             <Icon name="check_circle" className="text-[16px] leading-none" />
             {t('spotReviews.approve')}
           </Button>
-          <Button variant="destructive-soft" onClick={() => decide('REJECT')} disabled={disabled}>
+          <Button
+            variant="destructive-soft"
+            onClick={() => decide('REJECT')}
+            disabled={disabled}
+            aria-describedby={describedBy}
+          >
             <Icon name="cancel" className="text-[16px] leading-none" />
             {t('spotReviews.reject')}
           </Button>
@@ -544,6 +563,26 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     enabled: Boolean(targetSpotId),
   });
 
+  // A moderator may not decide on a spot they submitted (#808): moderation-service refuses it.
+  // The spot is theirs when parking-service has it among their own spots. Any other answer
+  // leaves the form open, and moderation-service still refuses a decision on their own spot.
+  const ownSpotQuery = useQuery({
+    queryKey: moderationKeys.ownSpot(targetSpotId ?? 'none'),
+    queryFn: async () => {
+      try {
+        await parkingApi.getMySpot(targetSpotId!);
+        return true;
+      } catch (error) {
+        if (isParkioApiError(error) && error.status === 404) return false;
+        throw error;
+      }
+    },
+    enabled: Boolean(targetSpotId),
+    retry: false,
+  });
+  const ownSpot = ownSpotQuery.data === true;
+  const ownSpotReasonId = useId();
+
   const invalidateCases = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() }),
@@ -601,7 +640,10 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const moderationCase = query.data;
   const terminal = moderationCase.status === 'RESOLVED' || moderationCase.status === 'REJECTED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
-  const onResolve = handleSubmit((values) => resolveMutation.mutate(values));
+  const onResolve = handleSubmit((values) => {
+    if (!ownSpot) resolveMutation.mutate(values);
+  });
+  const resolveDescribedBy = ownSpot ? ownSpotReasonId : undefined;
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
@@ -713,13 +755,27 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
             </div>
 
             <form onSubmit={onResolve}>
-              <fieldset disabled={pending} className="m-0 flex flex-col gap-sm border-0 p-0">
+              {ownSpot ? (
+                <p
+                  id={ownSpotReasonId}
+                  className="m-0 mb-sm flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface"
+                >
+                  <Icon name="person" className="text-[16px] leading-none" />
+                  <span>{t('detail.ownSpot')}</span>
+                </p>
+              ) : null}
+              <fieldset disabled={pending || ownSpot} className="m-0 flex flex-col gap-sm border-0 p-0">
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.resolveWithAction')}
                   <span className="text-label-sm font-normal text-on-surface-variant">
                     {t('detail.resolveHint')}
                   </span>
-                  <select defaultValue="" className={SELECT_CLASS} {...register('action')}>
+                  <select
+                    defaultValue=""
+                    className={SELECT_CLASS}
+                    aria-describedby={resolveDescribedBy}
+                    {...register('action')}
+                  >
                     <option value="">{t('detail.selectAction')}</option>
                     {actions.map((action) => (
                       <option key={action} value={action}>
@@ -734,13 +790,23 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.noteOptional')}
-                  <textarea rows={3} className={TEXTAREA_CLASS} {...register('note')} />
+                  <textarea
+                    rows={3}
+                    className={TEXTAREA_CLASS}
+                    aria-describedby={resolveDescribedBy}
+                    {...register('note')}
+                  />
                 </label>
                 {errors.note ? (
                   <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
                 ) : null}
 
-                <Button type="submit" disabled={pending} className="self-start">
+                <Button
+                  type="submit"
+                  disabled={pending || ownSpot}
+                  aria-describedby={resolveDescribedBy}
+                  className="self-start"
+                >
                   {resolveMutation.isPending ? t('detail.resolving') : t('detail.resolveCase')}
                 </Button>
               </fieldset>
@@ -934,6 +1000,10 @@ function mapModerationError(
   error: ParkioApiError,
   needs: 'staff' | 'admin' = 'staff',
 ): string | null {
+  if (error.code === 'OWN_SPOT_DECISION' || error.code === 'PARKING_UNAVAILABLE') {
+    // The shared catalogue says why (#808): a moderator's own spot, or the check could not run.
+    return null;
+  }
   if (error.status === 403) {
     return needs === 'admin' && error.code === 'FORBIDDEN'
       ? t('errors.adminRequired')

@@ -1349,12 +1349,13 @@ replacement-navigation compatibility alias. Endpoints (all via gateway):
 |--------|----------|-------|
 | List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`) is the only supported filter |
 | Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]` |
+| Own spot? (#808) | `GET /parking/my-spots/{spotId}` | Key `['moderation','own-spot',spotId]`, for a case about a spot: 200 means the moderator submitted it, so the resolve form is closed; 404 or any other answer leaves it open (moderation-service still refuses) |
 | Assign case | `POST /moderation/cases/{caseId}/assign` | No body — assigns to the caller, status → `IN_REVIEW` |
 | Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_RISKY` (others → `RESOLVED`). `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` are ADMIN-only (403 `FORBIDDEN` for a moderator); `MARK_FILLED` is refused for every role (409). The form offers `moderationActionsFor(roles)` only |
 | List appeals | `GET /moderation/appeals` | Key `['moderation','appeals']`; recent appeals in **every** status — no filter params |
 | Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals; ADMIN-only (403 `FORBIDDEN` for a moderator), so the form is shown to admins only |
-| Spot review queue | `GET /parking/review-queue` | Key `['moderation','spot-review-queue']`, refetched every 30 s. Spots in `PENDING_REVIEW` with a photo that can still be published, oldest first, at most 100; each carries `createdAt` (submission) and `publishableUntil`, and no owner id |
-| Decide a waiting spot | `POST /moderation/spot-reviews/{spotId}/decision` | `{ decision, note? }` — `APPROVE` publishes, `REJECT` rejects; `note` (max 1000 chars) stays internal. Recorded on the spot's open case, or on one `AI_UNCERTAIN` review case per spot; a spot that already has a decision → 409 `INVALID_CASE_STATE` |
+| Spot review queue | `GET /parking/review-queue` | Key `['moderation','spot-review-queue']`, refetched every 30 s. Spots in `PENDING_REVIEW` with a photo that can still be published, oldest first, at most 100; each carries `createdAt` (submission), `publishableUntil` and `submittedByYou` (whether the reading moderator submitted it), and no owner id |
+| Decide a waiting spot | `POST /moderation/spot-reviews/{spotId}/decision` | `{ decision, note? }` — `APPROVE` publishes, `REJECT` rejects; `note` (max 1000 chars) stays internal. Recorded on the spot's open case, or on one `AI_UNCERTAIN` review case per spot; a spot that already has a decision → 409 `INVALID_CASE_STATE`; a spot the moderator submitted → 403 `OWN_SPOT_DECISION`; the submitter check cannot run → 503 `PARKING_UNAVAILABLE` |
 
 Beta design (DS V2): a **queue-first master/detail** layout — the case queue (with a
 status filter, `SoftBadge`s for severity + status, and unassigned/assigned hints) sits
@@ -1387,9 +1388,17 @@ while a decision is in flight sends nothing, and a failed background refresh kee
 last list (and any typed note) with a notice. A decided spot leaves the list at once (parking-service applies the
 decision asynchronously) and `['moderation','cases', …]` is invalidated, because the
 decision is recorded on a case. `AI_UNCERTAIN` is a case-only reason: cases opened
-from this queue carry it, and the report form never offers it.
+from this queue carry it, and the report form never offers it. A spot the moderator
+submitted (`submittedByYou`) keeps its row, but its note and both buttons are disabled and
+a line linked by `aria-describedby` says why: moderation-service refuses a decision about
+one's own spot (403 `OWN_SPOT_DECISION`). That error and 503 `PARKING_UNAVAILABLE` show the
+shared catalogue message, on the queue and when resolving a case about a spot. The case
+detail closes its resolve form the same way, with its own line, when the spot a case is about
+is among the moderator's own spots.
 
-Expected errors: `403 FORBIDDEN`, `404 CASE_NOT_FOUND`/`APPEAL_NOT_FOUND`,
+Expected errors: `403 FORBIDDEN`, `403 OWN_SPOT_DECISION` (a spot the moderator
+submitted), `503 PARKING_UNAVAILABLE` (the submitter check could not run),
+`404 CASE_NOT_FOUND`/`APPEAL_NOT_FOUND`,
 `409 INVALID_CASE_STATE` (case already closed, or the waiting spot already has a
 decision), `409 INVALID_APPEAL_STATE`
 (appeal already resolved) — mapped to friendly messages with `code`/`traceId`. Closed
