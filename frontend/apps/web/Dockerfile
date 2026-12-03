@@ -81,9 +81,10 @@ RUN set -e; \
     node apps/web/scripts/verify-bundle-env.mjs ${args}
 
 # ---- runtime stage ----
-# linux/amd64 digest of nginx:1.30.7-alpine3.24 (Alpine 3.24.4). nginx 1.30.7 fixes
-# CVE-2026-121810, CVE-2026-123007 and CVE-2026-123633 (CRITICAL in nginx 1.30.5-r1).
-FROM nginx:1.30.7-alpine3.24@sha256:4d1d4ce08432dc7dfe4af762cb224ce6b5273ae878f41e020ea2425d02ea91a4 AS runtime
+# linux/amd64 digest of nginx:1.30.8-alpine3.24 (Alpine 3.24.4). nginx 1.30.8 fixes
+# CVE-2026-132779 (TLS 1.3 ssl_early_data; this server listens on plain HTTP only), and
+# 1.30.7 fixed CVE-2026-121810, -123007 and -123633 (CRITICAL in nginx 1.30.5-r1).
+FROM nginx:1.30.8-alpine3.24@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5 AS runtime
 
 ARG IMAGE_VERSION=0.0.1-SNAPSHOT
 ARG IMAGE_REVISION=unknown
