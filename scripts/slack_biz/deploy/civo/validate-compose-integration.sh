@@ -169,9 +169,9 @@ AI_VALIDATION_DEFAULTS = {
 AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
-# may not decide on their own spot), and it refuses the decision when
-# parking-service cannot answer. Only moderation-service may gain the key; the check below pins it to
-# exactly this default, the parking-service of the production Compose network.
+# may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
+# moderation-service may gain the key; the check below pins it to exactly this default, the
+# parking-service of the production Compose network.
 MODERATION_DEFAULTS = {
     "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
 }
