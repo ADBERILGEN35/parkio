@@ -103,7 +103,15 @@ LABEL org.opencontainers.image.title="parkio-web" \
 # links libpcre2) and CVE-2026-111497 (CRITICAL, #498; brotli-libs 1.2.1-r0). The nginx
 # 1.30.5 digest installed older releases. The 1.30.7 digest already ships libexpat
 # 2.10.0-r0, pcre2 10.49-r0 and brotli-libs 1.2.1-r0; the floors stay as a guard.
-RUN apk add --no-cache --upgrade 'libexpat>=2.8.5-r0' 'pcre2>=10.49-r0' 'brotli-libs>=1.2.1-r0'
+# The 1.30.7 digest also ships libssl3/libcrypto3 3.5.9-r0, libxml2 2.13.9-r2 and busybox,
+# busybox-binsh and ssl_client 1.37.0-r31. Alpine 3.24 later fixed these HIGH CVEs:
+# CVE-2026-107494 and CVE-2026-124709 in openssl 3.5.10-r0 (the latter from 3.5.9-r2);
+# CVE-2026-11979 and CVE-2026-86138, -86139, -86140, -86142, -86143 and -86144 in libxml2
+# 2.13.9-r5; CVE-2026-140044 in busybox 1.37.0-r32. nginx links OpenSSL, the xslt and njs
+# modules link libxml2, and busybox provides /bin/sh and the HEALTHCHECK's wget.
+RUN apk add --no-cache --upgrade 'libexpat>=2.8.5-r0' 'pcre2>=10.49-r0' 'brotli-libs>=1.2.1-r0' \
+    'libssl3>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libxml2>=2.13.9-r5' \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
 
 # The CSP connect-src is rendered at container start from the deployment's origins (B9):
 # the entrypoint sources 15-parkio-web-csp.envsh, then renders only PARKIO_WEB_CSP_* into the
