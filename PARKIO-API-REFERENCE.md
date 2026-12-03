@@ -88,7 +88,7 @@ Every gateway/domain error returns:
   "fieldErrors": [ { "field": "email", "message": "..." } ] }
 ```
 
-`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself, such as a downstream it cannot reach), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
+`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself, such as a downstream it cannot reach), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
 
 Headers:
 
@@ -174,7 +174,9 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
 ### Moderation (MODERATOR/ADMIN)
-`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}`
+`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}` · `GET /parking/review-queue` (spots in review, oldest first; `submittedByYou` marks the reader's own) · `POST /moderation/spot-reviews/{spotId}/decision` `{decision: 'APPROVE'|'REJECT', note?}`
+
+A moderator cannot decide on a spot they submitted: a queue decision or a resolution of a case about the spot answers 403 `OWN_SPOT_DECISION`, and 503 `PARKING_UNAVAILABLE` when moderation-service cannot check who submitted it (#808).
 
 ### Analytics (own stats: any user · platform: ADMIN)
 `GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`

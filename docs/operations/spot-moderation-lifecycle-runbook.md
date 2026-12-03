@@ -93,6 +93,22 @@ the decision to parking-service through the outbox, with `fromReviewQueue: true`
 records what the moderator decided, not its effect: a late approval is audited as `APPROVE`
 while parking-service fails the spot.
 
+A moderator may not decide on a spot they submitted (owner decision, 2026-12-03): approving
+their own spot would publish it and earn them its upload reward. moderation-service refuses
+such a decision with 403 `OWN_SPOT_DECISION` before it records anything, from the queue and on
+any case about a spot (`POST /api/v1/moderation/cases/{caseId}/resolve`, every action): the
+spot's open case stays open, no review case is opened and no event is published. A case that
+carries the spot owner's id is checked locally; for the queue and any other spot case,
+moderation-service asks parking-service (`GET /internal/parking/spots/{spotId}/submitter-check`,
+service to service with the shared `X-Gateway-Auth` secret), which answers yes or no and never
+names the owner. When parking-service cannot answer, the decision is refused with 503
+`PARKING_UNAVAILABLE`; a spot parking-service does not know (404 `SPOT_NOT_FOUND`) is nobody's.
+The queue marks a spot the reading moderator submitted with `submittedByYou: true`, and the web
+page shows it with its decision closed and says why. As a backstop, parking-service ignores and
+acknowledges a moderator decision whose `moderatorUserId` submitted the spot (processing outcome
+`OWN_SPOT`): the spot stays as it is, and no `ParkingSpotActivated` reaches gamification's
+upload reward.
+
 A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. That check is not
 atomic: two decisions made at the same moment (two from the queue, or one from the queue and one
 on the spot's open case from the case list) can both be recorded. parking-service applies them
@@ -119,6 +135,13 @@ release adds no migration, so the schema check does not catch it: recovery is a 
 and the release's pin evidence must not name the earlier moderation-service image as its
 rollback.
 
+**Deploy order.** From the same release, moderation-service asks parking-service before it
+records a decision about a spot. Deploy parking-service with or before moderation-service, and
+do not roll parking-service back alone past this release: an earlier parking-service has no
+submitter check, so moderation-service refuses every queue decision, and every decision on a
+spot case that does not carry the owner's id, with 503 `PARKING_UNAVAILABLE` until
+parking-service is back on this release. Cases about users and media are not affected.
+
 Pipeline bookkeeping the owner cannot see (a recorded review SLA breach, a scheduled AI retry)
 does not move the spot's `updated_at`, so an old spot in review never looks new; the web shows a
 spot in review with its submission age.
@@ -137,7 +160,8 @@ spot in review with its submission age.
 | Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED`; any spot still pending at `max-publishable-age` → `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects by age as well as by deadline, oldest first, with no lower age bound. Each spot runs in its own transaction: one the job cannot load or update is logged, counted and left pending (`ParkioSpotReviewOverdue` reports it), and the rest of the batch goes on |
 | A late verdict for a failed review changes nothing | `applyAiValidationResult` / moderator decisions log and ignore it (processing outcome `REVIEW_ALREADY_FAILED`); the consumer's inbox row stays claimed and the record is acknowledged. A verdict racing the job loses on the row's optimistic lock and is ignored on redelivery |
 | A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
-| Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly |
+| A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (the case's owner id, otherwise parking-service's internal submitter check; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
+| Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly for them. Decisions reach parking-service only as events; moderation-service's read-only submitter check (#808) runs before a decision is recorded |
 
 ## V16 migration safety
 
