@@ -48,6 +48,20 @@ function pendingSpot(status: ParkingStatus): PublicSpot {
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * #808: a spot submitted 73 days ago whose `updatedAt` some bookkeeping moved a minute ago —
+ * a change the owner cannot see, which must not make the submission look new.
+ */
+function agedInReview(): Pick<PublicSpot, 'createdAt' | 'updatedAt'> {
+  const now = Date.now();
+  return {
+    createdAt: new Date(now - 73 * DAY_MS).toISOString(),
+    updatedAt: new Date(now - 60_000).toISOString(),
+  };
+}
+
 function ownedSpot(status: ParkingStatus): Spot {
   return {
     ...pendingSpot(status),
@@ -190,6 +204,28 @@ describe('SpotDetailPage lifecycle states', () => {
     // The lifetime has not started, so the expiry tile says so instead of counting down.
     expect(await screen.findAllByText('Starts after review')).not.toHaveLength(0);
   });
+
+  it('shows a spot under review with the age of its submission, not as fresh', async () => {
+    serveSpot({ ...pendingSpot('PENDING_REVIEW'), ...agedInReview() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Under review')).toBeInTheDocument();
+    expect(screen.getByText(/submitted 73d ago/)).toBeInTheDocument();
+    // No freshness badge: nobody has confirmed the spot yet.
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the freshness of a published spot on its last update', async () => {
+    serveSpot({ ...pendingSpot('ACTIVE'), ...agedInReview(), expiresAt: new Date(Date.now() + DAY_MS).toISOString() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Fresh')).toBeInTheDocument();
+    expect(screen.getByText(/updated 1m ago/)).toBeInTheDocument();
+    expect(screen.queryByText(/submitted/)).not.toBeInTheDocument();
+  });
 });
 
 describe('SpotDetailPage terminal note', () => {
@@ -259,5 +295,21 @@ describe('MySpotsPage lifecycle consistency', () => {
     // Same label the detail page renders for the same status — list and detail can never
     // disagree because both read the single status → visual map.
     expect(await screen.findByText('Review failed')).toBeInTheDocument();
+  });
+
+  // #808: the live test saw a months-old spot in review shown as "Yeni", then "Yakın".
+  it('shows a spot in review with the age of its submission, never as new', async () => {
+    await withLocale('tr');
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots`, () =>
+        HttpResponse.json([{ ...ownedSpot('PENDING_REVIEW'), ...agedInReview() }]),
+      ),
+    );
+
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
+
+    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });
 });

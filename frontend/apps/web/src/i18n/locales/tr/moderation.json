@@ -1,5 +1,25 @@
 {
   "title": "Moderasyon",
+  "spotReviews": {
+    "title": "İnceleme bekleyen yerler",
+    "description": "Yapay zekâ kontrolü bu yerler için karar veremedi; bu yüzden henüz başka kimse görmüyor. Her birini yayınlanabilir durumdayken yayınlayın ya da reddedin; her karar kayda geçer.",
+    "emptyTitle": "Bekleyen yer yok",
+    "emptyDescription": "İncelemeye gönderilen her yer için karar verildi.",
+    "submitted": "{{when}} gönderildi · {{time}}",
+    "windowOpen": "{{time}} tarihine kadar yayınlanabilir · {{remaining}}",
+    "windowClosed": "Yayınlamak için geç: inceleme başarısız olarak işaretlenecek.",
+    "manualLocation": "Konum elle belirlendi",
+    "photoAlt": "İnceleme bekleyen yerin fotoğrafı",
+    "photoLoading": "Fotoğraf yükleniyor…",
+    "photoUnavailable": "Fotoğraf kullanılamıyor",
+    "noteLabel": "İç not (isteğe bağlı)",
+    "noteHint": "Kararla birlikte saklanır. Yerin sahibi bu notu görmez.",
+    "approve": "Yayınla",
+    "reject": "Reddet",
+    "approved": "Karar kaydedildi: yer yayınlanacak.",
+    "rejected": "Karar kaydedildi: yer reddedilecek.",
+    "alreadyDecided": "Bu yer için zaten karar verilmiş."
+  },
   "cases": {
     "title": "Vakalar",
     "filterByStatus": "Duruma göre filtrele",
@@ -91,7 +111,8 @@
     "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor",
     "PRIVATE_PROPERTY": "Özel mülk",
     "SPAM_BEHAVIOR": "Spam",
-    "ABUSE_REPORT": "Hakaret veya kötüye kullanım"
+    "ABUSE_REPORT": "Hakaret veya kötüye kullanım",
+    "AI_UNCERTAIN": "Yapay zekâ karar veremedi"
   },
   "targetType": {
     "PARKING_SPOT": "Park yeri",

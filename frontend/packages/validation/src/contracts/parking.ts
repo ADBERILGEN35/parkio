@@ -20,6 +20,7 @@ import {
   type SpotMediaAccessUrlResponse,
   type SpotRejection,
   type SpotResponse,
+  type SpotReviewQueueItemResponse,
   type StartParkingSessionRequest,
   type VerifySpotRequest,
 } from '@parkio/types';
@@ -141,6 +142,28 @@ export const spotMediaAccessUrlResponseSchema = z
     expiresAt: instantSchema,
   })
   .strip() satisfies z.ZodType<SpotMediaAccessUrlResponse>;
+
+/** `GET /parking/review-queue` item (#808): a spot waiting for a moderator's decision. */
+export const spotReviewQueueItemResponseSchema = z
+  .object({
+    id: uuidSchema,
+    mediaId: uuidSchema,
+    latitude: latitudeSchema,
+    longitude: longitudeSchema,
+    addressText: z.string().nullable(),
+    description: z.string().nullable(),
+    manualLocationEdited: z.boolean(),
+    suitableVehicleTypes: z.array(z.enum(SPOT_VEHICLE_TYPES)),
+    parkingContext: z.enum(PARKING_CONTEXTS),
+    legalStatus: z.enum(LEGAL_STATUSES),
+    violationReasons: z.array(z.enum(VIOLATION_REASONS)),
+    status: z.enum(PARKING_STATUSES),
+    createdAt: instantSchema,
+    publishableUntil: instantSchema,
+  })
+  .strip() satisfies z.ZodType<SpotReviewQueueItemResponse>;
+
+export const spotReviewQueueResponseSchema = z.array(spotReviewQueueItemResponseSchema);
 
 export const parkingSessionResponseSchema = z
   .object({

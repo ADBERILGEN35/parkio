@@ -392,7 +392,7 @@ class MockWp03Backend {
       }
       if (
         method === 'GET' &&
-        ['/moderation/cases', '/moderation/appeals'].includes(path)
+        ['/moderation/cases', '/moderation/appeals', '/parking/review-queue'].includes(path)
       ) {
         return json([]);
       }

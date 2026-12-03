@@ -45,6 +45,7 @@ import {
   moderationReportListResponseSchema,
   resolveAppealRequestSchema,
   resolveCaseRequestSchema,
+  spotReviewDecisionRequestSchema,
 } from './moderation';
 import {
   deviceTokenResponseSchema,
@@ -58,6 +59,7 @@ import {
   nearbySearchParamsContractSchema,
   spotListResponseSchema,
   spotMediaAccessUrlResponseSchema,
+  spotReviewQueueResponseSchema,
   verifySpotRequestSchema,
 } from './parking';
 import {
@@ -348,6 +350,48 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     },
   },
   {
+    // #808: a decision taken from the spot review queue is recorded on an AI_UNCERTAIN case.
+    name: 'moderation case recorded from the spot review queue',
+    schema: moderationCaseResponseSchema,
+    payload: {
+      id,
+      targetType: 'PARKING_SPOT',
+      targetId: otherId,
+      reason: 'AI_UNCERTAIN',
+      severity: 'LOW',
+      status: 'REJECTED',
+      assignedModeratorId: otherId,
+      reportCount: 0,
+      resolutionAction: 'APPROVE',
+      resolutionNote: null,
+      openedAt: instant,
+      updatedAt: instant,
+      resolvedAt: instant,
+    },
+  },
+  {
+    name: 'spot review queue',
+    schema: spotReviewQueueResponseSchema,
+    payload: [
+      {
+        id,
+        mediaId: otherId,
+        latitude: 41.0082,
+        longitude: 28.9784,
+        addressText: null,
+        description: null,
+        manualLocationEdited: false,
+        suitableVehicleTypes: ['SEDAN'],
+        parkingContext: 'STREET_PARKING',
+        legalStatus: 'UNCERTAIN',
+        violationReasons: [],
+        status: 'PENDING_REVIEW',
+        createdAt: instant,
+        publishableUntil: instant,
+      },
+    ],
+  },
+  {
     name: 'analytics overview',
     schema: analyticsOverviewResponseSchema,
     payload: {
@@ -546,6 +590,11 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
   { name: 'resolve case', schema: resolveCaseRequestSchema, payload: { action: 'APPROVE' } },
   { name: 'resolve appeal', schema: resolveAppealRequestSchema, payload: { accepted: true } },
   {
+    name: 'spot review decision',
+    schema: spotReviewDecisionRequestSchema,
+    payload: { decision: 'APPROVE', note: 'Sign is readable' },
+  },
+  {
     name: 'nearby search',
     schema: nearbySearchParamsContractSchema,
     payload: { lat: 41.0082, lng: 28.9784 },
@@ -607,5 +656,28 @@ describe('strict request coverage', () => {
   it.each(strictRequests)('rejects unknown properties for $name', ({ schema, payload }) => {
     expect(schema.safeParse(payload).success).toBe(true);
     expect(schema.safeParse({ ...payload, unexpectedContractField: true }).success).toBe(false);
+  });
+});
+
+describe('spot review contracts (#808)', () => {
+  it('keeps AI_UNCERTAIN out of what a user can report', () => {
+    expect(
+      createReportRequestSchema.safeParse({
+        targetType: 'PARKING_SPOT',
+        targetId: id,
+        reason: 'AI_UNCERTAIN',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('decides a spot review only by approving or rejecting it, with a note of 1000 characters at most', () => {
+    expect(spotReviewDecisionRequestSchema.safeParse({ decision: 'REJECT', note: null }).success).toBe(true);
+    expect(spotReviewDecisionRequestSchema.safeParse({ decision: 'MARK_RISKY' }).success).toBe(false);
+    expect(
+      spotReviewDecisionRequestSchema.safeParse({ decision: 'APPROVE', note: 'x'.repeat(1000) }).success,
+    ).toBe(true);
+    expect(
+      spotReviewDecisionRequestSchema.safeParse({ decision: 'APPROVE', note: 'x'.repeat(1001) }).success,
+    ).toBe(false);
   });
 });

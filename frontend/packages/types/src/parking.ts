@@ -190,6 +190,32 @@ export interface SpotMediaAccessUrl {
   expiresAt: string;
 }
 
+/**
+ * A spot waiting for a moderator's decision — mirrors `SpotReviewQueueItemResponse`
+ * (`GET /parking/review-queue`, moderator or admin, #808). `createdAt` is the submission
+ * time, so the spot's real age; from `publishableUntil` on, an approval no longer publishes
+ * it. Like {@link PublicSpot}, it carries no owner id and no trust signals.
+ */
+export interface SpotReviewQueueItem {
+  id: string;
+  mediaId: string;
+  latitude: number;
+  longitude: number;
+  addressText: string | null;
+  description: string | null;
+  manualLocationEdited: boolean;
+  suitableVehicleTypes: SpotVehicleType[];
+  parkingContext: ParkingContext;
+  legalStatus: LegalStatus;
+  violationReasons: ViolationReason[];
+  status: ParkingStatus;
+  createdAt: string;
+  publishableUntil: string;
+}
+
+/** Backend DTO name alias. */
+export type SpotReviewQueueItemResponse = SpotReviewQueueItem;
+
 /** Parking-session lifecycle values returned by parking-service. */
 export const PARKING_SESSION_STATUSES = ['ACTIVE', 'COMPLETED', 'CANCELLED'] as const;
 

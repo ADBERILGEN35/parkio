@@ -530,6 +530,8 @@ export const tr = {
   'report.PRIVATE_PROPERTY': 'Özel mülk',
   'report.SPAM_BEHAVIOR': 'Spam',
   'report.ABUSE_REPORT': 'Hakaret veya kötüye kullanım',
+  // A case reason only moderation records, never offered to a reporter (#808).
+  'report.AI_UNCERTAIN': 'Yapay zekâ karar veremedi',
 
   // ── Share wizard ─────────────────────────────────────────────────────────
   'share.title': 'Park yeri paylaş',
@@ -1619,6 +1621,7 @@ export const en: Record<TranslationKey, string> = {
   'report.PRIVATE_PROPERTY': 'Private property',
   'report.SPAM_BEHAVIOR': 'Spam',
   'report.ABUSE_REPORT': 'Abuse or harassment',
+  'report.AI_UNCERTAIN': 'AI could not decide',
 
   'share.title': 'Share a spot',
   'share.source.camera': 'Take a photo',

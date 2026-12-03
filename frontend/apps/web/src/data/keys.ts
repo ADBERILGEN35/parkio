@@ -119,6 +119,11 @@ export const moderationKeys = {
   casesRoot: () => [...moderationKeys.all, 'cases'] as const,
   caseDetail: (caseId: string) => [...moderationKeys.all, 'case', caseId] as const,
   appeals: () => [...moderationKeys.all, 'appeals'] as const,
+  /**
+   * Spots waiting for a review decision (#808). Served by parking-service, but a moderator
+   * surface: under `all`, so logout clears it with the rest of moderation.
+   */
+  spotReviewQueue: () => [...moderationKeys.all, 'spot-review-queue'] as const,
 };
 
 export const analyticsKeys = {

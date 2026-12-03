@@ -182,6 +182,7 @@ async function installMockApi(page: Page) {
       return json({ ...openCase, status: 'RESOLVED', resolutionAction: 'APPROVE' });
     }
     if (method === 'GET' && path === '/moderation/appeals') return json([]);
+    if (method === 'GET' && path === '/parking/review-queue') return json([]);
 
     return json({ code: 'NOT_MOCKED', message: `Unmocked ${method} ${path}` }, 500);
   });

@@ -3,13 +3,17 @@ import type { ParkioApiError } from '@parkio/api-client';
 import {
   ADMIN_MODERATION_ACTIONS,
   MODERATION_STATUSES,
+  SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
   moderationActionsFor,
   type AppealStatus,
+  type LegalStatus,
   type ModerationAppeal,
   type ModerationCase,
   type ModerationSeverity,
   type ModerationStatus,
+  type SpotReviewDecision,
+  type SpotReviewQueueItem,
 } from '@parkio/types';
 import {
   Button,
@@ -19,6 +23,7 @@ import {
   LoadingState,
   PageShell,
   SoftBadge,
+  cn,
   type BadgeTone,
 } from '@parkio/ui';
 import {
@@ -29,7 +34,7 @@ import {
 } from '@parkio/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -38,8 +43,9 @@ import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
+import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
 import { moderationKeys, parkingKeys } from '@/data/keys';
-import { formatInstant, formatRelativeAgo } from '@/lib/format';
+import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
 import i18n from 'i18next';
 
@@ -63,6 +69,15 @@ const APPEAL_STATUS_TONE: Record<AppealStatus, BadgeTone> = {
   REJECTED: 'neutral',
 };
 
+const LEGAL_STATUS_TONE: Record<LegalStatus, BadgeTone> = {
+  LEGAL: 'success',
+  UNCERTAIN: 'warning',
+  ILLEGAL_OR_RISKY: 'danger',
+};
+
+/** How often the spot review queue refetches and its clocks move (#808). */
+const SPOT_REVIEW_REFRESH_MS = 30_000;
+
 const SELECT_CLASS =
   'rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
 const TEXTAREA_CLASS =
@@ -78,8 +93,9 @@ function moderationLabel(t: TFunction<'moderation'>, group: string, value: strin
 /**
  * Moderator/admin dashboard. Access is enforced by the gateway and the service
  * (403 FORBIDDEN); RoutePolicyBoundary mirrors manifest role metadata for UX.
- * Queue-first layout: case list on the left, selected-case detail on the right,
- * appeals below — all backed by the existing query keys and mutations.
+ * Queue-first layout: spots waiting for a review decision on top (they can only be
+ * published for a limited time), then the case list on the left, selected-case detail
+ * on the right, appeals below.
  */
 export function ModerationPage() {
   const { t } = useTranslation('moderation');
@@ -88,6 +104,7 @@ export function ModerationPage() {
   return (
     <PageShell title={t('title')}>
       <div className="flex flex-col gap-lg">
+        <SpotReviewQueueCard />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
           <div className="lg:col-span-1">
             <CasesCard selectedCaseId={selectedCaseId} onSelect={setSelectedCaseId} />
@@ -109,6 +126,236 @@ export function ModerationPage() {
         <AppealsCard />
       </div>
     </PageShell>
+  );
+}
+
+/** The current time, moved on every `intervalMs` so countdowns stay current. */
+function useClock(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+
+  return now;
+}
+
+/**
+ * Spots the AI check could not decide on, waiting for a moderator (#808): oldest first, each
+ * with its real age (time since it was submitted) and the time left before an approval stops
+ * publishing it. A decision is recorded on a moderation case, so it is audited like any other.
+ */
+function SpotReviewQueueCard() {
+  const { parkingApi } = useParkioSdk();
+  const { t } = useTranslation('moderation');
+  const headingId = useId();
+  const nowMs = useClock(SPOT_REVIEW_REFRESH_MS);
+  // parking-service applies a decision asynchronously, so a decided spot can come back in the
+  // next fetch for a moment: it stays hidden here instead of offering a second decision.
+  const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const query = useQuery({
+    queryKey: moderationKeys.spotReviewQueue(),
+    queryFn: ({ signal }) => parkingApi.getSpotReviewQueue({ signal }),
+    refetchInterval: SPOT_REVIEW_REFRESH_MS,
+  });
+
+  const waiting = query.data?.filter((item) => !decidedSpotIds.has(item.id)) ?? [];
+
+  return (
+    <Card>
+      <div className="mb-md flex flex-col gap-xs">
+        <h2 id={headingId} className="m-0 text-title-lg text-on-surface">
+          {t('spotReviews.title')}
+        </h2>
+        <p className="m-0 text-body-md text-on-surface-variant">{t('spotReviews.description')}</p>
+      </div>
+
+      {query.isPending ? (
+        <LoadingState label={t('common:actions.loading')} />
+      ) : query.isError ? (
+        <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
+      ) : waiting.length === 0 ? (
+        <EmptyState
+          icon="task_alt"
+          title={t('spotReviews.emptyTitle')}
+          description={t('spotReviews.emptyDescription')}
+        />
+      ) : (
+        <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
+          {waiting.map((item) => (
+            <SpotReviewItem
+              key={item.id}
+              item={item}
+              nowMs={nowMs}
+              onDecided={() => setDecidedSpotIds((previous) => new Set(previous).add(item.id))}
+            />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function SpotReviewItem({
+  item,
+  nowMs,
+  onDecided,
+}: {
+  item: SpotReviewQueueItem;
+  nowMs: number;
+  onDecided: () => void;
+}) {
+  const { moderationApi } = useParkioSdk();
+  const { t } = useTranslation('moderation');
+  const queryClient = useQueryClient();
+  const noteId = useId();
+  const [note, setNote] = useState('');
+  const now = new Date(nowMs);
+  // From `publishableUntil` on an approval no longer publishes the spot, so neither decision
+  // is offered; the next fetch leaves the spot out.
+  const windowOpen = Date.parse(item.publishableUntil) > nowMs;
+
+  const decideMutation = useMutation({
+    mutationFn: (decision: SpotReviewDecision) =>
+      moderationApi.decideSpotReview(item.id, {
+        decision,
+        note: note.trim() === '' ? null : note.trim(),
+      }),
+    onSuccess: (_, decision) => {
+      showSuccess(t(decision === 'APPROVE' ? 'spotReviews.approved' : 'spotReviews.rejected'));
+      onDecided();
+      void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
+    },
+    onError: () => {
+      // A 409 means another moderator decided first: the next fetch leaves the spot out.
+      void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
+    },
+  });
+
+  const disabled = decideMutation.isPending || !windowOpen;
+
+  return (
+    <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
+      <div className="flex flex-col gap-md sm:flex-row">
+        <SpotReviewPhoto spotId={item.id} />
+        <div className="flex min-w-0 flex-1 flex-col gap-xs">
+          <p className="m-0 break-words text-body-md font-semibold text-on-surface">
+            {item.addressText ?? `${item.latitude}, ${item.longitude}`}
+          </p>
+          <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
+            <Icon name="schedule" className="text-[14px] leading-none" />
+            {t('spotReviews.submitted', {
+              when: formatRelativeAgo(item.createdAt, undefined, now),
+              time: formatInstant(item.createdAt),
+            })}
+          </p>
+          <p
+            className={cn(
+              'm-0 flex items-center gap-xs text-label-sm font-semibold',
+              windowOpen ? 'text-tertiary' : 'text-error',
+            )}
+          >
+            <Icon name={windowOpen ? 'timer' : 'timer_off'} className="text-[14px] leading-none" />
+            {windowOpen
+              ? t('spotReviews.windowOpen', {
+                  time: formatInstant(item.publishableUntil),
+                  remaining: formatRemaining(item.publishableUntil, undefined, now),
+                })
+              : t('spotReviews.windowClosed')}
+          </p>
+          {item.description ? (
+            <p className="m-0 text-body-md text-on-surface-variant">{item.description}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-xs">
+            <SoftBadge tone="neutral">{enumLabel(item.parkingContext, t, ['parkingContext'])}</SoftBadge>
+            <SoftBadge tone={LEGAL_STATUS_TONE[item.legalStatus]}>
+              {enumLabel(item.legalStatus, t, ['legalStatus'])}
+            </SoftBadge>
+            {item.suitableVehicleTypes.map((type) => (
+              <SoftBadge key={type} tone="neutral">
+                {enumLabel(type, t)}
+              </SoftBadge>
+            ))}
+            {item.violationReasons.map((reason) => (
+              <SoftBadge key={reason} tone="warning">
+                {enumLabel(reason, t, ['violationReason'])}
+              </SoftBadge>
+            ))}
+            {item.manualLocationEdited ? (
+              <SoftBadge tone="neutral" icon="edit_location">
+                {t('spotReviews.manualLocation')}
+              </SoftBadge>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-md flex flex-col gap-sm">
+        <label htmlFor={noteId} className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
+          {t('spotReviews.noteLabel')}
+          <span className="text-label-sm font-normal text-on-surface-variant">
+            {t('spotReviews.noteHint')}
+          </span>
+        </label>
+        <textarea
+          id={noteId}
+          rows={2}
+          maxLength={SPOT_REVIEW_NOTE_MAX_LENGTH}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          disabled={disabled}
+          className={TEXTAREA_CLASS}
+        />
+        <div className="flex flex-wrap gap-sm">
+          <Button onClick={() => decideMutation.mutate('APPROVE')} disabled={disabled}>
+            <Icon name="check_circle" className="text-[16px] leading-none" />
+            {t('spotReviews.approve')}
+          </Button>
+          <Button
+            variant="destructive-soft"
+            onClick={() => decideMutation.mutate('REJECT')}
+            disabled={disabled}
+          >
+            <Icon name="cancel" className="text-[16px] leading-none" />
+            {t('spotReviews.reject')}
+          </Button>
+        </div>
+        {decideMutation.isError ? (
+          <FriendlyApiErrorMessage
+            error={decideMutation.error}
+            mapper={(error) =>
+              error.status === 409 ? t('spotReviews.alreadyDecided') : mapModerationError(t, error)
+            }
+          />
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** The submitted photo: parking-service lets a moderator open the photo of a spot in review. */
+function SpotReviewPhoto({ spotId }: { spotId: string }) {
+  const { t } = useTranslation('moderation');
+  const mediaQuery = useSpotMediaAccessUrlQuery(spotId);
+
+  return (
+    <div className="aspect-[4/3] w-full shrink-0 overflow-hidden rounded-lg bg-surface-container sm:w-48">
+      {mediaQuery.isSuccess ? (
+        <a href={mediaQuery.data.accessUrl} target="_blank" rel="noopener noreferrer">
+          <img
+            src={mediaQuery.data.accessUrl}
+            alt={t('spotReviews.photoAlt')}
+            className="h-full w-full object-cover"
+          />
+        </a>
+      ) : (
+        <p className="m-0 flex h-full items-center justify-center p-sm text-center text-label-sm text-on-surface-variant">
+          {mediaQuery.isPending ? t('spotReviews.photoLoading') : t('spotReviews.photoUnavailable')}
+        </p>
+      )}
+    </div>
   );
 }
 
