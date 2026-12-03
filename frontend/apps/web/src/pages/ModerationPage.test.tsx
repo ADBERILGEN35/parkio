@@ -5,10 +5,11 @@ import {
   type ModerationCase,
   type SpotReviewQueueItem,
 } from '@parkio/types';
-import { http, HttpResponse } from 'msw';
-import { screen, within } from '@testing-library/react';
+import { delay, http, HttpResponse } from 'msw';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { ModerationPage } from './ModerationPage';
@@ -96,8 +97,18 @@ function waitingSpot(
   };
 }
 
+/** A spot in the review queue that can be published for exactly `msLeft` more. */
+function spotDueIn(id: string, msLeft: number): SpotReviewQueueItem {
+  return {
+    ...waitingSpot(id, 'Older Street 1', 25, 0),
+    publishableUntil: new Date(Date.now() + msLeft).toISOString(),
+  };
+}
+
 const OLDER_SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000e1';
 const NEWER_SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000e2';
+const SPOT_DECISION_URL = `${API_BASE}/moderation/spot-reviews/:spotId/decision`;
+const QUEUE_NOW = new Date('2026-12-03T10:00:00.000Z');
 
 /** The case moderation-service records a queue decision on (#808). */
 function spotReviewCase(spotId: string, action: 'APPROVE' | 'REJECT'): ModerationCase {
@@ -296,6 +307,11 @@ describe('ModerationPage resolve actions', () => {
 
 // #808: spots the AI check could not decide on wait here for a moderator.
 describe('ModerationPage spot review queue', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it('lists the spots in review oldest first, with their age and the time left to publish', async () => {
     useModerationHandlers([
       waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
@@ -325,6 +341,7 @@ describe('ModerationPage spot review queue', () => {
         return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'APPROVE'));
       }),
     );
+    const showSuccess = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
@@ -337,6 +354,152 @@ describe('ModerationPage spot review queue', () => {
       spotId: OLDER_SPOT_ID,
       body: { decision: 'APPROVE', note: 'Sign is readable' },
     });
+    // parking-service publishes the spot only if it can still be published when the approval
+    // arrives, so the message promises nothing.
+    expect(showSuccess).toHaveBeenCalledWith(
+      'Approval recorded. Parkio publishes the spot if its time to publish has not run out.',
+    );
+  });
+
+  it('warns that an approval recorded after the time to publish does not publish the spot', async () => {
+    const spot = waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5);
+    useModerationHandlers([spot]);
+    // This page's clock was behind: moderation-service recorded the approval at the deadline.
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json({ ...spotReviewCase(OLDER_SPOT_ID, 'APPROVE'), resolvedAt: spot.publishableUntil }),
+      ),
+    );
+    const showSuccess = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    const showWarning = vi.spyOn(toast, 'showWarning').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Publish' }));
+
+    expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
+    expect(showWarning).toHaveBeenCalledWith(
+      'Approval recorded after the time to publish ran out: the spot will not be published.',
+    );
+    expect(showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('says less than a minute is left, and still offers a decision, in the last minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(QUEUE_NOW);
+    useModerationHandlers([spotDueIn(OLDER_SPOT_ID, 45_000)]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    expect(within(item).getByText(/less than a minute left/)).toBeInTheDocument();
+    expect(within(item).queryByText(/Expired/)).not.toBeInTheDocument();
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
+  });
+
+  it('closes the decision when the time to publish runs out', async () => {
+    // Only Date is faked: the row's own timer runs in real time and reads the faked clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(QUEUE_NOW);
+    useModerationHandlers([spotDueIn(OLDER_SPOT_ID, 45_000)]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    const publish = within(item).getByRole('button', { name: 'Publish' });
+    expect(publish).toBeEnabled();
+
+    // In its last two minutes the row reads the clock every second, not with the 30-second refresh.
+    vi.setSystemTime(QUEUE_NOW.getTime() + 45_000);
+    await waitFor(() => expect(publish).toBeDisabled(), { timeout: 2_500 });
+    expect(within(item).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    expect(within(item).getByText(/Too late to publish/)).toBeInTheDocument();
+  });
+
+  it('checks the time again when a decision is clicked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(QUEUE_NOW);
+    useModerationHandlers([spotDueIn(OLDER_SPOT_ID, 10 * MINUTE_MS)]);
+    let decisions = 0;
+    server.use(
+      http.post(SPOT_DECISION_URL, () => {
+        decisions += 1;
+        return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'APPROVE'));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    // The time runs out before the row's next 30-second tick, for example in a background tab.
+    vi.setSystemTime(QUEUE_NOW.getTime() + 10 * MINUTE_MS);
+    await user.click(within(item).getByRole('button', { name: 'Publish' }));
+
+    expect(await within(item).findByText(/Too late to publish/)).toBeInTheDocument();
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    expect(decisions).toBe(0);
+  });
+
+  it('sends one decision for two quick clicks', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    let decisions = 0;
+    server.use(
+      http.post(SPOT_DECISION_URL, async () => {
+        decisions += 1;
+        await delay(50);
+        return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'APPROVE'));
+      }),
+    );
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    const publish = within(item).getByRole('button', { name: 'Publish' });
+    // Both clicks land before React renders the pending request.
+    fireEvent.click(publish);
+    fireEvent.click(publish);
+
+    expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
+    expect(decisions).toBe(1);
+  });
+
+  it('keeps the list and the typed note when a refresh fails', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected error.'), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.type(within(item).getByLabelText(/Internal note/), 'Sign is readable');
+    // The failed decision refreshes the queue, and that refresh fails too.
+    server.use(
+      http.get(`${API_BASE}/parking/review-queue`, () =>
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Try again later.'), { status: 503 }),
+      ),
+    );
+    await user.click(within(item).getByRole('button', { name: 'Publish' }));
+
+    expect(await screen.findByText(/Could not refresh the list/)).toBeInTheDocument();
+    const [kept] = await reviewQueueItems();
+    expect(within(kept).getByText('Older Street 1')).toBeInTheDocument();
+    expect(within(kept).getByLabelText(/Internal note/)).toHaveValue('Sign is readable');
+  });
+
+  it('shows why the queue could not be loaded', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/review-queue`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Moderator or admin role required.'), { status: 403 }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Moderator or admin role required.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Spots waiting for review' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No spots waiting')).not.toBeInTheDocument();
   });
 
   it('rejects a spot without a note', async () => {
@@ -348,6 +511,7 @@ describe('ModerationPage spot review queue', () => {
         return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'REJECT'));
       }),
     );
+    const showSuccess = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
@@ -356,6 +520,7 @@ describe('ModerationPage spot review queue', () => {
 
     expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
     expect(body).toEqual({ decision: 'REJECT', note: null });
+    expect(showSuccess).toHaveBeenCalledWith('Rejection recorded.');
   });
 
   it('tells the moderator when the spot was already decided, in Turkish', async () => {

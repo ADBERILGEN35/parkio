@@ -34,7 +34,7 @@ import {
 } from '@parkio/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -46,7 +46,7 @@ import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
 import { moderationKeys, parkingKeys } from '@/data/keys';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
-import { showError, showSuccess } from '@/lib/toast';
+import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
@@ -75,8 +75,14 @@ const LEGAL_STATUS_TONE: Record<LegalStatus, BadgeTone> = {
   ILLEGAL_OR_RISKY: 'danger',
 };
 
-/** How often the spot review queue refetches and its clocks move (#808). */
+/** How often the spot review queue refetches (#808). */
 const SPOT_REVIEW_REFRESH_MS = 30_000;
+/** A queued spot's countdown moves every 30 s, and every second in its last two minutes. */
+const SPOT_REVIEW_TICK_MS = 30_000;
+const SPOT_REVIEW_FINAL_TICK_MS = 1_000;
+const SPOT_REVIEW_FINAL_STRETCH_MS = 2 * 60_000;
+/** Below this, `formatRemaining` (whole minutes) would already say "expired". */
+const MINUTE_MS = 60_000;
 
 const SELECT_CLASS =
   'rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
@@ -129,16 +135,32 @@ export function ModerationPage() {
   );
 }
 
-/** The current time, moved on every `intervalMs` so countdowns stay current. */
-function useClock(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * The current time for a countdown to `deadlineMs` (#808). It moves every 30 s, every second in
+ * the last two minutes, and once more exactly at the deadline, where it stops: a row closes on
+ * time. `refresh` reads the clock again for an action that must not trust a lagging countdown
+ * (a background tab runs its timers late).
+ */
+function useDeadlineClock(deadlineMs: number): { nowMs: number; refresh: () => number } {
+  // A new object on every tick, so the next tick is scheduled even when the time read is unchanged.
+  const [clock, setClock] = useState(() => ({ nowMs: Date.now() }));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [intervalMs]);
+    const remaining = deadlineMs - clock.nowMs;
+    if (!(remaining > 0)) return undefined;
+    const tick =
+      remaining <= SPOT_REVIEW_FINAL_STRETCH_MS ? SPOT_REVIEW_FINAL_TICK_MS : SPOT_REVIEW_TICK_MS;
+    const id = window.setTimeout(() => setClock({ nowMs: Date.now() }), Math.min(tick, remaining));
+    return () => window.clearTimeout(id);
+  }, [deadlineMs, clock]);
 
-  return now;
+  const refresh = useCallback(() => {
+    const nowMs = Date.now();
+    setClock({ nowMs });
+    return nowMs;
+  }, []);
+
+  return { nowMs: clock.nowMs, refresh };
 }
 
 /**
@@ -150,7 +172,6 @@ function SpotReviewQueueCard() {
   const { parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const headingId = useId();
-  const nowMs = useClock(SPOT_REVIEW_REFRESH_MS);
   // parking-service applies a decision asynchronously, so a decided spot can come back in the
   // next fetch for a moment: it stays hidden here instead of offering a second decision.
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -174,25 +195,35 @@ function SpotReviewQueueCard() {
 
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.isError && query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
-      ) : waiting.length === 0 ? (
-        <EmptyState
-          icon="task_alt"
-          title={t('spotReviews.emptyTitle')}
-          description={t('spotReviews.emptyDescription')}
-        />
       ) : (
-        <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
-          {waiting.map((item) => (
-            <SpotReviewItem
-              key={item.id}
-              item={item}
-              nowMs={nowMs}
-              onDecided={() => setDecidedSpotIds((previous) => new Set(previous).add(item.id))}
+        <>
+          {/* A failed background refresh keeps the last list, and the notes typed into it. */}
+          {query.isError ? (
+            <p role="status" className="m-0 mb-sm flex items-center gap-xs text-label-sm text-warning">
+              <Icon name="sync_problem" className="text-[14px] leading-none" />
+              {t('spotReviews.refreshFailed')}
+            </p>
+          ) : null}
+          {waiting.length === 0 ? (
+            <EmptyState
+              icon="task_alt"
+              title={t('spotReviews.emptyTitle')}
+              description={t('spotReviews.emptyDescription')}
             />
-          ))}
-        </ul>
+          ) : (
+            <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
+              {waiting.map((item) => (
+                <SpotReviewItem
+                  key={item.id}
+                  item={item}
+                  onDecided={() => setDecidedSpotIds((previous) => new Set(previous).add(item.id))}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </Card>
   );
@@ -200,11 +231,9 @@ function SpotReviewQueueCard() {
 
 function SpotReviewItem({
   item,
-  nowMs,
   onDecided,
 }: {
   item: SpotReviewQueueItem;
-  nowMs: number;
   onDecided: () => void;
 }) {
   const { moderationApi } = useParkioSdk();
@@ -212,10 +241,14 @@ function SpotReviewItem({
   const queryClient = useQueryClient();
   const noteId = useId();
   const [note, setNote] = useState('');
+  const deadlineMs = Date.parse(item.publishableUntil);
+  const { nowMs, refresh } = useDeadlineClock(deadlineMs);
   const now = new Date(nowMs);
   // From `publishableUntil` on an approval no longer publishes the spot, so neither decision
   // is offered; the next fetch leaves the spot out.
-  const windowOpen = Date.parse(item.publishableUntil) > nowMs;
+  const windowOpen = deadlineMs > nowMs;
+  // Set on the click itself, before React re-renders: a second click sends no second decision.
+  const inFlight = useRef(false);
 
   const decideMutation = useMutation({
     mutationFn: (decision: SpotReviewDecision) =>
@@ -223,8 +256,17 @@ function SpotReviewItem({
         decision,
         note: note.trim() === '' ? null : note.trim(),
       }),
-    onSuccess: (_, decision) => {
-      showSuccess(t(decision === 'APPROVE' ? 'spotReviews.approved' : 'spotReviews.rejected'));
+    onSuccess: (decided, decision) => {
+      // parking-service applies the decision a moment later, with its own clock: an approval
+      // publishes the spot only while it can still be published, so the message promises nothing.
+      if (decision === 'REJECT') {
+        showSuccess(t('spotReviews.rejected'));
+      } else if (decided.resolvedAt && !(Date.parse(decided.resolvedAt) < deadlineMs)) {
+        // Recorded at or after `publishableUntil`: the spot fails its review instead.
+        showWarning(t('spotReviews.approvedTooLate'));
+      } else {
+        showSuccess(t('spotReviews.approved'));
+      }
       onDecided();
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
@@ -232,8 +274,20 @@ function SpotReviewItem({
       // A 409 means another moderator decided first: the next fetch leaves the spot out.
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
+    onSettled: () => {
+      inFlight.current = false;
+    },
   });
 
+  const decide = (decision: SpotReviewDecision) => {
+    if (inFlight.current) return;
+    // The countdown can lag behind the clock: check the time again before sending a decision.
+    if (!(refresh() < deadlineMs)) return;
+    inFlight.current = true;
+    decideMutation.mutate(decision);
+  };
+
+  const msLeft = deadlineMs - nowMs;
   const disabled = decideMutation.isPending || !windowOpen;
 
   return (
@@ -261,7 +315,10 @@ function SpotReviewItem({
             {windowOpen
               ? t('spotReviews.windowOpen', {
                   time: formatInstant(item.publishableUntil),
-                  remaining: formatRemaining(item.publishableUntil, undefined, now),
+                  remaining:
+                    msLeft < MINUTE_MS
+                      ? t('spotReviews.lessThanAMinute')
+                      : formatRemaining(item.publishableUntil, undefined, now),
                 })
               : t('spotReviews.windowClosed')}
           </p>
@@ -309,15 +366,11 @@ function SpotReviewItem({
           className={TEXTAREA_CLASS}
         />
         <div className="flex flex-wrap gap-sm">
-          <Button onClick={() => decideMutation.mutate('APPROVE')} disabled={disabled}>
+          <Button onClick={() => decide('APPROVE')} disabled={disabled}>
             <Icon name="check_circle" className="text-[16px] leading-none" />
             {t('spotReviews.approve')}
           </Button>
-          <Button
-            variant="destructive-soft"
-            onClick={() => decideMutation.mutate('REJECT')}
-            disabled={disabled}
-          >
+          <Button variant="destructive-soft" onClick={() => decide('REJECT')} disabled={disabled}>
             <Icon name="cancel" className="text-[16px] leading-none" />
             {t('spotReviews.reject')}
           </Button>

@@ -1377,7 +1377,14 @@ may read while the spot is pending), address or coordinates, when it was submitt
 the time left to publish it, its description and its context/legal/vehicle/violation
 badges, plus an optional internal note with **Publish** and **Reject**. Once
 `publishableUntil` has passed both buttons are disabled: the expiry job marks the spot
-`REVIEW_FAILED`. A decided spot leaves the list at once (parking-service applies the
+`REVIEW_FAILED`. Each row has its own clock: it moves every 30 s, every second in the
+last two minutes and once more at `publishableUntil`, and a click checks the time again
+before it sends anything. In the last minute the row says "less than a minute left"
+instead of `formatRemaining`'s "expired". The confirmation promises no publication,
+because parking-service checks the window when the approval arrives: it is a warning
+when the returned case's `resolvedAt` is at or after `publishableUntil`. A second click
+while a decision is in flight sends nothing, and a failed background refresh keeps the
+last list (and any typed note) with a notice. A decided spot leaves the list at once (parking-service applies the
 decision asynchronously) and `['moderation','cases', …]` is invalidated, because the
 decision is recorded on a case. `AI_UNCERTAIN` is a case-only reason: cases opened
 from this queue carry it, and the report form never offers it.
