@@ -243,7 +243,8 @@ public class AuthApplicationService {
         }
 
         authUsers.findByEmail(email)
-                .filter(user -> !user.emailVerified())
+                // Erasure clears emailVerified; the lock keeps a link off an account being erased or its tombstone.
+                .filter(user -> !user.emailVerified() && !user.status().isErasureLocked())
                 .ifPresent(user -> issueAndSendVerificationToken(user, user.preferredLocale()));
     }
 
