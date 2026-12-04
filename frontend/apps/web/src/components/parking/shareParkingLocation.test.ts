@@ -64,7 +64,7 @@ describe('shareParkingLocation', () => {
   });
 
   it('returns unavailable with the link to copy by hand when clipboard also fails (#811)', async () => {
-    const writeText = vi.fn(async () => {
+    const writeText = vi.fn<typeof navigator.clipboard.writeText>(async () => {
       throw new Error('denied');
     });
     vi.stubGlobal('navigator', { clipboard: { writeText } });

@@ -2,7 +2,8 @@ import { buildParkingShareContent } from './parkingLocationLinks';
 
 export type ShareParkingLocationResult =
   | { ok: true; method: 'share' | 'clipboard' }
-  | { ok: false; reason: 'invalid_destination' | 'cancelled' }
+  | { ok: false; reason: 'invalid_destination' }
+  | { ok: false; reason: 'cancelled' }
   /** Neither Web Share nor the clipboard worked: `url` is the map link for the user to copy by hand. */
   | { ok: false; reason: 'unavailable'; url: string };
 
