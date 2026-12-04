@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
+import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
@@ -82,6 +83,7 @@ public class ModerationApplicationService {
     private final InboxEventRepository inbox;
     private final ModerationOwnerFence ownerFence;
     private final SpotSubmitterCheck spotSubmitters;
+    private final MediaSpotLinkRepository mediaSpots;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -93,6 +95,7 @@ public class ModerationApplicationService {
                                         InboxEventRepository inbox,
                                         ModerationOwnerFence ownerFence,
                                         SpotSubmitterCheck spotSubmitters,
+                                        MediaSpotLinkRepository mediaSpots,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -103,6 +106,7 @@ public class ModerationApplicationService {
         this.inbox = inbox;
         this.ownerFence = ownerFence;
         this.spotSubmitters = spotSubmitters;
+        this.mediaSpots = mediaSpots;
         this.clock = clock;
     }
 
