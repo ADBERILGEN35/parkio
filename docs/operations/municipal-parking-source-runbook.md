@@ -368,6 +368,19 @@ nothing that is published. They are made visible instead:
   - **Check:** the `municipal_sync_feed_unchanged_threshold` log line, then the source's own API
     response. Public freshness and counts are not affected, so a legitimately static feed (for example
     overnight) needs no action; a frozen upstream cache is for the source owner.
+- **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
+  host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
+  fail with `connect_timeout` and stale occupancy is shown as stale.
+  - **Held back:** `MunicipalIsparkConsecutiveFailuresCritical` and
+    `MunicipalIsparkSecondsSinceSuccessCritical`, only while `parkio:municipal_source:ispark_known_access_window`
+    exists: inside a window, the last success at most 5 minutes before it opened, and no İSPARK run
+    failed with another `error_category` in the last 15 minutes. The İSPARK warnings and
+    `MunicipalIsparkRecovered` still fire.
+  - **Still pages critical:** an outage that began before the window, any other failure category, and
+    an outage still failing 5 minutes after the window closes.
+  - **Check:** a warning inside a window needs no action. Remove the hold once İBB allowlists the host
+    or İSPARK uses an allowed egress; if the window hours change, change the rule and its promtool
+    tests together.
 
 Disabled sources must not page. Scheduler kill switch remains `izum.scheduler-enabled=false` (and/or `izum.enabled=false`).
 
