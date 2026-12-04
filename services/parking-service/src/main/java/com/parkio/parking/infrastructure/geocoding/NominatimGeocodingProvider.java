@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.geocoding;
 
+import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.application.geocoding.GeocodingUnavailableException;
 import com.parkio.parking.application.port.GeocodingProvider;
@@ -10,6 +11,7 @@ import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +51,14 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
 
     static final String RESILIENCE_INSTANCE = "geocoding";
 
+    /**
+     * How far around a near point the provider is asked to prefer places (#811). Matches the web
+     * client's "near the map" radius. Changing it changes cached results: bump the cache key.
+     */
+    static final double NEAR_RADIUS_KM = 50.0;
+    /** Kilometres per degree of latitude (and of longitude at the equator). */
+    private static final double KM_PER_DEGREE = 111.32;
+
     private final RestClient restClient;
     private final GeocodingProperties.Provider config;
 
@@ -69,16 +79,19 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
     @CircuitBreaker(name = RESILIENCE_INSTANCE, fallbackMethod = "searchFallback")
     @RateLimiter(name = RESILIENCE_INSTANCE)
     @Bulkhead(name = RESILIENCE_INSTANCE)
-    public List<GeocodeResult> search(String query, int limit) {
-        String uri = UriComponentsBuilder.fromPath("/search")
+    public List<GeocodeResult> search(String query, int limit, GeocodeNear near) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/search")
                 .queryParam("q", query)
                 .queryParam("format", "jsonv2")
                 .queryParam("addressdetails", "1")
                 .queryParam("countrycodes", config.getCountryCodes())
                 .queryParam("accept-language", config.getLanguage())
-                .queryParam("limit", limit)
-                .build()
-                .toUriString();
+                .queryParam("limit", limit);
+        if (near != null) {
+            // bounded=0: places inside the box rank higher, places outside are still returned.
+            builder.queryParam("viewbox", viewbox(near)).queryParam("bounded", "0");
+        }
+        String uri = builder.build().toUriString();
 
         NominatimItem[] items = restClient.get().uri(uri).retrieve().body(NominatimItem[].class);
         if (items == null) {
@@ -100,9 +113,25 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
      * cause into {@link GeocodingUnavailableException} so the service degrades.
      */
     @SuppressWarnings("unused") // referenced by name from @CircuitBreaker(fallbackMethod = ...)
-    private List<GeocodeResult> searchFallback(String query, int limit, Throwable cause) {
+    private List<GeocodeResult> searchFallback(String query, int limit, GeocodeNear near, Throwable cause) {
         log.warn("geocoding provider unavailable: {}", cause.getClass().getSimpleName());
         throw new GeocodingUnavailableException("Geocoding provider is unavailable.", cause);
+    }
+
+    /**
+     * Nominatim {@code viewbox} reaching {@value #NEAR_RADIUS_KM} km from {@code near} in each
+     * direction, as {@code left,top,right,bottom} (west, north, east, south), clamped to valid
+     * coordinates. Written with a dot for decimals whatever the default locale.
+     */
+    static String viewbox(GeocodeNear near) {
+        double latSpan = NEAR_RADIUS_KM / KM_PER_DEGREE;
+        // A degree of longitude shrinks towards the poles; the floor keeps the span finite there.
+        double lngSpan = NEAR_RADIUS_KM / (KM_PER_DEGREE * Math.max(Math.cos(Math.toRadians(near.lat())), 0.01));
+        double west = Math.max(near.lng() - lngSpan, -180.0);
+        double east = Math.min(near.lng() + lngSpan, 180.0);
+        double north = Math.min(near.lat() + latSpan, 90.0);
+        double south = Math.max(near.lat() - latSpan, -90.0);
+        return String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f", west, north, east, south);
     }
 
     /** Port of the frontend {@code toResult}: derive primary/secondary labels and id. */

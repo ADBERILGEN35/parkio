@@ -2,7 +2,9 @@ package com.parkio.parking.infrastructure.geocoding;
 
 import com.parkio.parking.infrastructure.client.Jackson2RestClientBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
+import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import com.sun.net.httpserver.HttpServer;
@@ -11,7 +13,10 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,7 +78,7 @@ class NominatimGeocodingProviderTest {
                   "address":{"city_district":"Konak","city":"İzmir"}}]
                 """;
 
-        List<GeocodeResult> results = provider().search("Konak Pier", 5);
+        List<GeocodeResult> results = provider().search("Konak Pier", 5, null);
 
         assertThat(results).hasSize(1);
         GeocodeResult result = results.get(0);
@@ -93,7 +98,7 @@ class NominatimGeocodingProviderTest {
                   "address":{"road":"Atatürk Caddesi","city_district":"Bornova","city":"İzmir"}}]
                 """;
 
-        List<GeocodeResult> results = provider().search("Ataturk", 5);
+        List<GeocodeResult> results = provider().search("Ataturk", 5, null);
 
         assertThat(results).hasSize(1);
         assertThat(results.get(0).primary()).isEqualTo("Atatürk Caddesi");
@@ -107,7 +112,7 @@ class NominatimGeocodingProviderTest {
                  {"place_id":2,"name":"Good","display_name":"Good","lat":"38.0","lon":"27.0"}]
                 """;
 
-        List<GeocodeResult> results = provider().search("mix", 5);
+        List<GeocodeResult> results = provider().search("mix", 5, null);
 
         assertThat(results).hasSize(1);
         assertThat(results.get(0).id()).isEqualTo("2");
@@ -116,14 +121,14 @@ class NominatimGeocodingProviderTest {
     @Test
     void emptyProviderResponseYieldsEmptyList() {
         responseBody = "[]";
-        assertThat(provider().search("nothing", 5)).isEmpty();
+        assertThat(provider().search("nothing", 5, null)).isEmpty();
     }
 
     @Test
     void sendsDescriptiveUserAgentAndExpectedQueryParams() {
         responseBody = "[]";
 
-        provider().search("Konak Pier", 7);
+        provider().search("Konak Pier", 7, null);
 
         assertThat(recordedUserAgent.get()).contains("Parkio");
         String query = recordedQuery.get();
@@ -131,5 +136,99 @@ class NominatimGeocodingProviderTest {
         assertThat(query).contains("addressdetails=1");
         assertThat(query).contains("limit=7");
         assertThat(query).contains("countrycodes=tr");
+        assertThat(query).contains("accept-language=tr");
+        // No near point: the provider searches the whole country with no area preference.
+        assertThat(query).doesNotContain("viewbox").doesNotContain("bounded");
+    }
+
+    // --- near point (#811) ---
+
+    @Test
+    void nearPointBecomesAViewboxOfAbout50KmThatTheProviderPrefersButDoesNotRestrictTo() {
+        responseBody = "[]";
+
+        provider().search("Konak Pier", 10, new GeocodeNear(38.42, 27.14));
+
+        Map<String, String> params = params(recordedQuery.get());
+        // Prefer, do not restrict: places outside the box are still returned.
+        assertThat(params).containsEntry("bounded", "0");
+        // The country and language settings still apply.
+        assertThat(params).containsEntry("countrycodes", "tr").containsEntry("accept-language", "tr");
+        assertThat(params).containsEntry("limit", "10");
+
+        // Nominatim's order: left (west), top (north), right (east), bottom (south).
+        double[] box = viewbox(params);
+        double west = box[0];
+        double north = box[1];
+        double east = box[2];
+        double south = box[3];
+        assertThat(west).isLessThan(27.14);
+        assertThat(east).isGreaterThan(27.14);
+        assertThat(south).isLessThan(38.42);
+        assertThat(north).isGreaterThan(38.42);
+        // About 50 km from the point to each edge.
+        assertThat(kmBetween(38.42, 27.14, north, 27.14)).isCloseTo(50.0, within(1.0));
+        assertThat(kmBetween(38.42, 27.14, south, 27.14)).isCloseTo(50.0, within(1.0));
+        assertThat(kmBetween(38.42, 27.14, 38.42, east)).isCloseTo(50.0, within(1.0));
+        assertThat(kmBetween(38.42, 27.14, 38.42, west)).isCloseTo(50.0, within(1.0));
+    }
+
+    @Test
+    void viewboxWritesDecimalsWithADotUnderATurkishDefaultLocale() {
+        responseBody = "[]";
+        Locale previous = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            provider().search("Kızılay", 5, new GeocodeNear(39.92, 32.85));
+        } finally {
+            Locale.setDefault(previous);
+        }
+
+        String viewbox = params(recordedQuery.get()).get("viewbox");
+        assertThat(viewbox).matches("-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+");
+    }
+
+    @Test
+    void viewboxStaysWithinValidCoordinatesAtTheEdgesOfTheMap() {
+        responseBody = "[]";
+
+        provider().search("Edge", 5, new GeocodeNear(90.0, 180.0));
+
+        double[] box = viewbox(params(recordedQuery.get()));
+        for (int i = 0; i < 4; i += 2) {
+            assertThat(box[i]).isBetween(-180.0, 180.0);
+            assertThat(box[i + 1]).isBetween(-90.0, 90.0);
+        }
+    }
+
+    private static Map<String, String> params(String query) {
+        Map<String, String> params = new LinkedHashMap<>();
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            params.put(pair.substring(0, eq), pair.substring(eq + 1));
+        }
+        return params;
+    }
+
+    private static double[] viewbox(Map<String, String> params) {
+        String raw = params.get("viewbox");
+        assertThat(raw).as("viewbox").isNotNull();
+        String[] parts = raw.split(",");
+        assertThat(parts).hasSize(4);
+        double[] box = new double[4];
+        for (int i = 0; i < 4; i++) {
+            box[i] = Double.parseDouble(parts[i]);
+        }
+        return box;
+    }
+
+    /** Great-circle distance (haversine), in km. */
+    private static double kmBetween(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * 6371.0088 * Math.asin(Math.sqrt(a));
     }
 }
