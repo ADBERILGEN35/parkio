@@ -119,6 +119,73 @@ describe('AdminUserDetailPage confirm dialog', () => {
   });
 });
 
+/** auth-service refuses suspend, reactivate, resend verification and role grants on these accounts. */
+describe('AdminUserDetailPage erasure-locked account', () => {
+  function erasureLocked(status: string): AdminUserDetail {
+    return {
+      ...detail,
+      user: {
+        ...detail.user,
+        // Erasure clears emailVerified and leaves a tombstone address.
+        email: `erased-${USER_ID}@invalid.localhost`,
+        status: status as AdminUserDetail['user']['status'],
+        emailVerified: false,
+        roles: ['USER', 'MODERATOR'],
+        activeSessionCount: 0,
+      },
+    };
+  }
+
+  beforeEach(async () => {
+    await withLocale('en');
+    getUser.mockReset();
+  });
+
+  it.each(['ERASED', 'ERASURE_IN_PROGRESS'])('offers only actions that take access away for %s', async (status) => {
+    getUser.mockResolvedValue(erasureLocked(status));
+    renderPage(['SUPER_ADMIN']);
+
+    expect(
+      await screen.findByText(
+        'This account is deleted or being deleted. Only actions that take access away are available.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reactivate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Grant / })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke Moderator' })).toBeInTheDocument();
+  });
+
+  it('says so in Turkish', async () => {
+    await withLocale('tr');
+    getUser.mockResolvedValue(erasureLocked('ERASED'));
+    renderPage(['SUPER_ADMIN']);
+
+    expect(
+      await screen.findByText(
+        'Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Askıya al' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every action for an account that is not being erased', async () => {
+    getUser.mockResolvedValue({ ...detail, user: { ...detail.user, emailVerified: false } });
+    renderPage(['SUPER_ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend verification' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grant Moderator' })).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'This account is deleted or being deleted. Only actions that take access away are available.',
+      ),
+    ).not.toBeInTheDocument();
+  });
+});
+
 /** #680: Turkish confirmations ask a question in "siz" instead of giving the admin a bare command. */
 describe('AdminUserDetailPage Turkish confirmations', () => {
   beforeEach(async () => {
