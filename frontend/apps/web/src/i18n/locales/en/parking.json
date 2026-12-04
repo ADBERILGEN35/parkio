@@ -196,6 +196,7 @@
     "appealTitle": "Appeal a moderation decision",
     "appealDescription": "Submit an appeal for a moderation case you disagree with.",
     "target": "Target:",
+    "reportedSpot": "The spot you reported",
     "caseOpened": "Case opened",
     "recorded": "Recorded",
     "caseLabel": "Case:",
