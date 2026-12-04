@@ -1,4 +1,4 @@
-import type { PublicSpot } from '@parkio/types';
+import type { PublicSpot, Spot } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -33,7 +33,30 @@ const spot: PublicSpot = {
   updatedAt: '2026-06-11T09:00:00Z',
 };
 
+/** The viewer's own spots (`/parking/my-spots`): by default, none — the spot is someone else's. */
+function useMySpots(mySpots: Spot[] = []) {
+  let calls = 0;
+  server.use(
+    http.get(`${API_BASE}/parking/my-spots`, () => {
+      calls += 1;
+      return HttpResponse.json(mySpots);
+    }),
+  );
+  return { calls: () => calls };
+}
+
+function ownSpot(publicSpot: PublicSpot): Spot {
+  return {
+    ...publicSpot,
+    ownerUserId: '0b8f6c3a-0000-0000-0000-0000000000aa',
+    confidenceScore: 50,
+    verificationCount: 0,
+    filledReportCount: 0,
+  };
+}
+
 function useSpotHandlers() {
+  useMySpots();
   server.use(
     http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
     http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
@@ -90,6 +113,57 @@ describe('SpotDetailPage', () => {
 
     expect(await screen.findByText('You have already verified this spot.')).toBeInTheDocument();
     expect(screen.getByText('Code: ALREADY_VERIFIED')).toBeInTheDocument();
+  });
+
+  it('tells the owner they cannot verify or claim their own spot instead of offering the form (#810)', async () => {
+    useSpotHandlers();
+    const mySpots = useMySpots([ownSpot(spot)]);
+    let verifyCalls = 0;
+    let claimCalls = 0;
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/verify`, () => {
+        verifyCalls += 1;
+        return HttpResponse.json(apiErrorBody('OWNER_CANNOT_VERIFY', 'Owner cannot verify'), {
+          status: 403,
+        });
+      }),
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        claimCalls += 1;
+        return HttpResponse.json(apiErrorBody('OWNER_CANNOT_CLAIM', 'Owner cannot claim'), {
+          status: 403,
+        });
+      }),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(
+      screen.getByText('You cannot verify or claim a spot you shared. Other drivers do that.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Verify — what did you observe/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I parked here' })).not.toBeInTheDocument();
+    // Reporting is not an owner restriction; it stays available.
+    expect(screen.getByRole('button', { name: 'Report this spot' })).toBeInTheDocument();
+    expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
+    expect(verifyCalls).toBe(0);
+    expect(claimCalls).toBe(0);
+  });
+
+  it('keeps the verify form on a spot someone else shared (#810)', async () => {
+    useSpotHandlers();
+    const mySpots = useMySpots([
+      ownSpot({ ...spot, id: '0b8f6c3a-0000-0000-0000-0000000000ff' }),
+    ]);
+
+    renderSpotDetail();
+
+    await waitFor(() => expect(mySpots.calls()).toBeGreaterThanOrEqual(1));
+    expect(await screen.findByLabelText(/Verify — what did you observe/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeInTheDocument();
+    expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
   });
 
   it('requires confirmation before an irreversible claim, then shows success', async () => {
@@ -194,6 +268,7 @@ describe('SpotDetailPage', () => {
   });
 
   it('keeps spot details visible when the photo is unavailable', async () => {
+    useMySpots();
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
@@ -212,6 +287,7 @@ describe('SpotDetailPage', () => {
 
   it('re-requests the signed URL when "Refresh photo URL" is clicked', async () => {
     let mediaCalls = 0;
+    useMySpots();
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {

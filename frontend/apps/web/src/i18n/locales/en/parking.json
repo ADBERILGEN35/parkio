@@ -143,6 +143,8 @@
     "locationDesc": "Spot coordinates on the map — tap markers on the main map to browse nearby.",
     "actionsHint": "Help the community keep this spot accurate.",
     "terminalStatus": "Status: {{status}}. This spot can no longer be verified or claimed.",
+    "ownSpotTitle": "You shared this spot",
+    "ownSpotBody": "You cannot verify or claim a spot you shared. Other drivers do that.",
     "verifyObserve": "Verify — what did you observe?",
     "select": "Select…",
     "submitVerification": "Submit verification",

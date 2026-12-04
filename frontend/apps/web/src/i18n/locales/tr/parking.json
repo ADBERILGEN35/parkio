@@ -143,6 +143,8 @@
     "locationDesc": "Haritada park yeri koordinatları — yakındakilere bakmak için ana haritadaki işaretlere dokunun.",
     "actionsHint": "Bu park yerinin doğru kalmasına yardımcı olun.",
     "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.",
+    "ownSpotTitle": "Bu park yerini siz paylaştınız",
+    "ownSpotBody": "Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız. Bunu diğer sürücüler yapar.",
     "verifyObserve": "Doğrula — ne gördünüz?",
     "select": "Seçin…",
     "submitVerification": "Doğrulamayı gönder",
