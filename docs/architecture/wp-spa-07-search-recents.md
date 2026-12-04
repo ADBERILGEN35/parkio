@@ -113,13 +113,30 @@ Label-only matches do **not** merge. Turkish matching via `tr-TR` case fold.
 
 ## Geocoding behavior
 
-Authenticated contract (`GET /api/v1/geocoding/search`, min 3, limit ≤10) unchanged.
+Authenticated contract: `GET /api/v1/geocoding/search?q=&limit=&lat=&lng=` (q 3–256,
+limit 1–10, default 5).
 
 Anonymous Public Explore companion (R6G-A): `GET /api/v1/public/geocoding/search`
 gated by `PARKIO_PUBLIC_EXPLORE_ENABLED`, reuses the same `GeocodingService` →
-Nominatim path, accepts only `q` + `limit`, returns `{ results: GeocodeResult[] }`,
+Nominatim path, accepts only `q`, `limit`, `lat` + `lng` (any other or repeated
+parameter is 400), returns `{ results: GeocodeResult[] }`,
 no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
 1/s burst 5). Provider remains server-side (ADR-014).
+
+Near point (#811, both endpoints, optional): `lat` + `lng` name the point to prefer,
+usually the visible map's centre. Both or neither, finite, lat −90…90, lng −180…180,
+else 400 (the public endpoint also accepts plain decimals only: no exponent, hex,
+`NaN` or `Infinity`). The server rounds the point to 2 decimals (~1 km) and sends
+Nominatim a `viewbox` reaching ~50 km from it with `bounded=0`: places around it
+rank higher, places elsewhere are still returned. `countrycodes=tr` and
+`accept-language` are unchanged. Redis key: `geo:v1:<limit>:<query>` without a
+point (as before), `geo:v1:near:<lat>,<lng>:<limit>:<query>` with one. Response
+shape is unchanged.
+
+Web sends the map centre (rounded to 2 decimals) from `/map` and `/explore`, asks
+for 10 candidates, drops repeats, lists places within 50 km of the centre first and
+shows 5. Other searches (e.g. upload) send no point. Mobile-v2 sends no point yet;
+the api-client's `near` argument is optional.
 
 Client foundations reuse existing debounce patterns (web ~350ms, mobile-v2 ~300ms)
 and RQ cancellation/`signal` / stale guards. No geocode call for blank query.
@@ -128,6 +145,7 @@ and RQ cancellation/`signal` / stale guards. No geocode call for blank query.
 
 - Private user history; no public recents APIs.
 - Public destination geocoding is stateless place/address search only (no account history).
+- A geocoding near point reaches Nominatim and the Redis key only rounded to ~1 km.
 - No raw query persistence by default.
 - No labels/coordinates in routine application logs for confirm/record.
 - Individual delete + clear-all.
