@@ -4,16 +4,20 @@ import com.parkio.parking.application.event.UserErasureRequestedEvent;
 import com.parkio.parking.application.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.parking.application.port.ErasureAckOutbox;
 import com.parkio.parking.application.port.ParkingOwnerFence;
+import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.parking.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.parking.infrastructure.persistence.entity.ErasedUserTombstoneEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,6 +35,15 @@ public class AccountErasureHandler {
 
     public static final UUID ERASED_USER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
     public static final String SERVICE_NAME = "parking";
+
+    /** Status-history reason of a spot that erasure ended because its owner's account was erased (#816). */
+    public static final String REASON_OWNER_ERASED = "OWNER_ERASED";
+
+    /** The statuses a spot can still leave, as a SQL list: the ones erasure ends. */
+    private static final String OPEN_STATUSES = Arrays.stream(ParkingSpotStatus.values())
+            .filter(status -> !status.isTerminal())
+            .map(status -> "'" + status.name() + "'")
+            .collect(Collectors.joining(", "));
 
     private static final Logger log = LoggerFactory.getLogger(AccountErasureHandler.class);
 
@@ -103,9 +116,13 @@ public class AccountErasureHandler {
         jdbc.update("DELETE FROM parking_spot_search_logs WHERE searcher_user_id = ?", authUserId);
         jdbc.update("DELETE FROM parking_spot_view_logs WHERE viewer_user_id = ?", authUserId);
         jdbc.update("DELETE FROM parking_spot_verifications WHERE verifier_user_id = ?", authUserId);
+        endOpenSpots(authUserId);
         // CL-N12 / F-10R: clear owner-authored free text so description/address do not survive erasure.
+        // The version bump makes a copy another transaction loaded earlier fail its optimistic lock
+        // instead of writing the owner id and photo back.
         jdbc.update(
-                "UPDATE parking_spots SET owner_user_id = ?, media_id = NULL, description = NULL, address_text = NULL WHERE owner_user_id = ?",
+                "UPDATE parking_spots SET owner_user_id = ?, media_id = NULL, description = NULL, address_text = NULL, "
+                        + "version = version + 1 WHERE owner_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("DELETE FROM idempotency_records WHERE user_id = ?", authUserId);
         // The shadow ledgers also serialize the subject into their JSON columns (evidence,
@@ -117,6 +134,41 @@ public class AccountErasureHandler {
         anonymizeSubject("fraud_evaluation_ledger", "subject_id", authUserId, "evaluation_snapshot_json");
         anonymizeSubject("pending_reward_ledger", "reward_subject_id", authUserId,
                 "contribution_json", "evaluation_json");
+    }
+
+    /**
+     * Ends the user's open spots before their photos are cleared (#816). The parking domain cannot
+     * load an open spot without its photo, so the expiry job, nearby search and the moderation
+     * timeout job would fail on one. A spot waiting on moderation fails its review and a published
+     * one expires now ({@link ParkingSpotStatus#endedByOwnerErasure}). Each change bumps the
+     * version, so a copy another transaction loaded earlier cannot write the spot back, and leaves
+     * a history row with reason {@link #REASON_OWNER_ERASED}.
+     *
+     * <p>No event is published and no outcome is evaluated: the spot did not fail or expire for
+     * anything its report said, and nothing downstream needs to hear about an erased owner's spot.
+     */
+    private void endOpenSpots(UUID authUserId) {
+        Timestamp now = Timestamp.from(clock.instant());
+        List<Map<String, Object>> open = jdbc.queryForList(
+                "SELECT id, status FROM parking_spots WHERE owner_user_id = ? AND status IN (" + OPEN_STATUSES
+                        + ") FOR UPDATE",
+                authUserId);
+        for (Map<String, Object> row : open) {
+            UUID spotId = (UUID) row.get("id");
+            ParkingSpotStatus previous = ParkingSpotStatus.valueOf((String) row.get("status"));
+            ParkingSpotStatus ended = previous.endedByOwnerErasure();
+            if (previous.isPendingModeration()) {
+                // The decision watermark: a verdict still on its way is ignored as stale or as late.
+                jdbc.update("UPDATE parking_spots SET status = ?, moderation_decided_at = ?, updated_at = ?, "
+                        + "version = version + 1 WHERE id = ?", ended.name(), now, now, spotId);
+            } else {
+                jdbc.update("UPDATE parking_spots SET status = ?, expires_at = LEAST(COALESCE(expires_at, ?), ?), "
+                        + "updated_at = ?, version = version + 1 WHERE id = ?", ended.name(), now, now, now, spotId);
+            }
+            jdbc.update("INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, "
+                            + "created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    UUID.randomUUID(), spotId, previous.name(), ended.name(), REASON_OWNER_ERASED, now);
+        }
     }
 
     private void anonymizeSubject(String table, String column, UUID authUserId, String... jsonColumns) {

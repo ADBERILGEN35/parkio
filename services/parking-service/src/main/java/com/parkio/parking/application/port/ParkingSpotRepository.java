@@ -15,7 +15,21 @@ public interface ParkingSpotRepository {
 
     List<ParkingSpot> findByOwnerUserId(UUID ownerUserId);
 
-    List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize);
+    /**
+     * Ids of published spots ({@code ACTIVE}, {@code VERIFIED}, {@code SUSPICIOUS}) whose expiry
+     * is before {@code now}, earliest expiry first, at most {@code batchSize}, for the expiry job.
+     * Rows another transaction holds are skipped. Never returns pending or terminal spots. Only
+     * ids are returned, so a row that cannot be loaded as a spot does not fail the selection; the
+     * job claims each one with {@link #claimExpiredCandidate}.
+     */
+    List<UUID> findExpiredCandidateIds(Instant now, int batchSize);
+
+    /**
+     * Locks the spot for the current transaction if it is still published and past its expiry at
+     * {@code now}. Empty once it has left those states or while another transaction holds it
+     * ({@code SKIP LOCKED}).
+     */
+    Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now);
 
     /**
      * Ids of spots still awaiting a moderation verdict whose deadline has elapsed

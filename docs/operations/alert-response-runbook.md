@@ -310,7 +310,9 @@ The alert clears once passing photos bring the fail-closed share to half or less
 - the job is off: `PARKIO_MODERATION_TIMEOUT_ENABLED=false`;
 - its runs fail: Spring logs `Unexpected error occurred in scheduled task` with the cause on every run;
 - a backlog of more than about a thousand overdue spots is still draining, for example after the job was off;
-- the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A pending spot whose owner's account was erased is one known cause: erasure clears its `media_id`, and parking-service cannot load a spot without it. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand; open an issue with the spot ids from the log. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
+- the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand. Open an issue with the cause and the counts from the check below. Never put spot ids in a public issue. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
+
+An open spot without a photo (`media_id` NULL) is one known cause. Account erasure clears the photo of every spot the user owns, and parking-service cannot load an open spot without one. Since #816, erasure first ends the user's open spots in the same transaction: a spot waiting on moderation becomes `REVIEW_FAILED` and a published one `EXPIRED`, each with history reason `OWNER_ERASED`. No event is published for them, so neither this alert nor [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires. Migration V44 ended the rows an erasure left open before that release. An open spot without a photo found after that release has another cause and needs an issue.
 
 Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that (except for skipped spots), and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
 
@@ -325,14 +327,13 @@ increase(parkio_parking_moderation_timeout_job_handled_count_total{service="park
 increase(parkio_parking_moderation_timeout_job_skipped_count_total{service="parking-service"}[30m])
 ```
 
-Pending spots that cannot be loaded because their `media_id` is empty (read-only):
+Spots without a photo, per status (read-only, #816):
 
 ```sql
-SELECT id, status, created_at
-FROM parking_spots
-WHERE status IN ('PENDING_VALIDATION', 'PENDING_REVIEW') AND media_id IS NULL
-ORDER BY created_at;
+SELECT status, count(*) FROM parking_spots WHERE media_id IS NULL GROUP BY status;
 ```
+
+Expect rows only in closed statuses (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`): those are spots of erased accounts. A count in `PENDING_VALIDATION`, `PENDING_REVIEW`, `ACTIVE`, `VERIFIED` or `SUSPICIOUS` is an open spot parking-service cannot load. Report the counts only in public issues; never spot ids.
 
 ## ParkioSpotReviewExpired
 

@@ -32,6 +32,13 @@ public interface ModerationMetricsPort {
      */
     void recordTimeoutSkipped();
 
+    /**
+     * The expiry job could not expire one elapsed spot of its batch: the spot could not be
+     * loaded, or its transition failed. That spot stays as it was; the rest of the batch goes on
+     * (#816).
+     */
+    void recordExpirySkipped();
+
     /** A spot reached the terminal {@code REVIEW_FAILED} state, with {@code reason}, through {@code path}. */
     void recordModerationFailure(String reason, FailurePath path);
 
