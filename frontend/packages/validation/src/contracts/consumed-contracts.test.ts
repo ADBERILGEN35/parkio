@@ -370,6 +370,27 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     },
   },
   {
+    // #814: the spot's review ended in parking-service first; the case closed without a decision.
+    name: 'moderation case expired because the spot review ended',
+    schema: moderationCaseResponseSchema,
+    payload: {
+      id,
+      targetType: 'PARKING_SPOT',
+      targetId: otherId,
+      reason: 'ILLEGAL_OR_RISKY',
+      severity: 'MEDIUM',
+      status: 'EXPIRED',
+      assignedModeratorId: null,
+      reportCount: 1,
+      resolutionAction: null,
+      resolutionNote: null,
+      openedAt: instant,
+      updatedAt: instant,
+      resolvedAt: instant,
+      expiryReason: 'STALE_BEFORE_PUBLICATION',
+    },
+  },
+  {
     name: 'spot review queue',
     schema: spotReviewQueueResponseSchema,
     payload: [

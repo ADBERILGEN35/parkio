@@ -88,7 +88,7 @@ export default function ModerationQueueScreen() {
 
   const casesState = queryScreenState(cases);
   const appealsState = queryScreenState(appeals);
-  const statusFilters: ModerationStatus[] = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'];
+  const statusFilters: ModerationStatus[] = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED', 'EXPIRED'];
   const openAppeals = (appeals.data ?? []).filter((appeal) => appeal.status === 'OPEN');
 
   return (
