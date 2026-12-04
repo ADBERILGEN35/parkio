@@ -156,15 +156,14 @@ NOTIFICATION_ALLOWED = {
     "PARKIO_EXPO_PUSH_READ_TIMEOUT",
     *SMART_RETURN_PROMPT_KEYS,
 }
-# #807/#813: the Claude vision provider's key, model, effort and max tokens, and the vision revalidation
-# switch. Compose's own defaults would override application.yml; the check below pins each key to exactly
-# this default (no API key; the revalidation sweep off).
+# #807/#813: the Claude vision provider's key, model, effort and max tokens. Compose's own defaults would
+# override application.yml; the check below pins each key to exactly this default (no API key). The vision
+# revalidation switch was removed with its sweep (#815), so it is no longer an allowed difference.
 AI_VALIDATION_DEFAULTS = {
     "PARKIO_AI_VISION_CLAUDE_API_KEY": "",
     "PARKIO_AI_VISION_CLAUDE_MODEL": "claude-haiku-5-5",
     "PARKIO_AI_VISION_CLAUDE_EFFORT": "low",
     "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS": "2048",
-    "PARKIO_AI_VISION_REVALIDATION_ENABLED": "false",
 }
 AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
@@ -363,7 +362,7 @@ check("notification Smart Return morning prompt defaults match application.yml b
 # Only the names of drifted keys are printed, never the API key's value.
 venv = dis["services"].get("ai-validation-service", {}).get("environment", {})
 ai_drift = sorted(k for k, v in AI_VALIDATION_DEFAULTS.items() if venv.get(k) != v)
-check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) and revalidation OFF by example/default",
+check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) by example/default",
       not ai_drift, ", ".join(ai_drift) or f"{len(AI_VALIDATION_DEFAULTS)} keys")
 menv = dis["services"].get("moderation-service", {}).get("environment", {})
 moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if menv.get(k) != v}

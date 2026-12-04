@@ -2,18 +2,14 @@ package com.parkio.aivalidation.infrastructure.persistence;
 
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiValidationResult;
-import com.parkio.aivalidation.domain.AiValidationStatus;
-import com.parkio.aivalidation.domain.DeterministicAiValidator;
 import com.parkio.aivalidation.infrastructure.persistence.entity.AiValidationResultEntity;
 import com.parkio.aivalidation.infrastructure.persistence.jpa.AiValidationFindingJpaRepository;
 import com.parkio.aivalidation.infrastructure.persistence.jpa.AiValidationResultJpaRepository;
 import com.parkio.aivalidation.infrastructure.persistence.jpa.VehicleFitEstimateJpaRepository;
 import com.parkio.aivalidation.infrastructure.persistence.mapper.AiValidationPersistenceMapper;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /**
@@ -60,23 +56,6 @@ public class AiValidationResultRepositoryAdapter implements AiValidationResultRe
     public List<AiValidationResult> findByParkingSpotId(UUID parkingSpotId) {
         return resultJpa.findByParkingSpotIdOrderByCreatedAtDesc(parkingSpotId).stream()
                 .map(this::hydrate).toList();
-    }
-
-    @Override
-    public List<AiValidationResult> findLatestInfrastructureFailures(
-            Instant oldestInclusive, Instant newestExclusive, int limit) {
-        int capped = Math.max(1, Math.min(limit, 500));
-        return resultJpa
-                .findLatestPerMediaWithFindingLike(AiValidationStatus.WARNING, oldestInclusive, newestExclusive,
-                        likePrefix(DeterministicAiValidator.VISION_OUTCOME_INFRA_PREFIX), PageRequest.of(0, capped))
-                .stream()
-                .map(this::hydrate)
-                .toList();
-    }
-
-    /** {@code LIKE} pattern for values starting with {@code prefix}; {@code !} escapes wildcards. */
-    static String likePrefix(String prefix) {
-        return prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 
     private AiValidationResult hydrate(AiValidationResultEntity entity) {

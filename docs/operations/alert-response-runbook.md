@@ -252,7 +252,7 @@ For claude, each failed photo logs one WARN line with the HTTP status, error typ
 docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
 ```
 
-The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed, and preflight refuses it; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). Nothing re-checks them once the provider recovers: the re-check sweep was removed in [#815](https://github.com/ADBERILGEN35/parkio/issues/815); see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
 
 ## AiVisionProviderRejectingRequests
 
