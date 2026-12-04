@@ -15,8 +15,9 @@ import java.util.UUID;
 public final class ModerationCase {
 
     private final UUID id;
-    private final ModerationTargetType targetType;
-    private final UUID targetId;
+    /** Changes only when a media case moves to the spot its media belongs to ({@link #moveToSpot}). */
+    private ModerationTargetType targetType;
+    private UUID targetId;
     /**
      * The owner of the targeted entity (the spot owner for PARKING_SPOT cases, the user
      * for USER cases), when known. Nullable: cases opened from a user report or an AI/media
@@ -85,6 +86,23 @@ public final class ModerationCase {
     /** Records that another report fed into this still-open case. */
     public void registerAdditionalReport(Instant now) {
         this.reportCount++;
+        this.updatedAt = now;
+    }
+
+    /**
+     * Moves a still-open case about a media object to the spot that media turned out to belong to
+     * (#821). ai-validation reports a spot photo for the upload before it reports it for the spot,
+     * so the photo's case may open on the media first; it becomes the spot's case, keeping its id,
+     * reports, assignment and status, because the spot is what a moderator's decision acts on.
+     */
+    public void moveToSpot(UUID spotId, Instant now) {
+        ensureNotTerminal();
+        if (targetType != ModerationTargetType.MEDIA) {
+            throw new IllegalStateException("Only a case about a media object moves to its spot; this one is about "
+                    + targetType + ".");
+        }
+        this.targetType = ModerationTargetType.PARKING_SPOT;
+        this.targetId = Objects.requireNonNull(spotId, "spotId");
         this.updatedAt = now;
     }
 
