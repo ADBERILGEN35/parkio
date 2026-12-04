@@ -263,6 +263,51 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_CASE_STATE"));
     }
 
+    // --- #814: a case closed because the spot's review ended in parking-service ---
+
+    @Test
+    void decidingAnExpiredCaseIsAConflictThatSaysWhy() throws Exception {
+        String why = "Case expired: the spot's review ended in parking-service (STALE_BEFORE_PUBLICATION).";
+        when(service.resolveCase(any(ResolveCaseCommand.class)))
+                .thenThrow(new ModerationException(ModerationErrorCode.CASE_EXPIRED, why));
+        when(service.decideSpotReview(any()))
+                .thenThrow(new ModerationException(ModerationErrorCode.CASE_EXPIRED, why));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"REJECT\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASE_EXPIRED"))
+                .andExpect(jsonPath("$.message").value(why));
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASE_EXPIRED"));
+    }
+
+    @Test
+    void anExpiredCaseShowsWhyItClosed() throws Exception {
+        UUID spot = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase expired = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, spot,
+                null, ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.MEDIUM, ModerationStatus.EXPIRED,
+                null, 1, null, null, now, now, now, "STALE_BEFORE_PUBLICATION", 2L);
+        when(service.getCase(expired.id())).thenReturn(expired);
+
+        mockMvc.perform(get("/api/v1/moderation/cases/" + expired.id())
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.expiryReason").value("STALE_BEFORE_PUBLICATION"))
+                .andExpect(jsonPath("$.resolutionAction").value(nullValue()));
+    }
+
     @Test
     void decidingOnASpotTheModeratorSubmittedIsForbidden() throws Exception {
         // Owner decision for #808: a moderator may not decide on their own spot.

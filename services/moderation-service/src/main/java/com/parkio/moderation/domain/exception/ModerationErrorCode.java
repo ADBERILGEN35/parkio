@@ -19,5 +19,10 @@ public enum ModerationErrorCode {
      * parking-service could not say whether the moderator submitted the spot, so the decision is
      * refused rather than recorded without that check; the moderator can try again.
      */
-    PARKING_UNAVAILABLE
+    PARKING_UNAVAILABLE,
+    /**
+     * The spot's review ended in parking-service before a moderator decided (#814): its case is
+     * {@code EXPIRED} and the decision is refused, because parking-service would ignore it.
+     */
+    CASE_EXPIRED
 }

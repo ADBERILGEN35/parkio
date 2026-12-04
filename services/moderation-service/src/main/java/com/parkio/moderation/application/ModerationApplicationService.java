@@ -6,6 +6,7 @@ import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.MediaRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
@@ -14,6 +15,7 @@ import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
@@ -88,6 +90,7 @@ public class ModerationApplicationService {
     private final ModerationOwnerFence ownerFence;
     private final SpotSubmitterCheck spotSubmitters;
     private final MediaSpotLinkRepository mediaSpots;
+    private final SpotReviewFailureRepository spotReviewFailures;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -100,6 +103,7 @@ public class ModerationApplicationService {
                                         ModerationOwnerFence ownerFence,
                                         SpotSubmitterCheck spotSubmitters,
                                         MediaSpotLinkRepository mediaSpots,
+                                        SpotReviewFailureRepository spotReviewFailures,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -111,6 +115,7 @@ public class ModerationApplicationService {
         this.ownerFence = ownerFence;
         this.spotSubmitters = spotSubmitters;
         this.mediaSpots = mediaSpots;
+        this.spotReviewFailures = spotReviewFailures;
         this.clock = clock;
     }
 
@@ -457,6 +462,10 @@ public class ModerationApplicationService {
                         null, decision.reason(), decision.severity());
             }
         });
+    }
+
+    /** The spot's review ended in parking-service ({@code REVIEW_FAILED}, #814). Not handled yet. */
+    public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
     }
 
     // --- Internals ---

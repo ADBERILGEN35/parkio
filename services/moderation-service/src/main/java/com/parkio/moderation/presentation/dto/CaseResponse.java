@@ -23,11 +23,16 @@ public record CaseResponse(
         String resolutionNote,
         Instant openedAt,
         Instant updatedAt,
-        Instant resolvedAt) {
+        Instant resolvedAt,
+        /**
+         * Set only for an {@code EXPIRED} case (#814): parking-service's reason for ending the spot's
+         * review before a decision, e.g. {@code STALE_BEFORE_PUBLICATION}.
+         */
+        String expiryReason) {
 
     public static CaseResponse from(ModerationCase c) {
         return new CaseResponse(c.id(), c.targetType(), c.targetId(), c.reason(), c.severity(), c.status(),
                 c.assignedModeratorId(), c.reportCount(), c.resolutionAction(), c.resolutionNote(),
-                c.openedAt(), c.updatedAt(), c.resolvedAt());
+                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason());
     }
 }
