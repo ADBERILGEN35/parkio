@@ -896,6 +896,10 @@ describe('PublicExplorePage', () => {
     // Asks for the public endpoint's maximum (10) so nearby places and the ones left after
     // dropping repeats can fill the five listed suggestions (#811). Still one request per lookup.
     expect(geocodeCalls.mock.calls[0]![0].limit).toBe('10');
+    // The map centre (the default, 38.4237, 27.1428), rounded to about 1 km, so the server
+    // prefers places near it (#811).
+    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('38.42');
+    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('27.14');
     expect(privateGeocode).not.toHaveBeenCalled();
     expect(privatePlaces).not.toHaveBeenCalled();
     expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();

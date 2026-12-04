@@ -596,6 +596,27 @@ describe('MapPage', () => {
     expect(requestedLimit).toBe('10');
   });
 
+  it('sends the map centre so the geocoder prefers places near it (#811)', async () => {
+    let requested: URLSearchParams | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requested = new URL(request.url).searchParams;
+        return HttpResponse.json({ results: [geocodeResult()] });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre, 38.4237, 27.1428).
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Konak Pier');
+
+    // Rounded to about 1 km: the server needs no finer location to prefer the area.
+    expect(requested!.get('lat')).toBe('38.42');
+    expect(requested!.get('lng')).toBe('27.14');
+  });
+
   it('shows "No places found" when the typeahead returns nothing', async () => {
     server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: [] })));
 

@@ -118,8 +118,8 @@ export function PublicExplorePage() {
   const [searchInteractionActive, setSearchInteractionActive] = useState(false);
 
   const publicSearchFn = useCallback(
-    (query: string, signal: AbortSignal) =>
-      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal),
+    (query: string, signal: AbortSignal, near?: LatLng | null) =>
+      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal, near),
     [publicGeocodingApi],
   );
 
