@@ -18,6 +18,6 @@ public enum ModerationStatus {
     EXPIRED;
 
     public boolean isTerminal() {
-        return this == RESOLVED || this == REJECTED;
+        return this == RESOLVED || this == REJECTED || this == EXPIRED;
     }
 }

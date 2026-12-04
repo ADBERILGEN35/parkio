@@ -142,7 +142,31 @@ public final class ModerationCase {
         this.status = action == ModerationAction.APPROVE ? ModerationStatus.REJECTED : ModerationStatus.RESOLVED;
     }
 
+    /**
+     * Closes a still-open case without a decision because the spot's review ended in
+     * parking-service first (#814): the spot is never published and parking-service ignores any
+     * decision about it. {@code reason} is parking-service's, e.g. {@code STALE_BEFORE_PUBLICATION}.
+     * No action is recorded: nobody decided.
+     */
+    public void expire(String reason, Instant now) {
+        ensureNotTerminal();
+        this.status = ModerationStatus.EXPIRED;
+        this.expiryReason = Objects.requireNonNull(reason, "reason");
+        this.resolvedAt = now;
+        this.updatedAt = now;
+    }
+
+    /** Refuses any further step on an EXPIRED case with {@code CASE_EXPIRED}, naming why it closed. */
+    public void ensureNotExpired() {
+        if (status == ModerationStatus.EXPIRED) {
+            throw new ModerationException(ModerationErrorCode.CASE_EXPIRED,
+                    "Case expired: the spot's review ended in parking-service (" + expiryReason
+                            + ") before a decision. The spot will not be published, so the case takes no decision.");
+        }
+    }
+
     private void ensureNotTerminal() {
+        ensureNotExpired();
         if (status.isTerminal()) {
             throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
                     "Case is already " + status + ".");

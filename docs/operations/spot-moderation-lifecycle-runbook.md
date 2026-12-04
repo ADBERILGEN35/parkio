@@ -129,11 +129,24 @@ publication: it warns when moderation-service recorded the approval at or after
 `publishableUntil`. The note stays with the decision and is not sent to the owner. The review
 case carries no owner id, so a rejection from the queue deducts no points.
 
+When a spot fails its review (`REVIEW_FAILED`), moderation-service consumes
+`ParkingSpotReviewFailed` and closes the spot's open case as `EXPIRED` (#814), keeping
+parking-service's reason (`expiryReason`, e.g. `STALE_BEFORE_PUBLICATION`). Nobody decided, so
+nothing is audited as a decision and no event is sent; the case leaves the open queue and the
+web case detail says why it closed. From then on every decision on the spot is refused with 409
+`CASE_EXPIRED` (owner decision, 2026-12-05: a late approve and a late reject alike, from the
+case list or the queue), because parking-service would ignore it. Abuse or illegal content seen
+in the photo is handled through a separate case about the user. moderation-service opens no new
+case for the spot (a late AI result or a report is recorded without one). A case a moderator
+already decided keeps its decision when parking-service then fails the spot as stale.
+
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That
 release adds no migration, so the schema check does not catch it: recovery is a forward fix,
 and the release's pin evidence must not name the earlier moderation-service image as its
-rollback.
+rollback. The same holds from the release that ships #814: its `EXPIRED` cases cannot be loaded
+by an earlier image. Its migration V17 adds a table and a nullable column that an earlier image
+ignores, so here too the schema check passes and recovery is a forward fix.
 
 **Deploy order.** From the same release, moderation-service asks parking-service before it
 records a queue decision, or a decision on a spot case that does not carry the owner's id.
