@@ -112,7 +112,7 @@
   },
   "smartReturn": {
     "title": "Akıllı Dönüş",
-    "description": "Eve yakın kayıtlı park yeriniz komşulara boşalsın diye ne zaman ayrılacağınızı hatırlatır.",
+    "description": "Dönüşünüzden kısa süre önce kayıtlı evinizin yakınında boş park yeri olup olmadığına bakar ve yer varsa size haber verir.",
     "setupHeadline": "Bir daha blok çevresinde tur atmayın",
     "setupDescription": "Akıllı Dönüş, eve yakın park yerlerini kontrol eder; böylece döndüğünüzde yer sizi bekler.",
     "benefits": {

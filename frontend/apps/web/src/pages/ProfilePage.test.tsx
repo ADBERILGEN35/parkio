@@ -214,6 +214,14 @@ describe('ProfilePage', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     expect(await screen.findByText('Private by design')).toBeInTheDocument();
+    // The description says what the feature does: a parking check near home before the user
+    // returns, not a reminder to leave a spot for neighbours (#811).
+    expect(
+      screen.getByText(
+        'Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/neighbo/i)).not.toBeInTheDocument();
   });
 
   it('shows the vehicle empty state when no vehicle is configured', async () => {
