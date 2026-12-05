@@ -142,7 +142,7 @@ public final class ParkingSpot {
                        String lastAiPolicyVersion) {
         this.id = Objects.requireNonNull(id, "id");
         this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
-        this.mediaId = Objects.requireNonNull(mediaId, "mediaId");
+        this.mediaId = requirePhotoUnlessClosed(mediaId, status);
         this.latitude = validateLatitude(latitude);
         this.longitude = validateLongitude(longitude);
         this.addressText = validateLength(addressText, ADDRESS_MAX, "addressText");
@@ -584,6 +584,19 @@ public final class ParkingSpot {
                 && legalStatus != LegalStatus.ILLEGAL_OR_RISKY;
     }
 
+    /**
+     * Account erasure clears the photo of every spot the user owns, after it has ended the open
+     * ones (#816). A closed spot without its photo still loads, so a late verdict or a lookup about
+     * it is settled instead of failing. An open spot is never without its photo: nothing may
+     * publish, show or keep it.
+     */
+    private static UUID requirePhotoUnlessClosed(UUID mediaId, ParkingSpotStatus status) {
+        if (mediaId == null && status != null && status.isTerminal()) {
+            return null;
+        }
+        return Objects.requireNonNull(mediaId, "mediaId");
+    }
+
     private static double validateLatitude(double latitude) {
         if (latitude < -90.0 || latitude > 90.0) {
             throw new IllegalArgumentException("latitude must be between -90 and 90");
@@ -633,6 +646,7 @@ public final class ParkingSpot {
         return ownerUserId;
     }
 
+    /** The spot's photo; {@code null} only for a closed spot whose owner's account was erased. */
     public UUID mediaId() {
         return mediaId;
     }

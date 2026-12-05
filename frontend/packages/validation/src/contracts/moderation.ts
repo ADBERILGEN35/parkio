@@ -104,6 +104,7 @@ export const moderationCaseResponseSchema = z
     openedAt: instantSchema,
     updatedAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
+    expiryReason: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationCase>;
 

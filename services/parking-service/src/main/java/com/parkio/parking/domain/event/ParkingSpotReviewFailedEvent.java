@@ -2,6 +2,7 @@ package com.parkio.parking.domain.event;
 
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -47,6 +48,27 @@ public record ParkingSpotReviewFailedEvent(
                                                   String reason, Instant occurredAt) {
         return new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot.id(), spot.ownerUserId(),
                 spot.mediaId(), previousStatus, reason, spot.moderationAttempts(), occurredAt);
+    }
+
+    /**
+     * The failure of a spot that is already {@link ParkingSpotStatus#REVIEW_FAILED}, emitted again
+     * for consumers that acknowledged the first event without acting on it (#814). It carries the
+     * spot's recorded transition: {@code previousStatus}, {@code reason} and {@code occurredAt}
+     * come from its status history, not from now.
+     */
+    public static ParkingSpotReviewFailedEvent reemissionOf(ParkingSpot spot, ParkingSpotStatus previousStatus,
+                                                            String reason, Instant occurredAt) {
+        return new ParkingSpotReviewFailedEvent(reemissionEventId(spot.id()), spot.id(), spot.ownerUserId(),
+                spot.mediaId(), previousStatus, reason, spot.moderationAttempts(), occurredAt);
+    }
+
+    /**
+     * The eventId of a spot's re-emitted failure. It is the same on every run, so the outbox
+     * ({@code uq_outbox_events_event_id}) and each consumer's inbox keep it once.
+     */
+    public static UUID reemissionEventId(UUID parkingSpotId) {
+        return UUID.nameUUIDFromBytes(
+                (TYPE + "|reemission|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

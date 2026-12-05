@@ -26,7 +26,8 @@ How Parkio's asynchronous event backbone is wired. This complements
 >    spots are re-requested by parking-service through its own outbox as
 >    `ParkingSpotModerationRetryRequested` on `parkio.parking.spot` (consumed by
 >    `ai-validation`), and exhausted ones, like any spot still pending at
->    `max-publishable-age`, emit `ParkingSpotReviewFailed`. The retry path
+>    `max-publishable-age`, emit `ParkingSpotReviewFailed` (consumed by `moderation-service`,
+>    which closes the spot's open case as `EXPIRED`, #814). The retry path
 >    deliberately reuses the outbox rather than calling ai-validation directly, so it keeps
 >    the same at-least-once and dead-letter guarantees as the original request.
 > 6. `moderation-service` → `parkio.moderation.action` → **`user`** (UserSuspended/Restored

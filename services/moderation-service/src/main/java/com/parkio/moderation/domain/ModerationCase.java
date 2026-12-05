@@ -34,6 +34,11 @@ public final class ModerationCase {
     private final Instant openedAt;
     private Instant updatedAt;
     private Instant resolvedAt;
+    /**
+     * Why an {@link ModerationStatus#EXPIRED EXPIRED} case closed: parking-service's reason for
+     * failing the spot's review, e.g. {@code STALE_BEFORE_PUBLICATION} (#814). Null otherwise.
+     */
+    private String expiryReason;
     private final Long version;
 
     public ModerationCase(UUID id, ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
@@ -41,6 +46,15 @@ public final class ModerationCase {
                           UUID assignedModeratorId, int reportCount, ModerationAction resolutionAction,
                           String resolutionNote, Instant openedAt, Instant updatedAt, Instant resolvedAt,
                           Long version) {
+        this(id, targetType, targetId, ownerUserId, reason, severity, status, assignedModeratorId, reportCount,
+                resolutionAction, resolutionNote, openedAt, updatedAt, resolvedAt, null, version);
+    }
+
+    public ModerationCase(UUID id, ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
+                          ModerationReason reason, ModerationSeverity severity, ModerationStatus status,
+                          UUID assignedModeratorId, int reportCount, ModerationAction resolutionAction,
+                          String resolutionNote, Instant openedAt, Instant updatedAt, Instant resolvedAt,
+                          String expiryReason, Long version) {
         this.id = Objects.requireNonNull(id, "id");
         this.targetType = Objects.requireNonNull(targetType, "targetType");
         this.targetId = Objects.requireNonNull(targetId, "targetId");
@@ -55,6 +69,7 @@ public final class ModerationCase {
         this.openedAt = Objects.requireNonNull(openedAt, "openedAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
         this.resolvedAt = resolvedAt;
+        this.expiryReason = expiryReason;
         this.version = version;
     }
 
@@ -127,7 +142,31 @@ public final class ModerationCase {
         this.status = action == ModerationAction.APPROVE ? ModerationStatus.REJECTED : ModerationStatus.RESOLVED;
     }
 
+    /**
+     * Closes a still-open case without a decision because the spot's review ended in
+     * parking-service first (#814): the spot is never published and parking-service ignores any
+     * decision about it. {@code reason} is parking-service's, e.g. {@code STALE_BEFORE_PUBLICATION}.
+     * No action is recorded: nobody decided.
+     */
+    public void expire(String reason, Instant now) {
+        ensureNotTerminal();
+        this.status = ModerationStatus.EXPIRED;
+        this.expiryReason = Objects.requireNonNull(reason, "reason");
+        this.resolvedAt = now;
+        this.updatedAt = now;
+    }
+
+    /** Refuses any further step on an EXPIRED case with {@code CASE_EXPIRED}, naming why it closed. */
+    public void ensureNotExpired() {
+        if (status == ModerationStatus.EXPIRED) {
+            throw new ModerationException(ModerationErrorCode.CASE_EXPIRED,
+                    "Case expired: the spot's review ended in parking-service (" + expiryReason
+                            + ") before a decision. The spot will not be published, so the case takes no decision.");
+        }
+    }
+
     private void ensureNotTerminal() {
+        ensureNotExpired();
         if (status.isTerminal()) {
             throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
                     "Case is already " + status + ".");
@@ -206,6 +245,11 @@ public final class ModerationCase {
 
     public Instant resolvedAt() {
         return resolvedAt;
+    }
+
+    /** parking-service's reason for failing the spot's review, for an EXPIRED case (nullable). */
+    public String expiryReason() {
+        return expiryReason;
     }
 
     public Long version() {

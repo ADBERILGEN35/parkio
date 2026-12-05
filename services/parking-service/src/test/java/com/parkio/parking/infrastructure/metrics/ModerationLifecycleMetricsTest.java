@@ -136,12 +136,29 @@ class ModerationLifecycleMetricsTest {
         assertThat(skipped()).isEqualTo(2.0);
     }
 
+    @Test
+    void expirySkippedCounterStartsAtZeroAndCountsOnlyExpirySkips() {
+        assertThat(expirySkipped()).isZero();
+
+        metrics.recordExpirySkipped();
+        metrics.recordExpirySkipped();
+        metrics.recordExpirySkipped();
+        metrics.recordTimeoutSkipped();
+
+        assertThat(expirySkipped()).isEqualTo(3.0);
+        assertThat(skipped()).isEqualTo(1.0);
+    }
+
     private double overdue() {
         return registry.get(ModerationLifecycleMetrics.OVERDUE_GAUGE).gauge().value();
     }
 
     private double skipped() {
         return registry.get(ModerationLifecycleMetrics.TIMEOUT_SKIPPED_COUNTER).counter().count();
+    }
+
+    private double expirySkipped() {
+        return registry.get(ModerationLifecycleMetrics.EXPIRY_SKIPPED_COUNTER).counter().count();
     }
 
     private double failures(String reason, String path) {

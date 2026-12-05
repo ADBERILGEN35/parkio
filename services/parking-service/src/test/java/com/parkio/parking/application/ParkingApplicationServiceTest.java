@@ -685,6 +685,63 @@ class ParkingApplicationServiceTest {
         assertThat(outbox.events).isEmpty();
     }
 
+    /**
+     * One elapsed spot that could not be loaded used to fail the whole expiry batch, and with it
+     * every later run, so no spot expired any more (#816). Each spot now runs in its own
+     * transaction, as the moderation timeouts do (#812): a spot that cannot be loaded or written
+     * rolls back alone, is logged at WARN with its id and counted, and the rest of the batch
+     * still expires.
+     */
+    @Test
+    void anElapsedSpotThatCannotBeExpiredRollsBackAloneAndTheRestOfTheBatchStillExpires() {
+        UUID owner = UUID.randomUUID();
+        // Oldest expiry first, so both broken spots come before the healthy ones in the batch.
+        ParkingSpot unloadable = buildSpot(owner, ParkingSpotStatus.ACTIVE, NOW.minusSeconds(40), LegalStatus.LEGAL);
+        ParkingSpot failingWrite = buildSpot(owner, ParkingSpotStatus.VERIFIED, NOW.minusSeconds(30), LegalStatus.LEGAL);
+        ParkingSpot active = buildSpot(owner, ParkingSpotStatus.ACTIVE, NOW.minusSeconds(20), LegalStatus.LEGAL);
+        ParkingSpot suspicious = buildSpot(owner, ParkingSpotStatus.SUSPICIOUS, NOW.minusSeconds(10), LegalStatus.LEGAL);
+        List.of(unloadable, failingWrite, active, suspicious).forEach(spots::save);
+        spots.unloadable.add(unloadable.id());
+        spots.failingSaves.add(failingWrite.id());
+
+        int[] expired = new int[1];
+        List<ILoggingEvent> skipped = serviceLogEvents(() -> expired[0] = service.expireElapsedSpots(10))
+                .stream()
+                .filter(event -> event.getMessage().startsWith("Spot expiry skipped"))
+                .toList();
+
+        // The healthy spots still expired, with their history and events.
+        assertThat(expired[0]).isEqualTo(2);
+        assertThat(spots.byId.get(active.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(spots.byId.get(suspicious.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(outbox.events).extracting(ParkingEvent::aggregateId).containsExactly(active.id(), suspicious.id());
+        assertThat(statusHistory.all).extracting(ParkingSpotStatusHistory::spotId)
+                .containsExactly(active.id(), suspicious.id());
+        // The unloadable spot was never changed.
+        assertThat(spots.byId.get(unloadable.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(skipped).extracting(ILoggingEvent::getLevel).containsOnly(Level.WARN);
+        assertThat(skipped).extracting(event -> event.getArgumentArray()[0])
+                .containsExactly(unloadable.id(), failingWrite.id());
+        assertThat(skipped).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNotNull());
+        assertThat(moderationMetrics.expirySkipped).isEqualTo(2);
+        // One transaction selects the batch, then one per spot: two commit, two roll back.
+        verify(transactionManager, times(5)).getTransaction(any());
+        verify(transactionManager, times(3)).commit(any());
+        verify(transactionManager, times(2)).rollback(any());
+    }
+
+    @Test
+    void aFailedExpiryBatchSelectionFailsTheRunInsteadOfSkippingSpots() {
+        spots.save(buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE, NOW.minusSeconds(10), LegalStatus.LEGAL));
+        when(transactionManager.getTransaction(any()))
+                .thenThrow(new IllegalStateException("simulated database outage"));
+
+        assertThatThrownBy(() -> service.expireElapsedSpots(10))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("simulated database outage");
+        assertThat(moderationMetrics.expirySkipped).isZero();
+    }
+
     // --- Moderation lifetime rule ----------------------------------------
     //
     // The defect these cover: `expiresAt` used to be stamped at creation and never
@@ -1818,6 +1875,12 @@ class ParkingApplicationServiceTest {
         private int reviewSlaBreaches;
         private int expiredBeforeApproved;
         private int timeoutsSkipped;
+        private int expirySkipped;
+
+        @Override
+        public void recordExpirySkipped() {
+            expirySkipped++;
+        }
 
         @Override
         public void recordQueueLatency(Duration latency, ParkingSpotStatus outcome) {
@@ -1889,16 +1952,30 @@ class ParkingApplicationServiceTest {
             return byId.values().stream().filter(s -> s.isOwnedBy(ownerUserId)).toList();
         }
 
+        /** Mirrors the store query: published, past its expiry; earliest expiry first. */
         @Override
-        public List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize) {
+        public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
             return byId.values().stream()
-                    .filter(spot -> Set.of(
-                            ParkingSpotStatus.ACTIVE,
-                            ParkingSpotStatus.VERIFIED,
-                            ParkingSpotStatus.SUSPICIOUS).contains(spot.status()))
-                    .filter(spot -> spot.expiresAt() != null && spot.expiresAt().isBefore(now))
+                    .filter(spot -> isExpiredCandidate(spot, now))
+                    .sorted(Comparator.comparing(ParkingSpot::expiresAt))
                     .limit(batchSize)
+                    .map(ParkingSpot::id)
                     .toList();
+        }
+
+        @Override
+        public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
+            if (unloadable.contains(id)) {
+                // What the persistence mapper throws for an open row with media_id NULL.
+                throw new NullPointerException("mediaId");
+            }
+            return findById(id).filter(spot -> isExpiredCandidate(spot, now));
+        }
+
+        private static boolean isExpiredCandidate(ParkingSpot spot, Instant now) {
+            return Set.of(ParkingSpotStatus.ACTIVE, ParkingSpotStatus.VERIFIED, ParkingSpotStatus.SUSPICIOUS)
+                    .contains(spot.status())
+                    && spot.expiresAt() != null && spot.expiresAt().isBefore(now);
         }
 
         /** Mirrors the store query: pending, and overdue or unpublishable; oldest first. */

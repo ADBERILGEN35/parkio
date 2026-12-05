@@ -93,6 +93,11 @@ export interface NearbySpotsMapProps {
   topOverlayRef?: MapTopOverlayRef;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
   municipalFreshnessClock?: MunicipalFreshnessClock;
+  /**
+   * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
+   * after the user pans or zooms, and after the map moves to a new `center` (#811).
+   */
+  onViewCenterChange?: (center: LatLng) => void;
 }
 
 type PixelOffset = [number, number];
@@ -269,6 +274,7 @@ export function NearbySpotsMap({
   fanOutMunicipalMarkers = false,
   topOverlayRef,
   municipalFreshnessClock,
+  onViewCenterChange,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
   const styleReadyRef = useRef(false);
@@ -479,6 +485,9 @@ export function NearbySpotsMap({
           onSelectSpot?.(null);
           onSelectMunicipalFacility?.(null);
           onPickCenter(event.lngLat.lat, event.lngLat.lng);
+        }}
+        onMoveEnd={(event) => {
+          onViewCenterChange?.({ lat: event.viewState.latitude, lng: event.viewState.longitude });
         }}
         style={{ height: '100%', width: '100%' }}
       >

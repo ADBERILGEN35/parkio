@@ -234,7 +234,7 @@ Transport: `com.parkio.platform.messaging.EventEnvelope`; produce via transactio
 | `parkio.parking.spot` | `ParkingSpotCreated` | parking `createSpot` | AI validate; gamification skip-if-pending; notification; analytics |
 | `parkio.parking.spot` | `ParkingSpotActivated` | parking on publish | gamification upload reward |
 | `parkio.parking.spot` | `ParkingSpotModerationRetryRequested` | parking timeout job | AI re-validate |
-| `parkio.parking.spot` | `ParkingSpotReviewFailed` | parking | **no active reward/notify handlers found** |
+| `parkio.parking.spot` | `ParkingSpotReviewFailed` | parking | moderation closes the spot's open case as `EXPIRED` and refuses later decisions (409 `CASE_EXPIRED`, #814); **no active reward/notify handlers found** |
 | `parkio.parking.spot` | `ParkingSpotVerified` / `Claimed` / `Expired` / `MarkedFilled` | parking | gamification/moderation/analytics (subset) |
 | `parkio.aivalidation.result` | `AiValidationCompleted` | ai-validation | **parking publication gate**; moderation case open |
 | `parkio.moderation.action` | `ParkingSpotApprovedByModerator` / `RejectedByModerator` | moderation | parking status; gamification penalty on reject; notification |

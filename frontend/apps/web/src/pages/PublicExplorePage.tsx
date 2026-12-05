@@ -23,6 +23,7 @@ import { GEOCODING_FETCH_LIMIT, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
@@ -79,6 +80,8 @@ export function PublicExplorePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
+  // Place search prefers the area the user is looking at, wherever they panned the map (#811).
+  const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(mapCenter);
   /** API discovery / map framing origin (defaults to Konak; not user position). */
   const [discoveryOrigin, setDiscoveryOrigin] = useState<LatLng>(DEFAULT_MAP_CENTER);
   /** Real browser geolocation only — null until locate succeeds. */
@@ -118,8 +121,8 @@ export function PublicExplorePage() {
   const [searchInteractionActive, setSearchInteractionActive] = useState(false);
 
   const publicSearchFn = useCallback(
-    (query: string, signal: AbortSignal) =>
-      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal),
+    (query: string, signal: AbortSignal, near?: LatLng | null) =>
+      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal, near),
     [publicGeocodingApi],
   );
 
@@ -370,7 +373,7 @@ export function PublicExplorePage() {
                   searchFn={publicSearchFn}
                   debounceMs={PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS}
                   retry={false}
-                  near={mapCenter}
+                  near={visibleCenter}
                   showClear
                   clearLabel={t('explore:destinationSearchClear')}
                   onSelect={selectDestination}
@@ -591,6 +594,7 @@ export function PublicExplorePage() {
                 onStyleUnavailable={() => setMapUnavailable(true)}
                 fanOutMunicipalMarkers
                 topOverlayRef={topOverlayRef}
+                onViewCenterChange={onViewCenterChange}
               />
             </Suspense>
 
