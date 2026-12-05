@@ -137,7 +137,7 @@ public class ParkingApplicationService {
     private final OutcomeEvaluationTriggerPort outcomeTriggers;
     private final ExposureShadowOrchestrator exposureShadow;
     private final ParkingOwnerFence ownerFence;
-    /** One transaction per spot of a moderation-timeout batch, so a spot that fails rolls back alone. */
+    /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
     private final Clock clock;
 
@@ -726,19 +726,44 @@ public class ParkingApplicationService {
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
         return new AiValidationApplyOutcome(previous, saved.status(), AiValidationApplyOutcome.Kind.APPLIED);
     }
-    /** Expires one locked batch of elapsed, non-terminal spots. */
+    /**
+     * Expires one batch of elapsed, published spots, earliest expiry first.
+     *
+     * <p>Each spot is claimed again ({@code FOR UPDATE SKIP LOCKED}) and expired in its own
+     * transaction, as the moderation timeouts are (#812). A spot that cannot be loaded or expired
+     * rolls back alone: it is logged at WARN with its id, counted, and left as it was, while the
+     * rest of the batch goes on (#816). One such row used to fail every run, so no spot expired
+     * any more. A spot another worker holds is skipped silently.
+     *
+     * @return the number of spots that expired
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public int expireElapsedSpots(int batchSize) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be positive");
         }
         Instant now = clock.instant();
+        List<UUID> candidates = Objects.requireNonNull(spotTransactions.execute(status ->
+                spots.findExpiredCandidateIds(now, batchSize)), "candidates");
         int expired = 0;
-        for (ParkingSpot spot : spots.findExpiredCandidates(now, batchSize)) {
-            if (expireIfElapsed(spot, now)) {
-                expired++;
+        for (UUID spotId : candidates) {
+            try {
+                expired += Objects.requireNonNull(
+                        spotTransactions.execute(status -> expireClaimed(spotId, now)), "expired");
+            } catch (RuntimeException exception) {
+                moderationMetrics.recordExpirySkipped();
+                log.warn("Spot expiry skipped spotId={}: the spot could not be expired and stays as it was; "
+                        + "the rest of the batch goes on", spotId, exception);
             }
         }
         return expired;
+    }
+
+    /** One spot of an expiry batch, inside its own transaction. */
+    private int expireClaimed(UUID spotId, Instant now) {
+        return spots.claimExpiredCandidate(spotId, now)
+                .map(spot -> expireIfElapsed(spot, now) ? 1 : 0)
+                .orElse(0);
     }
 
     /**

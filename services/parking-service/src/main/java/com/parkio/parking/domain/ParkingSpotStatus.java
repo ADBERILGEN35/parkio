@@ -10,11 +10,12 @@ package com.parkio.parking.domain;
  *   <li>{@code VERIFIED} - at least one user confirmed it as available.</li>
  *   <li>{@code SUSPICIOUS} - one negative signal (a filled report / low confidence).</li>
  *   <li>{@code FILLED} - taken (claimed) or confirmed full by reports (terminal).</li>
- *   <li>{@code EXPIRED} - validity window elapsed (terminal).</li>
+ *   <li>{@code EXPIRED} - validity window elapsed, or the owner's account was erased while
+ *       the spot was published (terminal).</li>
  *   <li>{@code REJECTED} - found illegal/risky or rejected by AI (terminal).</li>
  *   <li>{@code REVIEW_FAILED} - not published before {@code max-publishable-age} (still
- *       pending at that age, or approved too late), or bounded validation retries were
- *       exhausted (terminal).</li>
+ *       pending at that age, or approved too late), bounded validation retries were
+ *       exhausted, or the owner's account was erased while the spot was pending (terminal).</li>
  * </ul>
  *
  * <p>The user-visible lifetime (TTL) is <em>not</em> consumed by the pending statuses:
@@ -41,5 +42,18 @@ public enum ParkingSpotStatus {
     /** Whether no further lifecycle transition is possible. */
     public boolean isTerminal() {
         return this == FILLED || this == EXPIRED || this == REJECTED || this == REVIEW_FAILED;
+    }
+
+    /**
+     * The status a spot ends in when its owner's account is erased (#816). Erasure clears the
+     * photo, and an open spot cannot exist without one: a spot waiting on moderation fails its
+     * review, which is never a penalty, and a published spot expires. A closed spot keeps its
+     * status.
+     */
+    public ParkingSpotStatus endedByOwnerErasure() {
+        if (isPendingModeration()) {
+            return REVIEW_FAILED;
+        }
+        return isTerminal() ? this : EXPIRED;
     }
 }
