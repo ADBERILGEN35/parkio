@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
+import integration_shards  # noqa: E402
 
 # Runs the given unittest suites in one process and records every repository file the process reads:
 # each file opened for reading (an audit hook sees open(), Path.read_text/read_bytes and os.open), and
@@ -337,6 +338,59 @@ class Policy(unittest.TestCase):
             for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
                 for pattern in trigger.get(key) or []:
                     ci_gate.glob_regex(pattern.lstrip("!"))  # raises on unsupported syntax
+
+
+class BackendIntegrationShards(unittest.TestCase):
+    """The repository's Backend integration matrix (CI merge throughput S2): the gate judges each shard
+    on its own, with its own test evidence, and allows only the out-of-scope skip of the whole job."""
+
+    JOB = "Integration tests (Testcontainers, ${{ matrix.shard }})"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflows = ci_gate.load_workflows()
+        cls.policy = json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))
+
+    def expected(self):
+        required = ci_gate.required_checks(self.workflows, self.policy, "api", ["services/auth-service/src/main/A.java"])[0]
+        (expected,) = [e for e in required["backend-integration.yml"] if e.job.startswith("Integration tests")]
+        return expected
+
+    def judge(self, jobs: list[dict], logs: dict[int, str]):
+        return ci_gate.judge({"backend-integration.yml": [self.expected()]}, {"backend-integration.yml": run(1)},
+                             {1: jobs}, lambda job_id: logs.get(job_id, ""))
+
+    def test_the_policy_names_the_matrix_job(self):
+        expected = self.expected()
+        self.assertEqual(expected.job, self.JOB)
+        self.assertIsNotNone(expected.skip_reason)
+        self.assertEqual([(rule["pattern"], rule["min"]) for rule in expected.evidence],
+                         [("Integration test evidence: (\\d+) tests", 1)])
+
+    def test_the_job_pattern_matches_each_shard_and_the_skipped_job(self):
+        pattern = self.expected().pattern
+        for shard in (*integration_shards.SHARDS, integration_shards.FULL, "${{ matrix.shard }}"):
+            self.assertTrue(pattern.match(f"Integration tests (Testcontainers, {shard})"), shard)
+        self.assertFalse(pattern.match("Integration tests (Testcontainers)"))
+
+    def test_every_shard_needs_its_own_test_evidence(self):
+        jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
+                for i, shard in enumerate(integration_shards.SHARDS)]
+        line = "Integration test evidence: {} tests in 2 modules (0 failures, 0 errors, 0 skipped)"
+        failures, report = self.judge(jobs, {10: line.format(120), 11: line.format(260), 12: line.format(310)})
+        self.assertEqual(failures, [])
+        self.assertEqual(len(report), 3)
+        # Another shard's tests do not stand in for a shard that ran none.
+        failures, _ = self.judge(jobs, {10: line.format(120), 11: line.format(0), 12: line.format(310)})
+        self.assertEqual(len(failures), 1)
+        self.assertIn("(Testcontainers, auth-media-ai): integration tests 0, below 1", failures[0])
+
+    def test_an_out_of_scope_skip_is_allowed_and_a_failed_shard_is_not(self):
+        failures, report = self.judge([job(1, self.JOB, "skipped")], {})
+        self.assertEqual(failures, [])
+        self.assertIn("skipped (path scope", report[0])
+        failures, _ = self.judge([job(2, "Integration tests (Testcontainers, rest)", "failure")], {})
+        self.assertEqual(failures, ["backend-integration.yml / Integration tests (Testcontainers, rest): failure"])
 
 
 class RestoreDrillSourceGuards(unittest.TestCase):
