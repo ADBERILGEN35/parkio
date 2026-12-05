@@ -16,6 +16,11 @@ import org.springframework.stereotype.Service;
  * result set and is deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
  * coordinates directly and never touches this service.
+ *
+ * <p>An optional {@link GeocodeNear} point (the visible map's centre, #811) makes the provider
+ * prefer places around it. It is rounded to about 10 km before it reaches the cache key or the
+ * provider, so a precise position never leaves the service and users looking at the same area
+ * share cache entries.
  */
 @Service
 public class GeocodingService {
@@ -27,7 +32,10 @@ public class GeocodingService {
     static final int MAX_LIMIT = 10;
     static final int DEFAULT_LIMIT = 5;
 
-    /** Cache-key namespace; bump the version to invalidate when provider config changes. */
+    /**
+     * Cache-key namespace; bump the version to invalidate when provider config changes (including
+     * the size of the area a near point asks the provider to prefer).
+     */
     private static final String CACHE_KEY_PREFIX = "geo:v1";
 
     private final GeocodingProvider provider;
@@ -43,11 +51,13 @@ public class GeocodingService {
      *
      * @param rawQuery user text; trimmed and length-checked (3–256)
      * @param rawLimit optional cap; defaults to {@value #DEFAULT_LIMIT}, bounded 1–10
+     * @param near     optional point to prefer (the visible map's centre); {@code null} searches
+     *                 with no area preference
      * @return ordered candidates (possibly empty)
      * @throws IllegalArgumentException when the query length or limit is out of range
      *         (mapped to HTTP 400 by the presentation layer)
      */
-    public List<GeocodeResult> search(String rawQuery, Integer rawLimit) {
+    public List<GeocodeResult> search(String rawQuery, Integer rawLimit, GeocodeNear near) {
         String query = rawQuery == null ? "" : rawQuery.trim();
         if (query.length() < MIN_QUERY_LENGTH || query.length() > MAX_QUERY_LENGTH) {
             throw new IllegalArgumentException(
@@ -59,7 +69,9 @@ public class GeocodingService {
                     "Limit must be between " + MIN_LIMIT + " and " + MAX_LIMIT + ".");
         }
 
-        String key = cacheKey(query, limit);
+        // Rounded once, so the cache entry holds exactly what the provider was asked for.
+        GeocodeNear point = near == null ? null : near.rounded();
+        String key = cacheKey(query, limit, point);
         Optional<List<GeocodeResult>> cached = cache.get(key);
         if (cached.isPresent()) {
             return cached.get();
@@ -67,7 +79,7 @@ public class GeocodingService {
 
         List<GeocodeResult> results;
         try {
-            results = provider.search(query, limit);
+            results = provider.search(query, limit, point);
         } catch (GeocodingUnavailableException ex) {
             // Degrade to "no suggestions"; do not cache a failure.
             return List.of();
@@ -77,9 +89,18 @@ public class GeocodingService {
         return results;
     }
 
-    /** Stable key from the normalized query + limit (case/whitespace-insensitive). */
-    private static String cacheKey(String query, int limit) {
+    /**
+     * Stable key from the normalized query + limit (case/whitespace-insensitive), and the rounded
+     * near point when there is one. Without a point the key is the one used before near points
+     * existed, so those entries stay valid; with one, the {@code near} segment sits where a limit
+     * would be, so the two kinds of key never collide.
+     */
+    private static String cacheKey(String query, int limit, GeocodeNear near) {
         String normalized = query.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-        return CACHE_KEY_PREFIX + ":" + limit + ":" + normalized;
+        if (near == null) {
+            return CACHE_KEY_PREFIX + ":" + limit + ":" + normalized;
+        }
+        String point = String.format(Locale.ROOT, "%.1f,%.1f", near.lat(), near.lng());
+        return CACHE_KEY_PREFIX + ":near:" + point + ":" + limit + ":" + normalized;
     }
 }

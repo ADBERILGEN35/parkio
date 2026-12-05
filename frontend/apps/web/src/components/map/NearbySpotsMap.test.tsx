@@ -103,6 +103,27 @@ describe('NearbySpotsMap', () => {
     expect(mapProps.at(-1)).toHaveProperty('attributionControl', false);
   });
 
+  it('reports the centre of the visible map each time the view settles (#811)', () => {
+    mapProps.length = 0;
+    const onViewCenterChange = vi.fn();
+    renderWithProviders(
+      <NearbySpotsMap
+        center={{ lat: 38.4237, lng: 27.1428 }}
+        spots={spots}
+        onPickCenter={() => undefined}
+        onViewCenterChange={onViewCenterChange}
+      />,
+    );
+    const { onMoveEnd } = mapProps.at(-1) as {
+      onMoveEnd: (event: { viewState: { latitude: number; longitude: number; zoom: number } }) => void;
+    };
+
+    // The user pans from İzmir to Ankara.
+    act(() => onMoveEnd({ viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 13 } }));
+
+    expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 });
+  });
+
   it('renders a marker for each spot plus the search-center indicator', () => {
     renderWithProviders(
       <NearbySpotsMap center={{ lat: 41, lng: 29 }} spots={spots} onPickCenter={() => undefined} />,
