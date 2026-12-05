@@ -4,9 +4,11 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { isParkioApiError } from '@parkio/api-client';
 import {
   ADMIN_MODERATION_ACTIONS,
   hasPrivilegedRole,
+  isClosedModerationStatus,
   moderationActionsFor,
   type ModerationAction,
 } from '@parkio/types';
@@ -104,6 +106,10 @@ export default function ModerationCaseScreen() {
     onError: (error, action) => {
       setPendingAction(null);
       toast.show(describeResolutionError(error, t, ADMIN_MODERATION_ACTIONS.includes(action)), 'error');
+      // The case closed meanwhile (its spot's review ended, #814): show it as it is now.
+      if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') {
+        void queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) });
+      }
     },
   });
 
@@ -111,8 +117,7 @@ export default function ModerationCaseScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
-  const terminal =
-    moderationCase?.status === 'RESOLVED' || moderationCase?.status === 'REJECTED';
+  const terminal = moderationCase ? isClosedModerationStatus(moderationCase.status) : false;
   // Only the actions moderation-service accepts from this caller: no MARK_FILLED, and the
   // account-level ones for admins only (#678).
   const availableActions = moderationActionsFor(user?.roles ?? []);
@@ -217,6 +222,12 @@ export default function ModerationCaseScreen() {
                       : t(`mod.filter.${moderationCase.status}`)
                   }
                 />
+                {moderationCase.status === 'EXPIRED' ? (
+                  // #814: the spot's review ended in parking-service before a decision.
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('mod.case.expired')}
+                  </AppText>
+                ) : null}
                 {moderationCase.resolutionNote ? (
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {moderationCase.resolutionNote}

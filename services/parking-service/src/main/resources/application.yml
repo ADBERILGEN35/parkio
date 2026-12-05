@@ -524,6 +524,14 @@ parkio:
       dry-run: ${PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN:true}
       target-policy-version: ${PARKIO_PARKING_LEGACY_POLICY_RESET_TARGET:2026-07-photo-policy-v3-recall}
       batch-size: ${PARKIO_PARKING_LEGACY_POLICY_RESET_BATCH_SIZE:500}
+    # One-shot re-emission of ParkingSpotReviewFailed for spots already REVIEW_FAILED (#814), so
+    # moderation-service closes their cases. Keep disabled except on an explicit operator run
+    # (docs/operations/spot-moderation-lifecycle-runbook.md).
+    review-failure-reemission:
+      enabled: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED:false}
+      dry-run: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN:true}
+      batch-size: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_BATCH_SIZE:200}
+      max-batches: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES:50}
     outcome:
       max-processing-attempts: ${PARKIO_PARKING_OUTCOME_MAX_PROCESSING_ATTEMPTS:10}
     session:

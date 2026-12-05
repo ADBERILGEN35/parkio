@@ -39,6 +39,10 @@
     "tr": "Yönetici kurulumu devre dışı.",
     "en": "Admin setup is disabled."
   },
+  "CASE_EXPIRED": {
+    "tr": "Bu yerin incelemesi karar verilmeden sona erdi; yer yayınlanmayacak, bu yüzden karar verilemez.",
+    "en": "This spot's review ended before a decision; the spot will not be published, so no decision can be made."
+  },
   "CASE_NOT_APPEALABLE": {
     "tr": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez.",
     "en": "This decision is not against you, so it cannot be appealed."

@@ -44,11 +44,21 @@ export type AppealStatus = (typeof APPEAL_STATUSES)[number];
 
 /**
  * Mirrors `ModerationStatus` — lifecycle of a moderation case.
- * RESOLVED = closed with an action upheld; REJECTED = dismissed (no violation).
+ * RESOLVED = closed with an action upheld; REJECTED = dismissed (no violation);
+ * EXPIRED = closed without a decision because the spot's review ended in parking-service
+ * first (#814): the case takes no decision (409 CASE_EXPIRED) and `expiryReason` says why.
  */
-export const MODERATION_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] as const;
+export const MODERATION_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED', 'EXPIRED'] as const;
 
 export type ModerationStatus = (typeof MODERATION_STATUSES)[number];
+
+/** Statuses of a case that still takes an assignment and a decision; every other one is closed. */
+export const ACTIVE_MODERATION_STATUSES: readonly ModerationStatus[] = ['OPEN', 'IN_REVIEW'];
+
+/** Whether the case is closed: decided (RESOLVED / REJECTED) or EXPIRED. */
+export function isClosedModerationStatus(status: ModerationStatus): boolean {
+  return !ACTIVE_MODERATION_STATUSES.includes(status);
+}
 
 /** Alias — the backend enum is named `ModerationStatus`. */
 export type ModerationCaseStatus = ModerationStatus;
@@ -180,6 +190,11 @@ export interface ModerationCase {
   openedAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+  /**
+   * Set only for an EXPIRED case (#814): parking-service's reason for ending the spot's review,
+   * e.g. `STALE_BEFORE_PUBLICATION`. Optional so a response from an earlier backend still parses.
+   */
+  expiryReason?: string | null;
 }
 
 /** Backend DTO name alias. */

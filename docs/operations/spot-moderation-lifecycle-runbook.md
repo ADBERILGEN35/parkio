@@ -129,11 +129,130 @@ publication: it warns when moderation-service recorded the approval at or after
 `publishableUntil`. The note stays with the decision and is not sent to the owner. The review
 case carries no owner id, so a rejection from the queue deducts no points.
 
+When a spot fails its review (`REVIEW_FAILED`), moderation-service consumes
+`ParkingSpotReviewFailed` and closes the spot's open case as `EXPIRED` (#814), keeping
+parking-service's reason (`expiryReason`, e.g. `STALE_BEFORE_PUBLICATION`). Nobody decided, so
+nothing is audited as a decision and no event is sent; the case leaves the open queue and the
+web case detail says why it closed. From then on every decision on the spot is refused with 409
+`CASE_EXPIRED` (owner decision, 2026-12-05: a late approve and a late reject alike, from the
+case list or the queue), because parking-service would ignore it. Abuse or illegal content seen
+in the photo is handled through a separate case about the user. moderation-service opens no new
+case for the spot (a late AI result or a report is recorded without one). A case a moderator
+already decided keeps its decision when parking-service then fails the spot as stale. The failure
+and an AI result, report or decision about the same spot take the spot's lock in
+moderation-service, so they never interleave: no case is left open on a failed spot.
+
+**Spots that failed before #814 (once, after deploying it).** Before that release
+moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
+failed earlier can still have an open case, and a decision on it is recorded and sent but ignored
+by parking-service. parking-service sends those failures again, through its own outbox, so
+moderation-service closes the cases the same way it closes new ones. No step reads another
+service's database.
+
+What the re-emission sends: one `ParkingSpotReviewFailed` per spot now in `REVIEW_FAILED`, with
+the spot's recorded failure (previous status, reason and time from its status history). Each
+spot's event has a fixed `eventId`, and a spot whose event is already in the outbox is skipped,
+so a second run appends nothing new; moderation-service's inbox and handler ignore a repeat as
+well. Left out: spots of erased owners (the erasure path sends nothing for them either; see the
+known gap below) and spots
+without a `REVIEW_FAILED` status-history row (reported as `withoutHistory`). Only
+moderation-service acts on the event; analytics, notification, gamification and ai-validation
+ignore it, so owners are not notified again.
+
+1. **Before you start.** Both services run the release that ships #814. moderation-service must
+   run it first: an earlier image acknowledges the events without acting on them again, and a
+   second run skips a spot whose event is already in parking-service's outbox (while the outbox
+   keeps it, 7 days by default).
+2. **Count on moderation-service (read-only, prints counts only).**
+
+   ```sql
+   -- connected to parkio_moderation
+   BEGIN READ ONLY;
+   SELECT (SELECT count(*) FROM spot_review_failures)                          AS recorded_failures,
+          count(*) FILTER (WHERE c.status IN ('OPEN', 'IN_REVIEW'))            AS still_open,
+          count(*) FILTER (WHERE c.status = 'EXPIRED')                          AS expired,
+          (SELECT count(*)
+             FROM moderation_cases m
+             JOIN media_spot_links l ON l.media_id = m.target_id
+             JOIN spot_review_failures r ON r.parking_spot_id = l.parking_spot_id
+            WHERE m.target_type = 'MEDIA' AND m.status IN ('OPEN', 'IN_REVIEW')) AS still_open_media
+   FROM moderation_cases c
+   JOIN spot_review_failures f ON f.parking_spot_id = c.target_id
+   WHERE c.target_type = 'PARKING_SPOT';
+   ROLLBACK;
+   ```
+
+   Before the re-emission, `recorded_failures` counts only the failures since the deploy, so the
+   spots that failed earlier are not in it yet. `still_open_media` counts open photo cases of a
+   failed spot that are still on the media.
+3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
+   parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
+   as [legacy-policy-reset.md](legacy-policy-reset.md)); use the deployed stack's own compose files
+   and env file:
+
+   ```bash
+   docker compose <stack -f/--env-file flags> stop parking-service
+   docker compose <stack -f/--env-file flags> run --rm \
+     -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
+     -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
+     parking-service
+   ```
+
+   Wait for the line `Review failure re-emission DRY_RUN`, stop the container (Ctrl-C), and
+   `docker compose <stack flags> start parking-service`. A dry run writes nothing. The line
+   reports `scanned` (failed spots of owners not erased), `emitted` (the events an execution would
+   append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `erasedOwnerSpots` and
+   `complete`.
+4. **Execute.** The same, with `PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=false`. Each batch
+   (`..._BATCH_SIZE`, default 200 spots) is its own transaction; a run stops after `..._MAX_BATCHES`
+   (default 50). When the line says `complete=false`, run it again: spots already sent are
+   skipped. `failed=true` means a batch rolled back (the warning before the line names where); fix
+   the cause and run it again. Stop the container once the line is logged; parking-service relays
+   whatever is left in its outbox after it starts again.
+5. **Check.** Once parking-service's outbox has sent them (no unpublished
+   `ParkingSpotReviewFailed` rows: `SELECT count(*) FROM outbox_events WHERE event_type =
+   'ParkingSpotReviewFailed' AND NOT published;` on parkio_parking), repeat step 2:
+   `recorded_failures` is now at least the execution's `emitted` (spots that failed after the
+   deploy are sent too, and keep the failure already recorded), and `still_open` and
+   `still_open_media` must be 0.
+   Events moderation-service could not handle land in `parkio.dlt.moderation`.
+   `SpotReviewFailureExpiryJob` stays as a safety net: every 15 minutes it closes, as `EXPIRED`,
+   the open case of any spot with a recorded failure (at most 200 a pass) and counts the ones it
+   could not close in `parkio_moderation_review_failure_expiry_failed_total`.
+
+Decisions made on those spots before #814 stay in the audit as recorded; parking-service ignored
+them. A `MEDIA` case opened before #821 for the spot's photo is reached too: the event carries the
+spot's `mediaId`, so moderation-service links the photo to the spot and moves that case onto it,
+where it closes as `EXPIRED` (or closes on the media when the spot already has a case of its own).
+
+**Known gap: spots of erased owners.** The re-emission leaves out `REVIEW_FAILED` spots whose
+owner was erased (`erasedOwnerSpots` in its line), as the erasure path sends nothing for them. If
+such a spot had an open case, that case stays open, and the step 2 count cannot see it, because
+moderation-service has no failure recorded for the spot. This is the same gap #837 records for an
+erased owner's spot still in review; a follow-up issue will close those cases. Until then, an
+operator finds them with two read-only queries, each on its own service's database, carrying spot
+ids only:
+
+```sql
+-- connected to parkio_parking: the failed spots of erased owners (the erasure sentinel owns them)
+SELECT id FROM parking_spots
+WHERE status = 'REVIEW_FAILED' AND owner_user_id = '00000000-0000-4000-8000-000000000001';
+
+-- connected to parkio_moderation: their open cases
+SELECT id, status, created_at FROM moderation_cases
+WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW')
+  AND target_id IN (<the spot ids above>);
+```
+
+A decision on one of those cases is recorded and sent, and parking-service ignores it.
+
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That
 release adds no migration, so the schema check does not catch it: recovery is a forward fix,
 and the release's pin evidence must not name the earlier moderation-service image as its
-rollback.
+rollback. The same holds from the release that ships #814: its `EXPIRED` cases cannot be loaded
+by an earlier image. Its migration V17 adds a table and a nullable column that an earlier image
+ignores, so here too the schema check passes and recovery is a forward fix.
 
 **Deploy order.** From the same release, moderation-service asks parking-service before it
 records a queue decision, or a decision on a spot case that does not carry the owner's id.

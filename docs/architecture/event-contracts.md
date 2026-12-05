@@ -500,6 +500,42 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotReviewFailedEvent
+
+- **Producer:** `parking-service`, when a spot moves to its terminal `REVIEW_FAILED` state: it
+  was still pending (AI gate or human review) at `max-publishable-age`, an approval arrived
+  after that age, or the bounded AI retries ran out. The spot is never published, and
+  parking-service ignores any later moderator decision about it.
+- **Consumers:** `moderation-service` (`ParkingEventsKafkaConsumer`, group `parkio.moderation`,
+  inbox dedupe; #814). The spot's open case closes as `EXPIRED` with `reason` as its
+  `expiryReason`, without a decision: no `ModerationDecision`, no `ModerationCaseResolved` and
+  no spot event. The photo's case still on its media (`mediaId`, #821) moves to the spot and
+  expires with it. moderation-service records the failure (`spot_review_failures`, first one
+  kept), then refuses any later decision on the spot, from a case or the review queue, with
+  `409 CASE_EXPIRED`, and opens no new case for it (late AI result, report). A case a moderator
+  already decided keeps its decision. No owner penalty: the failure is the platform's.
+  Events published before moderation-service consumed this type were acknowledged without
+  effect, so parking-service re-emits them once (opt-in `ReviewFailureReemissionRunner`, spot
+  moderation runbook): one event per spot now in `REVIEW_FAILED` whose owner was not erased,
+  carrying the failure recorded in the spot's status history, with a fixed `eventId` per spot
+  (a name-based UUID), so a repeat run appends nothing new and consumers dedupe it. A
+  moderation job closes, as a safety net, any case of a spot with a recorded failure that is
+  still open.
+- **Envelope:** `eventType=ParkingSpotReviewFailed`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `parkingSpotId` | UUID (string) | yes | The failed spot (partition key). |
+| `ownerUserId` | UUID (string) | yes | Spot owner. moderation-service does not use it. |
+| `mediaId` | UUID (string) | no | The spot's photo (media-service). |
+| `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`). |
+| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records). |
+| `attempts` | integer | yes | AI publication-gate attempts made. |
+| `occurredAt` | timestamp (UTC) | yes | When the spot failed. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
 ---
 
 # Gamification
@@ -801,7 +837,8 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 > `ParkingSpotApprovedByModerator` (on `…action`) has the payload of the rejection above,
 > `fromReviewQueue` included. parking-service is the only consumer that acts on it: it
 > publishes the spot while `max-publishable-age` allows, and otherwise fails it as
-> `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. An approval by the spot's own submitter
+> `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`; the case keeps the moderator's decision, and
+> `ParkingSpotReviewFailed` then closes no case (#814). An approval by the spot's own submitter
 > publishes nothing (#808), so it never leads to the upload reward.
 > `ModerationCaseResolved` carries an additive, optional `appealable` (boolean): whether the
 > case's target user can appeal the decision (`ModerationCase.isAppealableBy`, the rule

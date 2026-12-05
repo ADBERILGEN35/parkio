@@ -51,11 +51,11 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /cases` (optional `?status=`) | List recent cases, or filter by status |
-| `GET /cases/{caseId}` | A single case |
-| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`) |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); a case about a spot the moderator submitted is refused (`403 OWN_SPOT_DECISION`) |
-| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `403 OWN_SPOT_DECISION` when the moderator submitted the spot |
+| `GET /cases` (optional `?status=`) | List recent cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`) |
+| `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
+| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); a case about a spot the moderator submitted is refused (`403 OWN_SPOT_DECISION`); a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
+| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot |
 | `GET /appeals` | Read the appeal queue |
 
 ### Admin only (`ADMIN`)
@@ -103,6 +103,24 @@ the application service (defense in depth, fail closed).
   with `503 PARKING_UNAVAILABLE` rather than recorded unchecked (fail closed); a spot
   parking-service does not know is nobody's. parking-service also ignores a decision whose
   `moderatorUserId` submitted the spot, as a backstop.
+- A spot whose review ended in parking-service (`ParkingSpotReviewFailed`, #814) is never
+  published, and parking-service ignores any decision about it. Its open case closes as
+  `EXPIRED` with parking-service's reason (`expiryReason`), without a decision. Every later
+  decision on the spot, approve or reject, from the case list or the queue, is refused with
+  `409 CASE_EXPIRED` (owner decision): abuse or illegal content in the photo goes to a separate
+  case about the user. No new case opens on the spot; a serious report about it is recorded
+  without one. A photo's case that reaches the spot later closes there too.
+- Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
+  `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
+  an AI result, a community signal, a report or a decision about the spot never interleave on
+  different listener threads: the one that commits second sees the first, and no case is left
+  open on a spot that takes no decision.
+- Spots that failed before moderation-service consumed the event are sent again once by
+  parking-service (`ReviewFailureReemissionRunner`, see the spot moderation runbook), and their
+  cases close through the same handler. `SpotReviewFailureExpiryJob` is a safety net: it closes,
+  as `EXPIRED`, the open case of any spot with a recorded failure that is still open. Each spot is
+  closed in its own transaction under its lock; one it cannot close is logged with its exception,
+  counted in `parkio_moderation_review_failure_expiry_failed_total` and tried again next pass.
 
 ## Events (outbox)
 
@@ -135,6 +153,13 @@ parking-service back alone past that release.
 migrations it does not know) and loads moved cases as ordinary spot cases, so it is an
 acceptable rollback; after it, an upload's result opens a separate `MEDIA` case again.
 
+#814 adds `spot_review_failures` and `moderation_cases.expiry_reason` (V17) and stores
+`EXPIRED` cases. An earlier image ignores the table and the nullable column, but it does not
+know the `EXPIRED` status and cannot load those cases, so its case list fails once one exists.
+As with `AI_UNCERTAIN`, the schema check does not catch it: no earlier image is an acceptable
+rollback for this release. Recover with a forward fix. Its V18 (`spot_moderation_locks`) holds
+only spot ids and is ignored by an earlier image.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -151,8 +176,14 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   and for the spot; the result that names the spot links the media to it
   (`media_spot_links`) and moves a case the upload's result opened on the media to the spot.
   Only a media object no result linked to a spot gets a `MEDIA` case.
+- `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
+  one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
+  moves to the spot and expires with it. No event is emitted. Events from before the release
+  that consumes it were acknowledged without effect; parking-service re-emits those failures
+  once (spot moderation runbook), and a repeat is ignored like any redelivery.
 
-Handlers open a case only if no active one already exists for the target.
+Handlers open a case only if no active one already exists for the target, and never on a spot
+whose review ended.
 
 ## Backlog (not yet implemented)
 
@@ -165,6 +196,9 @@ Handlers open a case only if no active one already exists for the target.
 |---|---|---|---|
 | `parkio.parking.client.base-url` | `PARKIO_PARKING_SERVICE_URI` | `http://localhost:8083` | parking-service, asked whether a moderator submitted a spot (#808); Compose sets `http://parking-service:8083` |
 | `parkio.parking.client.connect-timeout` / `read-timeout` | – | `2s` / `3s` | Bounds of that call; past them the decision is refused (`503 PARKING_UNAVAILABLE`) |
+| `parkio.moderation.review-failure-expiry.enabled` | `PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED` | `true` | Runs `SpotReviewFailureExpiryJob`, which closes the open cases of spots whose review failed (#814) |
+| `parkio.moderation.review-failure-expiry.fixed-delay-ms` | `PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS` | `900000` | Pause between its passes (first pass a minute after start) |
+| `parkio.moderation.review-failure-expiry.batch-size` | `PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE` | `200` | Spots closed per pass at most; the rest wait for the next pass |
 
 ## Run locally
 

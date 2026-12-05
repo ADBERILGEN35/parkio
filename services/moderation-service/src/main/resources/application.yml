@@ -146,6 +146,15 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
+  moderation:
+    # Safety net (#814): closes, as EXPIRED, the open case of every spot with a recorded review
+    # failure that ParkingSpotReviewFailed did not close
+    # (docs/operations/spot-moderation-lifecycle-runbook.md).
+    review-failure-expiry:
+      enabled: ${PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED:true}
+      initial-delay-ms: 60000
+      fixed-delay-ms: ${PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS:900000}
+      batch-size: ${PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE:200}
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}

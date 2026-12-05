@@ -69,6 +69,10 @@ public class ModerationCaseEntity {
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
+    /** parking-service's reason for failing the spot's review, for an EXPIRED case (#814). */
+    @Column(name = "expiry_reason", length = 64)
+    private String expiryReason;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -81,7 +85,7 @@ public class ModerationCaseEntity {
                                 ModerationReason reason, ModerationSeverity severity, ModerationStatus status,
                                 UUID assignedModeratorId, int reportCount, ModerationAction resolutionAction,
                                 String resolutionNote, Instant openedAt, Instant updatedAt, Instant resolvedAt,
-                                Long version) {
+                                String expiryReason, Long version) {
         this.id = id;
         this.targetType = targetType;
         this.targetId = targetId;
@@ -96,6 +100,7 @@ public class ModerationCaseEntity {
         this.openedAt = openedAt;
         this.updatedAt = updatedAt;
         this.resolvedAt = resolvedAt;
+        this.expiryReason = expiryReason;
         this.version = version;
     }
 
@@ -153,6 +158,10 @@ public class ModerationCaseEntity {
 
     public Instant getResolvedAt() {
         return resolvedAt;
+    }
+
+    public String getExpiryReason() {
+        return expiryReason;
     }
 
     public Long getVersion() {

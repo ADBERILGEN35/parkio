@@ -24,14 +24,15 @@ public final class ModerationPersistenceMapper {
         return new ModerationCaseEntity(
                 c.id(), c.targetType(), c.targetId(), c.ownerUserId(), c.reason(), c.severity(), c.status(),
                 c.assignedModeratorId(), c.reportCount(), c.resolutionAction(), c.resolutionNote(),
-                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.version());
+                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason(), c.version());
     }
 
     public static ModerationCase toDomain(ModerationCaseEntity e) {
         return new ModerationCase(
                 e.getId(), e.getTargetType(), e.getTargetId(), e.getOwnerUserId(), e.getReason(), e.getSeverity(),
                 e.getStatus(), e.getAssignedModeratorId(), e.getReportCount(), e.getResolutionAction(),
-                e.getResolutionNote(), e.getOpenedAt(), e.getUpdatedAt(), e.getResolvedAt(), e.getVersion());
+                e.getResolutionNote(), e.getOpenedAt(), e.getUpdatedAt(), e.getResolvedAt(), e.getExpiryReason(),
+                e.getVersion());
     }
 
     public static UserReportEntity toEntity(UserReport r) {
