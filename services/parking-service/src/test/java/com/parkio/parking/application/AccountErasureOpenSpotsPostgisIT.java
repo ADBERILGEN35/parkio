@@ -16,6 +16,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -115,7 +117,7 @@ class AccountErasureOpenSpotsPostgisIT {
         open.put(insertPending(owner, ParkingSpotStatus.PENDING_REVIEW, now.minusSeconds(300)),
                 ParkingSpotStatus.PENDING_REVIEW);
         open.put(insertPublished(owner, ParkingSpotStatus.ACTIVE, now.plusSeconds(480)), ParkingSpotStatus.ACTIVE);
-        open.put(insertPublished(owner, ParkingSpotStatus.VERIFIED, now.plusSeconds(900)), ParkingSpotStatus.VERIFIED);
+        open.put(insertPublished(owner, ParkingSpotStatus.VERIFIED, now.plusSeconds(540)), ParkingSpotStatus.VERIFIED);
         open.put(insertPublished(owner, ParkingSpotStatus.SUSPICIOUS, now.plusSeconds(300)),
                 ParkingSpotStatus.SUSPICIOUS);
         UUID filled = insertPublished(owner, ParkingSpotStatus.FILLED, now.plusSeconds(300));
@@ -158,10 +160,11 @@ class AccountErasureOpenSpotsPostgisIT {
         Instant now = Instant.now();
         UUID owner = UUID.randomUUID();
         UUID bystander = UUID.randomUUID();
-        // The erased owner's spots: elapsed but not yet expired by the job, visible on the map,
-        // stuck in review, and waiting on an overdue AI check.
+        // The erased owner's spots: elapsed but not yet expired by the job, visible on the map
+        // (verified or flagged), stuck in review, and waiting on an overdue AI check.
         insertPublished(owner, ParkingSpotStatus.ACTIVE, now.minusSeconds(60));
         insertPublished(owner, ParkingSpotStatus.VERIFIED, now.plusSeconds(480));
+        insertPublished(owner, ParkingSpotStatus.SUSPICIOUS, now.plusSeconds(420));
         UUID ownerStuck = insertPending(owner, ParkingSpotStatus.PENDING_REVIEW, now.minus(Duration.ofDays(72)));
         insertPending(owner, ParkingSpotStatus.PENDING_VALIDATION, now.minusSeconds(600));
         // Everyone else's spots, which the jobs and the search must still handle.
@@ -230,8 +233,144 @@ class AccountErasureOpenSpotsPostgisIT {
     }
 
     /**
+     * The tombstone keeps the user id with the erasure instant, and tombstones are never purged.
+     * A spot or history row stamped with that instant could be joined back to the user, so the
+     * spots erasure ends carry only times they already had: {@code updated_at} stays, the history
+     * row follows the spot's last recorded change by one microsecond (so it still sorts last), a
+     * pending spot's decision watermark becomes its last update, and a published spot's expiry is
+     * capped there.
+     */
+    @Test
+    void theSpotsErasureEndsCarryNoTimeThatLinksThemToTheTombstone() {
+        Instant now = Instant.now();
+        UUID owner = UUID.randomUUID();
+        UUID inReview = insertPending(owner, ParkingSpotStatus.PENDING_REVIEW, now.minusSeconds(300));
+        UUID published = insertPublished(owner, ParkingSpotStatus.ACTIVE, now.plusSeconds(480));
+        // The publication was recorded after the spot's last update.
+        Instant publishedAt = instant("SELECT activated_at FROM parking_spots WHERE id = ?", published);
+        jdbc.update("""
+                INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)
+                VALUES (?, ?, 'PENDING_VALIDATION', 'ACTIVE', 'AI_PASSED', ?)
+                """, UUID.randomUUID(), published, Timestamp.from(publishedAt));
+        Instant inReviewUpdated = updatedAt(inReview);
+        Instant publishedUpdated = updatedAt(published);
+
+        erasure.handle(request(owner));
+
+        Instant erasedAt = instant("SELECT erased_at FROM erased_user_tombstones WHERE auth_user_id = ?", owner);
+        assertThat(updatedAt(inReview)).isEqualTo(inReviewUpdated);
+        assertThat(updatedAt(published)).isEqualTo(publishedUpdated);
+        assertThat(instant("SELECT moderation_decided_at FROM parking_spots WHERE id = ?", inReview))
+                .isEqualTo(inReviewUpdated);
+        assertThat(instant("SELECT expires_at FROM parking_spots WHERE id = ?", published))
+                .isEqualTo(publishedUpdated);
+        assertThat(ownerErasedAt(inReview)).isEqualTo(inReviewUpdated.plus(1, ChronoUnit.MICROS));
+        assertThat(ownerErasedAt(published)).isEqualTo(publishedAt.truncatedTo(ChronoUnit.MICROS)
+                .plus(1, ChronoUnit.MICROS));
+        assertThat(history(published)).containsExactly(
+                "PENDING_VALIDATION->ACTIVE:AI_PASSED", "ACTIVE->EXPIRED:OWNER_ERASED");
+        assertThat(erasedAt).isAfter(publishedUpdated.plus(Duration.ofMinutes(1)));
+
+        // The join the tombstone would allow finds nothing within a minute of the erasure.
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM parking_spot_status_history h
+                JOIN erased_user_tombstones t ON t.auth_user_id = ?
+                WHERE h.reason = 'OWNER_ERASED'
+                  AND h.created_at BETWEEN t.erased_at - interval '1 minute' AND t.erased_at + interval '1 minute'
+                """, Long.class, owner)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM parking_spots s
+                JOIN erased_user_tombstones t ON t.auth_user_id = ?
+                WHERE s.owner_user_id = ?
+                  AND (s.updated_at BETWEEN t.erased_at - interval '1 minute' AND t.erased_at + interval '1 minute'
+                    OR s.moderation_decided_at BETWEEN t.erased_at - interval '1 minute' AND t.erased_at + interval '1 minute'
+                    OR s.expires_at BETWEEN t.erased_at - interval '1 minute' AND t.erased_at + interval '1 minute')
+                """, Long.class, owner, SENTINEL)).isZero();
+    }
+
+    /**
+     * A copy of a spot loaded before the erasure, for example by a verdict or verification still
+     * running, fails its optimistic lock instead of writing the owner id and photo back: ending an
+     * open spot and anonymizing a closed one both bump the version.
+     */
+    @Test
+    void aCopyLoadedBeforeTheErasureCannotWriteTheOwnerOrPhotoBack() {
+        Instant now = Instant.now();
+        UUID owner = UUID.randomUUID();
+        UUID open = insertPublished(owner, ParkingSpotStatus.ACTIVE, now.plusSeconds(480));
+        UUID closed = insertPublished(owner, ParkingSpotStatus.FILLED, now.plusSeconds(480));
+        ParkingSpot staleOpen = spots.findById(open).orElseThrow();
+        ParkingSpot staleClosed = spots.findById(closed).orElseThrow();
+
+        erasure.handle(request(owner));
+
+        assertThatThrownBy(() -> spots.save(staleOpen)).isInstanceOf(OptimisticLockingFailureException.class);
+        assertThatThrownBy(() -> spots.save(staleClosed)).isInstanceOf(OptimisticLockingFailureException.class);
+        for (UUID id : List.of(open, closed)) {
+            assertThat(jdbc.queryForObject("SELECT owner_user_id FROM parking_spots WHERE id = ?", UUID.class, id))
+                    .isEqualTo(SENTINEL);
+            assertThat(jdbc.queryForObject("SELECT media_id FROM parking_spots WHERE id = ?", UUID.class, id))
+                    .isNull();
+        }
+        assertThat(status(open)).isEqualTo("EXPIRED");
+        assertThat(status(closed)).isEqualTo("FILLED");
+    }
+
+    /**
+     * The expiry job against real PostgreSQL with two spots it cannot expire: an open spot
+     * without a photo (what an erasure left behind before this fix), which fails to load, and a
+     * spot whose expiry fails when it is written, after the job queued its history row and event.
+     * Each rolls back alone and stays as it was; the rest of the batch expires. Candidates are
+     * picked earliest expiry first, so such spots take a batch slot on every run: a batch that
+     * holds only them expires nothing.
+     */
+    @Test
+    void theExpiryJobRollsBackASpotItCannotExpireAloneAndGoesOn() {
+        Instant now = Instant.now();
+        UUID bystander = UUID.randomUUID();
+        UUID unloadable = insertPublished(SENTINEL, ParkingSpotStatus.ACTIVE, now.minusSeconds(600));
+        clearPhoto(unloadable);
+        UUID unwritable = insertPublished(bystander, ParkingSpotStatus.SUSPICIOUS, now.minusSeconds(500));
+        UUID elapsed = insertPublished(bystander, ParkingSpotStatus.VERIFIED, now.minusSeconds(400));
+        UUID elapsedLast = insertPublished(bystander, ParkingSpotStatus.ACTIVE, now.minusSeconds(300));
+        Map<UUID, Long> versionsBefore = Map.of(unloadable, version(unloadable), unwritable, version(unwritable));
+        double skipsBefore = counter("parkio.parking.expiry.job.skipped.count");
+
+        failExpiryWritesOf(unwritable);
+        try {
+            assertThat(parking.expireElapsedSpots(2)).isZero();
+            assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore + 2);
+            assertThat(status(elapsed)).isEqualTo("VERIFIED");
+            assertThat(status(elapsedLast)).isEqualTo("ACTIVE");
+
+            assertThat(parking.expireElapsedSpots(100)).isEqualTo(2);
+            assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore + 4);
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS it_fail_expiry ON parking_spots");
+            jdbc.execute("DROP FUNCTION IF EXISTS it_fail_expiry()");
+        }
+
+        assertThat(status(elapsed)).isEqualTo("EXPIRED");
+        assertThat(status(elapsedLast)).isEqualTo("EXPIRED");
+        assertThat(history(elapsed)).containsExactly("VERIFIED->EXPIRED:EXPIRED");
+        assertThat(history(elapsedLast)).containsExactly("ACTIVE->EXPIRED:EXPIRED");
+        assertThat(status(unloadable)).isEqualTo("ACTIVE");
+        assertThat(status(unwritable)).isEqualTo("SUSPICIOUS");
+        versionsBefore.forEach((id, version) -> assertThat(version(id)).isEqualTo(version));
+        assertThat(history(unloadable)).isEmpty();
+        assertThat(history(unwritable)).isEmpty();
+        assertThat(jdbc.queryForList(
+                "SELECT aggregate_id FROM outbox_events WHERE event_type = 'ParkingSpotExpired'", UUID.class))
+                .containsExactlyInAnyOrder(elapsed, elapsedLast);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM outcome_evaluation_triggers WHERE parking_spot_id IN (?, ?)",
+                Long.class, unloadable, unwritable)).isZero();
+    }
+
+    /**
      * Rows an erasure left open before this fix: sentinel owner, no photo, still open. V44 ends
-     * them as erasure now does, leaves every other row alone, and changes nothing when run again.
+     * them as erasure now does, with no time of its own, leaves every other row alone, and changes
+     * nothing when run again.
      */
     @Test
     void theV44MigrationEndsTheSpotsAnEarlierErasureLeftOpen() {
@@ -252,6 +391,14 @@ class AccountErasureOpenSpotsPostgisIT {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE version = '44' AND success", Long.class))
                 .isEqualTo(1L);
+        Map<UUID, Long> versionsBefore = new LinkedHashMap<>();
+        Map<UUID, Instant> updatedBefore = new LinkedHashMap<>();
+        Map<UUID, Instant> expiresBefore = new LinkedHashMap<>();
+        leftOpen.keySet().forEach(id -> {
+            versionsBefore.put(id, version(id));
+            updatedBefore.put(id, updatedAt(id));
+            expiresBefore.put(id, instant("SELECT expires_at FROM parking_spots WHERE id = ?", id));
+        });
 
         runV44();
 
@@ -259,9 +406,22 @@ class AccountErasureOpenSpotsPostgisIT {
             ParkingSpotStatus ended = previous.isPendingModeration()
                     ? ParkingSpotStatus.REVIEW_FAILED
                     : ParkingSpotStatus.EXPIRED;
+            Instant lastUpdate = updatedBefore.get(id);
             assertThat(spots.findById(id).orElseThrow().status()).as(previous.name()).isEqualTo(ended);
             assertThat(history(id)).as(previous.name())
                     .containsExactly(previous.name() + "->" + ended.name() + ":OWNER_ERASED");
+            assertThat(version(id)).as(previous.name()).isEqualTo(versionsBefore.get(id) + 1);
+            assertThat(updatedAt(id)).as(previous.name()).isEqualTo(lastUpdate);
+            assertThat(ownerErasedAt(id)).as(previous.name()).isEqualTo(lastUpdate.plus(1, ChronoUnit.MICROS));
+            Instant decidedAt = instant("SELECT moderation_decided_at FROM parking_spots WHERE id = ?", id);
+            Instant expiresAt = instant("SELECT expires_at FROM parking_spots WHERE id = ?", id);
+            if (previous.isPendingModeration()) {
+                assertThat(decidedAt).as(previous.name()).isEqualTo(lastUpdate);
+                assertThat(expiresAt).as(previous.name()).isEqualTo(expiresBefore.get(id));
+            } else {
+                assertThat(decidedAt).as(previous.name()).isNull();
+                assertThat(expiresAt).as(previous.name()).isEqualTo(lastUpdate);
+            }
         });
         assertThat(status(closedWithoutPhoto)).isEqualTo("EXPIRED");
         assertThat(history(closedWithoutPhoto)).isEmpty();
@@ -283,6 +443,10 @@ class AccountErasureOpenSpotsPostgisIT {
         return insertSpot(owner, status, createdAt, null, null, createdAt.plus(Duration.ofMinutes(10)));
     }
 
+    /**
+     * A spot published 10 minutes before it expires and last updated a minute before that. Keep
+     * {@code expiresAt} at most 9 minutes from now, so the spot's last update is in the past.
+     */
     private UUID insertPublished(UUID owner, ParkingSpotStatus status, Instant expiresAt) {
         Instant activatedAt = expiresAt.minus(Duration.ofMinutes(10));
         return insertSpot(owner, status, activatedAt.minusSeconds(60), activatedAt, expiresAt, activatedAt);
@@ -319,8 +483,39 @@ class AccountErasureOpenSpotsPostgisIT {
         jdbc.update("UPDATE parking_spots SET media_id = NULL WHERE id = ?", id);
     }
 
+    /**
+     * Makes PostgreSQL refuse to write this spot as expired, so its expiry fails at commit, after
+     * the job has queued the spot's history row and event in the same transaction.
+     */
+    private void failExpiryWritesOf(UUID id) {
+        jdbc.execute("""
+                CREATE OR REPLACE FUNCTION it_fail_expiry() RETURNS trigger AS $$
+                BEGIN
+                    RAISE EXCEPTION 'synthetic expiry write failure';
+                END
+                $$ LANGUAGE plpgsql
+                """);
+        jdbc.execute("CREATE TRIGGER it_fail_expiry BEFORE UPDATE ON parking_spots FOR EACH ROW "
+                + "WHEN (OLD.id = '" + id + "' AND NEW.status = 'EXPIRED') EXECUTE FUNCTION it_fail_expiry()");
+    }
+
     private String status(UUID id) {
         return jdbc.queryForObject("SELECT status FROM parking_spots WHERE id = ?", String.class, id);
+    }
+
+    private Instant updatedAt(UUID id) {
+        return instant("SELECT updated_at FROM parking_spots WHERE id = ?", id);
+    }
+
+    /** When the spot's {@code OWNER_ERASED} history row says it ended. */
+    private Instant ownerErasedAt(UUID id) {
+        return instant("SELECT created_at FROM parking_spot_status_history WHERE spot_id = ? AND reason = 'OWNER_ERASED'",
+                id);
+    }
+
+    private Instant instant(String sql, Object... args) {
+        Timestamp value = jdbc.queryForObject(sql, Timestamp.class, args);
+        return value == null ? null : value.toInstant();
     }
 
     private long version(UUID id) {

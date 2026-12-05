@@ -66,7 +66,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Auth credentials / refresh / reset tokens | Hard delete / revoke; user row retained as ERASED tombstone without recoverable email |
 | User profile, Saved Places, favourites, recents, preferences, vehicle | Hard delete |
 | ParkingSession | Hard delete (including active) |
-| Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001` |
+| Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |
 | User-owned media | Delete metadata + object storage |
 | Moderation cases | Retain; identities → sentinel |
 | Gamification progress | Delete / de-identify |
@@ -124,7 +124,7 @@ them.
 | Service | Group | Local action |
 |---------|-------|----------------|
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |
-| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
+| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
 | media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object, confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
 | moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Staff `moderator_id` on decisions left as audit |
 | gamification | `parkio.gamification.erasure` | Delete progress/trust/contribution snapshots; anonymize `point_transactions` |

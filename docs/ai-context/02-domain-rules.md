@@ -18,9 +18,9 @@ State machine for a spot submission:
 | `VERIFIED`      | Accepted as a valid, available spot.                           |
 | `CLAIMED`       | A user announced intent to take the spot.                      |
 | `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
-| `EXPIRED`       | Validity window elapsed without claim.                         |
+| `EXPIRED`       | Validity window elapsed without claim, or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
 | `REJECTED`      | Failed moderation / invalid.                                   |
-| `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, or the AI-gate retries ran out. Never published; not a penalty. |
+| `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, the AI-gate retries ran out, or the owner's account was erased while the spot waited on moderation (history reason `OWNER_ERASED`). Never published; not a penalty. |
 | `WITHDRAWN`     | Removed by the contributor.                                    |
 
 Allowed transitions (high level):

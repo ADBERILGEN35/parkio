@@ -10,7 +10,6 @@ import com.parkio.parking.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.parking.infrastructure.persistence.entity.ErasedUserTombstoneEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -140,15 +139,24 @@ public class AccountErasureHandler {
      * Ends the user's open spots before their photos are cleared (#816). The parking domain cannot
      * load an open spot without its photo, so the expiry job, nearby search and the moderation
      * timeout job would fail on one. A spot waiting on moderation fails its review and a published
-     * one expires now ({@link ParkingSpotStatus#endedByOwnerErasure}). Each change bumps the
-     * version, so a copy another transaction loaded earlier cannot write the spot back, and leaves
-     * a history row with reason {@link #REASON_OWNER_ERASED}.
+     * one expires ({@link ParkingSpotStatus#endedByOwnerErasure}). Each change bumps the version,
+     * so a copy another transaction loaded earlier cannot write the spot back, and leaves a history
+     * row with reason {@link #REASON_OWNER_ERASED}.
+     *
+     * <p>Nothing written here carries the time of the erasure. The tombstone keeps the user id with
+     * that instant and is never purged, so a spot or history row stamped with it could be joined
+     * back to the user. {@code updated_at} is left as it was. A pending spot's decision watermark
+     * becomes its last update, at the latest, so a verdict still on its way is ignored as stale or
+     * as late; a published spot's expiry is capped at its last update. The history row is stamped
+     * one microsecond after the spot's last recorded change, so it still sorts last.
      *
      * <p>No event is published and no outcome is evaluated: the spot did not fail or expire for
-     * anything its report said, and nothing downstream needs to hear about an erased owner's spot.
+     * anything its report said. Known gap: a spot that was in review keeps its moderation case open
+     * in moderation-service, which closes a spot's case when it hears {@code ParkingSpotReviewFailed};
+     * a moderator decision on that case is then ignored here as {@code REVIEW_ALREADY_FAILED}.
+     * Closing those cases is a cross-service decision (docs/operations/spot-moderation-lifecycle-runbook.md).
      */
     private void endOpenSpots(UUID authUserId) {
-        Timestamp now = Timestamp.from(clock.instant());
         List<Map<String, Object>> open = jdbc.queryForList(
                 "SELECT id, status FROM parking_spots WHERE owner_user_id = ? AND status IN (" + OPEN_STATUSES
                         + ") FOR UPDATE",
@@ -158,16 +166,20 @@ public class AccountErasureHandler {
             ParkingSpotStatus previous = ParkingSpotStatus.valueOf((String) row.get("status"));
             ParkingSpotStatus ended = previous.endedByOwnerErasure();
             if (previous.isPendingModeration()) {
-                // The decision watermark: a verdict still on its way is ignored as stale or as late.
-                jdbc.update("UPDATE parking_spots SET status = ?, moderation_decided_at = ?, updated_at = ?, "
-                        + "version = version + 1 WHERE id = ?", ended.name(), now, now, spotId);
+                jdbc.update("UPDATE parking_spots SET status = ?, "
+                        + "moderation_decided_at = GREATEST(moderation_decided_at, updated_at), "
+                        + "version = version + 1 WHERE id = ?", ended.name(), spotId);
             } else {
-                jdbc.update("UPDATE parking_spots SET status = ?, expires_at = LEAST(COALESCE(expires_at, ?), ?), "
-                        + "updated_at = ?, version = version + 1 WHERE id = ?", ended.name(), now, now, now, spotId);
+                jdbc.update("UPDATE parking_spots SET status = ?, expires_at = LEAST(expires_at, updated_at), "
+                        + "version = version + 1 WHERE id = ?", ended.name(), spotId);
             }
-            jdbc.update("INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, "
-                            + "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    UUID.randomUUID(), spotId, previous.name(), ended.name(), REASON_OWNER_ERASED, now);
+            jdbc.update("""
+                    INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)
+                    SELECT ?, s.id, ?, ?, ?, GREATEST(s.updated_at,
+                           (SELECT max(h.created_at) FROM parking_spot_status_history h WHERE h.spot_id = s.id))
+                           + interval '1 microsecond'
+                    FROM parking_spots s WHERE s.id = ?
+                    """, UUID.randomUUID(), previous.name(), ended.name(), REASON_OWNER_ERASED, spotId);
         }
     }
 

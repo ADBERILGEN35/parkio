@@ -24,8 +24,10 @@ import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaR
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -152,6 +154,36 @@ class AccountErasureHandlerTest {
         });
         verify(ackOutbox).append(any());
         verify(ackOutbox, never()).appendRestoreAck(any());
+    }
+
+    /**
+     * The tombstone keeps the user id with the erasure instant, so a spot or history row stamped
+     * with that instant could be joined back to the user. Ending the spots takes every time it
+     * writes from the spot's own rows: no write of the erasure carries a time, sets
+     * {@code updated_at} or asks the database for the current time.
+     */
+    @Test
+    void endingTheOwnersSpotsWritesNoTimeOfItsOwn() {
+        UserErasureRequestedEvent event = event();
+        List<Map<String, Object>> rows = List.of(
+                Map.of("id", UUID.randomUUID(), "status", "PENDING_REVIEW"),
+                Map.of("id", UUID.randomUUID(), "status", "ACTIVE"));
+        when(jdbc.queryForList(startsWith("SELECT id, status FROM parking_spots"), eq(event.authUserId())))
+                .thenReturn(rows);
+
+        handler.handle(event);
+
+        List<Statement> updates = updates();
+        assertThat(updates).anyMatch(statement -> statement.sql().startsWith("UPDATE parking_spots SET status"));
+        assertThat(updates).anyMatch(statement -> statement.sql().startsWith("INSERT INTO parking_spot_status_history"));
+        assertThat(updates).allSatisfy(statement -> {
+            assertThat(statement.args()).as(statement.sql())
+                    .noneMatch(arg -> arg instanceof Date || arg instanceof TemporalAccessor);
+            assertThat(statement.sql())
+                    .doesNotContainIgnoringCase("updated_at =")
+                    .doesNotContainIgnoringCase("now()")
+                    .doesNotContainIgnoringCase("current_timestamp");
+        });
     }
 
     @Test
