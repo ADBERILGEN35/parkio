@@ -1,0 +1,576 @@
+package com.parkio.moderation.application;
+
+import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
+import com.parkio.moderation.application.command.ResolveCaseCommand;
+import com.parkio.moderation.application.event.UserErasureRequestedEvent;
+import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
+import com.parkio.moderation.domain.ModerationAction;
+import com.parkio.moderation.domain.exception.ModerationErrorCode;
+import com.parkio.moderation.domain.exception.ModerationException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * #841 on the real schema (Flyway, Hibernate validate), with synthetic data only. parking-service
+ * ends an erased owner's open spots and publishes nothing (#816), so moderation-service's own
+ * erasure closes the owner's open spot cases, and the photo cases linked to those spots, as
+ * {@code EXPIRED} with reason {@code OWNER_ERASED}, records the spot as one that takes no decision,
+ * and refuses a late decision with 409 {@code CASE_EXPIRED}. Nothing it writes carries the time
+ * of the erasure. V19 closes the cases an erasure left open before this fix.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class ErasedOwnerSpotCasesPostgresIT {
+
+    private static final UUID SENTINEL = AccountErasureHandler.ERASED_USER_SENTINEL;
+    private static final String V19 = "db/migration/V19__close_open_spot_cases_of_erased_owners.sql";
+    private static final String OWNER_ERASED = "OWNER_ERASED";
+    /** A case's own times, long before any erasure in these tests, with microseconds as PostgreSQL keeps them. */
+    private static final Instant OPENED = Instant.parse("2026-03-02T08:15:30.123456Z");
+    private static final Instant UPDATED = Instant.parse("2026-03-04T17:40:05.654321Z");
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+                    .withDatabaseName("parkio_moderation_erased_owner_it")
+                    .withUsername("parkio")
+                    .withPassword("parkio");
+
+    @DynamicPropertySource
+    static void configureDatabase(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("spring.kafka.listener.auto-startup", () -> "false");
+        registry.add("parkio.gateway.internal-secret",
+                () -> "test-only-parkio-gateway-internal-secret-0123456789");
+        registry.add("parkio.kafka.provision-topics", () -> "false");
+        registry.add("parkio.kafka.relay.enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
+        registry.add("management.tracing.export.enabled", () -> "false");
+    }
+
+    @Autowired
+    private AccountErasureHandler erasure;
+
+    @Autowired
+    private ModerationApplicationService service;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Test
+    void erasingAnOwnerClosesTheirOpenAndInReviewSpotCasesWithTheCasesOwnTimes() {
+        UUID owner = UUID.randomUUID();
+        UUID openSpot = UUID.randomUUID();
+        UUID inReviewSpot = UUID.randomUUID();
+        UUID decidedSpot = UUID.randomUUID();
+        UUID bystanderSpot = UUID.randomUUID();
+        UUID open = insertSpotCase(openSpot, owner, "OPEN", OPENED, OPENED);
+        UUID inReview = insertSpotCase(inReviewSpot, owner, "IN_REVIEW", OPENED, UPDATED);
+        UUID decided = insertDecidedSpotCase(decidedSpot, owner);
+        UUID bystander = insertSpotCase(bystanderSpot, UUID.randomUUID(), "OPEN", OPENED, OPENED);
+        Map<String, Long> outboxBefore = outboxTypes();
+        long decisionsBefore = count("SELECT count(*) FROM moderation_decisions");
+
+        erasure.handle(request(owner));
+
+        assertExpiredWithItsOwnTimes(open, OWNER_ERASED, OPENED);
+        assertExpiredWithItsOwnTimes(inReview, OWNER_ERASED, UPDATED);
+        assertThat(caseRow(open).owner()).isEqualTo(SENTINEL);
+        assertThat(caseRow(inReview).owner()).isEqualTo(SENTINEL);
+        assertThat(failure(openSpot)).isEqualTo(OWNER_ERASED + " failed=" + OPENED + " recorded=" + OPENED);
+        assertThat(failure(inReviewSpot)).isEqualTo(OWNER_ERASED + " failed=" + UPDATED + " recorded=" + UPDATED);
+        assertThat(lockCreatedAt(openSpot)).isEqualTo(OPENED);
+        assertThat(lockCreatedAt(inReviewSpot)).isEqualTo(OPENED);
+
+        CaseRow decidedAfter = caseRow(decided);
+        assertThat(decidedAfter.status()).isEqualTo("RESOLVED");
+        assertThat(decidedAfter.resolvedAt()).isEqualTo(UPDATED);
+        assertThat(decidedAfter.version()).isZero();
+        assertThat(failure(decidedSpot)).isNull();
+        assertThat(caseRow(bystander).status()).isEqualTo("OPEN");
+        assertThat(failure(bystanderSpot)).isNull();
+
+        // Nobody decided: no decision is recorded and nothing but the erasure ACK is published.
+        assertThat(count("SELECT count(*) FROM moderation_decisions")).isEqualTo(decisionsBefore);
+        Map<String, Long> added = added(outboxBefore, outboxTypes());
+        assertThat(added).containsExactly(Map.entry("UserErasureAcknowledged", 1L));
+    }
+
+    /**
+     * The photo's case the AI result opened on the media before #821 linked it to the spot: the spot
+     * has its own case, so the photo's case closes on the media, as #814 closes it beside the spot's
+     * own case. A photo case linked to another owner's spot, or to no spot, stays open.
+     */
+    @Test
+    void aPhotoCaseLinkedToTheErasedOwnersSpotClosesOnTheMedia() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        UUID otherSpot = UUID.randomUUID();
+        UUID otherMedia = UUID.randomUUID();
+        insertSpotCase(spot, owner, "OPEN", OPENED, OPENED);
+        insertSpotCase(otherSpot, UUID.randomUUID(), "OPEN", OPENED, OPENED);
+        link(media, spot);
+        link(otherMedia, otherSpot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        UUID otherPhoto = insertMediaCase(otherMedia, OPENED, OPENED);
+        UUID unlinkedPhoto = insertMediaCase(UUID.randomUUID(), OPENED, OPENED);
+
+        erasure.handle(request(owner));
+
+        assertExpiredWithItsOwnTimes(photo, OWNER_ERASED, UPDATED);
+        assertThat(caseRow(photo).target()).isEqualTo("MEDIA " + media);
+        assertThat(caseRow(otherPhoto).status()).isEqualTo("OPEN");
+        assertThat(caseRow(unlinkedPhoto).status()).isEqualTo("OPEN");
+    }
+
+    /**
+     * A moderator who still has the case open decides after the erasure: refused with 409
+     * {@code CASE_EXPIRED}, from the case list (approve and reject alike) and from the queue, and
+     * nothing is recorded or sent, instead of a decision parking-service would drop.
+     */
+    @Test
+    void aLateDecisionOnTheClosedCaseIsRefusedWithCaseExpired() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        UUID caseId = insertSpotCase(spot, owner, "IN_REVIEW", OPENED, UPDATED);
+        erasure.handle(request(owner));
+        Map<String, Long> outboxBefore = outboxTypes();
+        long decisionsBefore = count("SELECT count(*) FROM moderation_decisions");
+
+        for (ModerationAction action : List.of(ModerationAction.REJECT, ModerationAction.APPROVE)) {
+            assertThatThrownBy(() -> service.resolveCase(
+                    new ResolveCaseCommand(caseId, moderator, action, "late", false)))
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        }
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, moderator, ModerationAction.APPROVE, "late")))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+
+        assertExpiredWithItsOwnTimes(caseId, OWNER_ERASED, UPDATED);
+        assertThat(count("SELECT count(*) FROM moderation_decisions")).isEqualTo(decisionsBefore);
+        assertThat(outboxTypes()).isEqualTo(outboxBefore);
+    }
+
+    /**
+     * The decision loaded the case before the erasure committed. It waits for the spot's lock the
+     * erasure holds, then sees the spot's recorded end and is refused instead of being recorded.
+     */
+    @Test
+    void aDecisionWaitingForTheSpotsLockDuringTheErasureIsRefused() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID caseId = insertSpotCase(spot, owner, "OPEN", OPENED, OPENED);
+        AtomicReference<ModerationException> refused = new AtomicReference<>();
+
+        boolean decisionWaited = raceAgainstAnOpenTransaction(
+                () -> erasure.handle(request(owner)),
+                () -> {
+                    try {
+                        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(),
+                                ModerationAction.REJECT, "racing the erasure", false));
+                    } catch (ModerationException ex) {
+                        refused.set(ex);
+                    }
+                });
+
+        assertThat(decisionWaited).isTrue();
+        assertThat(refused.get()).isNotNull();
+        assertThat(refused.get().errorCode()).isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        assertExpiredWithItsOwnTimes(caseId, OWNER_ERASED, OPENED);
+        assertThat(count("SELECT count(*) FROM moderation_decisions WHERE case_id = ?", caseId)).isZero();
+    }
+
+    /** The other order: a decision holds the spot's lock. The erasure waits, then leaves the decided case as it is. */
+    @Test
+    void anErasureWaitingForADecisionLeavesTheDecidedCaseAlone() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID caseId = insertSpotCase(spot, owner, "OPEN", OPENED, OPENED);
+
+        boolean erasureWaited = raceAgainstAnOpenTransaction(
+                () -> service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(),
+                        ModerationAction.REJECT, "decided first", false)),
+                () -> erasure.handle(request(owner)));
+
+        assertThat(erasureWaited).isTrue();
+        CaseRow decided = caseRow(caseId);
+        assertThat(decided.status()).isEqualTo("RESOLVED");
+        assertThat(decided.expiryReason()).isNull();
+        assertThat(decided.owner()).isEqualTo(SENTINEL);
+        assertThat(failure(spot)).isNull();
+    }
+
+    /**
+     * A redelivered request, a coordinator replay and a restore replay run the same erase: they
+     * change nothing more. A restored backup that brings the owner's open case back gets it closed
+     * by the restore replay, the same way.
+     */
+    @Test
+    void aRepeatedErasureChangesNothingAndARestoreReplayClosesARestoredCase() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        UUID caseId = insertSpotCase(spot, owner, "IN_REVIEW", OPENED, UPDATED);
+        link(media, spot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        UserErasureRequestedEvent request = request(owner);
+        erasure.handle(request);
+        Map<String, String> afterFirst = snapshot(List.of(caseId, photo), List.of(spot));
+
+        erasure.handle(request);
+        erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), request.erasureRequestId(), owner,
+                Instant.now()));
+        erasure.replayForRestore(restoreReplay(owner));
+
+        assertThat(snapshot(List.of(caseId, photo), List.of(spot))).isEqualTo(afterFirst);
+
+        UUID restoredSpot = UUID.randomUUID();
+        UUID restored = insertSpotCase(restoredSpot, owner, "OPEN", OPENED, UPDATED);
+        erasure.replayForRestore(restoreReplay(owner));
+
+        assertExpiredWithItsOwnTimes(restored, OWNER_ERASED, UPDATED);
+        assertThat(failure(restoredSpot)).isEqualTo(OWNER_ERASED + " failed=" + UPDATED + " recorded=" + UPDATED);
+    }
+
+    /**
+     * #816 / #837 rule: the tombstone keeps the user id with the erasure time and is never purged,
+     * so no row erasure writes may carry that time. Every timestamp on the rows this erasure closed
+     * or created is one the cases already had, from before the erasure started.
+     */
+    @Test
+    void nothingTheErasureWritesCarriesTheTimeOfTheErasure() {
+        UUID owner = UUID.randomUUID();
+        UUID openSpot = UUID.randomUUID();
+        UUID inReviewSpot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        UUID open = insertSpotCase(openSpot, owner, "OPEN", OPENED, OPENED);
+        UUID inReview = insertSpotCase(inReviewSpot, owner, "IN_REVIEW", OPENED, UPDATED);
+        link(media, inReviewSpot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        Instant started = Instant.now();
+
+        erasure.handle(request(owner));
+
+        Instant erasedAt = instant("SELECT erased_at FROM erased_user_tombstones WHERE auth_user_id = ?", owner);
+        List<Instant> written = new ArrayList<>();
+        for (UUID caseId : List.of(open, inReview, photo)) {
+            CaseRow row = caseRow(caseId);
+            assertThat(row.status()).isEqualTo("EXPIRED");
+            written.add(row.openedAt());
+            written.add(row.updatedAt());
+            written.add(row.resolvedAt());
+        }
+        for (UUID spot : List.of(openSpot, inReviewSpot)) {
+            written.add(instant("SELECT failed_at FROM spot_review_failures WHERE parking_spot_id = ?", spot));
+            written.add(instant("SELECT recorded_at FROM spot_review_failures WHERE parking_spot_id = ?", spot));
+            written.add(lockCreatedAt(spot));
+        }
+        assertThat(written).hasSize(15).doesNotContainNull().doesNotContain(erasedAt)
+                .allSatisfy(time -> assertThat(time).isBefore(started));
+    }
+
+    /**
+     * Cases an erasure left open before this fix: their owner id is already the sentinel. V19 closes
+     * them, and the photo cases linked to their spots, the way erasure now does, with no time of its
+     * own. A spot that already has a recorded failure keeps it, and its case closes with that
+     * reason. Every other case is left alone, including an open spot case that carries no owner id
+     * (the remaining gap: nothing in this database says whose spot that is). Running it again
+     * changes nothing.
+     */
+    @Test
+    void theV19MigrationClosesTheCasesEarlierErasuresLeftOpen() {
+        UUID openSpot = UUID.randomUUID();
+        UUID inReviewSpot = UUID.randomUUID();
+        UUID failedSpot = UUID.randomUUID();
+        UUID decidedSpot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        UUID open = insertSpotCase(openSpot, SENTINEL, "OPEN", OPENED, OPENED);
+        UUID inReview = insertSpotCase(inReviewSpot, SENTINEL, "IN_REVIEW", OPENED, UPDATED);
+        UUID alreadyFailed = insertSpotCase(failedSpot, SENTINEL, "OPEN", OPENED, UPDATED);
+        insertFailure(failedSpot, "STALE_BEFORE_PUBLICATION", OPENED);
+        UUID decided = insertDecidedSpotCase(decidedSpot, SENTINEL);
+        link(media, openSpot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        UUID bystander = insertSpotCase(UUID.randomUUID(), UUID.randomUUID(), "OPEN", OPENED, OPENED);
+        UUID withoutOwner = insertSpotCase(UUID.randomUUID(), null, "OPEN", OPENED, OPENED);
+        assertThat(count("SELECT count(*) FROM flyway_schema_history WHERE version = '19' AND success"))
+                .isEqualTo(1L);
+        Map<String, Long> outboxBefore = outboxTypes();
+
+        runV19();
+
+        assertExpiredWithItsOwnTimes(open, OWNER_ERASED, OPENED);
+        assertExpiredWithItsOwnTimes(inReview, OWNER_ERASED, UPDATED);
+        assertExpiredWithItsOwnTimes(photo, OWNER_ERASED, UPDATED);
+        assertThat(caseRow(photo).target()).isEqualTo("MEDIA " + media);
+        assertExpiredWithItsOwnTimes(alreadyFailed, "STALE_BEFORE_PUBLICATION", UPDATED);
+        assertThat(failure(openSpot)).isEqualTo(OWNER_ERASED + " failed=" + OPENED + " recorded=" + OPENED);
+        assertThat(failure(inReviewSpot)).isEqualTo(OWNER_ERASED + " failed=" + UPDATED + " recorded=" + UPDATED);
+        assertThat(failure(failedSpot))
+                .isEqualTo("STALE_BEFORE_PUBLICATION failed=" + OPENED + " recorded=" + OPENED);
+        assertThat(lockCreatedAt(openSpot)).isEqualTo(OPENED);
+        assertThat(lockCreatedAt(inReviewSpot)).isEqualTo(OPENED);
+        assertThat(caseRow(decided).status()).isEqualTo("RESOLVED");
+        assertThat(caseRow(decided).version()).isZero();
+        assertThat(caseRow(bystander).status()).isEqualTo("OPEN");
+        assertThat(caseRow(withoutOwner).status()).isEqualTo("OPEN");
+        assertThat(outboxTypes()).isEqualTo(outboxBefore);
+        // The runbook's check: no spot case of an erased owner is open any more.
+        assertThat(count("""
+                SELECT count(*) FROM moderation_cases
+                WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW') AND owner_user_id = ?
+                """, SENTINEL)).isZero();
+
+        List<UUID> all = List.of(open, inReview, alreadyFailed, decided, photo, bystander, withoutOwner);
+        List<UUID> spots = List.of(openSpot, inReviewSpot, failedSpot, decidedSpot);
+        Map<String, String> afterFirstRun = snapshot(all, spots);
+        runV19();
+        assertThat(snapshot(all, spots)).isEqualTo(afterFirstRun);
+    }
+
+    // --- helpers ---
+
+    private void assertExpiredWithItsOwnTimes(UUID caseId, String reason, Instant closedAt) {
+        CaseRow row = caseRow(caseId);
+        assertThat(row.status()).as("status of " + caseId).isEqualTo("EXPIRED");
+        assertThat(row.expiryReason()).as("expiry reason of " + caseId).isEqualTo(reason);
+        assertThat(row.resolutionAction()).as("nobody decided " + caseId).isNull();
+        assertThat(row.resolvedAt()).as("resolved_at of " + caseId).isEqualTo(closedAt);
+        assertThat(row.updatedAt()).as("updated_at of " + caseId).isEqualTo(closedAt);
+        assertThat(row.openedAt()).as("opened_at of " + caseId).isEqualTo(OPENED);
+        // The version bump makes a copy another transaction loaded earlier fail its optimistic lock.
+        assertThat(row.version()).as("version of " + caseId).isEqualTo(1L);
+    }
+
+    private UUID insertSpotCase(UUID spot, UUID owner, String status, Instant openedAt, Instant updatedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO moderation_cases (id, target_type, target_id, owner_user_id, reason, severity, status,
+                    assigned_moderator_id, report_count, opened_at, updated_at, version)
+                VALUES (?, 'PARKING_SPOT', ?, ?, 'ILLEGAL_OR_RISKY', 'HIGH', ?, ?, 1, ?, ?, 0)
+                """, id, spot, owner, status, "IN_REVIEW".equals(status) ? UUID.randomUUID() : null,
+                at(openedAt), at(updatedAt));
+        return id;
+    }
+
+    private UUID insertDecidedSpotCase(UUID spot, UUID owner) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO moderation_cases (id, target_type, target_id, owner_user_id, reason, severity, status,
+                    report_count, resolution_action, opened_at, updated_at, resolved_at, version)
+                VALUES (?, 'PARKING_SPOT', ?, ?, 'ILLEGAL_OR_RISKY', 'HIGH', 'RESOLVED', 1, 'REJECT', ?, ?, ?, 0)
+                """, id, spot, owner, at(OPENED), at(UPDATED), at(UPDATED));
+        return id;
+    }
+
+    private UUID insertMediaCase(UUID media, Instant openedAt, Instant updatedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO moderation_cases (id, target_type, target_id, reason, severity, status,
+                    report_count, opened_at, updated_at, version)
+                VALUES (?, 'MEDIA', ?, 'NOT_A_PARKING_SPOT', 'HIGH', 'OPEN', 1, ?, ?, 0)
+                """, id, media, at(openedAt), at(updatedAt));
+        return id;
+    }
+
+    private void link(UUID media, UUID spot) {
+        jdbc.update("INSERT INTO media_spot_links (media_id, parking_spot_id, linked_at) VALUES (?, ?, ?)",
+                media, spot, at(OPENED));
+    }
+
+    private void insertFailure(UUID spot, String reason, Instant at) {
+        jdbc.update("""
+                INSERT INTO spot_review_failures (parking_spot_id, reason, failed_at, recorded_at)
+                VALUES (?, ?, ?, ?)
+                """, spot, reason, at(at), at(at));
+    }
+
+    private record CaseRow(String target, String status, String expiryReason, String resolutionAction, UUID owner,
+                           Instant openedAt, Instant updatedAt, Instant resolvedAt, long version) {
+    }
+
+    private CaseRow caseRow(UUID caseId) {
+        return jdbc.queryForObject("""
+                SELECT target_type, target_id, status, expiry_reason, resolution_action, owner_user_id,
+                       opened_at, updated_at, resolved_at, version
+                FROM moderation_cases WHERE id = ?
+                """, (rs, rowNum) -> new CaseRow(
+                        rs.getString("target_type") + " " + rs.getObject("target_id", UUID.class),
+                        rs.getString("status"), rs.getString("expiry_reason"), rs.getString("resolution_action"),
+                        rs.getObject("owner_user_id", UUID.class), toInstant(rs.getTimestamp("opened_at")),
+                        toInstant(rs.getTimestamp("updated_at")), toInstant(rs.getTimestamp("resolved_at")),
+                        rs.getLong("version")),
+                caseId);
+    }
+
+    /** The spot's recorded failure as text, or null when it has none. */
+    private String failure(UUID spot) {
+        return jdbc.query("SELECT reason, failed_at, recorded_at FROM spot_review_failures WHERE parking_spot_id = ?",
+                (rs, rowNum) -> rs.getString("reason") + " failed=" + toInstant(rs.getTimestamp("failed_at"))
+                        + " recorded=" + toInstant(rs.getTimestamp("recorded_at")),
+                spot).stream().findFirst().orElse(null);
+    }
+
+    private Instant lockCreatedAt(UUID spot) {
+        return jdbc.query("SELECT created_at FROM spot_moderation_locks WHERE parking_spot_id = ?",
+                (rs, rowNum) -> toInstant(rs.getTimestamp("created_at")), spot).stream().findFirst().orElse(null);
+    }
+
+    /** Everything this fix writes about the given cases and spots, as text. */
+    private Map<String, String> snapshot(List<UUID> caseIds, List<UUID> spots) {
+        Map<String, String> rows = new LinkedHashMap<>();
+        caseIds.forEach(id -> rows.put("case " + id, caseRow(id).toString()));
+        spots.forEach(spot -> {
+            rows.put("failure " + spot, failure(spot));
+            rows.put("lock " + spot, String.valueOf(lockCreatedAt(spot)));
+        });
+        return rows;
+    }
+
+    private Map<String, Long> outboxTypes() {
+        Map<String, Long> types = new LinkedHashMap<>();
+        jdbc.query("SELECT event_type, count(*) AS n FROM outbox_events GROUP BY event_type ORDER BY event_type",
+                rs -> {
+                    types.put(rs.getString("event_type"), rs.getLong("n"));
+                });
+        return types;
+    }
+
+    private static Map<String, Long> added(Map<String, Long> before, Map<String, Long> after) {
+        Map<String, Long> added = new LinkedHashMap<>();
+        after.forEach((type, n) -> {
+            long delta = n - before.getOrDefault(type, 0L);
+            if (delta != 0) {
+                added.put(type, delta);
+            }
+        });
+        return added;
+    }
+
+    private long count(String sql, Object... args) {
+        return jdbc.queryForObject(sql, Long.class, args);
+    }
+
+    private Instant instant(String sql, Object... args) {
+        return toInstant(jdbc.queryForObject(sql, Timestamp.class, args));
+    }
+
+    private static Instant toInstant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    private static OffsetDateTime at(Instant instant) {
+        return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private void runV19() {
+        new ResourceDatabasePopulator(new ClassPathResource(V19)).execute(dataSource);
+    }
+
+    private static UserErasureRequestedEvent request(UUID user) {
+        return new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), user, Instant.now());
+    }
+
+    private static UserErasureRestoreReplayRequestedEvent restoreReplay(UUID user) {
+        return new UserErasureRestoreReplayRequestedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                "backup-stamp-2026-12-01", "e".repeat(64), user, Instant.parse("2026-11-30T10:00:00Z"),
+                Instant.now());
+    }
+
+    /**
+     * Runs {@code first} in a transaction that stays open until {@code second}, on another thread,
+     * has finished or has waited two seconds; then commits {@code first}. Returns whether
+     * {@code second} was still waiting for {@code first} when {@code first} committed.
+     */
+    private boolean raceAgainstAnOpenTransaction(Runnable first, Runnable second) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch firstRan = new CountDownLatch(1);
+            CountDownLatch commitFirst = new CountDownLatch(1);
+            Future<?> firstDone = pool.submit(() -> inTransaction(() -> {
+                first.run();
+                firstRan.countDown();
+                awaitUninterruptibly(commitFirst);
+            }));
+            assertThat(firstRan.await(30, SECONDS)).isTrue();
+            Future<?> secondDone = pool.submit(second);
+            boolean secondWaited;
+            try {
+                secondDone.get(2, SECONDS);
+                secondWaited = false;
+            } catch (TimeoutException stillWaiting) {
+                secondWaited = true;
+            }
+            commitFirst.countDown();
+            firstDone.get(30, SECONDS);
+            secondDone.get(30, SECONDS);
+            return secondWaited;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            latch.await(30, SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void inTransaction(Runnable work) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
+    }
+}

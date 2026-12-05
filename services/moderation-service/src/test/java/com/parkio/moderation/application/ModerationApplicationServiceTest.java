@@ -1511,6 +1511,11 @@ class ModerationApplicationServiceTest {
         public void lock(UUID parkingSpotId) {
             locked.add(parkingSpotId);
         }
+
+        @Override
+        public void lock(UUID parkingSpotId, Instant createdAtIfNew) {
+            locked.add(parkingSpotId);
+        }
     }
 
     private static final class FakeOutbox implements OutboxEventAppender {

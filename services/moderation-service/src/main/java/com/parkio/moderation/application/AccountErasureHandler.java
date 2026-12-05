@@ -4,12 +4,14 @@ import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.moderation.application.port.ErasureAckOutbox;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
+import com.parkio.moderation.application.port.SpotModerationLock;
 import com.parkio.moderation.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.moderation.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.moderation.infrastructure.persistence.entity.ErasedUserTombstoneEntity;
 import com.parkio.moderation.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +37,7 @@ public class AccountErasureHandler {
     private final JdbcTemplate jdbc;
     private final ErasureAckOutbox ackOutbox;
     private final ModerationOwnerFence ownerFence;
+    private final SpotModerationLock spotLock;
     private final Clock clock;
 
     public AccountErasureHandler(
@@ -42,11 +45,13 @@ public class AccountErasureHandler {
             JdbcTemplate jdbc,
             ErasureAckOutbox ackOutbox,
             ModerationOwnerFence ownerFence,
+            SpotModerationLock spotLock,
             Clock clock) {
         this.tombstones = tombstones;
         this.jdbc = jdbc;
         this.ackOutbox = ackOutbox;
         this.ownerFence = ownerFence;
+        this.spotLock = spotLock;
         this.clock = clock;
     }
 
@@ -91,6 +96,10 @@ public class AccountErasureHandler {
     static UUID ackEventId(UserErasureRequestedEvent event) {
         String key = event.eventId() + ":" + event.erasureRequestId() + ":" + SERVICE_NAME + ":ack";
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A spot with an open case of the erased owner, and that case's opening time. */
+    record SpotToClose(UUID spotId, Instant openedAt) {
     }
 
     private void eraseLocal(UUID authUserId) {
