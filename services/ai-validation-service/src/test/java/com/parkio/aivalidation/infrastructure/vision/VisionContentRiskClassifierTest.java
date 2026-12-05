@@ -469,11 +469,5 @@ class VisionContentRiskClassifierTest {
                     .filter(r -> r.parkingSpotId().map(parkingSpotId::equals).orElse(false))
                     .toList();
         }
-
-        @Override
-        public List<AiValidationResult> findLatestInfrastructureFailures(
-                Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return List.of();
-        }
     }
 }
