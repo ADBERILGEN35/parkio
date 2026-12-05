@@ -15,6 +15,8 @@ export interface ChipProps {
   size?: 'md' | 'sm';
   /** Label line clamp — raise for long municipal source labels. */
   numberOfLines?: number;
+  /** Spoken label when the visible one is a symbol, such as "+1". Defaults to `label`. */
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -30,6 +32,7 @@ export function Chip({
   disabled,
   size = 'md',
   numberOfLines = 1,
+  accessibilityLabel,
   style,
 }: ChipProps) {
   const theme = useTheme();
@@ -62,7 +65,13 @@ export function Chip({
   );
 
   if (!onPress) {
-    return <View style={style}>{content}</View>;
+    return accessibilityLabel ? (
+      <View style={style} accessible accessibilityLabel={accessibilityLabel}>
+        {content}
+      </View>
+    ) : (
+      <View style={style}>{content}</View>
+    );
   }
 
   return (
@@ -70,7 +79,7 @@ export function Chip({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: Boolean(selected), disabled: Boolean(disabled) }}
       style={style}
     >

@@ -75,6 +75,7 @@ export const tr = {
   'vehicle.MOTORCYCLE': 'Motosiklet',
   'vehicle.ANY': 'Tüm araçlar',
   'vehicle.more': '+{count}',
+  'vehicle.moreLabel': '{count} boyut daha',
 
   // ── Parking context ──────────────────────────────────────────────────────
   'context.STREET_PARKING': 'Cadde parkı',
@@ -1193,6 +1194,8 @@ export const en: Record<TranslationKey, string> = {
   'vehicle.MOTORCYCLE': 'Motorcycle',
   'vehicle.ANY': 'All vehicles',
   'vehicle.more': '+{count}',
+  // No plural forms here: "and 1 more" / "and 3 more" read right after the sizes before it.
+  'vehicle.moreLabel': 'and {count} more',
 
   'context.STREET_PARKING': 'Street parking',
   'context.OPEN_PARKING_LOT': 'Open parking lot',
@@ -1676,7 +1679,7 @@ export const en: Record<TranslationKey, string> = {
   'share.details.descriptionPlaceholder': 'e.g. Space in front of the pharmacy just opened, fits a sedan.',
   'share.details.vehicleFit': 'Vehicle fit',
   'share.details.vehicleFitHint':
-    'Select all that fit. Hatchback is a small car in your profile; only “All vehicles” fits a truck.',
+    'Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck.',
   'share.details.context': 'Context',
   'share.details.legal': 'Legal status',
   'share.details.legal.LEGAL': 'Looks legal',

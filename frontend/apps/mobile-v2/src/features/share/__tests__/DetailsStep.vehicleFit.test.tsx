@@ -35,7 +35,7 @@ describe('share details: vehicle fit hint (#811)', () => {
 
   it('keeps the hint in English too', () => {
     expect(en['share.details.vehicleFitHint']).toBe(
-      'Select all that fit. Hatchback is a small car in your profile; only “All vehicles” fits a truck.',
+      'Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck.',
     );
   });
 });

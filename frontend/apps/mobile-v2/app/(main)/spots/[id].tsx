@@ -117,7 +117,8 @@ export default function SpotDetailScreen() {
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
-  const chips = spotChips(spot, t);
+  // #811: the detail is where a driver checks the fit, so it names every size (no "+N").
+  const chips = spotChips(spot, t, { allSizes: true });
   const isOwner = ownSpot !== null;
   const dimmed = spot.status === 'FILLED' || spot.status === 'EXPIRED';
   const showActions = !isOwner && live;

@@ -1,4 +1,4 @@
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { en } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
@@ -24,6 +24,8 @@ describe('profile vehicle: matching names and the truck note (#811)', () => {
   afterEach(() => {
     uninstall();
     jest.restoreAllMocks();
+    // React Native's jest setup already mocks announceForAccessibility, so restoring keeps its calls.
+    jest.clearAllMocks();
   });
 
   function renderVehicle(vehicleType: string | null) {
@@ -45,18 +47,33 @@ describe('profile vehicle: matching names and the truck note (#811)', () => {
     expect(screen.queryByText(TRUCK_NOTE_TR)).toBeNull();
   });
 
-  it('tells a truck driver which spots fit once the truck is chosen, and announces it', async () => {
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+  async function chooseTruck() {
     renderVehicle('SEDAN');
     // The saved vehicle hydrates the screen first; a press before that would be overwritten.
     await screen.findByRole('button', { name: 'Sedan', selected: true });
     expect(screen.queryByText(TRUCK_NOTE_TR)).toBeNull();
-
     fireEvent.press(screen.getByRole('button', { name: 'Kamyonet' }));
+    return screen.getByText(TRUCK_NOTE_TR);
+  }
 
-    const note = screen.getByText(TRUCK_NOTE_TR);
+  it('tells a truck driver which spots fit once the truck is chosen, and announces it on iOS', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+
+    const note = await chooseTruck();
+
     expect(note.props.accessibilityLiveRegion).toBe('polite');
     expect(announce).toHaveBeenCalledWith(TRUCK_NOTE_TR);
+  });
+
+  it('leaves the announcement to the live region on Android, so the note is read once', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+
+    const note = await chooseTruck();
+
+    expect(note.props.accessibilityLiveRegion).toBe('polite');
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('shows the note for a saved truck, and keeps the English copy in step', async () => {

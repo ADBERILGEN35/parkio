@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleType } from '@parkio/types';
@@ -82,8 +82,9 @@ export default function VehicleScreen() {
               onPress={() => {
                 const next = type === candidate ? null : candidate;
                 setType(next);
-                if (next === 'TRUCK') {
+                if (next === 'TRUCK' && Platform.OS === 'ios') {
                   // #811: iOS has no live regions, so say the note out loud when Truck is picked.
+                  // Android reads it through the note's live region; announcing too would read it twice.
                   AccessibilityInfo.announceForAccessibility(t('profile.vehicle.truckNote'));
                 }
               }}

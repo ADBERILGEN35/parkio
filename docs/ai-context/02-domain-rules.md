@@ -75,8 +75,9 @@ that the vehicle maps to:
   name each option's counterpart in the other list, and the profile warns a truck owner
   that only `ANY` spots fit. The wording lives in the
   [glossary](../../frontend/apps/web/src/i18n/TERMINOLOGY.md#vehicle-types).
-- A spot reads as "all vehicles" only when it is marked `ANY`. A spot that lists sizes
-  shows those sizes, however many, because a truck fits none of them.
+- A spot reads as "all vehicles" only when it is marked `ANY`, because a truck fits no
+  listed size. A spot that lists sizes shows them: spot details name every one; compact
+  views such as mobile cards and the map sheet show two and "+N".
 - `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and `spotFitsVehicle` in
   `frontend/packages/types/src/vehicle-fit.ts`, with its tests, are the frontend's single
   copy of this mapping. Its only consumer today is the web app's "Fits your …" badge.

@@ -5,13 +5,22 @@ import { spotChips } from '../spotChips';
 
 const t: Translator = (key, params) => interpolate(tr[key], params);
 
-function vehicleLabels(suitableVehicleTypes: PublicSpot['suitableVehicleTypes']): string[] {
+function vehicleChips(
+  suitableVehicleTypes: PublicSpot['suitableVehicleTypes'],
+  options?: Parameters<typeof spotChips>[2],
+) {
   return spotChips(
     { suitableVehicleTypes, parkingContext: 'STREET_PARKING', legalStatus: 'LEGAL' },
     t,
-  )
-    .filter((chip) => chip.key.startsWith('veh'))
-    .map((chip) => chip.label);
+    options,
+  ).filter((chip) => chip.key.startsWith('veh'));
+}
+
+function vehicleLabels(
+  suitableVehicleTypes: PublicSpot['suitableVehicleTypes'],
+  options?: Parameters<typeof spotChips>[2],
+): string[] {
+  return vehicleChips(suitableVehicleTypes, options).map((chip) => chip.label);
 }
 
 /**
@@ -38,7 +47,20 @@ describe('spotChips vehicle fit', () => {
     ]);
   });
 
-  it('keeps the count in English too', () => {
+  it('gives the count chip a spoken label instead of "plus one"', () => {
+    const more = vehicleChips(['SEDAN', 'SUV', 'VAN']).find((chip) => chip.key === 'veh-more');
+    expect(more?.accessibilityLabel).toBe('1 boyut daha');
+  });
+
+  it('lists every size, with no count chip, where the whole list has room (spot details)', () => {
+    expect(
+      vehicleLabels(['SEDAN', 'HATCHBACK', 'SUV', 'VAN', 'MOTORCYCLE'], { allSizes: true }),
+    ).toEqual(['Sedan', 'Hatchback', 'SUV', 'Panelvan', 'Motosiklet']);
+    expect(vehicleLabels(['SEDAN', 'ANY'], { allSizes: true })).toEqual(['Tüm araçlar']);
+  });
+
+  it('keeps the count and its spoken label in English too', () => {
     expect(interpolate(en['vehicle.more'], { count: 2 })).toBe('+2');
+    expect(interpolate(en['vehicle.moreLabel'], { count: 2 })).toBe('and 2 more');
   });
 });
