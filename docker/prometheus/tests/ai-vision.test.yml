@@ -318,3 +318,227 @@ tests:
               summary: "Most AI vision validations with claude fail closed"
               description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+
+  # #817: PARKIO_AI_VISION_PROVIDER moves from a failing gemini to claude. gemini fails three photos
+  # closed (1h to 3h) and fires. Its last sample is at 4h; ai-validation-service restarts with claude
+  # and the next scrape at 5h marks the gemini series stale. increase(...[1d]) still sees gemini's
+  # samples for a day, but the alert asks for a provider exported in the last hour, so gemini's alert
+  # clears an hour after its last sample. claude passes its photos and stays quiet.
+  - name: a provider switch clears the old provider's alert within an hour
+    interval: 1h
+    input_series:
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="gemini",outcome="FAIL_CLOSED"}'
+        values: "0 1 2 3 3 stale"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="gemini",outcome="LIKELY_PARKING"}'
+        values: "0x4 stale"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="gemini",outcome="UNCERTAIN"}'
+        values: "0x4 stale"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="gemini",outcome="NOT_A_PARKING_SPOT"}'
+        values: "0x4 stale"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="FAIL_CLOSED"}'
+        values: "_x5 0x19"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="LIKELY_PARKING"}'
+        values: "_x5 0 1 2 3x16"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="UNCERTAIN"}'
+        values: "_x5 0x19"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="NOT_A_PARKING_SPOT"}'
+        values: "_x5 0x19"
+    alert_rule_test:
+      - eval_time: 3h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: gemini
+            exp_annotations:
+              summary: "Most AI vision validations with gemini fail closed"
+              description: "More than half of the gemini vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 4h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: gemini
+            exp_annotations:
+              summary: "Most AI vision validations with gemini fail closed"
+              description: "More than half of the gemini vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 5h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 23h
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+
+  # #817: three photos fail closed (1h to 3h) and the alert fires. The provider is fixed; one photo
+  # passes at 6h, which leaves the day's share at three quarters. The alert still clears once 6h pass
+  # without a failed photo, instead of a day after the failures.
+  - name: after a recovery the alert clears 6h after the last failed photo
+    interval: 1h
+    input_series:
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="FAIL_CLOSED"}'
+        values: "0 1 2 3x21"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="LIKELY_PARKING"}'
+        values: "0x5 1x19"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="UNCERTAIN"}'
+        values: "0x24"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="NOT_A_PARKING_SPOT"}'
+        values: "0x24"
+    alert_rule_test:
+      - eval_time: 7h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 9h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 20h
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+
+  # #817: an ongoing problem keeps firing without a break. A photo fails closed every hour; two pass
+  # (4h and 8h) and reused results keep coming. The alert fires after the third failed photo and is
+  # still firing a day later, as it did before the provider and 6h conditions.
+  - name: an ongoing fail-closed share keeps firing
+    interval: 1h
+    input_series:
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="FAIL_CLOSED"}'
+        values: "0+1x26"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="LIKELY_PARKING"}'
+        values: "0x3 1x3 2x19"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="UNCERTAIN"}'
+        values: "0x26"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="NOT_A_PARKING_SPOT"}'
+        values: "0x26"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="REUSED"}'
+        values: "0+2x26"
+    alert_rule_test:
+      - eval_time: 2h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 3h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 12h
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 26h
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+
+  # #817, the price of the 6h condition: every photo fails closed, but only one every 8h (1h, 9h, 17h,
+  # 25h). The alert fires after the third, clears once 6h pass without a failed photo, and fires
+  # again 10m after the next one.
+  - name: failed photos more than 6h apart fire again with each new one
+    interval: 1h
+    input_series:
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="FAIL_CLOSED"}'
+        values: "0 1x7 2x7 3x7 4x3"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="LIKELY_PARKING"}'
+        values: "0x28"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="UNCERTAIN"}'
+        values: "0x28"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="NOT_A_PARKING_SPOT"}'
+        values: "0x28"
+    alert_rule_test:
+      - eval_time: 17h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+      - eval_time: 23h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 25h5m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
+
+  # #817, the other price of the 6h condition: two photos fail closed at 1h and 2h, too few to fire. A
+  # photo passes at 20h and makes three validations, two of them failed, but no photo has failed for
+  # 6h and the last one passed: quiet. The next failed photo, at 23h, fires 10m later.
+  - name: a passing photo alone does not fire for old failures
+    interval: 1h
+    input_series:
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="FAIL_CLOSED"}'
+        values: "0 1 2x20 3x3"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="LIKELY_PARKING"}'
+        values: "0x19 1x6"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="UNCERTAIN"}'
+        values: "0x25"
+      - series: 'parkio_ai_vision_validations_total{job="parkio-services",service="ai-validation-service",provider="claude",outcome="NOT_A_PARKING_SPOT"}'
+        values: "0x25"
+    alert_rule_test:
+      - eval_time: 20h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts: []
+      - eval_time: 23h30m
+        alertname: AiVisionFailClosedShareHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AiVisionFailClosedShareHigh
+              severity: warning
+              service: ai-validation-service
+              provider: claude
+            exp_annotations:
+              summary: "Most AI vision validations with claude fail closed"
+              description: "More than half of the claude vision validations in ai-validation-service over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the ai-validation-service logs."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"

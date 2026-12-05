@@ -1,4 +1,4 @@
-import type { AuthUserStatus } from '@parkio/types';
+import { AUTH_USER_STATUSES, type AuthUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -7,13 +7,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 
-const STATUSES: Array<AuthUserStatus | ''> = [
-  '',
-  'ACTIVE',
-  'PENDING_VERIFICATION',
-  'SUSPENDED',
-  'BANNED',
-];
+/** "All statuses", then every account status, so that the filter can select each one (#809). */
+const STATUSES: Array<AuthUserStatus | ''> = ['', ...AUTH_USER_STATUSES];
 
 function statusLabel(t: (key: string) => string, status: AuthUserStatus | ''): string {
   if (!status) return t('status.all');

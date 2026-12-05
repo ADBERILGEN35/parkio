@@ -112,6 +112,14 @@ jobs:
       - name: Error catalogue coverage
         run: node frontend/scripts/contracts/error-catalogue.mjs
 
+      # #809: each constant of a backend enum the web shows by name (AnalyticsMetricType,
+      # AuthUserStatus) needs a Turkish and an English label in the web locales, and its TypeScript
+      # mirror must list it. A missing label showed "Bilinmiyor" or a raw `status.ERASED` in the admin
+      # console. Like the error catalogue, it must fail on a backend-only change, and the CI gate
+      # requires its summary line (.github/ci-gate-policy.json).
+      - name: Enum label coverage
+        run: node frontend/scripts/contracts/enum-labels.mjs
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
