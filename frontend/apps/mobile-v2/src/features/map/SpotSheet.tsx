@@ -128,7 +128,7 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
           {spot.description ? <AppText variant="bodyMd">{spot.description}</AppText> : null}
           <View style={styles.chips}>
             {chips.map((chip) => (
-              <Chip key={chip.key} icon={chip.icon} label={chip.label} size="sm" />
+              <Chip key={chip.key} icon={chip.icon} label={chip.label} accessibilityLabel={chip.accessibilityLabel} size="sm" />
             ))}
           </View>
           <Button

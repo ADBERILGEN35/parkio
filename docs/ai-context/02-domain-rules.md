@@ -47,10 +47,45 @@ A spot is only useful while likely still empty.
 
 ## Vehicle types (vehicle fit)
 
-A spot declares which vehicle sizes fit. Larger sizes imply smaller ones fit unless
-stated otherwise:
+Two vocabularies describe vehicles, and they stay separate (#811; unifying them would
+need migrations in three services):
 
-`MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **The user's vehicle** (user-service `VehicleType`, the profile's "Vehicle type"):
+  `MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **A spot's fit** (parking-service `VehicleType`, the share form's "Suitable vehicle
+  types"; ai-validation-service keeps the same values): `SEDAN`, `HATCHBACK`, `SUV`, `VAN`,
+  `MOTORCYCLE`, `ANY`. The sharer selects every size that fits; `ANY` means no size
+  restriction.
+
+A spot fits a user's vehicle when it is marked `ANY`, or when it lists the spot size
+that the vehicle maps to:
+
+| User's vehicle | Spot sizes that fit | Why |
+|---|---|---|
+| `MOTORCYCLE` | `MOTORCYCLE`, `ANY` | Same class in both lists. |
+| `SMALL_CAR` | `HATCHBACK`, `ANY` | The profile names the hatchback class "small car"; the share form names it by body type. |
+| `SEDAN` | `SEDAN`, `ANY` | Same class in both lists. |
+| `SUV` | `SUV`, `ANY` | Same class in both lists. |
+| `VAN` | `VAN`, `ANY` | Same class in both lists. |
+| `TRUCK` | `ANY` only | The share form has no truck size, so only a spot with no size restriction fits a truck. |
+
+- A larger size does not imply a smaller one: a spot fits the sizes its sharer listed.
+  The share form asks for every size that fits, on web and on mobile.
+- Every spot size except `ANY` belongs to exactly one user vehicle, so the forms can
+  name each option's counterpart in the other list, and the profile warns a truck owner
+  that only `ANY` spots fit. The wording lives in the
+  [glossary](../../frontend/apps/web/src/i18n/TERMINOLOGY.md#vehicle-types).
+- A spot reads as "all vehicles" only when it is marked `ANY`, because a truck fits no
+  listed size. A spot that lists sizes shows them: spot details name every one; compact
+  views such as mobile cards and the map sheet show two and "+N".
+- `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and `spotFitsVehicle` in
+  `frontend/packages/types/src/vehicle-fit.ts`, with its tests, are the frontend's single
+  copy of this mapping. Its only consumer today is the web app's "Fits your …" badge.
+- No backend service compares the two enums yet. parking-service's exposure engine has an
+  unused vehicle-match slot (`ExposureVehicleMatch` in `ExposureEngine`, always
+  `NOT_REQUESTED` today). Any backend matching must follow this table and keep its own
+  copy of it, since services share no domain module
+  ([01-architecture-rules.md](01-architecture-rules.md)).
 
 ## Parking context
 

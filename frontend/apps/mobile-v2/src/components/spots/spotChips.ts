@@ -6,9 +6,19 @@ type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
 export interface SpotChipModel {
   key: string;
-  icon: IconName;
+  icon?: IconName;
   label: string;
+  /** What a screen reader says when the label is a symbol ("+1"). */
+  accessibilityLabel?: string;
 }
+
+export interface SpotChipOptions {
+  /** Name every size instead of two and "+N" (spot details, where the fit is checked). */
+  allSizes?: boolean;
+}
+
+/** Sizes named one by one before the rest collapse into a "+N" chip. */
+const VEHICLE_CHIPS_SHOWN = 2;
 
 export const VEHICLE_ICONS: Record<SpotVehicleType, IconName> = {
   SEDAN: 'car',
@@ -36,22 +46,32 @@ export const LEGAL_ICONS: Record<LegalStatus, IconName> = {
 };
 
 /**
- * Attribute chips for a spot (vehicle fit → context → legal), capped by the
- * caller. Vehicle lists collapse: "ANY" or 3+ types read as the ANY label.
+ * Attribute chips for a spot (vehicle fit → context → legal). Only a spot marked
+ * ANY reads as "Tüm araçlar", the one size a truck fits (#811, docs/ai-context/02);
+ * other sizes show the first two and a "+N" chip for the rest, or all of them with
+ * `allSizes`.
  */
 export function spotChips(
   spot: Pick<PublicSpot, 'suitableVehicleTypes' | 'parkingContext' | 'legalStatus'>,
   t: Translator,
+  { allSizes = false }: SpotChipOptions = {},
 ): SpotChipModel[] {
   const chips: SpotChipModel[] = [];
   const vehicles = spot.suitableVehicleTypes;
-  if (vehicles.length > 0) {
-    if (vehicles.includes('ANY') || vehicles.length >= 3) {
-      chips.push({ key: 'veh', icon: VEHICLE_ICONS.ANY, label: t('vehicle.ANY') });
-    } else {
-      for (const vehicle of vehicles.slice(0, 2)) {
-        chips.push({ key: `veh-${vehicle}`, icon: VEHICLE_ICONS[vehicle], label: t(`vehicle.${vehicle}`) });
-      }
+  if (vehicles.includes('ANY')) {
+    chips.push({ key: 'veh', icon: VEHICLE_ICONS.ANY, label: t('vehicle.ANY') });
+  } else {
+    const shown = allSizes ? vehicles : vehicles.slice(0, VEHICLE_CHIPS_SHOWN);
+    for (const vehicle of shown) {
+      chips.push({ key: `veh-${vehicle}`, icon: VEHICLE_ICONS[vehicle], label: t(`vehicle.${vehicle}`) });
+    }
+    const hidden = vehicles.length - shown.length;
+    if (hidden > 0) {
+      chips.push({
+        key: 'veh-more',
+        label: t('vehicle.more', { count: hidden }),
+        accessibilityLabel: t('vehicle.moreLabel', { count: hidden }),
+      });
     }
   }
   chips.push({

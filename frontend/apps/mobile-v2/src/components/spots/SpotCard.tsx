@@ -100,7 +100,7 @@ export function SpotCard({
         </View>
         <View style={styles.chips}>
           {chips.map((chip) => (
-            <Chip key={chip.key} icon={chip.icon} label={chip.label} size="sm" />
+            <Chip key={chip.key} icon={chip.icon} label={chip.label} accessibilityLabel={chip.accessibilityLabel} size="sm" />
           ))}
         </View>
         {footer}

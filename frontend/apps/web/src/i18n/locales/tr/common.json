@@ -72,6 +72,11 @@
     "HATCHBACK": "Hatchback",
     "ANY": "Tüm araçlar"
   },
+  "vehicleOptions": {
+    "SMALL_CAR": "Hatchback",
+    "HATCHBACK": "Küçük araç",
+    "ANY": "Kamyonet dahil"
+  },
   "brand": "Parkio",
   "titles": {
     "home": "Parkio - Topluluk Destekli Park Zekâsı",

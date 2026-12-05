@@ -1,7 +1,7 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
 import type { MediaApi, ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -255,6 +255,41 @@ describe('UploadPage', () => {
 
     expect(await screen.findByText('Select at least one vehicle type')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+  });
+
+  // #811: the suitable sizes name the profile vehicle they serve on a second line, so a sharer can
+  // match the two lists: a hatchback is the profile's small car, and only "All vehicles" takes a
+  // truck. The option names stay short so the two-column grid fits a phone.
+  it('names the profile vehicle each suitable size serves (#811)', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+
+    const hatchback = screen.getByRole('checkbox', { name: /^Hatchback/ });
+    expect(within(hatchback.closest('label')!).getByText('Small car')).toBeInTheDocument();
+    const any = screen.getByRole('checkbox', { name: /^All vehicles/ });
+    expect(within(any.closest('label')!).getByText('Trucks included')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeInTheDocument();
+  });
+
+  it('names the matching profile vehicles in Turkish too (#811)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText('Enlem'), '41.01');
+    await user.type(screen.getByLabelText('Boylam'), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    const hatchback = screen.getByRole('checkbox', { name: /^Hatchback/ });
+    expect(within(hatchback.closest('label')!).getByText('Küçük araç')).toBeInTheDocument();
+    const any = screen.getByRole('checkbox', { name: /^Tüm araçlar/ });
+    expect(within(any.closest('label')!).getByText('Kamyonet dahil')).toBeInTheDocument();
   });
 
   // CodeQL #5/#6 (js/xss-through-dom, the two preview <img> elements): the only thing that
