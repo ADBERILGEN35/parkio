@@ -148,7 +148,8 @@
       "sessionExpires": "expires {{expiresAt}}",
       "auditTitle": "Administrative history",
       "auditEmptyTitle": "No audit events",
-      "auditEmptyDescription": "No admin actions recorded for this user yet."
+      "auditEmptyDescription": "No admin actions recorded for this user yet.",
+      "erasureLockedNote": "This account is deleted or being deleted. Only actions that take access away are available."
     },
     "toast": {
       "actionCompleted": "Admin action completed",

@@ -146,6 +146,7 @@ public class AdminApplicationService {
         AdminAuthority.requireAdmin(actorRoles);
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
+        ensureNotErasureLocked(target);
         if (target.status() == AuthUserStatus.SUSPENDED) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already suspended.");
         }
@@ -155,7 +156,10 @@ public class AdminApplicationService {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is banned; suspension does not apply.");
         }
         Instant now = clock.instant();
-        target.suspend(now);
+        if (!target.suspend(now)) {
+            // A newer status change won; suspending now would publish an event for a change that never happened.
+            throw new AuthException(AuthErrorCode.CONFLICT, "User status changed after this request.");
+        }
         target.bumpSessionEpoch();
         authUsers.save(target);
         int revoked = refreshTokens.revokeAllActiveForUser(
@@ -174,11 +178,14 @@ public class AdminApplicationService {
         AdminAuthority.requireAdmin(actorRoles);
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
+        ensureNotErasureLocked(target);
         if (target.status() != AuthUserStatus.SUSPENDED) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is not suspended.");
         }
         Instant now = clock.instant();
-        target.restore(now);
+        if (!target.restore(now)) {
+            throw new AuthException(AuthErrorCode.CONFLICT, "User status changed after this request.");
+        }
         authUsers.save(target);
         publishRestored(target.id(), actorId);
         recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_USER_REACTIVATED, targetId, reason, null);
@@ -229,6 +236,8 @@ public class AdminApplicationService {
         AdminAuthority.requireAdmin(actorRoles);
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
+        // Erasure clears emailVerified, so without this an erased row would get a link at its tombstone address.
+        ensureNotErasureLocked(target);
         authService.resendVerificationForUser(target);
         recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_VERIFICATION_RESENT, targetId, reason, null);
     }
@@ -243,6 +252,7 @@ public class AdminApplicationService {
                 : requireRole(roleName);
         AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
+        ensureNotErasureLocked(target);
         if (target.hasRole(roleName)) {
             throw new AuthException(AuthErrorCode.CONFLICT, "User already has role " + roleName.name());
         }
@@ -351,6 +361,17 @@ public class AdminApplicationService {
     private void ensureCanManageTarget(Set<String> actorRoles, AuthUser target) {
         if (target.hasRole(RoleName.SUPER_ADMIN) && !AdminAuthority.isSuperAdmin(actorRoles)) {
             throw new AuthException(AuthErrorCode.FORBIDDEN, "Cannot modify SUPER_ADMIN accounts.");
+        }
+    }
+
+    /**
+     * Refuses actions that would give an account being erased, or already erased, a status, role or email.
+     * Revoking sessions or roles stays allowed: it only takes access away.
+     */
+    private static void ensureNotErasureLocked(AuthUser target) {
+        if (target.status().isErasureLocked()) {
+            throw new AuthException(
+                    AuthErrorCode.INVALID_ADMIN_ACTION, "User account is deleted or being deleted.");
         }
     }
 

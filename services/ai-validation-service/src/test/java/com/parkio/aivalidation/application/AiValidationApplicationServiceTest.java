@@ -170,14 +170,6 @@ class AiValidationApplicationServiceTest {
         assertThat(inbox.txDepthDuringClaim.get()).isGreaterThan(0);
     }
 
-    @Test
-    void revalidateInfrastructureFailurePersistsNewResult() {
-        UUID mediaId = UUID.randomUUID();
-        AiValidationResult saved = service.revalidateInfrastructureFailure(mediaId);
-        assertThat(results.byId).containsKey(saved.id());
-        assertThat(outbox.events).hasSize(1);
-    }
-
     // --- fakes -------------------------------------------------------------
 
     private static final class FakeResultRepository implements AiValidationResultRepository {
@@ -204,12 +196,6 @@ class AiValidationApplicationServiceTest {
             return byId.values().stream()
                     .filter(r -> r.parkingSpotId().map(parkingSpotId::equals).orElse(false))
                     .toList();
-        }
-
-        @Override
-        public List<AiValidationResult> findLatestInfrastructureFailures(
-                Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return List.of();
         }
     }
 

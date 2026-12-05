@@ -161,7 +161,7 @@ Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation`.
   - WARNING with `vision_outcome:SEMANTIC_UNCERTAIN` → reuse within
     `semantic-uncertain-reuse-ttl` (default 24h)
   - WARNING with `vision_outcome:INFRASTRUCTURE:*` → **never** reuse as semantic cache;
-    eligible for scheduled revalidation
+    the next validation of the same media calls the provider again
 
 ## Circuit breaker and recovery
 
@@ -173,30 +173,29 @@ limit fails its photo closed but counts as a successful call, since the provider
 a few unusual photos cannot open the breaker for healthy uploads. Timeouts, 429, 5xx, 4xx
 and malformed answers count as failures.
 
-`VisionRevalidationJob` is **off by default** and stays off in production
-(`PARKIO_AI_VISION_REVALIDATION_ENABLED=false`, passed through Compose with the same
-default). Switched on, with provider=gemini or claude, it re-checks media whose **latest**
-result is an infrastructure-tagged WARNING created between `max-age` (7d) and `min-age`
-(5m) ago: oldest first, at most `batch-size` (20) per sweep, every `fixed-delay-ms`
-(5m). Any newer result supersedes the failure, so a recovered photo is re-checked once. A
-re-check that fails again stores a fresh failure, which is due after `min-age` and queues
-behind older ones. The query filters superseded and non-infrastructure WARNINGs in the
-database, so they never use up the batch. Genuine semantic UNCERTAIN is not retried
-forever. Results of the `heuristic` placeholder are semantic UNCERTAIN, so the job does
-not re-run photos validated before a real provider was enabled.
+There is no scheduled re-check of photos that failed closed. A photo whose provider call
+failed lands its spot in PENDING_REVIEW, and a moderator decides; a spot still pending at
+parking-service's `max-publishable-age` (30 minutes from submission) fails as
+REVIEW_FAILED. A creation the AI gate never answered is retried by parking-service, with the
+spot id, within that window (`validation-timeout`, `max-validation-attempts`).
 
-Known gaps from the PR #813 review keep it off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed;
-`scripts/preflight-hosted-beta.sh` refuses `PARKIO_AI_VISION_REVALIDATION_ENABLED=true` until then:
+The former re-check sweep, `VisionRevalidationJob`, was removed in
+[#815](https://github.com/ADBERILGEN35/parkio/issues/815) before it ever ran in production.
+It was off by default, and the review of #813 found that it could not work as intended:
 
-- A re-check result carries no parking spot id, so parking-service ignores its event (its
-  consumer needs `parkingSpotId`): a spot that went to PENDING_REVIEW still waits for a
-  moderator and fails at `max-publishable-age`. moderation-service handles the event by
-  media id, so a re-check can reopen the case.
-- Every fail-closed outcome is infrastructure-tagged, including photo-specific ones
-  (refusal, max tokens, malformed response). Such a photo fails again on each re-check,
-  and each fresh failure restarts the 7-day window, so the billed calls do not end.
-- The job shares the single scheduler thread with the outbox relay, and each re-check adds
-  a result row that every later `findByMediaId` lookup for that photo loads again.
+- Its results carried no parking spot id, so parking-service ignored them, and
+  moderation-service, which handles such results by media id, could reopen a closed case.
+- A photo-specific failure (refusal, max tokens, a malformed answer) failed again on each
+  re-check and restarted its 7-day window, so the billed provider calls never ended.
+- It ran on the outbox relay's single scheduler thread, and each re-check added a result row
+  that every later `findByMediaId` lookup for that photo loaded again.
+- Since #812, a re-check could only help between its 5-minute minimum age and the 30-minute
+  `max-publishable-age`, while the spot already waits for a moderator.
+
+`PARKIO_AI_VISION_REVALIDATION_ENABLED` and the sweep's other settings no longer exist.
+`scripts/preflight-hosted-beta.sh` warns about an env file line that still sets one of them,
+whatever its value, so that the line can be deleted; `ScheduledJobsTest` lists every
+scheduled job the service runs.
 
 ## Prompt / model pinning
 
@@ -323,7 +322,6 @@ committed validation.
 | `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale |
 | `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service |
 | `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
-| `PARKIO_AI_VISION_REVALIDATION_ENABLED` | false | infrastructure re-check sweep (gemini and claude); off until #815 is fixed, and preflight refuses true; passed through Compose |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS` | 1 | vision poll batch |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS` | 180000 | poll interval |
 | `PARKIO_AI_VISION_ACCEPT_CONFIDENCE` / `REJECT_CONFIDENCE` | 0.70 | threshold policy |
@@ -337,8 +335,8 @@ frontend bundles, compose files, git, build args, or image layers; preflight
 deployment whose own key is missing or a placeholder. Operators should create the Gemini
 key at `aistudio.google.com/apikey` in a **billed project** for hosted beta, and the
 Claude key in the Claude Console (`platform.claude.com`). Compose passes the Claude key,
-model, effort and max tokens, and the revalidation switch, through; its defaults must
-equal `application.yml`'s (`ClaudeVisionDefaultsTest`).
+model, effort and max tokens through; its defaults must equal `application.yml`'s
+(`ClaudeVisionDefaultsTest`).
 
 ## Operator smoke test
 

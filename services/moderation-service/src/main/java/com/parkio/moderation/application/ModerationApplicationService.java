@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
+import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
@@ -45,6 +46,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +63,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class ModerationApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ModerationApplicationService.class);
 
     // --- Advisory AI decisioning (ai-context/02): names match ai-validation's enums,
     // carried as strings so unknown future values are tolerated. ---
@@ -82,6 +87,7 @@ public class ModerationApplicationService {
     private final InboxEventRepository inbox;
     private final ModerationOwnerFence ownerFence;
     private final SpotSubmitterCheck spotSubmitters;
+    private final MediaSpotLinkRepository mediaSpots;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -93,6 +99,7 @@ public class ModerationApplicationService {
                                         InboxEventRepository inbox,
                                         ModerationOwnerFence ownerFence,
                                         SpotSubmitterCheck spotSubmitters,
+                                        MediaSpotLinkRepository mediaSpots,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -103,6 +110,7 @@ public class ModerationApplicationService {
         this.inbox = inbox;
         this.ownerFence = ownerFence;
         this.spotSubmitters = spotSubmitters;
+        this.mediaSpots = mediaSpots;
         this.clock = clock;
     }
 
@@ -424,16 +432,25 @@ public class ModerationApplicationService {
      * Advisory AI result (ai-context/02: AI never decides). A case is opened only when
      * the advisory signal is <em>meaningful</em>: a FAILED / not-a-parking-spot verdict,
      * or a WARNING carrying legal-placement risk. PASSED results — and WARNINGs that are
-     * only image-quality concerns — open no case. The target is the parking spot when
-     * known, otherwise the media object (a standalone media validation has no spot).
+     * only image-quality concerns — open no case.
+     *
+     * <p>One photo gets one case (#821). ai-validation reports a spot photo twice: for the upload,
+     * with no spot id, and for the spot. A result that names both links the media to its spot,
+     * and moves a case the upload's result already opened on the media to that spot. A result for
+     * the media alone is about the linked spot when there is one. Only a media object no result
+     * has linked to a spot (a standalone media validation) gets a case on the media.
      */
     public void handleAiValidationCompleted(AiValidationCompletedEvent event) {
         if (!claimEvent(event.eventId(), "AiValidationCompleted")) {
             return;
         }
+        UUID spotId = spotOfValidatedMedia(event);
+        if (spotId != null) {
+            moveMediaCaseToSpot(event.mediaId(), spotId);
+        }
         aiValidationCase(event).ifPresent(decision -> {
-            if (event.parkingSpotId() != null) {
-                openCaseIfAbsent(ModerationTargetType.PARKING_SPOT, event.parkingSpotId(),
+            if (spotId != null) {
+                openCaseIfAbsent(ModerationTargetType.PARKING_SPOT, spotId,
                         null, decision.reason(), decision.severity());
             } else {
                 openCaseIfAbsent(ModerationTargetType.MEDIA, event.mediaId(),
@@ -458,6 +475,42 @@ public class ModerationApplicationService {
     private static ModerationException ownSpotDecision() {
         return new ModerationException(ModerationErrorCode.OWN_SPOT_DECISION,
                 "A moderator cannot decide on a spot they submitted; another moderator decides.");
+    }
+
+    /**
+     * The spot the validated media belongs to: the result's own spot, which is then linked to
+     * the media, or else the spot an earlier result linked it to. Null for standalone media.
+     */
+    private UUID spotOfValidatedMedia(AiValidationCompletedEvent event) {
+        if (event.mediaId() == null) {
+            return event.parkingSpotId();
+        }
+        if (event.parkingSpotId() != null) {
+            mediaSpots.link(event.mediaId(), event.parkingSpotId(), clock.instant());
+            return event.parkingSpotId();
+        }
+        return mediaSpots.findSpotOf(event.mediaId()).orElse(null);
+    }
+
+    /**
+     * Moves the open case on the media, if any, to the spot it belongs to (#821). When the spot
+     * already has an open case of its own (opened by a report or a community verification, not by
+     * this photo's AI result), both stay open and a warning names them: a moderator closes one.
+     */
+    private void moveMediaCaseToSpot(UUID mediaId, UUID spotId) {
+        if (mediaId == null) {
+            return;
+        }
+        cases.findActiveByTarget(ModerationTargetType.MEDIA, mediaId).ifPresent(mediaCase -> {
+            Optional<ModerationCase> spotCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spotId);
+            if (spotCase.isPresent()) {
+                log.warn("Media case stays on the media: its spot already has an open case mediaCaseId={} "
+                        + "spotCaseId={} spotId={}", mediaCase.id(), spotCase.get().id(), spotId);
+                return;
+            }
+            mediaCase.moveToSpot(spotId, clock.instant());
+            cases.save(mediaCase);
+        });
     }
 
     private ModerationCase openOrReuseCase(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
