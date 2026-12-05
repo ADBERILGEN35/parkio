@@ -244,6 +244,38 @@ describe('ProfilePage', () => {
     expect(await screen.findByText('34ABC123')).toBeInTheDocument();
   });
 
+  // #811: the profile's vehicle types and the share form's sizes are two lists. Each option names
+  // its counterpart in the other list, and a truck driver learns which spots fit.
+  it('names the share form size each vehicle matches, and tells a truck driver which spots fit (#811)', async () => {
+    useProfileHandlers({ vehicleType: 'SMALL_CAR', plate: null });
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+
+    expect(await screen.findByRole('radio', { name: 'Small car (hatchback)' })).toBeChecked();
+    expect(screen.queryByText('Only spots marked “All vehicles” fit a truck.')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Truck' }));
+
+    expect(screen.getByText('Only spots marked “All vehicles” fit a truck.')).toBeInTheDocument();
+  });
+
+  it('shows the matching names and the truck note in Turkish too (#811)', async () => {
+    await withLocale('tr');
+    useProfileHandlers({ vehicleType: 'TRUCK', plate: null });
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Araç' }));
+
+    expect(await screen.findByRole('radio', { name: 'Kamyonet' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Küçük araç (hatchback)' })).not.toBeChecked();
+    expect(
+      screen.getByText('Kamyonete yalnızca “Tüm araçlar” işaretli park yerleri uyar.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows a saved confirmation after a successful profile update', async () => {
     useProfileHandlers();
     renderProfile();

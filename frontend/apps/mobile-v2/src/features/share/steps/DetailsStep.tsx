@@ -96,7 +96,7 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
             <Chip
               key={vehicle}
               icon={VEHICLE_ICONS[vehicle]}
-              label={t(`vehicle.${vehicle}`)}
+              label={t(`share.details.vehicle.${vehicle}`)}
               selected={vehicleTypes.includes(vehicle)}
               onPress={() => toggleVehicleType(vehicle)}
             />

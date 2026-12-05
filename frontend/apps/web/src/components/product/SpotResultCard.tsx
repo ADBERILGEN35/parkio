@@ -1,5 +1,6 @@
 import {
   isPendingModeration,
+  spotFitsVehicle,
   type LegalStatus,
   type PublicSpot,
   type Spot,
@@ -240,24 +241,14 @@ function SpotResultCardImpl({
 /** Memoized: discovery lists re-render on sort/filter; only changed cards repaint. */
 export const SpotResultCard = memo(SpotResultCardImpl);
 
-const USER_TO_SPOT_VEHICLE: Record<VehicleType, SpotVehicleType[]> = {
-  MOTORCYCLE: ['MOTORCYCLE'],
-  SMALL_CAR: ['HATCHBACK'],
-  SEDAN: ['SEDAN'],
-  SUV: ['SUV'],
-  VAN: ['VAN'],
-  TRUCK: [],
-};
-
+/** The badge for the saved vehicle; the fit itself is the shared mapping in `@parkio/types` (#811). */
 function getVehicleCompatibility(
   spotTypes: SpotVehicleType[],
   userVehicleType: VehicleType | null,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): { compatible: boolean; label: string } | null {
   if (!userVehicleType) return null;
-  const compatible =
-    spotTypes.includes('ANY') ||
-    USER_TO_SPOT_VEHICLE[userVehicleType].some((spotType) => spotTypes.includes(spotType));
+  const compatible = spotFitsVehicle(spotTypes, userVehicleType);
   const vehicle = enumLabel(userVehicleType, t);
   return {
     compatible,

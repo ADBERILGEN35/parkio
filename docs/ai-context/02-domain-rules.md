@@ -47,10 +47,40 @@ A spot is only useful while likely still empty.
 
 ## Vehicle types (vehicle fit)
 
-A spot declares which vehicle sizes fit. Larger sizes imply smaller ones fit unless
-stated otherwise:
+Two vocabularies describe vehicles, and they stay separate (#811; unifying them would
+need migrations in three services):
 
-`MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **The user's vehicle** (user-service `VehicleType`, the profile's "Vehicle type"):
+  `MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **A spot's fit** (parking-service `VehicleType`, the share form's "Suitable vehicle
+  types"; ai-validation-service keeps the same values): `SEDAN`, `HATCHBACK`, `SUV`, `VAN`,
+  `MOTORCYCLE`, `ANY`. The sharer selects every size that fits; `ANY` means no size
+  restriction.
+
+A spot fits a user's vehicle when it is marked `ANY`, or when it lists the spot size
+that the vehicle maps to:
+
+| User's vehicle | Spot sizes that fit | Why |
+|---|---|---|
+| `MOTORCYCLE` | `MOTORCYCLE`, `ANY` | Same class in both lists. |
+| `SMALL_CAR` | `HATCHBACK`, `ANY` | The profile names the hatchback class "small car"; the share form names it by body type. |
+| `SEDAN` | `SEDAN`, `ANY` | Same class in both lists. |
+| `SUV` | `SUV`, `ANY` | Same class in both lists. |
+| `VAN` | `VAN`, `ANY` | Same class in both lists. |
+| `TRUCK` | `ANY` only | The share form has no truck size, so only a spot with no size restriction fits a truck. |
+
+- A larger size does not imply a smaller one: a spot fits the sizes its sharer listed.
+  The share form asks for every size that fits.
+- Every spot size except `ANY` belongs to exactly one user vehicle, so each option of
+  either list can name its counterpart. Both apps label them that way in the two forms:
+  "Küçük araç (hatchback)" / "Small car (hatchback)" in the profile, "Hatchback (küçük
+  araç)" / "Hatchback (small car)" and "Tüm araçlar (kamyonet dahil)" / "All vehicles
+  (incl. trucks)" in the share form. Choosing a truck in the profile says that only
+  spots marked "Tüm araçlar" fit.
+- The mapping lives in one place, `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and
+  `spotFitsVehicle` in `frontend/packages/types/src/vehicle-fit.ts`, with its tests.
+  No backend service compares the two enums today; the web app's "Fits your …" badge
+  is the only consumer.
 
 ## Parking context
 

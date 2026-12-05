@@ -80,7 +80,8 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
     });
   });
 
-  const vehicleTypeLabel = (type: string) => enumLabel(type, t);
+  // Each option names its counterpart in the share form's list ("Small car (hatchback)"), #811.
+  const vehicleTypeLabel = (type: string) => enumLabel(type, t, ['vehicleOptions', 'enums']);
 
   return (
     <form onSubmit={onSubmit}>
@@ -127,6 +128,12 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
               registration={register('vehicleType')}
             />
           </div>
+          {selectedType === 'TRUCK' ? (
+            <p className="m-0 flex items-start gap-xs text-label-sm text-on-surface-variant">
+              <Icon name="info" className="text-[16px] leading-none" />
+              {t('vehicle.truckNote')}
+            </p>
+          ) : null}
           {errors.vehicleType ? (
             <span className="text-label-sm text-error">{errors.vehicleType.message}</span>
           ) : null}

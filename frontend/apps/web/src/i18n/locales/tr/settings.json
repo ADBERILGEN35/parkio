@@ -90,7 +90,8 @@
     "current": "Mevcut:",
     "none": "Yok",
     "platePrivate": "Plaka (gizli, herkese açık gösterilmez)",
-    "savedInline": "Kaydedildi."
+    "savedInline": "Kaydedildi.",
+    "truckNote": "Kamyonete yalnızca “Tüm araçlar” işaretli park yerleri uyar."
   },
   "trust": {
     "title": "Güven ve ilerleme",

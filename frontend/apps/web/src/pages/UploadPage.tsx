@@ -94,6 +94,14 @@ const VEHICLE_ICONS: Record<SpotVehicleType, string> = {
   ANY: 'done_all',
 };
 
+/**
+ * A suitable size, named so the sharer can match it to the profile's vehicle list (#811):
+ * "Hatchback (small car)", and "All vehicles (incl. trucks)", the only size a truck fits.
+ */
+function vehicleOptionLabel(type: SpotVehicleType, t: Parameters<typeof enumLabel>[1]): string {
+  return enumLabel(type, t, ['vehicleOptions', 'enums']);
+}
+
 const LEGAL_STATUS_META: Record<
   LegalStatus,
   { tone: BadgeTone; icon: string; descriptionKey: string }
@@ -644,7 +652,7 @@ export function UploadPage() {
                       type="checkbox"
                       value={type}
                       icon={VEHICLE_ICONS[type]}
-                      label={enumLabel(type, t)}
+                      label={vehicleOptionLabel(type, t)}
                       registration={register('suitableVehicleTypes')}
                     />
                   ))}
@@ -937,7 +945,7 @@ function ReviewSummary({
           <span className="flex flex-wrap gap-xs">
             {values.suitableVehicleTypes.map((type) => (
               <SoftBadge key={type} tone="neutral">
-                {enumLabel(type, t)}
+                {vehicleOptionLabel(type, t)}
               </SoftBadge>
             ))}
           </span>

@@ -149,6 +149,15 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 | `TRUCK` | Kamyonet | Truck |
 | `ANY` | Tüm araçlar | All vehicles |
 
+The profile's vehicle (`MOTORCYCLE` … `TRUCK`) and a spot's suitable sizes (`SEDAN` … `ANY`) are two lists, mapped in [docs/ai-context/02-domain-rules.md](../../../../../docs/ai-context/02-domain-rules.md#vehicle-types-vehicle-fit) (#811). In the two forms that set them, an option names its counterpart in the other list. Spot chips and badges keep the short names above.
+
+| Form option | Turkish | English |
+|---|---|---|
+| `SMALL_CAR` (profile) | Küçük araç (hatchback) | Small car (hatchback) |
+| `HATCHBACK` (share form) | Hatchback (küçük araç) | Hatchback (small car) |
+| `ANY` (share form) | Tüm araçlar (kamyonet dahil) | All vehicles (incl. trucks) |
+| Truck note (profile, when `TRUCK` is chosen) | Kamyonete yalnızca “Tüm araçlar” işaretli park yerleri uyar. | Only spots marked “All vehicles” fit a truck. |
+
 ### Verification results
 
 | Value | Turkish | English |

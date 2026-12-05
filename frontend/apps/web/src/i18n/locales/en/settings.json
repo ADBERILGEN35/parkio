@@ -90,7 +90,8 @@
     "current": "Current:",
     "none": "None",
     "platePrivate": "Plate (private, never shown publicly)",
-    "savedInline": "Saved."
+    "savedInline": "Saved.",
+    "truckNote": "Only spots marked “All vehicles” fit a truck."
   },
   "trust": {
     "title": "Trust & progress",

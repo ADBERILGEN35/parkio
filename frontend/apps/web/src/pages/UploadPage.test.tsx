@@ -257,6 +257,36 @@ describe('UploadPage', () => {
     expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
   });
 
+  // #811: the suitable sizes name the profile vehicle they serve, so a sharer can match the two
+  // lists: a hatchback is the profile's small car, and only "All vehicles" takes a truck.
+  it('names the profile vehicle each suitable size serves (#811)', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+
+    expect(screen.getByRole('checkbox', { name: 'Hatchback (small car)' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'All vehicles (incl. trucks)' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeInTheDocument();
+  });
+
+  it('names the matching profile vehicles in Turkish too (#811)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText('Enlem'), '41.01');
+    await user.type(screen.getByLabelText('Boylam'), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(screen.getByRole('checkbox', { name: 'Hatchback (küçük araç)' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Tüm araçlar (kamyonet dahil)' })).toBeInTheDocument();
+  });
+
   // CodeQL #5/#6 (js/xss-through-dom, the two preview <img> elements): the only thing that
   // reaches `src` is the browser-made object URL, never text from the file, and the file name
   // renders as text. See docs/security/CODEQL-ALERTS-1-5-6-DISPOSITION.md.

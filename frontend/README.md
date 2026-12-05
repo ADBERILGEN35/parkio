@@ -834,7 +834,10 @@ Behavior notes:
 - Parking enums used in the UI (`ParkingStatus`, `SpotVehicleType`, `LegalStatus`,
   `ParkingContext`) mirror parking-service values exactly. Note the parking
   `SpotVehicleType` (incl. `HATCHBACK`, `ANY`) is a **different enum** from the
-  user-service vehicle profile `VehicleType`.
+  user-service vehicle profile `VehicleType`. The one mapping between them is
+  `SPOT_VEHICLE_TYPES_FOR_VEHICLE` / `spotFitsVehicle` in `@parkio/types`
+  (`packages/types/src/vehicle-fit.ts`), documented in
+  [`docs/ai-context/02-domain-rules.md`](../docs/ai-context/02-domain-rules.md#vehicle-types-vehicle-fit).
 
 ## Map integration
 

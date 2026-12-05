@@ -72,6 +72,11 @@
     "HATCHBACK": "Hatchback",
     "ANY": "All vehicles"
   },
+  "vehicleOptions": {
+    "SMALL_CAR": "Small car (hatchback)",
+    "HATCHBACK": "Hatchback (small car)",
+    "ANY": "All vehicles (incl. trucks)"
+  },
   "brand": "Parkio",
   "titles": {
     "home": "Parkio - Community-Powered Parking Intelligence",

@@ -83,6 +83,12 @@ export default function VehicleScreen() {
             />
           ))}
         </ScrollView>
+        {type === 'TRUCK' ? (
+          // #811: a truck has no size of its own in the share form, only "Tüm araçlar" fits it.
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {t('profile.vehicle.truckNote')}
+          </AppText>
+        ) : null}
         <TextField
           label={t('profile.vehicle.plate')}
           placeholder={t('profile.vehicle.platePlaceholder')}
