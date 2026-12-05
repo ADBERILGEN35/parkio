@@ -100,7 +100,8 @@
   "expiryReason": {
     "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
-    "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu"
+    "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "severity": {
     "LOW": "Düşük",

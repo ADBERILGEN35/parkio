@@ -36,7 +36,8 @@ public final class ModerationCase {
     private Instant resolvedAt;
     /**
      * Why an {@link ModerationStatus#EXPIRED EXPIRED} case closed: parking-service's reason for
-     * failing the spot's review, e.g. {@code STALE_BEFORE_PUBLICATION} (#814). Null otherwise.
+     * failing the spot's review, e.g. {@code STALE_BEFORE_PUBLICATION} (#814), or
+     * {@code OWNER_ERASED} when the spot's owner was erased (#841). Null otherwise.
      */
     private String expiryReason;
     private final Long version;

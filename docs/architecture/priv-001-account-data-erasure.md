@@ -68,7 +68,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | ParkingSession | Hard delete (including active) |
 | Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |
 | User-owned media | Delete metadata + object storage |
-| Moderation cases | Retain; identities → sentinel |
+| Moderation cases | Retain; identities → sentinel. The owner's open spot cases (and their linked photo cases) are closed first as `EXPIRED`, reason `OWNER_ERASED`, the spot recorded as ended, stamped only with times the case already had, never the erasure time (#841) |
 | Gamification progress | Delete / de-identify |
 | Notification tokens/prefs | Hard delete |
 | Analytics rows with `user_id` | Delete |
@@ -126,7 +126,7 @@ them.
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |
 | parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
 | media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object, confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
-| moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Staff `moderator_id` on decisions left as audit |
+| moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Before that, the owner's open spot cases close as `EXPIRED` (`OWNER_ERASED`) under each spot's lock, the spot is recorded in `spot_review_failures`, no event, no erasure time written (#841); a spot case without an owner id is not reached. Staff `moderator_id` on decisions left as audit |
 | gamification | `parkio.gamification.erasure` | Delete progress/trust/contribution snapshots; anonymize `point_transactions` |
 | notification | `parkio.notification.erasure` | Delete tokens, prefs, notifications, delivery attempts |
 | analytics | `parkio.analytics.erasure` | Delete `analytics_events` and `user_analytics_snapshots`; daily/parking aggregates untouched |

@@ -100,7 +100,8 @@
   "expiryReason": {
     "STALE_BEFORE_PUBLICATION": "it was too old to publish",
     "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
-    "MODERATION_REVIEW_TIMEOUT": "the review window ran out"
+    "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
+    "OWNER_ERASED": "its owner's account was deleted"
   },
   "severity": {
     "LOW": "Low",
