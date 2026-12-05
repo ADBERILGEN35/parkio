@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +86,24 @@ class ReviewFailureReemissionApplicationServiceTest {
         assertThat(again.alreadyInOutbox()).isEqualTo(1);
         assertThat(again.emitted()).isZero();
         assertThat(outbox.events).hasSize(1);
+    }
+
+    /**
+     * Another run committed the spot's event while this one waited for the spot's lock. The
+     * outbox is checked under the lock, so this run skips the spot instead of appending it again.
+     */
+    @Test
+    void aRunThatWaitedForTheSpotsLockSeesTheEventTheOtherRunCommitted() {
+        ParkingSpot spot = failedSpot();
+        source.failed(spot.id(), recordedFailure());
+        source.whileWaitingForLock =
+                spotId -> source.outboxEventIds.add(ParkingSpotReviewFailedEvent.reemissionEventId(spotId));
+
+        BatchResult result = service.reemitBatch(null, 10, false);
+
+        assertThat(result.alreadyInOutbox()).isEqualTo(1);
+        assertThat(result.emitted()).isZero();
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test
@@ -171,6 +190,8 @@ class ReviewFailureReemissionApplicationServiceTest {
         private final Map<UUID, ReviewFailure> failures = new HashMap<>();
         private final Set<UUID> ineligible = new HashSet<>();
         private final Set<UUID> outboxEventIds = new HashSet<>();
+        /** Runs while the spot's lock is awaited: another transaction committing meanwhile. */
+        private Consumer<UUID> whileWaitingForLock = spotId -> { };
 
         void failed(UUID spotId, ReviewFailure failure) {
             failures.put(spotId, failure);
@@ -187,6 +208,7 @@ class ReviewFailureReemissionApplicationServiceTest {
 
         @Override
         public boolean lockIfStillEligible(UUID spotId) {
+            whileWaitingForLock.accept(spotId);
             return failures.containsKey(spotId) && !ineligible.contains(spotId);
         }
 

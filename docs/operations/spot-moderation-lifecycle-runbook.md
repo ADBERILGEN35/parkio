@@ -153,7 +153,8 @@ What the re-emission sends: one `ParkingSpotReviewFailed` per spot now in `REVIE
 the spot's recorded failure (previous status, reason and time from its status history). Each
 spot's event has a fixed `eventId`, and a spot whose event is already in the outbox is skipped,
 so a second run appends nothing new; moderation-service's inbox and handler ignore a repeat as
-well. Left out: spots of erased owners (the erasure path sends nothing for them either) and spots
+well. Left out: spots of erased owners (the erasure path sends nothing for them either; see the
+known gap below) and spots
 without a `REVIEW_FAILED` status-history row (reported as `withoutHistory`). Only
 moderation-service acts on the event; analytics, notification, gamification and ai-validation
 ignore it, so owners are not notified again.
@@ -169,7 +170,12 @@ ignore it, so owners are not notified again.
    BEGIN READ ONLY;
    SELECT (SELECT count(*) FROM spot_review_failures)                          AS recorded_failures,
           count(*) FILTER (WHERE c.status IN ('OPEN', 'IN_REVIEW'))            AS still_open,
-          count(*) FILTER (WHERE c.status = 'EXPIRED')                          AS expired
+          count(*) FILTER (WHERE c.status = 'EXPIRED')                          AS expired,
+          (SELECT count(*)
+             FROM moderation_cases m
+             JOIN media_spot_links l ON l.media_id = m.target_id
+             JOIN spot_review_failures r ON r.parking_spot_id = l.parking_spot_id
+            WHERE m.target_type = 'MEDIA' AND m.status IN ('OPEN', 'IN_REVIEW')) AS still_open_media
    FROM moderation_cases c
    JOIN spot_review_failures f ON f.parking_spot_id = c.target_id
    WHERE c.target_type = 'PARKING_SPOT';
@@ -177,7 +183,8 @@ ignore it, so owners are not notified again.
    ```
 
    Before the re-emission, `recorded_failures` counts only the failures since the deploy, so the
-   spots that failed earlier are not in it yet.
+   spots that failed earlier are not in it yet. `still_open_media` counts open photo cases of a
+   failed spot that are still on the media.
 3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
    parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
    as [legacy-policy-reset.md](legacy-policy-reset.md)); use the deployed stack's own compose files
@@ -206,15 +213,38 @@ ignore it, so owners are not notified again.
    `ParkingSpotReviewFailed` rows: `SELECT count(*) FROM outbox_events WHERE event_type =
    'ParkingSpotReviewFailed' AND NOT published;` on parkio_parking), repeat step 2:
    `recorded_failures` is now at least the execution's `emitted` (spots that failed after the
-   deploy are sent too, and keep the failure already recorded), and `still_open` must be 0.
+   deploy are sent too, and keep the failure already recorded), and `still_open` and
+   `still_open_media` must be 0.
    Events moderation-service could not handle land in `parkio.dlt.moderation`.
    `SpotReviewFailureExpiryJob` stays as a safety net: every 15 minutes it closes, as `EXPIRED`,
    the open case of any spot with a recorded failure (at most 200 a pass) and counts the ones it
    could not close in `parkio_moderation_review_failure_expiry_failed_total`.
 
 Decisions made on those spots before #814 stay in the audit as recorded; parking-service ignored
-them. `MEDIA` cases opened before #821 are not linked to their spot, so the re-emission does not
-reach them. Such a case stays open for a moderator; a decision on a `MEDIA` case reaches no spot.
+them. A `MEDIA` case opened before #821 for the spot's photo is reached too: the event carries the
+spot's `mediaId`, so moderation-service links the photo to the spot and moves that case onto it,
+where it closes as `EXPIRED` (or closes on the media when the spot already has a case of its own).
+
+**Known gap: spots of erased owners.** The re-emission leaves out `REVIEW_FAILED` spots whose
+owner was erased (`erasedOwnerSpots` in its line), as the erasure path sends nothing for them. If
+such a spot had an open case, that case stays open, and the step 2 count cannot see it, because
+moderation-service has no failure recorded for the spot. This is the same gap #837 records for an
+erased owner's spot still in review; a follow-up issue will close those cases. Until then, an
+operator finds them with two read-only queries, each on its own service's database, carrying spot
+ids only:
+
+```sql
+-- connected to parkio_parking: the failed spots of erased owners (the erasure sentinel owns them)
+SELECT id FROM parking_spots
+WHERE status = 'REVIEW_FAILED' AND owner_user_id = '00000000-0000-4000-8000-000000000001';
+
+-- connected to parkio_moderation: their open cases
+SELECT id, status, created_at FROM moderation_cases
+WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW')
+  AND target_id IN (<the spot ids above>);
+```
+
+A decision on one of those cases is recorded and sent, and parking-service ignores it.
 
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That

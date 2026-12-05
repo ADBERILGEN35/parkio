@@ -81,12 +81,14 @@ public class ReviewFailureReemissionApplicationService {
     }
 
     private Outcome reemit(UUID spotId, boolean dryRun) {
-        UUID eventId = ParkingSpotReviewFailedEvent.reemissionEventId(spotId);
-        if (source.isInOutbox(eventId)) {
-            return Outcome.ALREADY_IN_OUTBOX;
-        }
+        // Lock first, then look in the outbox: a second run that waited on this lock sees the
+        // event the first run committed and skips the spot, instead of appending it again and
+        // failing its whole batch on uq_outbox_events_event_id.
         if (!source.lockIfStillEligible(spotId)) {
             return Outcome.NO_LONGER_ELIGIBLE;
+        }
+        if (source.isInOutbox(ParkingSpotReviewFailedEvent.reemissionEventId(spotId))) {
+            return Outcome.ALREADY_IN_OUTBOX;
         }
         Optional<ParkingSpot> spot = spots.findById(spotId);
         if (spot.isEmpty()) {
