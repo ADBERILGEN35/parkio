@@ -504,6 +504,8 @@ export const tr = {
   'spot.invalidLink': 'Bu bağlantı geçersiz.',
   'spot.verifySheet.title': 'Bu yer şu an nasıl?',
   'spot.verifySheet.hint': 'Gördüğünüzü bildirin — sinyali herkes için güçlendirir.',
+  'spot.ownSpotNote':
+    'Bu park yerini siz paylaştınız. Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız.',
   'spot.verifyResult.AVAILABLE': 'Müsait',
   'spot.verifyResult.FILLED': 'Dolu',
   'spot.verifyResult.INVALID': 'Geçersiz',
@@ -1595,6 +1597,7 @@ export const en: Record<TranslationKey, string> = {
   'spot.invalidLink': 'This link is not valid.',
   'spot.verifySheet.title': 'How is this spot right now?',
   'spot.verifySheet.hint': 'Report what you see — it strengthens the signal for everyone.',
+  'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
   'spot.verifyResult.AVAILABLE': 'Available',
   'spot.verifyResult.FILLED': 'Filled',
   'spot.verifyResult.INVALID': 'Invalid',
