@@ -10,6 +10,7 @@ import com.parkio.parking.presentation.dto.GeocodeSearchResponse;
 import com.parkio.parking.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -58,10 +59,13 @@ public class GeocodingController {
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestParam("q") String query,
             @RequestParam(value = "limit", required = false) Integer limit,
-            @Parameter(description = NEAR_LAT_DOC) @RequestParam(value = "lat", required = false) Double lat,
-            @Parameter(description = NEAR_LNG_DOC) @RequestParam(value = "lng", required = false) Double lng) {
+            @Parameter(description = NEAR_LAT_DOC, schema = @Schema(type = "number", format = "double"))
+            @RequestParam(value = "lat", required = false) String lat,
+            @Parameter(description = NEAR_LNG_DOC, schema = @Schema(type = "number", format = "double"))
+            @RequestParam(value = "lng", required = false) String lng) {
         requireUserId(userId);
-        GeocodeNear near = GeocodeNear.ofNullable(lat, lng);
+        // Parsed here rather than by Spring, so only plain decimals pass, as on the public search.
+        GeocodeNear near = GeocodeNear.parse(lat, lng);
         List<GeocodeResult> results = geocodingService.search(query, limit, near);
         return new GeocodeSearchResponse(results.stream().map(GeocodeResultResponse::from).toList());
     }

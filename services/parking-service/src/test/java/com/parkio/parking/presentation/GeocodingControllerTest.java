@@ -161,6 +161,20 @@ class GeocodingControllerTest {
         verifyNoInteractions(service);
     }
 
+    /** Plain decimals only, as on the public endpoint: Java's number syntax is not part of the API. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1e1", "0x1p3", "38.42d", "38.42f", "+38.42", ""})
+    void coordinatesThatAreNotPlainDecimalsAreRejected(String lat) throws Exception {
+        mockMvc.perform(get("/api/v1/geocoding/search")
+                        .param("q", "Konak Pier")
+                        .param("lat", lat)
+                        .param("lng", "27.14")
+                        .header("X-User-Id", USER_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(service);
+    }
+
     @Test
     void nonNumericCoordinateIsRejected() throws Exception {
         mockMvc.perform(get("/api/v1/geocoding/search")

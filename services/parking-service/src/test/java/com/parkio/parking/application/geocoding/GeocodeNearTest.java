@@ -6,8 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-/** The near point (#811): both coordinates or neither, finite and in range, rounded to about 1 km. */
+/** The near point (#811): both coordinates or neither, finite and in range, rounded to about 10 km. */
 class GeocodeNearTest {
 
     @Test
@@ -46,6 +47,28 @@ class GeocodeNearTest {
     }
 
     @Test
+    void parsesPlainDecimalRequestParameters() {
+        assertThat(GeocodeNear.parse(null, null)).isNull();
+        assertThat(GeocodeNear.parse("38.4189", "27.1287")).isEqualTo(new GeocodeNear(38.4189, 27.1287));
+        assertThat(GeocodeNear.parse(" -33 ", "151.2093")).isEqualTo(new GeocodeNear(-33, 151.2093));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1e1", "0x1p3", "38.42d", "38.42f", "+38.42", "NaN", "Infinity", "38,42", "38.", ".5", ""})
+    void parseRejectsAnythingButAPlainDecimal(String lat) {
+        assertThatThrownBy(() -> GeocodeNear.parse(lat, "27.14"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("lat must be a decimal number.");
+    }
+
+    @Test
+    void parseRejectsOneCoordinateAlone() {
+        assertThatThrownBy(() -> GeocodeNear.parse("38.42", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("together");
+    }
+
+    @Test
     void rangeEdgesAreAccepted() {
         assertThat(new GeocodeNear(-90.0, -180.0)).isNotNull();
         assertThat(new GeocodeNear(90.0, 180.0)).isNotNull();
@@ -53,13 +76,14 @@ class GeocodeNearTest {
 
     @ParameterizedTest
     @CsvSource({
-            "38.4189, 27.1287, 38.42, 27.13",
-            "38.4249, 27.1349, 38.42, 27.13",
-            "-33.8688, 151.2093, -33.87, 151.21",
-            "89.996, 179.996, 90.0, 180.0",
-            "-0.004, -0.004, 0.0, 0.0"
+            "38.4189, 27.1287, 38.4, 27.1",
+            "38.3501, 27.0501, 38.4, 27.1",
+            "38.4499, 27.1499, 38.4, 27.1",
+            "-33.8688, 151.2093, -33.9, 151.2",
+            "89.96, 179.96, 90.0, 180.0",
+            "-0.04, -0.04, 0.0, 0.0"
     })
-    void roundsToTwoDecimals(double lat, double lng, double roundedLat, double roundedLng) {
+    void roundsToOneDecimal(double lat, double lng, double roundedLat, double roundedLng) {
         GeocodeNear rounded = new GeocodeNear(lat, lng).rounded();
 
         assertThat(rounded.lat()).isEqualTo(roundedLat);

@@ -1,5 +1,7 @@
 package com.parkio.parking.application.geocoding;
 
+import java.util.regex.Pattern;
+
 /**
  * The point a place search should prefer: the centre of the map the user is looking at (#811).
  * The provider ranks places around it higher but still returns places elsewhere, so it is a
@@ -11,10 +13,17 @@ package com.parkio.parking.application.geocoding;
 public record GeocodeNear(double lat, double lng) {
 
     /**
-     * {@link #rounded()} keeps two decimal places: about 1 km. Users looking at the same area share
-     * cache entries, and the provider is never sent a finer location than this.
+     * {@link #rounded()} keeps one decimal place: about 10 km. That is all a 50 km preference needs.
+     * The point may be the user's own position or saved home, so the provider and the cache never
+     * get a finer location than this, and users looking at the same area share cache entries.
      */
-    private static final double PRECISION = 100.0;
+    private static final double PRECISION = 10.0;
+
+    /**
+     * A plain decimal: no sign other than '-', no exponent, hex, type suffix, NaN or Infinity, which
+     * {@link Double#parseDouble} would otherwise accept.
+     */
+    private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?\\d{1,3}(\\.\\d{1,17})?");
 
     /** @throws IllegalArgumentException when a coordinate is not finite or out of range (HTTP 400) */
     public GeocodeNear {
@@ -42,7 +51,31 @@ public record GeocodeNear(double lat, double lng) {
         return new GeocodeNear(lat, lng);
     }
 
-    /** This point rounded to two decimal places (about 1 km). */
+    /**
+     * The point from the raw {@code lat} and {@code lng} request parameters, the same way on the
+     * authenticated and the public search: both or neither, each a plain decimal such as
+     * {@code 38.42} or {@code -3} (surrounding spaces allowed).
+     *
+     * @return {@code null} when both are absent
+     * @throws IllegalArgumentException when only one is given, a value is not a plain decimal, or a
+     *         coordinate is out of range
+     */
+    public static GeocodeNear parse(String lat, String lng) {
+        return ofNullable(parseCoordinate("lat", lat), parseCoordinate("lng", lng));
+    }
+
+    private static Double parseCoordinate(String name, String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (!PLAIN_DECIMAL.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException(name + " must be a decimal number.");
+        }
+        return Double.parseDouble(trimmed);
+    }
+
+    /** This point rounded to one decimal place (about 10 km). */
     public GeocodeNear rounded() {
         return new GeocodeNear(round(lat), round(lng));
     }

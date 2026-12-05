@@ -18,8 +18,9 @@ import org.springframework.stereotype.Service;
  * coordinates directly and never touches this service.
  *
  * <p>An optional {@link GeocodeNear} point (the visible map's centre, #811) makes the provider
- * prefer places around it. It is rounded to about 1 km before it reaches the cache key or the
- * provider, so users looking at the same area share cache entries.
+ * prefer places around it. It is rounded to about 10 km before it reaches the cache key or the
+ * provider, so a precise position never leaves the service and users looking at the same area
+ * share cache entries.
  */
 @Service
 public class GeocodingService {
@@ -99,7 +100,7 @@ public class GeocodingService {
         if (near == null) {
             return CACHE_KEY_PREFIX + ":" + limit + ":" + normalized;
         }
-        String point = String.format(Locale.ROOT, "%.2f,%.2f", near.lat(), near.lng());
+        String point = String.format(Locale.ROOT, "%.1f,%.1f", near.lat(), near.lng());
         return CACHE_KEY_PREFIX + ":near:" + point + ":" + limit + ":" + normalized;
     }
 }

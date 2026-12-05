@@ -143,15 +143,15 @@ class GeocodingServiceTest {
     }
 
     @Test
-    void sendsTheNearPointRoundedToTwoDecimalsToTheProviderAndCachesUnderIt() {
+    void sendsTheNearPointRoundedToOneDecimalToTheProviderAndCachesUnderIt() {
         when(cache.get(anyString())).thenReturn(Optional.empty());
         when(provider.search(anyString(), anyInt(), any())).thenReturn(List.of(sample()));
 
         service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-        verify(cache).get("geo:v1:near:38.42,27.13:5:konak pier");
-        verify(provider).search("Konak Pier", 5, new GeocodeNear(38.42, 27.13));
-        verify(cache).put("geo:v1:near:38.42,27.13:5:konak pier", List.of(sample()));
+        verify(cache).get("geo:v1:near:38.4,27.1:5:konak pier");
+        verify(provider).search("Konak Pier", 5, new GeocodeNear(38.4, 27.1));
+        verify(cache).put("geo:v1:near:38.4,27.1:5:konak pier", List.of(sample()));
     }
 
     @Test
@@ -159,7 +159,7 @@ class GeocodingServiceTest {
         when(cache.get(anyString())).thenReturn(Optional.of(List.of()));
 
         service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
-        service().search("Konak Pier", 5, new GeocodeNear(38.4211, 27.1340)); // about 500 m away
+        service().search("Konak Pier", 5, new GeocodeNear(38.3912, 27.0890)); // about 5 km away
         service().search("Konak Pier", 5, new GeocodeNear(39.9208, 32.8541)); // Ankara
         service().search("Konak Pier", 5, null);
 
@@ -181,7 +181,7 @@ class GeocodingServiceTest {
 
             service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-            verify(cache).get("geo:v1:near:38.42,27.13:5:konak pier");
+            verify(cache).get("geo:v1:near:38.4,27.1:5:konak pier");
         } finally {
             Locale.setDefault(previous);
         }
@@ -191,9 +191,9 @@ class GeocodingServiceTest {
     void pointsJustEitherSideOfZeroShareOneCacheEntry() {
         when(cache.get(anyString())).thenReturn(Optional.of(List.of()));
 
-        service().search("Null Island", 5, new GeocodeNear(-0.004, -0.004));
-        service().search("Null Island", 5, new GeocodeNear(0.004, 0.004));
+        service().search("Null Island", 5, new GeocodeNear(-0.04, -0.04));
+        service().search("Null Island", 5, new GeocodeNear(0.04, 0.04));
 
-        verify(cache, times(2)).get("geo:v1:near:0.00,0.00:5:null island");
+        verify(cache, times(2)).get("geo:v1:near:0.0,0.0:5:null island");
     }
 }

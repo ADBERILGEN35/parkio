@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,8 +49,6 @@ public class PublicGeocodingController {
     private static final int MAX_QUERY_LENGTH = 256;
     private static final int MIN_LIMIT = 1;
     private static final int MAX_LIMIT = 10;
-    /** Plain decimal only: no sign other than '-', exponent, hex, NaN or Infinity. */
-    private static final Pattern COORDINATE = Pattern.compile("-?\\d{1,3}(\\.\\d{1,17})?");
 
     private final GeocodingService geocodingService;
 
@@ -116,23 +113,11 @@ public class PublicGeocodingController {
         }
         GeocodeNear near;
         try {
-            near = GeocodeNear.ofNullable(optionalCoordinate(params, "lat"), optionalCoordinate(params, "lng"));
+            near = GeocodeNear.parse(single(params, "lat"), single(params, "lng"));
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(BAD_REQUEST, ex.getMessage());
         }
         return new ParsedQuery(query, limit, near);
-    }
-
-    private static Double optionalCoordinate(Map<String, String[]> params, String name) {
-        String raw = single(params, name);
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.trim();
-        if (!COORDINATE.matcher(trimmed).matches()) {
-            throw new ResponseStatusException(BAD_REQUEST, name + " must be a decimal number");
-        }
-        return Double.parseDouble(trimmed);
     }
 
     private static List<GeocodeResultResponse> toPublicResults(List<GeocodeResult> results) {
