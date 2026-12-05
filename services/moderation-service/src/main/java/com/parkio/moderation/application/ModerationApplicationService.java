@@ -15,6 +15,7 @@ import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotModerationLock;
 import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
@@ -93,6 +94,7 @@ public class ModerationApplicationService {
     private final SpotSubmitterCheck spotSubmitters;
     private final MediaSpotLinkRepository mediaSpots;
     private final SpotReviewFailureRepository spotReviewFailures;
+    private final SpotModerationLock spotLock;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -106,6 +108,7 @@ public class ModerationApplicationService {
                                         SpotSubmitterCheck spotSubmitters,
                                         MediaSpotLinkRepository mediaSpots,
                                         SpotReviewFailureRepository spotReviewFailures,
+                                        SpotModerationLock spotLock,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -118,6 +121,7 @@ public class ModerationApplicationService {
         this.spotSubmitters = spotSubmitters;
         this.mediaSpots = mediaSpots;
         this.spotReviewFailures = spotReviewFailures;
+        this.spotLock = spotLock;
         this.clock = clock;
     }
 
@@ -508,6 +512,17 @@ public class ModerationApplicationService {
             expireActiveCase(ModerationTargetType.MEDIA, event.mediaId(), reason, now);
         }
         expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, reason, now);
+    }
+
+    /** Skeleton: spots whose review failed that still have an open case (#814). */
+    @Transactional(readOnly = true)
+    public List<UUID> findFailedSpotsWithAnOpenCase(int limit) {
+        return List.of();
+    }
+
+    /** Skeleton: closes the open case of a spot whose review failed (#814). */
+    public boolean expireOpenCaseOfFailedSpot(UUID spotId) {
+        return false;
     }
 
     // --- Internals ---

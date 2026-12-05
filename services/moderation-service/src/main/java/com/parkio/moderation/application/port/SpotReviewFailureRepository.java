@@ -1,6 +1,8 @@
 package com.parkio.moderation.application.port;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -14,4 +16,13 @@ public interface SpotReviewFailureRepository {
     void record(UUID parkingSpotId, String reason, Instant failedAt, Instant recordedAt);
 
     boolean hasFailed(UUID parkingSpotId);
+
+    /** parking-service's reason for the spot's first recorded failure; empty if its review did not fail. */
+    Optional<String> findReason(UUID parkingSpotId);
+
+    /**
+     * Spots with a recorded failure whose own case ({@code PARKING_SPOT}) is still open
+     * ({@code OPEN} or {@code IN_REVIEW}), at most {@code limit}, by spot id.
+     */
+    List<UUID> findFailedSpotsWithAnOpenCase(int limit);
 }

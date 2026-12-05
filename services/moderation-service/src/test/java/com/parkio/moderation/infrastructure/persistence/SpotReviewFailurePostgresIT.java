@@ -2,6 +2,7 @@ package com.parkio.moderation.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
@@ -15,9 +16,15 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.infrastructure.lifecycle.SpotReviewFailureExpiryJob;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +73,9 @@ class SpotReviewFailurePostgresIT {
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
         registry.add("management.tracing.export.enabled", () -> "false");
+        // The expiry job exists here, but runs only when a test calls it.
+        registry.add("parkio.moderation.review-failure-expiry.enabled", () -> "true");
+        registry.add("parkio.moderation.review-failure-expiry.initial-delay-ms", () -> "3600000");
     }
 
     @Autowired
@@ -76,6 +86,9 @@ class SpotReviewFailurePostgresIT {
 
     @Autowired
     private SpotReviewFailureRepository spotReviewFailures;
+
+    @Autowired
+    private SpotReviewFailureExpiryJob expiryJob;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -115,6 +128,105 @@ class SpotReviewFailurePostgresIT {
                 .extracting(e -> ((ModerationException) e).errorCode())
                 .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
         assertThat(cases.findById(caseId).orElseThrow().status()).isEqualTo(ModerationStatus.EXPIRED);
+    }
+
+    /**
+     * The spot's AI result opens its case while the spot's review failure arrives on another
+     * listener thread. The failure waits for the AI result's transaction, then closes its case.
+     */
+    @Test
+    void aReviewFailureArrivingWhileAnAiResultOpensTheSpotsCaseClosesThatCase() throws Exception {
+        UUID spot = UUID.randomUUID();
+
+        boolean failureWaited = raceAgainstAnOpenTransaction(
+                () -> service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot)),
+                () -> service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(),
+                        spot, null, "PENDING_REVIEW", "MODERATION_RETRIES_EXHAUSTED", NOW)));
+
+        assertThat(failureWaited).isTrue();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
+        assertThat(cases.findByStatus(ModerationStatus.EXPIRED))
+                .filteredOn(c -> c.targetId().equals(spot))
+                .singleElement()
+                .satisfies(expired -> assertThat(expired.expiryReason()).isEqualTo("MODERATION_RETRIES_EXHAUSTED"));
+    }
+
+    /** The other order: the AI result arrives while the failure is recorded. It waits, then opens no case. */
+    @Test
+    void anAiResultArrivingWhileTheSpotsReviewFailsOpensNoCase() throws Exception {
+        UUID spot = UUID.randomUUID();
+
+        boolean aiResultWaited = raceAgainstAnOpenTransaction(
+                () -> service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(),
+                        spot, null, "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION", NOW)),
+                () -> service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot)));
+
+        assertThat(aiResultWaited).isTrue();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
+    }
+
+    /** A spot that failed before this deploy: its failure is imported, and the job closes its open case. */
+    @Test
+    void theExpiryJobClosesTheOpenCaseOfAnImportedReviewFailure() {
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
+        inTransaction(() -> spotReviewFailures.record(spot, "STALE_BEFORE_PUBLICATION", NOW, NOW)); // the import
+        assertThat(service.findFailedSpotsWithAnOpenCase(100)).contains(spot);
+
+        assertThat(expiryJob.expireOpenCases()).isPositive();
+
+        ModerationCase expired = cases.findById(caseId).orElseThrow();
+        assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+        assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        assertThat(expired.resolutionAction()).isNull();
+        assertThat(service.findFailedSpotsWithAnOpenCase(100)).doesNotContain(spot);
+    }
+
+    /**
+     * Runs {@code first} in a transaction that stays open until {@code second}, on another thread,
+     * has finished or has waited two seconds; then commits {@code first}. Returns whether
+     * {@code second} was still waiting for {@code first} when {@code first} committed.
+     */
+    private boolean raceAgainstAnOpenTransaction(Runnable first, Runnable second) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch firstRan = new CountDownLatch(1);
+            CountDownLatch commitFirst = new CountDownLatch(1);
+            Future<?> firstDone = pool.submit(() -> inTransaction(() -> {
+                first.run();
+                firstRan.countDown();
+                awaitUninterruptibly(commitFirst);
+            }));
+            assertThat(firstRan.await(30, SECONDS)).isTrue();
+            Future<?> secondDone = pool.submit(second);
+            boolean secondWaited;
+            try {
+                secondDone.get(2, SECONDS);
+                secondWaited = false;
+            } catch (TimeoutException stillWaiting) {
+                secondWaited = true;
+            }
+            commitFirst.countDown();
+            firstDone.get(30, SECONDS);
+            secondDone.get(30, SECONDS);
+            return secondWaited;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            latch.await(30, SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static AiValidationCompletedEvent legalRiskWarning(UUID media, UUID spot) {
+        return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
+                "WARNING", 70, 55, 80, 70, List.of("FIRE_HYDRANT"), NOW);
     }
 
     private void inTransaction(Runnable work) {
