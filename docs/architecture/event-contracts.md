@@ -515,8 +515,12 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
   `409 CASE_EXPIRED`, and opens no new case for it (late AI result, report). A case a moderator
   already decided keeps its decision. No owner penalty: the failure is the platform's.
   Events published before moderation-service consumed this type were acknowledged without
-  effect; their failures are imported once from parking-service's data (spot moderation
-  runbook), and a moderation job closes the cases they left open.
+  effect, so parking-service re-emits them once (opt-in `ReviewFailureReemissionRunner`, spot
+  moderation runbook): one event per spot now in `REVIEW_FAILED` whose owner was not erased,
+  carrying the failure recorded in the spot's status history, with a fixed `eventId` per spot
+  (a name-based UUID), so a repeat run appends nothing new and consumers dedupe it. A
+  moderation job closes, as a safety net, any case of a spot with a recorded failure that is
+  still open.
 - **Envelope:** `eventType=ParkingSpotReviewFailed`.
 
 | Field | Type | Required | Meaning |

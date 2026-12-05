@@ -147,9 +147,9 @@ parkio:
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
   moderation:
-    # Closes, as EXPIRED, the open case of every spot whose review failed in parking-service
-    # (#814) that ParkingSpotReviewFailed did not close: chiefly the failures imported once after
-    # the deploy (docs/operations/spot-moderation-lifecycle-runbook.md).
+    # Safety net (#814): closes, as EXPIRED, the open case of every spot with a recorded review
+    # failure that ParkingSpotReviewFailed did not close
+    # (docs/operations/spot-moderation-lifecycle-runbook.md).
     review-failure-expiry:
       enabled: ${PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED:true}
       initial-delay-ms: 60000

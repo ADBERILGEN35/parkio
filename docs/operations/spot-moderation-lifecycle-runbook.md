@@ -145,68 +145,76 @@ moderation-service, so they never interleave: no case is left open on a failed s
 **Spots that failed before #814 (once, after deploying it).** Before that release
 moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
 failed earlier can still have an open case, and a decision on it is recorded and sent but ignored
-by parking-service. After the deploy, an operator with database access runs, in one psql session:
+by parking-service. parking-service sends those failures again, through its own outbox, so
+moderation-service closes the cases the same way it closes new ones. No step reads another
+service's database.
 
-1. **Count (read-only, prints counts only).** The parking and moderation databases are separate,
-   so psql carries the failed spots in a variable (`\gset`) instead of printing them.
+What the re-emission sends: one `ParkingSpotReviewFailed` per spot now in `REVIEW_FAILED`, with
+the spot's recorded failure (previous status, reason and time from its status history). Each
+spot's event has a fixed `eventId`, and a spot whose event is already in the outbox is skipped,
+so a second run appends nothing new; moderation-service's inbox and handler ignore a repeat as
+well. Left out: spots of erased owners (the erasure path sends nothing for them either) and spots
+without a `REVIEW_FAILED` status-history row (reported as `withoutHistory`). Only
+moderation-service acts on the event; analytics, notification, gamification and ai-validation
+ignore it, so owners are not notified again.
+
+1. **Before you start.** Both services run the release that ships #814. moderation-service must
+   run it first: an earlier image acknowledges the events without acting on them again, and a
+   second run skips a spot whose event is already in parking-service's outbox (while the outbox
+   keeps it, 7 days by default).
+2. **Count on moderation-service (read-only, prints counts only).**
 
    ```sql
-   -- connected to parkio_parking
+   -- connected to parkio_moderation
    BEGIN READ ONLY;
-   SELECT count(*) AS review_failed_spots,
-          coalesce(string_agg(format('(%L::uuid, %L, %L::timestamptz)', id, reason, failed_at), ','),
-                   '(NULL::uuid, NULL::text, NULL::timestamptz)') AS failed_rows
-   FROM (
-       SELECT DISTINCT ON (s.id) s.id,
-              left(coalesce(h.reason, 'UNKNOWN'), 64) AS reason,
-              coalesce(h.created_at, s.moderation_decided_at, s.updated_at) AS failed_at
-       FROM parking_spots s
-       LEFT JOIN parking_spot_status_history h
-              ON h.spot_id = s.id AND h.new_status = 'REVIEW_FAILED'
-       WHERE s.status = 'REVIEW_FAILED'
-       ORDER BY s.id, h.created_at
-   ) failed \gset
-   ROLLBACK;
-   \echo review_failed_spots = :review_failed_spots
-
-   -- \connect to parkio_moderation (its own host and user)
-   BEGIN READ ONLY;
-   WITH failed(spot_id, reason, failed_at) AS (VALUES :failed_rows)
-   SELECT count(*) FILTER (WHERE c.status IN ('OPEN', 'IN_REVIEW'))       AS still_open,
-          count(*) FILTER (WHERE c.resolution_action IS NOT NULL
-                             AND c.resolved_at > f.failed_at)            AS decided_after_failure,
-          count(*) FILTER (WHERE c.status = 'EXPIRED')                     AS expired
+   SELECT (SELECT count(*) FROM spot_review_failures)                          AS recorded_failures,
+          count(*) FILTER (WHERE c.status IN ('OPEN', 'IN_REVIEW'))            AS still_open,
+          count(*) FILTER (WHERE c.status = 'EXPIRED')                          AS expired
    FROM moderation_cases c
-   JOIN failed f ON f.spot_id = c.target_id
+   JOIN spot_review_failures f ON f.parking_spot_id = c.target_id
    WHERE c.target_type = 'PARKING_SPOT';
    ROLLBACK;
    ```
 
-   `still_open` is what the import closes. `decided_after_failure` counts decisions parking-service
-   ignored before #814; they stay in the audit as recorded.
-2. **Import (owner decision, 2026-12-05).** Still connected to parkio_moderation:
+   Before the re-emission, `recorded_failures` counts only the failures since the deploy, so the
+   spots that failed earlier are not in it yet.
+3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
+   parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
+   as [legacy-policy-reset.md](legacy-policy-reset.md)); use the deployed stack's own compose files
+   and env file:
 
-   ```sql
-   BEGIN;
-   INSERT INTO spot_review_failures (parking_spot_id, reason, failed_at, recorded_at)
-   SELECT spot_id, reason, failed_at, now()
-   FROM (VALUES :failed_rows) AS failed(spot_id, reason, failed_at)
-   WHERE spot_id IS NOT NULL
-   ON CONFLICT (parking_spot_id) DO NOTHING;
-   COMMIT;
+   ```bash
+   docker compose <stack -f/--env-file flags> stop parking-service
+   docker compose <stack -f/--env-file flags> run --rm \
+     -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
+     -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
+     parking-service
    ```
 
-   It writes only `spot_review_failures`, the same row the event writes, so it is safe to repeat
-   and to run while events arrive (a spot keeps its first failure). It carries spot ids, reasons
-   and times, no user data. It does not touch the cases.
-3. **Close and check.** `SpotReviewFailureExpiryJob` closes the open case of each imported spot as
-   `EXPIRED` with the imported reason, without a decision or an event, on its next pass (a minute
-   after start, then every 15 minutes; at most 200 spots a pass). Moderators' decisions on those
-   spots get 409 `CASE_EXPIRED` from the import on. Repeat the count after a pass: `still_open`
-   must be 0.
+   Wait for the line `Review failure re-emission DRY_RUN`, stop the container (Ctrl-C), and
+   `docker compose <stack flags> start parking-service`. A dry run writes nothing. The line
+   reports `scanned` (failed spots of owners not erased), `emitted` (the events an execution would
+   append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `erasedOwnerSpots` and
+   `complete`.
+4. **Execute.** The same, with `PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=false`. Each batch
+   (`..._BATCH_SIZE`, default 200 spots) is its own transaction; a run stops after `..._MAX_BATCHES`
+   (default 50). When the line says `complete=false`, run it again: spots already sent are
+   skipped. `failed=true` means a batch rolled back (the warning before the line names where); fix
+   the cause and run it again. Stop the container once the line is logged; parking-service relays
+   whatever is left in its outbox after it starts again.
+5. **Check.** Once parking-service's outbox has sent them (no unpublished
+   `ParkingSpotReviewFailed` rows: `SELECT count(*) FROM outbox_events WHERE event_type =
+   'ParkingSpotReviewFailed' AND NOT published;` on parkio_parking), repeat step 2:
+   `recorded_failures` is now at least the execution's `emitted` (spots that failed after the
+   deploy are sent too, and keep the failure already recorded), and `still_open` must be 0.
+   Events moderation-service could not handle land in `parkio.dlt.moderation`.
+   `SpotReviewFailureExpiryJob` stays as a safety net: every 15 minutes it closes, as `EXPIRED`,
+   the open case of any spot with a recorded failure (at most 200 a pass) and counts the ones it
+   could not close in `parkio_moderation_review_failure_expiry_failed_total`.
 
-`MEDIA` cases opened before #821 are not linked to their spot, so neither the count nor the job
-sees them. Such a case stays open for a moderator; a decision on a `MEDIA` case reaches no spot.
+Decisions made on those spots before #814 stay in the audit as recorded; parking-service ignored
+them. `MEDIA` cases opened before #821 are not linked to their spot, so the re-emission does not
+reach them. Such a case stays open for a moderator; a decision on a `MEDIA` case reaches no spot.
 
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That

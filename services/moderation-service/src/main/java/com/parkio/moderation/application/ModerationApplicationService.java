@@ -539,9 +539,9 @@ public class ModerationApplicationService {
     /**
      * The spots whose review failed in parking-service that still have an open case (#814), at
      * most {@code limit}, by spot id. {@code ParkingSpotReviewFailed} closes the case when it
-     * arrives; these are failures recorded another way, chiefly the one-off import of spots that
-     * failed before moderation-service consumed the event (spot moderation runbook).
-     * {@link #expireOpenCaseOfFailedSpot} closes each.
+     * arrives, including the failures parking-service re-emits once for spots that failed before
+     * moderation-service consumed the event (spot moderation runbook); this finds any case a gap
+     * still left open. {@link #expireOpenCaseOfFailedSpot} closes each.
      */
     @Transactional(readOnly = true)
     public List<UUID> findFailedSpotsWithAnOpenCase(int limit) {

@@ -115,10 +115,12 @@ the application service (defense in depth, fail closed).
   an AI result, a community signal, a report or a decision about the spot never interleave on
   different listener threads: the one that commits second sees the first, and no case is left
   open on a spot that takes no decision.
-- `SpotReviewFailureExpiryJob` closes, as `EXPIRED`, the open case of every spot with a recorded
-  failure that the event did not close: the spots imported once after the deploy (spots that
-  failed before moderation-service consumed the event, see the spot moderation runbook), and any
-  case an earlier gap left open. Each spot is closed in its own transaction under its lock.
+- Spots that failed before moderation-service consumed the event are sent again once by
+  parking-service (`ReviewFailureReemissionRunner`, see the spot moderation runbook), and their
+  cases close through the same handler. `SpotReviewFailureExpiryJob` is a safety net: it closes,
+  as `EXPIRED`, the open case of any spot with a recorded failure that is still open. Each spot is
+  closed in its own transaction under its lock; one it cannot close is logged with its exception,
+  counted in `parkio_moderation_review_failure_expiry_failed_total` and tried again next pass.
 
 ## Events (outbox)
 
@@ -177,8 +179,8 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 - `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
   moves to the spot and expires with it. No event is emitted. Events from before the release
-  that consumes it were acknowledged without effect; the spot moderation runbook imports those
-  failures once.
+  that consumes it were acknowledged without effect; parking-service re-emits those failures
+  once (spot moderation runbook), and a repeat is ignored like any redelivery.
 
 Handlers open a case only if no active one already exists for the target, and never on a spot
 whose review ended.

@@ -165,13 +165,13 @@ class SpotReviewFailurePostgresIT {
         assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
     }
 
-    /** A spot that failed before this deploy: its failure is imported, and the job closes its open case. */
+    /** A failure is recorded but its case was left open (a gap): the job closes the case. */
     @Test
-    void theExpiryJobClosesTheOpenCaseOfAnImportedReviewFailure() {
+    void theExpiryJobClosesTheOpenCaseOfARecordedReviewFailure() {
         UUID spot = UUID.randomUUID();
         service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot));
         UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
-        inTransaction(() -> spotReviewFailures.record(spot, "STALE_BEFORE_PUBLICATION", NOW, NOW)); // the import
+        inTransaction(() -> spotReviewFailures.record(spot, "STALE_BEFORE_PUBLICATION", NOW, NOW)); // case left open
         assertThat(service.findFailedSpotsWithAnOpenCase(100)).contains(spot);
 
         assertThat(expiryJob.expireOpenCases()).isPositive();

@@ -53,6 +53,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -1093,16 +1094,49 @@ class ModerationApplicationServiceTest {
     }
 
     /**
-     * A spot that failed before moderation-service consumed ParkingSpotReviewFailed: its failure is
-     * imported (spot moderation runbook), and the next pass closes the case it left open.
+     * The spot fails while parking-service answers whether the moderator submitted it; that call
+     * runs before the spot's lock is taken. Each decision checks again under the lock and is
+     * refused, instead of being recorded and sent for a spot that takes no decision.
      */
     @Test
-    void anOpenCaseOfAnImportedReviewFailureClosesOnTheNextPass() {
+    void aSpotThatFailsWhileParkingServiceAnswersRefusesTheDecision() {
+        UUID caseSpot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), caseSpot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, caseSpot).orElseThrow().id();
+        UUID queueSpot = UUID.randomUUID();
+        spotSubmitters.whileAnswering =
+                spot -> spotReviewFailures.record(spot, "STALE_BEFORE_PUBLICATION", NOW, NOW);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(
+                caseId, UUID.randomUUID(), ModerationAction.APPROVE, null, false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(
+                queueSpot, UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+
+        assertThat(spotSubmitters.askedAbout).containsExactly(caseSpot, queueSpot);
+        assertThat(cases.byId.get(caseId).resolutionAction()).isNull();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, queueSpot)).isEmpty();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A failure is recorded but its case is still open (a gap the handler did not close): the
+     * expiry job's next pass closes it.
+     */
+    @Test
+    void anOpenCaseOfARecordedReviewFailureClosesOnTheNextPass() {
         UUID spot = UUID.randomUUID();
         service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot));
         UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
         UUID otherCaseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, UUID.randomUUID());
-        spotReviewFailures.record(spot, "MODERATION_RETRIES_EXHAUSTED", NOW, NOW); // the import
+        spotReviewFailures.record(spot, "MODERATION_RETRIES_EXHAUSTED", NOW, NOW); // recorded, case left open
         outbox.events.clear();
         spotLocks.locked.clear();
 
@@ -1496,10 +1530,13 @@ class ModerationApplicationServiceTest {
         private final Map<UUID, UUID> submitterBySpot = new HashMap<>();
         private final List<UUID> askedAbout = new ArrayList<>();
         private boolean unavailable;
+        /** Runs while parking-service "answers": another transaction committing meanwhile. */
+        private Consumer<UUID> whileAnswering = spotId -> { };
 
         @Override
         public boolean isSubmittedBy(UUID spotId, UUID userId) {
             askedAbout.add(spotId);
+            whileAnswering.accept(spotId);
             if (unavailable) {
                 throw new ModerationException(ModerationErrorCode.PARKING_UNAVAILABLE, "parking-service is down");
             }
