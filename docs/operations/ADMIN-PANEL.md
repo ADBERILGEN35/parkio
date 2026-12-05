@@ -17,7 +17,11 @@ Database-per-service is preserved. Auth never queries parking/media DBs; admin U
 
 ### Suspend / reactivate sync
 
-Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op.
+Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event or audit row is written. The client then gets the shared optimistic-lock response, `401 INVALID_REFRESH_TOKEN`, not `409`.
+
+### Accounts being deleted or deleted
+
+An account in `ERASURE_IN_PROGRESS` or `ERASED` refuses suspend, reactivate, resend verification and role grants with `400 INVALID_ADMIN_ACTION`, and writes no event, audit row or email for them. Revoking sessions or roles still works, because it only takes access away. The user detail page shows only those actions for such an account.
 
 ## Roles
 
@@ -35,6 +39,7 @@ Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRes
 - ADMIN cannot modify SUPER_ADMIN accounts
 - ADMIN cannot grant ADMIN/SUPER_ADMIN
 - Cannot remove or demote the final SUPER_ADMIN
+- Cannot suspend, reactivate, resend verification to or grant a role to an account being deleted or deleted
 - Role changes and state mutations write immutable `admin_audit_events` rows
 
 ## First SUPER_ADMIN bootstrap (Azure / VPS)

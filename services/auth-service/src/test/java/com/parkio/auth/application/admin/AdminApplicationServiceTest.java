@@ -60,6 +60,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class AdminApplicationServiceTest {
 
@@ -78,6 +80,7 @@ class AdminApplicationServiceTest {
     private FakeAdminAuditRepository auditEvents;
     private FakeOutboxEventAppender outbox;
     private FakeInboxEventRepository inbox;
+    private FakeEmailVerificationSender emailVerificationSender;
     private AdminApplicationService adminService;
     private AuthApplicationService authService;
     private JwtService jwtService;
@@ -92,6 +95,7 @@ class AdminApplicationServiceTest {
         auditEvents = new FakeAdminAuditRepository();
         outbox = new FakeOutboxEventAppender();
         inbox = new FakeInboxEventRepository();
+        emailVerificationSender = new FakeEmailVerificationSender();
         RoleRepository roles = name -> switch (name) {
             case USER -> Optional.of(USER_ROLE);
             case MODERATOR -> Optional.of(MODERATOR_ROLE);
@@ -278,6 +282,148 @@ class AdminApplicationServiceTest {
         });
     }
 
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
+    void suspendRefusesErasureLockedAccountAndRecordsNothing(AuthUserStatus status) {
+        UUID target = seedErasureLocked(status, Set.of(USER_ROLE));
+
+        assertThatThrownBy(() -> adminService.suspendUser(adminId, Set.of("ADMIN"), target, "spam"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+
+        AuthUser after = authUsers.findById(target).orElseThrow();
+        assertThat(after.status()).isEqualTo(status);
+        assertThat(after.sessionEpoch()).isZero();
+        assertThat(outbox.suspended).isEmpty();
+        assertThat(inbox.claimed).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @Test
+    void suspendRecordsNothingWhenANewerStatusChangeAlreadyApplied() {
+        AuthUser user = new AuthUser(
+                UUID.randomUUID(), "later@parkio.example", "bcrypt-hash-secret", AuthUserStatus.ACTIVE,
+                NOW.plus(Duration.ofMinutes(1)), true, NOW, null, null, null, EmailLocale.TR, 0L,
+                Set.of(USER_ROLE), NOW.minus(Duration.ofDays(1)), null);
+        authUsers.save(user);
+
+        assertThatThrownBy(() -> adminService.suspendUser(adminId, Set.of("ADMIN"), user.id(), "spam"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.CONFLICT);
+
+        assertThat(user.status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(user.sessionEpoch()).isZero();
+        assertThat(outbox.suspended).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @Test
+    void reactivateRecordsNothingWhenANewerStatusChangeAlreadyApplied() {
+        AuthUser user = new AuthUser(
+                UUID.randomUUID(), "later@parkio.example", "bcrypt-hash-secret", AuthUserStatus.SUSPENDED,
+                NOW.plus(Duration.ofMinutes(1)), true, NOW, null, null, null, EmailLocale.TR, 0L,
+                Set.of(USER_ROLE), NOW.minus(Duration.ofDays(1)), null);
+        authUsers.save(user);
+
+        assertThatThrownBy(() -> adminService.reactivateUser(adminId, Set.of("ADMIN"), user.id(), "appeal"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.CONFLICT);
+
+        assertThat(user.status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(outbox.restored).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
+    void reactivateRefusesErasureLockedAccountAndRecordsNothing(AuthUserStatus status) {
+        UUID target = seedErasureLocked(status, Set.of(USER_ROLE));
+
+        assertThatThrownBy(() -> adminService.reactivateUser(adminId, Set.of("ADMIN"), target, "appeal"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+
+        assertThat(authUsers.findById(target).orElseThrow().status()).isEqualTo(status);
+        assertThat(outbox.restored).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
+    void grantRoleRefusesErasureLockedAccountAndRecordsNothing(AuthUserStatus status) {
+        UUID target = seedErasureLocked(status, Set.of(USER_ROLE));
+
+        assertThatThrownBy(() -> adminService.grantRole(
+                        superAdminId, Set.of("SUPER_ADMIN"), target, RoleName.MODERATOR, "promote"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+
+        AuthUser after = authUsers.findById(target).orElseThrow();
+        assertThat(after.hasRole(RoleName.MODERATOR)).isFalse();
+        assertThat(after.sessionEpoch()).isZero();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @Test
+    void resendVerificationSendsALinkToAnUnverifiedAccount() {
+        UUID target = seedUser("pending@parkio.example", Set.of(USER_ROLE), AuthUserStatus.PENDING_VERIFICATION, false);
+
+        adminService.resendVerification(adminId, Set.of("ADMIN"), target, "support ticket");
+
+        assertThat(authUsers.findById(target).orElseThrow().emailVerificationTokenHash()).isNotNull();
+        assertThat(emailVerificationSender.sentTo).containsExactly("pending@parkio.example");
+        assertThat(auditEvents.saved).singleElement()
+                .extracting(AdminAuditEvent::actionType)
+                .isEqualTo(AdminAuditAction.ADMIN_VERIFICATION_RESENT);
+    }
+
+    /** Erasure clears emailVerified, so only the erasure lock keeps a link off the tombstone address. */
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
+    void resendVerificationRefusesErasureLockedAccountAndSendsNothing(AuthUserStatus status) {
+        UUID target = seedErasureLocked(status, Set.of(USER_ROLE));
+
+        assertThatThrownBy(() -> adminService.resendVerification(adminId, Set.of("ADMIN"), target, "support"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+
+        assertThat(authUsers.findById(target).orElseThrow().emailVerificationTokenHash()).isNull();
+        assertThat(emailVerificationSender.sentTo).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    /** Taking access away stays possible on an account being erased: refusing it would only weaken containment. */
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
+    void erasureLockedAccountStillLosesSessionsAndRoles(AuthUserStatus status) {
+        UUID target = seedErasureLocked(status, Set.of(USER_ROLE, MODERATOR_ROLE));
+
+        adminService.revokeAllSessions(adminId, Set.of("ADMIN"), target, "containment");
+        adminService.revokeRole(superAdminId, Set.of("SUPER_ADMIN"), target, RoleName.MODERATOR, "cleanup");
+
+        AuthUser after = authUsers.findById(target).orElseThrow();
+        assertThat(after.hasRole(RoleName.MODERATOR)).isFalse();
+        assertThat(after.sessionEpoch()).isEqualTo(2L);
+        assertThat(auditEvents.saved)
+                .extracting(AdminAuditEvent::actionType)
+                .containsExactly(
+                        AdminAuditAction.ADMIN_USER_SESSIONS_REVOKED, AdminAuditAction.ADMIN_USER_ROLE_REVOKED);
+    }
+
+    private UUID seedErasureLocked(AuthUserStatus status, Set<Role> roles) {
+        // AuthUser#finishErasure leaves the row unverified at a tombstone address.
+        String email = status == AuthUserStatus.ERASED
+                ? "erased-" + UUID.randomUUID() + "@invalid.localhost"
+                : "leaving@parkio.example";
+        return seedUser(email, roles, status, false);
+    }
+
     private AuthApplicationService buildAuthService(RoleRepository roles) {
         return new AuthApplicationService(
                 authUsers,
@@ -293,7 +439,7 @@ class AdminApplicationServiceTest {
                 new FakeLoginFailureTracker(),
                 new FakeVerificationResendLimiter(),
                 new FakePasswordResetLimiter(),
-                new FakeEmailVerificationSender(),
+                emailVerificationSender,
                 new FakePasswordResetEmailSender(),
                 new com.parkio.auth.application.PasswordPolicy(),
                 openRegistrationGate(),
@@ -592,8 +738,11 @@ class AdminApplicationServiceTest {
     }
 
     private static final class FakeEmailVerificationSender implements EmailVerificationSender {
+        private final List<String> sentTo = new ArrayList<>();
+
         @Override
         public void sendVerificationLink(String email, String rawToken, EmailLocale locale) {
+            sentTo.add(email);
         }
     }
 
