@@ -40,6 +40,18 @@ class PathFilteredSummaryGateTest(unittest.TestCase):
                 self.assertNotEqual(run_gate(work=f"success {result}"), 0)
         self.assertNotEqual(run_gate(work=""), 0)
 
+    def test_a_matrix_job_gives_one_result_for_all_its_jobs(self):
+        # backend-integration.yml passes needs.integration-test.result: success only when every shard
+        # succeeded, skipped only when the whole job was skipped out of scope.
+        self.assertEqual(run_gate(work="success"), 0)
+        for result in ("failure", "cancelled", "skipped"):
+            with self.subTest(result=result):
+                self.assertNotEqual(run_gate(work=result), 0)
+        self.assertEqual(run_gate(run="false", work="skipped"), 0)
+        for result in ("success", "failure", "cancelled"):
+            with self.subTest(out_of_scope=result):
+                self.assertNotEqual(run_gate(run="false", work=result), 0)
+
     def test_detect_must_succeed(self):
         for result in ("failure", "cancelled", "skipped", ""):
             with self.subTest(result=result):
