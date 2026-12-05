@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RateLimitError } from '@parkio/api-client';
+import type { LatLng } from '@parkio/geo';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { geocodePlaces, type GeocodeResult } from './geocoding';
+import { GEOCODING_RESULT_LIMIT, geocodePlaces, type GeocodeResult } from './geocoding';
+import { rankPlaceSuggestions } from './placeSuggestions';
 
 /** Minimum characters before typeahead fires (avoids noisy 1–2 char lookups). */
 export const AUTOCOMPLETE_MIN_CHARS = 3;
@@ -37,6 +39,11 @@ export interface PlaceAutocompleteOptions {
    * rate-limited geocoding). Defaults to true for authenticated search.
    */
   retry?: boolean;
+  /**
+   * The centre of the map the user is looking at. Suggestions near it are listed first (#811).
+   * Omit where the search has no map: suggestions then keep the provider's order.
+   */
+  near?: LatLng | null;
 }
 
 export interface PlaceAutocomplete {
@@ -59,6 +66,8 @@ export interface PlaceAutocomplete {
  *   a suggestion is selected, Escape closes the menu, or the component unmounts.
  * - Ignore stale responses so a slow earlier request never overwrites a newer one.
  * - Retry one transient failure by default; never retry 429; aborts are cancellation.
+ * - Drop repeated suggestions and list the ones near {@link PlaceAutocompleteOptions.near} first,
+ *   up to {@link GEOCODING_RESULT_LIMIT} (#811).
  */
 export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): PlaceAutocomplete {
   const { geocodingApi } = useParkioSdk();
@@ -67,6 +76,9 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
   const retryEnabled = options.retry !== false;
   const [status, setStatus] = useState<AutocompleteStatus>('idle');
   const [results, setResults] = useState<GeocodeResult[]>([]);
+  // Read when a response arrives, so a map that moves does not restart the lookup.
+  const nearRef = useRef(options.near);
+  nearRef.current = options.near;
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
@@ -104,9 +116,10 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
         .then((places) => {
           if (requestId !== requestIdRef.current) return [];
           abortRef.current = null;
-          setResults(places);
+          const ranked = rankPlaceSuggestions(places, nearRef.current, GEOCODING_RESULT_LIMIT);
+          setResults(ranked);
           setStatus('success');
-          return places;
+          return ranked;
         })
         .catch((error: unknown) => {
           if (requestId !== requestIdRef.current) return [];

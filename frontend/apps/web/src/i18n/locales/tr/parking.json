@@ -268,7 +268,8 @@
     "ptsRange": "–{{max}} puan",
     "ruleSummary": "{{radius}} m yarıçap · {{results}} sonuç · {{views}} görüntüleme/gün",
     "verifiedPrioritySuffix": " · doğrulanmış öncelik",
-    "notificationPrioritySuffix": " · bildirim önceliği"
+    "notificationPrioritySuffix": " · bildirim önceliği",
+    "limitsNotApplied": "Henüz uygulanmıyor: bu seviye sınırları ve öncelikler bugün aramalarınızı değiştirmez. Harita araması her seviyede aynı yarıçap ve sonuç sınırlarını sunar."
   },
   "leaderboard": {
     "title": "Sıralama",

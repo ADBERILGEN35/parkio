@@ -1184,7 +1184,7 @@ export function MapPage({
             ) : null}
 
             <div className="mt-md">
-              <PlaceSearch onSelect={selectPlace} />
+              <PlaceSearch onSelect={selectPlace} near={center} />
             </div>
 
             {smartParkingAssistantEnabled ? (
@@ -1253,6 +1253,7 @@ export function MapPage({
                     compact
                     placeholder={t('searchPlaceholder')}
                     onSelect={selectPlace}
+                    near={center}
                   />
                 </div>
               )}
