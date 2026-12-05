@@ -114,6 +114,31 @@ describe('product card components', () => {
     expect(screen.getByText('Not listed for Sedan')).toBeInTheDocument();
   });
 
+  // #811: the profile and the spot use two vocabularies; the shared mapping in @parkio/types
+  // decides the badge (SMALL_CAR ↔ HATCHBACK, a truck fits only a spot marked All vehicles).
+  it('judges vehicle fit through the shared profile-to-spot mapping (#811)', () => {
+    renderWithProviders(
+      <div>
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'hatch', addressText: 'Hatch Bay', suitableVehicleTypes: ['HATCHBACK'] }}
+          userVehicleType="SMALL_CAR"
+        />
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'van', addressText: 'Van Bay', suitableVehicleTypes: ['VAN', 'SUV'] }}
+          userVehicleType="TRUCK"
+        />
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'any', addressText: 'Open Bay', suitableVehicleTypes: ['ANY'] }}
+          userVehicleType="TRUCK"
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('Fits your Small car')).toBeInTheDocument();
+    expect(screen.getByText('Not listed for Truck')).toBeInTheDocument();
+    expect(screen.getByText('Fits your Truck')).toBeInTheDocument();
+  });
+
   it('ticks the remaining time from the clock it is given (#669)', () => {
     const startMs = Date.parse('2026-11-30T10:00:00Z');
     vi.setSystemTime(startMs);

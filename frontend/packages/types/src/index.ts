@@ -16,6 +16,7 @@ export * from './public-explore';
 export * from './parking-session-lifecycle';
 export * from './media';
 export * from './user';
+export * from './vehicle-fit';
 export * from './notification';
 export * from './gamification';
 export * from './moderation';

@@ -74,6 +74,8 @@ export const tr = {
   'vehicle.VAN': 'Panelvan',
   'vehicle.MOTORCYCLE': 'Motosiklet',
   'vehicle.ANY': 'Tüm araçlar',
+  'vehicle.more': '+{count}',
+  'vehicle.moreLabel': '{count} boyut daha',
 
   // ── Parking context ──────────────────────────────────────────────────────
   'context.STREET_PARKING': 'Cadde parkı',
@@ -574,6 +576,9 @@ export const tr = {
   'share.details.description': 'Açıklama',
   'share.details.descriptionPlaceholder': 'Örn. Eczanenin önü az önce boşaldı, sedan rahat sığar.',
   'share.details.vehicleFit': 'Araç uyumu',
+  // #811: names the two sizes that differ from the profile's list (docs/ai-context/02).
+  'share.details.vehicleFitHint':
+    'Uyanların tümünü seçin. Hatchback, profildeki küçük araçtır; kamyonete yalnızca “Tüm araçlar” uyar.',
   'share.details.context': 'Bağlam',
   'share.details.legal': 'Yasal durum',
   'share.details.legal.LEGAL': 'Yasal görünüyor',
@@ -872,6 +877,9 @@ export const tr = {
   'profile.vehicle.SUV': 'SUV',
   'profile.vehicle.VAN': 'Panelvan',
   'profile.vehicle.TRUCK': 'Kamyonet',
+  'profile.vehicle.matchHint': 'Küçük araç, park yeri paylaşırken “Hatchback” olarak geçer.',
+  'profile.vehicle.truckNote':
+    'Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar.',
   'profile.vehicle.none': 'Seçilmedi',
   'profile.prefs.title': 'Bildirim tercihleri',
   'profile.prefs.enabled': 'Bildirimler',
@@ -1185,6 +1193,9 @@ export const en: Record<TranslationKey, string> = {
   'vehicle.VAN': 'Van',
   'vehicle.MOTORCYCLE': 'Motorcycle',
   'vehicle.ANY': 'All vehicles',
+  'vehicle.more': '+{count}',
+  // No plural forms here: "and 1 more" / "and 3 more" read right after the sizes before it.
+  'vehicle.moreLabel': 'and {count} more',
 
   'context.STREET_PARKING': 'Street parking',
   'context.OPEN_PARKING_LOT': 'Open parking lot',
@@ -1667,6 +1678,8 @@ export const en: Record<TranslationKey, string> = {
   'share.details.description': 'Description',
   'share.details.descriptionPlaceholder': 'e.g. Space in front of the pharmacy just opened, fits a sedan.',
   'share.details.vehicleFit': 'Vehicle fit',
+  'share.details.vehicleFitHint':
+    'Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck.',
   'share.details.context': 'Context',
   'share.details.legal': 'Legal status',
   'share.details.legal.LEGAL': 'Looks legal',
@@ -1956,6 +1969,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.vehicle.SUV': 'SUV',
   'profile.vehicle.VAN': 'Van',
   'profile.vehicle.TRUCK': 'Truck',
+  'profile.vehicle.matchHint': 'When you share a spot, a small car is listed as “Hatchback”.',
+  'profile.vehicle.truckNote': 'Only spots marked “All vehicles” fit a truck.',
   'profile.vehicle.none': 'Not set',
   'profile.prefs.title': 'Notification preferences',
   'profile.prefs.enabled': 'Notifications',

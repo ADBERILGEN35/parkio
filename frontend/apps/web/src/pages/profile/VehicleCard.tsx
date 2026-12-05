@@ -3,6 +3,7 @@ import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/ty
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useId } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -10,7 +11,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
 
 const VEHICLE_ICONS: Record<VehicleType, string> = {
@@ -71,6 +72,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
   const selectedType = watch('vehicleType');
+  const truckNoteId = useId();
 
   // PUT replaces the whole vehicle profile; empty fields clear the stored value.
   const onSubmit = handleSubmit((values) => {
@@ -79,8 +81,6 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
       plate: values.plate || null,
     });
   });
-
-  const vehicleTypeLabel = (type: string) => enumLabel(type, t);
 
   return (
     <form onSubmit={onSubmit}>
@@ -96,7 +96,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
               {t('vehicle.current')}
             </span>
             <SoftBadge tone="primary" icon="directions_car">
-              {vehicle.vehicleType ? vehicleTypeLabel(vehicle.vehicleType) : t('vehicle.noType')}
+              {vehicle.vehicleType ? enumLabel(vehicle.vehicleType, t) : t('vehicle.noType')}
             </SoftBadge>
             {vehicle.plate ? (
               <span className="rounded bg-surface-container-low px-sm py-xs font-mono text-label-sm text-on-surface">
@@ -114,8 +114,11 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
                 key={type}
                 value={type}
                 icon={VEHICLE_ICONS[type]}
-                label={vehicleTypeLabel(type)}
+                label={enumLabel(type, t)}
+                // #811: the share form's name for the same size ("Hatchback" under "Small car").
+                description={vehicleFitCaption(type, t)}
                 selected={selectedType === type}
+                describedBy={type === 'TRUCK' && selectedType === 'TRUCK' ? truckNoteId : undefined}
                 registration={register('vehicleType')}
               />
             ))}
@@ -126,6 +129,15 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
               selected={!selectedType}
               registration={register('vehicleType')}
             />
+          </div>
+          {/* Always mounted so screen readers announce the note when Truck is picked (#811). */}
+          <div id={truckNoteId} aria-live="polite">
+            {selectedType === 'TRUCK' ? (
+              <p className="m-0 flex items-start gap-xs text-label-sm text-on-surface-variant">
+                <Icon name="info" className="text-[16px] leading-none" />
+                {t('vehicle.truckNote')}
+              </p>
+            ) : null}
           </div>
           {errors.vehicleType ? (
             <span className="text-label-sm text-error">{errors.vehicleType.message}</span>
@@ -157,18 +169,28 @@ function VehicleOption({
   value,
   icon,
   label,
+  description,
   selected,
+  describedBy,
   registration,
 }: {
   value: string;
   icon: string;
   label: string;
+  description?: string;
   selected: boolean;
+  describedBy?: string;
   registration: UseFormRegisterReturn;
 }) {
   return (
     <label className="cursor-pointer">
-      <input type="radio" value={value} className="peer sr-only" {...registration} />
+      <input
+        type="radio"
+        value={value}
+        className="peer sr-only"
+        aria-describedby={describedBy}
+        {...registration}
+      />
       <span
         className={cn(
           'flex h-full items-center gap-sm rounded-xl border bg-surface p-md text-body-md font-semibold transition-colors duration-std',
@@ -179,7 +201,14 @@ function VehicleOption({
         )}
       >
         <Icon name={icon} className="text-[18px] leading-none" />
-        {label}
+        {description ? (
+          <span className="flex min-w-0 flex-col">
+            {label}
+            <span className="text-label-sm font-normal">{description}</span>
+          </span>
+        ) : (
+          label
+        )}
       </span>
     </label>
   );

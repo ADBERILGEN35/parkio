@@ -410,6 +410,11 @@ are tagged `integration`, so they are opt-in:
   (`.github/workflows/backend-integration.yml`) — on PRs that touch
   backend/build/docker paths, nightly, and on demand — not in the fast
   `backend-ci.yml` PR gate. See the README's *Continuous integration* section.
+  On pull requests the tasks run in three parallel shards, each still with one
+  worker (`scripts/ci/integration_shards.py`); a new module joins the `rest` shard
+  by itself, and *Backend integration summary* fails unless the shards together
+  executed every `integrationTest` task exactly once. The nightly run on `api`
+  runs them all in one job.
 
 ### Remaining integration-test backlog
 - Consumer-side ITs for the other live flows: parking→{notification, analytics, ai-validation},

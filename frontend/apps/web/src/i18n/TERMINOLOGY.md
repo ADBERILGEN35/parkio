@@ -149,6 +149,21 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 | `TRUCK` | Kamyonet | Truck |
 | `ANY` | Tüm araçlar | All vehicles |
 
+The profile's vehicle (`MOTORCYCLE` … `TRUCK`) and a spot's suitable sizes (`SEDAN` … `ANY`) are two lists, mapped in [docs/ai-context/02-domain-rules.md](../../../../../docs/ai-context/02-domain-rules.md#vehicle-types-vehicle-fit) (#811). Every option, chip and badge uses the short names above. "Tüm araçlar" / "All vehicles" is only ever `ANY`; a spot that lists sizes shows them (spot details name every size; mobile cards and the map sheet show two and "+N").
+
+The forms add a second line or a hint so each option can be matched to the other list:
+
+| Where | Turkish | English |
+|---|---|---|
+| Web profile, under `SMALL_CAR` | Hatchback | Hatchback |
+| Web share form, under `HATCHBACK` | Küçük araç | Small car |
+| Web share form, under `ANY` | Kamyonet dahil | Trucks included |
+| Web share form, field hint | Uyanların tümünü seçin. | Select all that fit. |
+| Mobile share step, field hint | Uyanların tümünü seçin. Hatchback, profildeki küçük araçtır; kamyonete yalnızca “Tüm araçlar” uyar. | Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck. |
+| Mobile "+N" size chip, read by screen readers | {count} boyut daha | and {count} more |
+| Mobile profile, under the chips | Küçük araç, park yeri paylaşırken “Hatchback” olarak geçer. | When you share a spot, a small car is listed as “Hatchback”. |
+| Truck note (profile, both apps, when `TRUCK` is chosen; read out by screen readers) | Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar. | Only spots marked “All vehicles” fit a truck. |
+
 ### Verification results
 
 | Value | Turkish | English |

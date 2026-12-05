@@ -42,7 +42,7 @@ import { MapPicker } from '@/components/map/MapPicker';
 import { isValidLatLng } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
@@ -645,6 +645,8 @@ export function UploadPage() {
                       value={type}
                       icon={VEHICLE_ICONS[type]}
                       label={enumLabel(type, t)}
+                      // #811: the profile's name for the same size ("Small car" under "Hatchback").
+                      description={vehicleFitCaption(type, t)}
                       registration={register('suitableVehicleTypes')}
                     />
                   ))}
