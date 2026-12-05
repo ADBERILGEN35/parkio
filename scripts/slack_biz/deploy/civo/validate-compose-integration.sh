@@ -157,8 +157,7 @@ NOTIFICATION_ALLOWED = {
     *SMART_RETURN_PROMPT_KEYS,
 }
 # #807/#813: the Claude vision provider's key, model, effort and max tokens. Compose's own defaults would
-# override application.yml; the check below pins each key to exactly this default (no API key). The vision
-# revalidation switch was removed with its sweep (#815), so it is no longer an allowed difference.
+# override application.yml; the check below pins each key to exactly this default (no API key).
 AI_VALIDATION_DEFAULTS = {
     "PARKIO_AI_VISION_CLAUDE_API_KEY": "",
     "PARKIO_AI_VISION_CLAUDE_MODEL": "claude-haiku-5-5",
@@ -166,6 +165,10 @@ AI_VALIDATION_DEFAULTS = {
     "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS": "2048",
 }
 AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
+# #815: the vision re-check sweep and its switch were removed. A base from before the removal still passes
+# the switch at its old default; only that exact base value is compared away. The head may not pass the
+# switch at all, with any value: the check below pins that.
+AI_VALIDATION_REMOVED = {"PARKIO_AI_VISION_REVALIDATION_ENABLED": "false"}
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
@@ -226,6 +229,10 @@ def strip_allowlisted_env(model, from_base=False):
         venv = m["services"]["ai-validation-service"].setdefault("environment", {})
         for k in AI_VALIDATION_ALLOWED:
             venv.pop(k, None)
+        if from_base:
+            for k, removed_default in AI_VALIDATION_REMOVED.items():
+                if venv.get(k) == removed_default:
+                    venv.pop(k)
     if "moderation-service" in m["services"]:
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
@@ -364,6 +371,9 @@ venv = dis["services"].get("ai-validation-service", {}).get("environment", {})
 ai_drift = sorted(k for k, v in AI_VALIDATION_DEFAULTS.items() if venv.get(k) != v)
 check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) by example/default",
       not ai_drift, ", ".join(ai_drift) or f"{len(AI_VALIDATION_DEFAULTS)} keys")
+ai_removed_left = sorted(k for k in AI_VALIDATION_REMOVED if k in venv)
+check("ai-validation no longer passes the removed re-check switch (#815)",
+      not ai_removed_left, ", ".join(ai_removed_left) or "none")
 menv = dis["services"].get("moderation-service", {}).get("environment", {})
 moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if menv.get(k) != v}
 check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
