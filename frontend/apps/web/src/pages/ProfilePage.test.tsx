@@ -7,7 +7,7 @@ import type {
   VehicleProfile,
 } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -244,21 +244,27 @@ describe('ProfilePage', () => {
     expect(await screen.findByText('34ABC123')).toBeInTheDocument();
   });
 
-  // #811: the profile's vehicle types and the share form's sizes are two lists. Each option names
-  // its counterpart in the other list, and a truck driver learns which spots fit.
+  // #811: the profile's vehicle types and the share form's sizes are two lists. An option keeps its
+  // short name and shows its counterpart in the other list on a second line; a truck driver is told,
+  // also through the screen reader, which spots fit.
   it('names the share form size each vehicle matches, and tells a truck driver which spots fit (#811)', async () => {
     useProfileHandlers({ vehicleType: 'SMALL_CAR', plate: null });
     renderProfile();
     const user = userEvent.setup();
+    const truckNote = 'Only spots marked “All vehicles” fit a truck.';
 
     await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
 
-    expect(await screen.findByRole('radio', { name: 'Small car (hatchback)' })).toBeChecked();
-    expect(screen.queryByText('Only spots marked “All vehicles” fit a truck.')).not.toBeInTheDocument();
+    const smallCar = await screen.findByRole('radio', { name: /^Small car/ });
+    expect(smallCar).toBeChecked();
+    expect(within(smallCar.closest('label')!).getByText('Hatchback')).toBeInTheDocument();
+    expect(screen.queryByText(truckNote)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Truck' }));
 
-    expect(screen.getByText('Only spots marked “All vehicles” fit a truck.')).toBeInTheDocument();
+    const note = screen.getByText(truckNote);
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Truck' })).toHaveAccessibleDescription(truckNote);
   });
 
   it('shows the matching names and the truck note in Turkish too (#811)', async () => {
@@ -270,9 +276,11 @@ describe('ProfilePage', () => {
     await user.click(await screen.findByRole('tab', { name: 'Araç' }));
 
     expect(await screen.findByRole('radio', { name: 'Kamyonet' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Küçük araç (hatchback)' })).not.toBeChecked();
+    const smallCar = screen.getByRole('radio', { name: /^Küçük araç/ });
+    expect(smallCar).not.toBeChecked();
+    expect(within(smallCar.closest('label')!).getByText('Hatchback')).toBeInTheDocument();
     expect(
-      screen.getByText('Kamyonete yalnızca “Tüm araçlar” işaretli park yerleri uyar.'),
+      screen.getByText('Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar.'),
     ).toBeInTheDocument();
   });
 

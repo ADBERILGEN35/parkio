@@ -6,9 +6,12 @@ type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
 export interface SpotChipModel {
   key: string;
-  icon: IconName;
+  icon?: IconName;
   label: string;
 }
+
+/** Sizes named one by one before the rest collapse into a "+N" chip. */
+const VEHICLE_CHIPS_SHOWN = 2;
 
 export const VEHICLE_ICONS: Record<SpotVehicleType, IconName> = {
   SEDAN: 'car',
@@ -36,8 +39,9 @@ export const LEGAL_ICONS: Record<LegalStatus, IconName> = {
 };
 
 /**
- * Attribute chips for a spot (vehicle fit → context → legal), capped by the
- * caller. Vehicle lists collapse: "ANY" or 3+ types read as the ANY label.
+ * Attribute chips for a spot (vehicle fit → context → legal). Only a spot marked
+ * ANY reads as "Tüm araçlar", the one size a truck fits (#811, docs/ai-context/02);
+ * other sizes show the first two and a "+N" chip for the rest.
  */
 export function spotChips(
   spot: Pick<PublicSpot, 'suitableVehicleTypes' | 'parkingContext' | 'legalStatus'>,
@@ -45,13 +49,17 @@ export function spotChips(
 ): SpotChipModel[] {
   const chips: SpotChipModel[] = [];
   const vehicles = spot.suitableVehicleTypes;
-  if (vehicles.length > 0) {
-    if (vehicles.includes('ANY') || vehicles.length >= 3) {
-      chips.push({ key: 'veh', icon: VEHICLE_ICONS.ANY, label: t('vehicle.ANY') });
-    } else {
-      for (const vehicle of vehicles.slice(0, 2)) {
-        chips.push({ key: `veh-${vehicle}`, icon: VEHICLE_ICONS[vehicle], label: t(`vehicle.${vehicle}`) });
-      }
+  if (vehicles.includes('ANY')) {
+    chips.push({ key: 'veh', icon: VEHICLE_ICONS.ANY, label: t('vehicle.ANY') });
+  } else {
+    for (const vehicle of vehicles.slice(0, VEHICLE_CHIPS_SHOWN)) {
+      chips.push({ key: `veh-${vehicle}`, icon: VEHICLE_ICONS[vehicle], label: t(`vehicle.${vehicle}`) });
+    }
+    if (vehicles.length > VEHICLE_CHIPS_SHOWN) {
+      chips.push({
+        key: 'veh-more',
+        label: t('vehicle.more', { count: vehicles.length - VEHICLE_CHIPS_SHOWN }),
+      });
     }
   }
   chips.push({

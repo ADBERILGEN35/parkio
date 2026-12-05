@@ -73,9 +73,9 @@
     "ANY": "All vehicles"
   },
   "vehicleOptions": {
-    "SMALL_CAR": "Small car (hatchback)",
-    "HATCHBACK": "Hatchback (small car)",
-    "ANY": "All vehicles (incl. trucks)"
+    "SMALL_CAR": "Hatchback",
+    "HATCHBACK": "Small car",
+    "ANY": "Trucks included"
   },
   "brand": "Parkio",
   "titles": {

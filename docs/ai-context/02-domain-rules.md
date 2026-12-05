@@ -70,17 +70,21 @@ that the vehicle maps to:
 | `TRUCK` | `ANY` only | The share form has no truck size, so only a spot with no size restriction fits a truck. |
 
 - A larger size does not imply a smaller one: a spot fits the sizes its sharer listed.
-  The share form asks for every size that fits.
-- Every spot size except `ANY` belongs to exactly one user vehicle, so each option of
-  either list can name its counterpart. Both apps label them that way in the two forms:
-  "Küçük araç (hatchback)" / "Small car (hatchback)" in the profile, "Hatchback (küçük
-  araç)" / "Hatchback (small car)" and "Tüm araçlar (kamyonet dahil)" / "All vehicles
-  (incl. trucks)" in the share form. Choosing a truck in the profile says that only
-  spots marked "Tüm araçlar" fit.
-- The mapping lives in one place, `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and
-  `spotFitsVehicle` in `frontend/packages/types/src/vehicle-fit.ts`, with its tests.
-  No backend service compares the two enums today; the web app's "Fits your …" badge
-  is the only consumer.
+  The share form asks for every size that fits, on web and on mobile.
+- Every spot size except `ANY` belongs to exactly one user vehicle, so the forms can
+  name each option's counterpart in the other list, and the profile warns a truck owner
+  that only `ANY` spots fit. The wording lives in the
+  [glossary](../../frontend/apps/web/src/i18n/TERMINOLOGY.md#vehicle-types).
+- A spot reads as "all vehicles" only when it is marked `ANY`. A spot that lists sizes
+  shows those sizes, however many, because a truck fits none of them.
+- `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and `spotFitsVehicle` in
+  `frontend/packages/types/src/vehicle-fit.ts`, with its tests, are the frontend's single
+  copy of this mapping. Its only consumer today is the web app's "Fits your …" badge.
+- No backend service compares the two enums yet. parking-service's exposure engine has an
+  unused vehicle-match slot (`ExposureVehicleMatch` in `ExposureEngine`, always
+  `NOT_REQUESTED` today). Any backend matching must follow this table and keep its own
+  copy of it, since services share no domain module
+  ([01-architecture-rules.md](01-architecture-rules.md)).
 
 ## Parking context
 

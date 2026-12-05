@@ -42,7 +42,7 @@ import { MapPicker } from '@/components/map/MapPicker';
 import { isValidLatLng } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
@@ -93,14 +93,6 @@ const VEHICLE_ICONS: Record<SpotVehicleType, string> = {
   MOTORCYCLE: 'two_wheeler',
   ANY: 'done_all',
 };
-
-/**
- * A suitable size, named so the sharer can match it to the profile's vehicle list (#811):
- * "Hatchback (small car)", and "All vehicles (incl. trucks)", the only size a truck fits.
- */
-function vehicleOptionLabel(type: SpotVehicleType, t: Parameters<typeof enumLabel>[1]): string {
-  return enumLabel(type, t, ['vehicleOptions', 'enums']);
-}
 
 const LEGAL_STATUS_META: Record<
   LegalStatus,
@@ -652,7 +644,9 @@ export function UploadPage() {
                       type="checkbox"
                       value={type}
                       icon={VEHICLE_ICONS[type]}
-                      label={vehicleOptionLabel(type, t)}
+                      label={enumLabel(type, t)}
+                      // #811: the profile's name for the same size ("Small car" under "Hatchback").
+                      description={vehicleFitCaption(type, t)}
                       registration={register('suitableVehicleTypes')}
                     />
                   ))}
@@ -945,7 +939,7 @@ function ReviewSummary({
           <span className="flex flex-wrap gap-xs">
             {values.suitableVehicleTypes.map((type) => (
               <SoftBadge key={type} tone="neutral">
-                {vehicleOptionLabel(type, t)}
+                {enumLabel(type, t)}
               </SoftBadge>
             ))}
           </span>

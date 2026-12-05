@@ -91,12 +91,15 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
         <AppText variant="bodySm" color={colors.onSurfaceVariant}>
           {t('share.details.vehicleFit')}
         </AppText>
+        <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+          {t('share.details.vehicleFitHint')}
+        </AppText>
         <View style={styles.chipWrap}>
           {SPOT_VEHICLE_TYPES.map((vehicle) => (
             <Chip
               key={vehicle}
               icon={VEHICLE_ICONS[vehicle]}
-              label={t(`share.details.vehicle.${vehicle}`)}
+              label={t(`vehicle.${vehicle}`)}
               selected={vehicleTypes.includes(vehicle)}
               onPress={() => toggleVehicleType(vehicle)}
             />

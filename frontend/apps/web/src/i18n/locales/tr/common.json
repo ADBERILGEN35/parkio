@@ -73,9 +73,9 @@
     "ANY": "Tüm araçlar"
   },
   "vehicleOptions": {
-    "SMALL_CAR": "Küçük araç (hatchback)",
-    "HATCHBACK": "Hatchback (küçük araç)",
-    "ANY": "Tüm araçlar (kamyonet dahil)"
+    "SMALL_CAR": "Hatchback",
+    "HATCHBACK": "Küçük araç",
+    "ANY": "Kamyonet dahil"
   },
   "brand": "Parkio",
   "titles": {

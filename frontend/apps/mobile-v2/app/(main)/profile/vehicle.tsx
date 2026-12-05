@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleType } from '@parkio/types';
@@ -79,13 +79,23 @@ export default function VehicleScreen() {
               icon={VEHICLE_ICONS[candidate]}
               label={t(`profile.vehicle.${candidate}`)}
               selected={type === candidate}
-              onPress={() => setType(type === candidate ? null : candidate)}
+              onPress={() => {
+                const next = type === candidate ? null : candidate;
+                setType(next);
+                if (next === 'TRUCK') {
+                  // #811: iOS has no live regions, so say the note out loud when Truck is picked.
+                  AccessibilityInfo.announceForAccessibility(t('profile.vehicle.truckNote'));
+                }
+              }}
             />
           ))}
         </ScrollView>
+        <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+          {t('profile.vehicle.matchHint')}
+        </AppText>
         {type === 'TRUCK' ? (
           // #811: a truck has no size of its own in the share form, only "Tüm araçlar" fits it.
-          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
             {t('profile.vehicle.truckNote')}
           </AppText>
         ) : null}
