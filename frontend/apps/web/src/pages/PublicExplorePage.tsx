@@ -19,7 +19,7 @@ import {
 } from '@/components/map/mapConfig';
 import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
-import { GEOCODING_RESULT_LIMIT, type GeocodeResult } from '@/lib/geocoding';
+import { GEOCODING_FETCH_LIMIT, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -119,7 +119,7 @@ export function PublicExplorePage() {
 
   const publicSearchFn = useCallback(
     (query: string, signal: AbortSignal) =>
-      publicGeocodingApi.searchPlaces(query, GEOCODING_RESULT_LIMIT, signal),
+      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal),
     [publicGeocodingApi],
   );
 
@@ -370,6 +370,7 @@ export function PublicExplorePage() {
                   searchFn={publicSearchFn}
                   debounceMs={PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS}
                   retry={false}
+                  near={mapCenter}
                   showClear
                   clearLabel={t('explore:destinationSearchClear')}
                   onSelect={selectDestination}

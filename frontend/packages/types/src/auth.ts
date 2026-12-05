@@ -1,8 +1,14 @@
+/**
+ * Mirrors auth-service `AuthUserStatus`. `frontend/scripts/contracts/enum-labels.mjs` checks that
+ * this list and the enum name the same constants, each with an admin label (#809).
+ */
 export const AUTH_USER_STATUSES = [
   'PENDING_VERIFICATION',
   'ACTIVE',
   'SUSPENDED',
   'BANNED',
+  'ERASURE_IN_PROGRESS',
+  'ERASED',
 ] as const;
 
 export type AuthUserStatus = (typeof AUTH_USER_STATUSES)[number];

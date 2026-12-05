@@ -143,6 +143,8 @@
     "locationDesc": "Haritada park yeri koordinatları — yakındakilere bakmak için ana haritadaki işaretlere dokunun.",
     "actionsHint": "Bu park yerinin doğru kalmasına yardımcı olun.",
     "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.",
+    "ownSpotTitle": "Bu park yerini siz paylaştınız",
+    "ownSpotBody": "Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız. Bunu diğer sürücüler yapar.",
     "verifyObserve": "Doğrula — ne gördünüz?",
     "select": "Seçin…",
     "submitVerification": "Doğrulamayı gönder",
@@ -194,6 +196,7 @@
     "appealTitle": "Moderasyon kararına itiraz",
     "appealDescription": "Katılmadığınız bir moderasyon vakası için itiraz gönderin.",
     "target": "Hedef:",
+    "reportedSpot": "Bildirdiğiniz park yeri",
     "caseOpened": "Vaka açıldı",
     "recorded": "Kaydedildi",
     "caseLabel": "Vaka:",
@@ -268,7 +271,8 @@
     "ptsRange": "–{{max}} puan",
     "ruleSummary": "{{radius}} m yarıçap · {{results}} sonuç · {{views}} görüntüleme/gün",
     "verifiedPrioritySuffix": " · doğrulanmış öncelik",
-    "notificationPrioritySuffix": " · bildirim önceliği"
+    "notificationPrioritySuffix": " · bildirim önceliği",
+    "limitsNotApplied": "Henüz uygulanmıyor: bu seviye sınırları ve öncelikler bugün aramalarınızı değiştirmez. Harita araması her seviyede aynı yarıçap ve sonuç sınırlarını sunar."
   },
   "leaderboard": {
     "title": "Sıralama",

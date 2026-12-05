@@ -81,10 +81,12 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByText('Fake photo')).toBeInTheDocument();
     expect(screen.getByText('Case opened')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: SPOT_ID })).toHaveAttribute(
+    // The target is a link to the reported spot, named in words, never by its raw id (#810).
+    expect(screen.getByRole('link', { name: 'The spot you reported' })).toHaveAttribute(
       'href',
       `/spots/${SPOT_ID}`,
     );
+    expect(screen.queryByText(SPOT_ID)).not.toBeInTheDocument();
   });
 
   it('asks for a decision before it shows the appeal form', async () => {

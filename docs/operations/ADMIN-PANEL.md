@@ -95,6 +95,7 @@ Legacy `/analytics` and `/moderation` redirect into `/admin/*`.
 ## Known limitations
 
 - No historical fake charts — dashboard uses live counts only.
+- The dashboard's verified and unverified counts leave out accounts that are erased or being erased (erasure clears email verification, #809); the total and the status breakdown still include them.
 - Parking/media/notification deep lists require new ADMIN list APIs (not added); use moderation case linkage and Grafana for ops.
 - Grafana stays SSH-tunneled (not public).
 - Gamification point editing is intentionally out of scope (ledger via moderation sanctions only).

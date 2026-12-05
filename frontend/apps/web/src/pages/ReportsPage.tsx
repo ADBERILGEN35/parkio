@@ -210,8 +210,11 @@ function ReportItem({ report }: { report: ModerationReport }) {
       <p className="m-0 mt-sm text-label-sm text-on-surface-variant">
         {t('reports.target')}{' '}
         {report.targetType === 'PARKING_SPOT' ? (
-          <Link to={`/spots/${report.targetId}`} className="font-mono text-primary hover:underline">
-            {report.targetId}
+          // Named in words, not by its raw id (#810). The address is not shown: the report
+          // carries only the spot id, a spot is short-lived (its public view answers 404 once it
+          // expires), and fetching each one here would record a spot view for every row.
+          <Link to={`/spots/${report.targetId}`} className="text-primary hover:underline">
+            {t('reports.reportedSpot')}
           </Link>
         ) : (
           <span className="break-all font-mono">{report.targetId}</span>
