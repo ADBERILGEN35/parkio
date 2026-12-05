@@ -8,6 +8,10 @@ import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.common.KeyValue;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -17,10 +21,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.client.observation.DefaultClientRequestObservationConvention;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -37,6 +43,7 @@ class NominatimGeocodingProviderTest {
 
     private HttpServer server;
     private final AtomicReference<String> recordedQuery = new AtomicReference<>();
+    private final AtomicReference<String> recordedRawQuery = new AtomicReference<>();
     private final AtomicReference<String> recordedUserAgent = new AtomicReference<>();
     private volatile String responseBody = "[]";
 
@@ -45,6 +52,7 @@ class NominatimGeocodingProviderTest {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/search", exchange -> {
             recordedQuery.set(exchange.getRequestURI().getQuery());
+            recordedRawQuery.set(exchange.getRequestURI().getRawQuery());
             recordedUserAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
             byte[] body = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -62,11 +70,19 @@ class NominatimGeocodingProviderTest {
     }
 
     private NominatimGeocodingProvider provider() {
+        return provider(Jackson2RestClientBuilder.builder());
+    }
+
+    private NominatimGeocodingProvider provider(RestClient.Builder builder) {
         GeocodingProperties props = new GeocodingProperties();
-        props.getProvider().setBaseUrl("http://localhost:" + server.getAddress().getPort());
+        props.getProvider().setBaseUrl(baseUrl());
         props.getProvider().setConnectTimeout(Duration.ofSeconds(1));
         props.getProvider().setReadTimeout(Duration.ofSeconds(2));
-        return new NominatimGeocodingProvider(Jackson2RestClientBuilder.builder(), props);
+        return new NominatimGeocodingProvider(builder, props);
+    }
+
+    private String baseUrl() {
+        return "http://localhost:" + server.getAddress().getPort();
     }
 
     @Test
@@ -139,6 +155,59 @@ class NominatimGeocodingProviderTest {
         assertThat(query).contains("accept-language=tr");
         // No near point: the provider searches the whole country with no area preference.
         assertThat(query).doesNotContain("viewbox").doesNotContain("bounded");
+    }
+
+    @Test
+    void searchTextIsSentAsOneEncodedValueEvenWhenItHoldsQueryCharacters() {
+        responseBody = "[]";
+
+        provider().search("Fish & Chips + Çay", 5, null);
+
+        // An unencoded "&" would cut the search text short and add a stray parameter.
+        assertThat(recordedRawQuery.get()).contains("q=Fish%20%26%20Chips%20%2B%20%C3%87ay&");
+    }
+
+    /**
+     * Metrics and traces get the path only (#811). The query holds the user's search text and,
+     * with a near point, the area of the map they are looking at; Spring's default convention
+     * would put all of it in the {@code uri} tag of {@code http.client.requests} and in the span's
+     * {@code http.url}.
+     */
+    @Test
+    void tracesAndMetricsRecordThePathButNotTheSearchTextOrTheNearPoint() {
+        responseBody = "[]";
+        List<Observation.Context> stopped = new CopyOnWriteArrayList<>();
+        ObservationRegistry registry = ObservationRegistry.create();
+        registry.observationConfig().observationHandler(new ObservationHandler<>() {
+            @Override
+            public boolean supportsContext(Observation.Context context) {
+                return true;
+            }
+
+            @Override
+            public void onStop(Observation.Context context) {
+                stopped.add(context);
+            }
+        });
+        // As Spring Boot configures the injected builder: a registry and the default convention.
+        RestClient.Builder builder = Jackson2RestClientBuilder.builder()
+                .observationRegistry(registry)
+                .observationConvention(new DefaultClientRequestObservationConvention());
+
+        provider(builder).search("Konak Pier", 10, new GeocodeNear(38.4, 27.1));
+
+        assertThat(stopped).hasSize(1);
+        Observation.Context context = stopped.get(0);
+        assertThat(context.getName()).isEqualTo("http.client.requests");
+        assertThat(context.getLowCardinalityKeyValue("uri").getValue()).isEqualTo("/search");
+        assertThat(context.getHighCardinalityKeyValue("http.url").getValue()).isEqualTo(baseUrl() + "/search");
+        for (KeyValue keyValue : context.getAllKeyValues()) {
+            assertThat(keyValue.getValue())
+                    .as(keyValue.getKey())
+                    .doesNotContain("?")
+                    .doesNotContain("Konak")
+                    .doesNotContain("viewbox");
+        }
     }
 
     // --- near point (#811) ---

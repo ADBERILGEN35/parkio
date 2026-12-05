@@ -9,9 +9,11 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +22,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Nominatim (OpenStreetMap) adapter for {@link GeocodingProvider}. The previous
@@ -43,6 +44,9 @@ import org.springframework.web.util.UriComponentsBuilder;
  *
  * <p>The result mapping mirrors the prior frontend {@code toResult} exactly, so the
  * SPA's {@code GeocodeResult} contract is preserved byte-for-byte.
+ *
+ * <p>Metrics and traces of the outbound call record its path only, never the search text or
+ * the near point ({@link NominatimObservationConvention}).
  */
 @Component
 public class NominatimGeocodingProvider implements GeocodingProvider {
@@ -59,6 +63,15 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
     /** Kilometres per degree of latitude (and of longitude at the equator). */
     private static final double KM_PER_DEGREE = 111.32;
 
+    /**
+     * A template, so each value is encoded on its own (an {@code &} in the search text stays part
+     * of it) and the query values never become part of the template the client records.
+     */
+    private static final String SEARCH_URI = "/search?q={q}&format=jsonv2&addressdetails=1"
+            + "&countrycodes={countrycodes}&accept-language={language}&limit={limit}";
+    /** bounded=0: places inside the box rank higher, places outside are still returned. */
+    private static final String NEAR_PARAMS = "&viewbox={viewbox}&bounded=0";
+
     private final RestClient restClient;
     private final GeocodingProperties.Provider config;
 
@@ -72,6 +85,8 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
                 .requestFactory(requestFactory)
                 .defaultHeader(HttpHeaders.USER_AGENT, config.getUserAgent())
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                // Replaces the convention Spring Boot set on the injected builder, for this client only.
+                .observationConvention(new NominatimObservationConvention())
                 .build();
     }
 
@@ -80,20 +95,18 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
     @RateLimiter(name = RESILIENCE_INSTANCE)
     @Bulkhead(name = RESILIENCE_INSTANCE)
     public List<GeocodeResult> search(String query, int limit, GeocodeNear near) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/search")
-                .queryParam("q", query)
-                .queryParam("format", "jsonv2")
-                .queryParam("addressdetails", "1")
-                .queryParam("countrycodes", config.getCountryCodes())
-                .queryParam("accept-language", config.getLanguage())
-                .queryParam("limit", limit);
+        Map<String, Object> values = new HashMap<>();
+        values.put("q", query);
+        values.put("countrycodes", config.getCountryCodes());
+        values.put("language", config.getLanguage());
+        values.put("limit", limit);
+        String template = SEARCH_URI;
         if (near != null) {
-            // bounded=0: places inside the box rank higher, places outside are still returned.
-            builder.queryParam("viewbox", viewbox(near)).queryParam("bounded", "0");
+            values.put("viewbox", viewbox(near));
+            template += NEAR_PARAMS;
         }
-        String uri = builder.build().toUriString();
 
-        NominatimItem[] items = restClient.get().uri(uri).retrieve().body(NominatimItem[].class);
+        NominatimItem[] items = restClient.get().uri(template, values).retrieve().body(NominatimItem[].class);
         if (items == null) {
             return List.of();
         }
