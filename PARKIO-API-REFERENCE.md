@@ -163,7 +163,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, else 400): prefer places within ~50 km of that point, usually the map centre; places elsewhere still return. |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |

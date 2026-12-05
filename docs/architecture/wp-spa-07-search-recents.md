@@ -124,19 +124,20 @@ no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
 1/s burst 5). Provider remains server-side (ADR-014).
 
 Near point (#811, both endpoints, optional): `lat` + `lng` name the point to prefer,
-usually the visible map's centre. Both or neither, finite, lat −90…90, lng −180…180,
-else 400 (the public endpoint also accepts plain decimals only: no exponent, hex,
-`NaN` or `Infinity`). The server rounds the point to 2 decimals (~1 km) and sends
-Nominatim a `viewbox` reaching ~50 km from it with `bounded=0`: places around it
-rank higher, places elsewhere are still returned. `countrycodes=tr` and
-`accept-language` are unchanged. Redis key: `geo:v1:<limit>:<query>` without a
-point (as before), `geo:v1:near:<lat>,<lng>:<limit>:<query>` with one. Response
-shape is unchanged.
+usually the visible map's centre. Both or neither, each a plain decimal (no `+`,
+exponent, hex, type suffix, `NaN` or `Infinity`), lat −90…90, lng −180…180, else
+400. The server rounds the point to 1 decimal (~10 km) and sends Nominatim a
+`viewbox` reaching ~50 km from it with `bounded=0`: places around it rank higher,
+places elsewhere are still returned. `countrycodes=tr` and `accept-language` are
+unchanged. Redis key: `geo:v1:<limit>:<query>` without a point (as before),
+`geo:v1:near:<lat>,<lng>:<limit>:<query>` with one. Response shape is unchanged.
 
-Web sends the map centre (rounded to 2 decimals) from `/map` and `/explore`, asks
-for 10 candidates, drops repeats, lists places within 50 km of the centre first and
-shows 5. Other searches (e.g. upload) send no point. Mobile-v2 sends no point yet;
-the api-client's `near` argument is optional.
+Web sends the centre of the map as the user sees it from `/map` and `/explore`,
+rounded to 1 decimal: the search or "use my location" centre until the user pans,
+then wherever the map settled (MapLibre `moveend`). Panning does not move the
+parking search's centre. Web asks for 10 candidates, drops repeats, lists places
+within 50 km of that point first and shows 5. Other searches (e.g. upload) send no
+point. Mobile-v2 sends no point yet; the api-client's `near` argument is optional.
 
 Client foundations reuse existing debounce patterns (web ~350ms, mobile-v2 ~300ms)
 and RQ cancellation/`signal` / stale guards. No geocode call for blank query.
@@ -145,7 +146,10 @@ and RQ cancellation/`signal` / stale guards. No geocode call for blank query.
 
 - Private user history; no public recents APIs.
 - Public destination geocoding is stateless place/address search only (no account history).
-- A geocoding near point reaches Nominatim and the Redis key only rounded to ~1 km.
+- A geocoding near point can be the user's position or saved home, so it leaves the
+  browser, and reaches Nominatim and the Redis key, only rounded to ~10 km.
+- Metrics and traces of the Nominatim call record the path only (`uri=/search`,
+  `http.url` without query): no search text, no near point.
 - No raw query persistence by default.
 - No labels/coordinates in routine application logs for confirm/record.
 - Individual delete + clear-all.
