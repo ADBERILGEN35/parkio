@@ -37,6 +37,20 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
             @Param("batchSize") int batchSize);
 
     /**
+     * Re-claims one candidate of {@link #findExpiredCandidates} inside the per-spot transaction of
+     * the expiry job. Empty once the spot has left the published states or is no longer past its
+     * expiry, or while another transaction holds the row.
+     */
+    @Query(value = """
+            SELECT * FROM parking_spots
+            WHERE id = :id
+              AND status IN ('ACTIVE', 'VERIFIED', 'SUSPICIOUS')
+              AND expires_at < :now
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<ParkingSpotEntity> lockExpiredCandidate(@Param("id") UUID id, @Param("now") Instant now);
+
+    /**
      * Pending spots that are overdue or can no longer be published, claimed oldest first in
      * bounded lock-safe batches. The pending-status predicate matches the partial index
      * {@code idx_parking_spots_moderation_deadline}, so only pending rows are read.

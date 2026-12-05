@@ -148,7 +148,8 @@
       "sessionExpires": "bitiş {{expiresAt}}",
       "auditTitle": "Yönetim geçmişi",
       "auditEmptyTitle": "Denetim olayı yok",
-      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi."
+      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
+      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",

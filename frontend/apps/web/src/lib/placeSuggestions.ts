@@ -39,7 +39,9 @@ function isRepeat(candidate: GeocodeResult, kept: readonly GeocodeResult[]): boo
  *   its relevance order, so a far place the user typed exactly is still offered;
  * - returns at most `max` suggestions.
  *
- * The provider itself searches the whole country: the backend sends it no area to prefer.
+ * The request carries the same point, so the server already asks the provider to prefer places
+ * around it; this ordering still lists the nearby ones first when the provider's relevance order
+ * mixes them with places elsewhere.
  */
 export function rankPlaceSuggestions(
   results: readonly GeocodeResult[],

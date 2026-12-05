@@ -3,9 +3,12 @@ package com.parkio.parking.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -21,8 +24,15 @@ import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaR
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.TemporalAccessor;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -102,6 +112,112 @@ class AccountErasureHandlerTest {
 
     private static UserErasureRequestedEvent event() {
         return new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), NOW);
+    }
+
+    /**
+     * #816: the parking domain cannot load an open spot without its photo, so erasure ends the
+     * user's open spots before it clears their photos. A spot waiting on moderation fails its
+     * review and a published one expires. Each change bumps the version, so a copy another
+     * transaction loaded earlier cannot write the spot back, and leaves a history row. Nothing
+     * else is queued: the ACK is the only outbox row.
+     */
+    @Test
+    void erasureEndsTheOwnersOpenSpotsBeforeItClearsTheirPhotos() {
+        UserErasureRequestedEvent event = event();
+        Map<UUID, String> open = new LinkedHashMap<>();
+        open.put(UUID.randomUUID(), "PENDING_VALIDATION");
+        open.put(UUID.randomUUID(), "PENDING_REVIEW");
+        open.put(UUID.randomUUID(), "ACTIVE");
+        open.put(UUID.randomUUID(), "VERIFIED");
+        open.put(UUID.randomUUID(), "SUSPICIOUS");
+        List<Map<String, Object>> rows = new ArrayList<>();
+        open.forEach((id, status) -> rows.add(Map.of("id", id, "status", status)));
+        when(jdbc.queryForList(startsWith("SELECT id, status FROM parking_spots"), eq(event.authUserId())))
+                .thenReturn(rows);
+
+        handler.handle(event);
+
+        List<Statement> updates = updates();
+        int photosCleared = indexOf(updates, statement -> statement.sql().contains("media_id = NULL"));
+        assertThat(updates.get(photosCleared).sql()).contains("version = version + 1");
+        open.forEach((id, previous) -> {
+            String ended = previous.startsWith("PENDING_") ? "REVIEW_FAILED" : "EXPIRED";
+            int end = indexOf(updates, statement -> statement.sql().startsWith("UPDATE parking_spots SET status")
+                    && statement.args().contains(id));
+            assertThat(updates.get(end).args()).as(previous).contains(ended);
+            assertThat(updates.get(end).sql()).as(previous).contains("version = version + 1");
+            int history = indexOf(updates, statement -> statement.sql().startsWith("INSERT INTO parking_spot_status_history")
+                    && statement.args().contains(id));
+            assertThat(updates.get(history).args()).as(previous).contains(previous, ended, "OWNER_ERASED");
+            assertThat(end).as(previous).isLessThan(photosCleared);
+            assertThat(history).as(previous).isLessThan(photosCleared);
+        });
+        verify(ackOutbox).append(any());
+        verify(ackOutbox, never()).appendRestoreAck(any());
+    }
+
+    /**
+     * The tombstone keeps the user id with the erasure instant, so a spot or history row stamped
+     * with that instant could be joined back to the user. Ending the spots takes every time it
+     * writes from the spot's own rows: no write of the erasure carries a time, sets
+     * {@code updated_at} or asks the database for the current time.
+     */
+    @Test
+    void endingTheOwnersSpotsWritesNoTimeOfItsOwn() {
+        UserErasureRequestedEvent event = event();
+        List<Map<String, Object>> rows = List.of(
+                Map.of("id", UUID.randomUUID(), "status", "PENDING_REVIEW"),
+                Map.of("id", UUID.randomUUID(), "status", "ACTIVE"));
+        when(jdbc.queryForList(startsWith("SELECT id, status FROM parking_spots"), eq(event.authUserId())))
+                .thenReturn(rows);
+
+        handler.handle(event);
+
+        List<Statement> updates = updates();
+        assertThat(updates).anyMatch(statement -> statement.sql().startsWith("UPDATE parking_spots SET status"));
+        assertThat(updates).anyMatch(statement -> statement.sql().startsWith("INSERT INTO parking_spot_status_history"));
+        assertThat(updates).allSatisfy(statement -> {
+            assertThat(statement.args()).as(statement.sql())
+                    .noneMatch(arg -> arg instanceof Date || arg instanceof TemporalAccessor);
+            assertThat(statement.sql())
+                    .doesNotContainIgnoringCase("updated_at =")
+                    .doesNotContainIgnoringCase("now()")
+                    .doesNotContainIgnoringCase("current_timestamp");
+        });
+    }
+
+    @Test
+    void erasureWithoutOpenSpotsChangesNoSpotStatus() {
+        handler.handle(event());
+
+        assertThat(updates()).noneMatch(statement -> statement.sql().startsWith("UPDATE parking_spots SET status")
+                || statement.sql().startsWith("INSERT INTO parking_spot_status_history"));
+    }
+
+    private record Statement(String sql, List<Object> args) {
+    }
+
+    /** Every {@code JdbcTemplate.update} the handler ran, in order, with its arguments. */
+    private List<Statement> updates() {
+        return mockingDetails(jdbc).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("update"))
+                .map(invocation -> {
+                    Object[] arguments = invocation.getArguments();
+                    return new Statement((String) arguments[0],
+                            Arrays.asList(arguments).subList(1, arguments.length));
+                })
+                .toList();
+    }
+
+    private static int indexOf(List<Statement> statements, Predicate<Statement> match) {
+        List<Integer> hits = new ArrayList<>();
+        for (int i = 0; i < statements.size(); i++) {
+            if (match.test(statements.get(i))) {
+                hits.add(i);
+            }
+        }
+        assertThat(hits).as("matching statements").hasSize(1);
+        return hits.get(0);
     }
 
     @Test

@@ -284,8 +284,13 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
-        public List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize) {
+        public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
             return List.of();
+        }
+
+        @Override
+        public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
+            return Optional.empty();
         }
 
         @Override

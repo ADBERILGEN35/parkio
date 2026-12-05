@@ -37,7 +37,8 @@ export interface PlaceSearchProps {
   /** When false, disables transient retries (preferred for public rate-limited search). */
   retry?: boolean;
   /**
-   * The centre of the map beside the search. Suggestions near it are listed first (#811); without
+   * The centre of the map beside the search, as the user sees it (`useVisibleMapCenter`).
+   * The server prefers places around it and suggestions near it are listed first (#811); without
    * it they keep the provider's order. Repeated suggestions are dropped either way.
    */
   near?: LatLng | null;

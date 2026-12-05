@@ -1,6 +1,6 @@
 import { isParkioApiError } from '@parkio/api-client';
 import type { AdminRoleName } from '@parkio/types';
-import { hasSuperAdminRole } from '@parkio/types';
+import { hasSuperAdminRole, isErasureLockedUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -98,6 +98,8 @@ export function AdminUserDetailPage() {
   }
 
   const user = detail.data.user;
+  // auth-service refuses everything but taking access away for these accounts.
+  const erasureLocked = isErasureLockedUserStatus(user.status);
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
       case 'suspend':
@@ -201,20 +203,26 @@ export function AdminUserDetailPage() {
               <dd className="m-0 mt-xs">{user.activeSessionCount}</dd>
             </div>
           </dl>
+          {erasureLocked ? (
+            <p className="mt-md mb-0 text-body-sm text-on-surface-variant">
+              {t('users.detail.erasureLockedNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {user.status !== 'SUSPENDED' ? (
+            {!erasureLocked && user.status !== 'SUSPENDED' ? (
               <Button type="button" onClick={() => setPending({ type: 'suspend' })}>
                 {t('users.suspend.button')}
               </Button>
-            ) : (
+            ) : null}
+            {!erasureLocked && user.status === 'SUSPENDED' ? (
               <Button type="button" onClick={() => setPending({ type: 'reactivate' })}>
                 {t('users.reactivate.button')}
               </Button>
-            )}
+            ) : null}
             <Button type="button" variant="secondary" onClick={() => setPending({ type: 'revoke-sessions' })}>
               {t('users.revokeSessions.button')}
             </Button>
-            {!user.emailVerified ? (
+            {!user.emailVerified && !erasureLocked ? (
               <Button type="button" variant="ghost" onClick={() => setPending({ type: 'resend' })}>
                 {t('users.resendVerification.button')}
               </Button>
@@ -233,6 +241,7 @@ export function AdminUserDetailPage() {
           <div className="mt-md flex flex-wrap gap-sm">
             {(['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[]).map((role) => {
               const held = user.roles.includes(role);
+              if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
               const label = roleLabel(t, role);
               return (

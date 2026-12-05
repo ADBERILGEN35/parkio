@@ -41,10 +41,16 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
-    public List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize) {
+    public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
+        // Ids only: one row the domain cannot load must not fail the whole selection.
         return jpa.findExpiredCandidates(now, batchSize).stream()
-                .map(ParkingPersistenceMapper::toDomain)
+                .map(ParkingSpotEntity::getId)
                 .toList();
+    }
+
+    @Override
+    public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
+        return jpa.lockExpiredCandidate(id, now).map(ParkingPersistenceMapper::toDomain);
     }
 
     @Override
