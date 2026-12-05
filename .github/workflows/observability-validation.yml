@@ -268,28 +268,6 @@ jobs:
           assert hub.is_file(), "WP-06.1 hub document missing"
           PY
 
-      - name: Isolated alerting delivery (Prometheus → Alertmanager → webhook)
-        run: |
-          set -euo pipefail
-          chmod +x scripts/alerting-acceptance.sh
-          ./scripts/alerting-acceptance.sh
-          test -s docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'synthetic firing delivered' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'synthetic resolved delivered' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'healthy delivery: no delivery-failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'receiver failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'alertmanager unreachable alert firing' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'heartbeat delivered periodically' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'heartbeat halted while Alertmanager is stopped' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'heartbeat resumed after Alertmanager restart' docker/.alerting-acceptance-receipts/evidence.txt
-          grep -q 'heartbeat halted after Prometheus stopped' docker/.alerting-acceptance-receipts/evidence.txt
-          test -s docker/.alerting-acceptance-receipts/heartbeats.jsonl
-          grep -q 'heartbeat receiver saw only firing Watchdog deliveries' docker/.alerting-acceptance-receipts/evidence.txt
-          if grep -Ei 'hooks\.slack\.com|xox[bp]-|Bearer [A-Za-z0-9._-]{20,}' docker/.alerting-acceptance-receipts/evidence.txt docker/.alerting-acceptance-receipts/receipts.jsonl docker/.alerting-acceptance-receipts/heartbeats.jsonl; then
-            echo "FAIL: credential-like string in alerting receipts" >&2
-            exit 1
-          fi
-
       - name: Install cosign (pinned for preflight)
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
@@ -370,3 +348,42 @@ jobs:
           set -euo pipefail
           manifest="$(ls -1 backup-artifacts/backup-*.json | head -1)"
           ./scripts/restore-hosted-beta.sh --manifest "$manifest" --dry-run
+
+  # The delivery proof waits on real alert timings (firing, resolution, the 5-minute
+  # PrometheusNotificationsFailing hold, heartbeats) and takes about 13 minutes. As a step of
+  # the job above it ran before the script checks, and the workflow took 21 to 27 minutes on
+  # pull requests. Its own job runs the same step on the same triggers, next to the checks.
+  # It reads nothing the checks above write, and the CI gate requires every job of this workflow.
+  alerting-delivery:
+    name: Isolated alerting delivery
+    runs-on: ubuntu-latest
+    # The single job's limit before the split: the script's own wait limits add up to about 40
+    # minutes, so a slow but passing run must not time out sooner than it used to.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install validation tools
+        run: sudo apt-get update && sudo apt-get install -y jq python3-yaml
+
+      - name: Isolated alerting delivery (Prometheus → Alertmanager → webhook)
+        run: |
+          set -euo pipefail
+          chmod +x scripts/alerting-acceptance.sh
+          ./scripts/alerting-acceptance.sh
+          test -s docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'synthetic firing delivered' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'synthetic resolved delivered' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'healthy delivery: no delivery-failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'receiver failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'alertmanager unreachable alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat delivered periodically' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat halted while Alertmanager is stopped' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat resumed after Alertmanager restart' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat halted after Prometheus stopped' docker/.alerting-acceptance-receipts/evidence.txt
+          test -s docker/.alerting-acceptance-receipts/heartbeats.jsonl
+          grep -q 'heartbeat receiver saw only firing Watchdog deliveries' docker/.alerting-acceptance-receipts/evidence.txt
+          if grep -Ei 'hooks\.slack\.com|xox[bp]-|Bearer [A-Za-z0-9._-]{20,}' docker/.alerting-acceptance-receipts/evidence.txt docker/.alerting-acceptance-receipts/receipts.jsonl docker/.alerting-acceptance-receipts/heartbeats.jsonl; then
+            echo "FAIL: credential-like string in alerting receipts" >&2
+            exit 1
+          fi
