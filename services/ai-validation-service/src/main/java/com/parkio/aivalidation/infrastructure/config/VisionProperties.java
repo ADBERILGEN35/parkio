@@ -53,8 +53,6 @@ public class VisionProperties {
     /** Content types the vision pipeline accepts (mirrors media-service's allow-list). */
     private List<String> allowedContentTypes = List.of("image/jpeg", "image/png", "image/webp");
 
-    private final Revalidation revalidation = new Revalidation();
-
     /**
      * Minimum provider confidence for LIKELY_PARKING to stand; below it the verdict
      * degrades to UNCERTAIN (human review) rather than publishing on a weak signal.
@@ -144,10 +142,6 @@ public class VisionProperties {
 
     public void setSemanticUncertainReuseTtl(Duration semanticUncertainReuseTtl) {
         this.semanticUncertainReuseTtl = semanticUncertainReuseTtl;
-    }
-
-    public Revalidation getRevalidation() {
-        return revalidation;
     }
 
     public List<String> getAllowedContentTypes() {
@@ -309,55 +303,6 @@ public class VisionProperties {
 
         public void setReadTimeout(Duration readTimeout) {
             this.readTimeout = readTimeout;
-        }
-    }
-
-    /** Scheduled recovery for infrastructure fail-closed validations. */
-    public static class Revalidation {
-        private boolean enabled = false;
-        private long fixedDelayMs = 300_000L;
-        private Duration minAge = Duration.ofMinutes(5);
-        private Duration maxAge = Duration.ofDays(7);
-        private int batchSize = 20;
-
-        public boolean isEnabled() {
-            return enabled;
-        }
-
-        public void setEnabled(boolean enabled) {
-            this.enabled = enabled;
-        }
-
-        public long getFixedDelayMs() {
-            return fixedDelayMs;
-        }
-
-        public void setFixedDelayMs(long fixedDelayMs) {
-            this.fixedDelayMs = fixedDelayMs;
-        }
-
-        public Duration getMinAge() {
-            return minAge;
-        }
-
-        public void setMinAge(Duration minAge) {
-            this.minAge = minAge;
-        }
-
-        public Duration getMaxAge() {
-            return maxAge;
-        }
-
-        public void setMaxAge(Duration maxAge) {
-            this.maxAge = maxAge;
-        }
-
-        public int getBatchSize() {
-            return batchSize;
-        }
-
-        public void setBatchSize(int batchSize) {
-            this.batchSize = batchSize;
         }
     }
 

@@ -281,6 +281,7 @@
       "messageLead": "My parking location:",
       "copied": "Map link copied to clipboard.",
       "failed": "Couldn't share the parked location. Try again.",
+      "copyByHand": "Couldn't share or copy the parked location. Copy this map link yourself:",
       "invalidCoordinates": "Parked location isn't available to share."
     },
     "complete": {

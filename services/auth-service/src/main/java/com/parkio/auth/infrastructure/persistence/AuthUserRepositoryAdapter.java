@@ -13,10 +13,14 @@ import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,6 +31,11 @@ import org.springframework.stereotype.Component;
 /** Adapts the {@link AuthUserRepository} port to Spring Data JPA. */
 @Component
 public class AuthUserRepositoryAdapter implements AuthUserRepository {
+
+    /** Statuses the verification counts leave out: erasure clears email verification (#809). */
+    private static final Set<AuthUserStatus> ERASURE_LOCKED = Arrays.stream(AuthUserStatus.values())
+            .filter(AuthUserStatus::isErasureLocked)
+            .collect(Collectors.toCollection(() -> EnumSet.noneOf(AuthUserStatus.class)));
 
     private final AuthUserJpaRepository jpa;
 
@@ -86,12 +95,12 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
 
     @Override
     public long countVerified() {
-        return jpa.countByEmailVerified(true);
+        return jpa.countByEmailVerifiedAndStatusNotIn(true, ERASURE_LOCKED);
     }
 
     @Override
     public long countUnverified() {
-        return jpa.countByEmailVerified(false);
+        return jpa.countByEmailVerifiedAndStatusNotIn(false, ERASURE_LOCKED);
     }
 
     @Override

@@ -27,7 +27,7 @@ import {
   isTerminalParkingSessionStatus,
   terminalDurationParts,
 } from '@/lib/parkingSessionHistoryFormat';
-import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { showError, showErrorWithCopyableText, showInfo, showSuccess } from '@/lib/toast';
 
 type RowPhase = 'idle' | 'confirming-delete' | 'deleting';
 type SectionDeletePhase = 'idle' | 'confirming' | 'deleting';
@@ -390,6 +390,10 @@ function ParkingHistoryRow({
       return;
     }
     if (result.reason === 'cancelled') return;
+    if (result.reason === 'unavailable') {
+      showErrorWithCopyableText(t('parkingSession.share.copyByHand', { ns: 'map' }), result.url);
+      return;
+    }
     showError(t('parkingSession.share.failed', { ns: 'map' }));
   };
 

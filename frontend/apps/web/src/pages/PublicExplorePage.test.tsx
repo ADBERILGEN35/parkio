@@ -893,7 +893,9 @@ describe('PublicExplorePage', () => {
     await userEvent.type(input, 'c');
     await waitFor(() => expect(geocodeCalls).toHaveBeenCalled());
     expect(geocodeCalls.mock.calls[0]![0].q).toBe('abc');
-    expect(geocodeCalls.mock.calls[0]![0].limit).toBe('5');
+    // Asks for the public endpoint's maximum (10) so nearby places and the ones left after
+    // dropping repeats can fill the five listed suggestions (#811). Still one request per lookup.
+    expect(geocodeCalls.mock.calls[0]![0].limit).toBe('10');
     expect(privateGeocode).not.toHaveBeenCalled();
     expect(privatePlaces).not.toHaveBeenCalled();
     expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();

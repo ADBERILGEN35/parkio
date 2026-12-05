@@ -566,6 +566,36 @@ describe('MapPage', () => {
     expect(screen.getByText('Vali Konağı Caddesi')).toBeInTheDocument();
   });
 
+  it('lists suggestions near the map first and drops a repeated one (#811)', async () => {
+    let requestedLimit: string | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requestedLimit = new URL(request.url).searchParams.get('limit');
+        return HttpResponse.json({
+          results: [
+            geocodeResult({ id: 'sivas', primary: 'Konak', secondary: 'Yıldızeli, Sivas', lat: 39.86, lng: 36.6 }),
+            geocodeResult({ id: 'way-1' }),
+            geocodeResult({ id: 'izmir', primary: 'Konak', secondary: 'İzmir', lat: 38.4189, lng: 27.1287 }),
+            // The same pier again, as another provider object a few metres away.
+            geocodeResult({ id: 'node-2', lat: 38.4202, lng: 27.1402 }),
+          ],
+        });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre) before any search.
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Yıldızeli, Sivas');
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['Konak PierKonak, İzmir', 'Konakİzmir', 'KonakYıldızeli, Sivas']);
+    // More candidates than it lists, so places near the map can make the list.
+    expect(requestedLimit).toBe('10');
+  });
+
   it('shows "No places found" when the typeahead returns nothing', async () => {
     server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: [] })));
 
