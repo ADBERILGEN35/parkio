@@ -7,7 +7,7 @@
 -- published.
 --
 -- Like erasure, this writes no time of its own, only times the spot already had: updated_at
--- stays, a pending spot's decision watermark becomes its last update (at the latest), a published
+-- stays, a pending spot's decision watermark becomes at least its last update, a published
 -- spot's expiry is capped at its last update, and the history row follows the spot's last
 -- recorded change by one microsecond, so it still sorts last.
 --

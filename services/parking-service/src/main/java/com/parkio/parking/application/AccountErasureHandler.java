@@ -146,9 +146,11 @@ public class AccountErasureHandler {
      * <p>Nothing written here carries the time of the erasure. The tombstone keeps the user id with
      * that instant and is never purged, so a spot or history row stamped with it could be joined
      * back to the user. {@code updated_at} is left as it was. A pending spot's decision watermark
-     * becomes its last update, at the latest, so a verdict still on its way is ignored as stale or
-     * as late; a published spot's expiry is capped at its last update. The history row is stamped
-     * one microsecond after the spot's last recorded change, so it still sorts last.
+     * becomes at least its last update (a later watermark is kept); a published spot's expiry is
+     * capped at its last update. The history row is stamped one microsecond after the spot's last
+     * recorded change, so it still sorts last. A verdict still on its way changes nothing: an AI
+     * result or a moderator decision checks for {@code REVIEW_FAILED} before it compares the
+     * watermark, so it is ignored as {@code REVIEW_ALREADY_FAILED}.
      *
      * <p>No event is published and no outcome is evaluated: the spot did not fail or expire for
      * anything its report said. Known gap: a spot that was in review keeps its moderation case open

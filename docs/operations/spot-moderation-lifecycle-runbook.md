@@ -173,9 +173,10 @@ parking-service cannot load an open spot without its photo, so erasure first end
 spots, in the same transaction (#816):
 
 - A spot waiting on moderation (`PENDING_VALIDATION`, `PENDING_REVIEW`) moves to `REVIEW_FAILED`.
-  Its decision watermark (`moderation_decided_at`) is set to its last update, at the latest, and
-  a verdict still on its way is ignored (`STALE` or `REVIEW_ALREADY_FAILED`). It leaves the spot
-  review queue, which lists only spots in review.
+  Its decision watermark (`moderation_decided_at`) becomes at least its last update (a later
+  watermark is kept). A verdict still on its way changes nothing: an AI result or a moderator
+  decision checks for `REVIEW_FAILED` before it compares the watermark, so it is ignored as
+  `REVIEW_ALREADY_FAILED`. The spot leaves the spot review queue, which lists only spots in review.
 - A published spot (`ACTIVE`, `VERIFIED`, `SUSPICIOUS`) moves to `EXPIRED`, with `expires_at`
   capped at its last update.
 - Each change bumps `version`, so a copy another transaction loaded earlier fails its optimistic
