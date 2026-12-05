@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.ParkingSpotCreatedHandler;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
@@ -41,11 +42,14 @@ public class ParkingEventsKafkaConsumer {
     private static final Logger log = LoggerFactory.getLogger(ParkingEventsKafkaConsumer.class);
 
     private final ModerationApplicationService moderationService;
+    private final ParkingSpotCreatedHandler spotCreated;
     private final ObjectMapper objectMapper;
 
     public ParkingEventsKafkaConsumer(ModerationApplicationService moderationService,
+                                      ParkingSpotCreatedHandler spotCreated,
                                       ObjectMapper objectMapper) {
         this.moderationService = moderationService;
+        this.spotCreated = spotCreated;
         this.objectMapper = objectMapper;
     }
 

@@ -11,9 +11,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.ParkingSpotCreatedHandler;
+import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
+import java.time.Instant;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -28,8 +31,10 @@ class ParkingEventsKafkaConsumerTest {
             .registerModule(new JavaTimeModule())
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     private final ModerationApplicationService service = mock(ModerationApplicationService.class);
+    private final ParkingSpotCreatedHandler spotCreated = mock(ParkingSpotCreatedHandler.class);
     private final Acknowledgment ack = mock(Acknowledgment.class);
-    private final ParkingEventsKafkaConsumer consumer = new ParkingEventsKafkaConsumer(service, objectMapper);
+    private final ParkingEventsKafkaConsumer consumer =
+            new ParkingEventsKafkaConsumer(service, spotCreated, objectMapper);
 
     @Test
     void dispatchesParkingSpotRejectedAndAcks() throws Exception {
@@ -107,6 +112,32 @@ class ParkingEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /** #841: the spot's owner, so the owner's erasure can find the spot. */
+    @Test
+    void dispatchesParkingSpotCreatedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", ownerId.toString());
+        // Producer fields moderation does not use must be tolerated.
+        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("latitude", 41.0082);
+        payload.put("longitude", 28.9784);
+        payload.put("status", "PENDING_REVIEW");
+        payload.put("occurredAt", "2026-06-08T12:00:00.123456Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotCreated", payload), "ParkingSpotCreated", ack);
+
+        ArgumentCaptor<ParkingSpotCreatedEvent> captor = ArgumentCaptor.forClass(ParkingSpotCreatedEvent.class);
+        verify(spotCreated).handle(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ParkingSpotCreatedEvent(eventId, spotId, ownerId,
+                Instant.parse("2026-06-08T12:00:00.123456Z")));
+        verify(ack).acknowledge();
+    }
+
     @Test
     void ignoresUnsupportedEventTypeButStillAcks() throws Exception {
         UUID spotId = UUID.randomUUID();
@@ -115,12 +146,13 @@ class ParkingEventsKafkaConsumerTest {
         payload.put("parkingSpotId", spotId.toString());
         payload.put("occurredAt", "2026-06-08T12:00:00Z");
 
-        consumer.onMessage(record(UUID.randomUUID(), spotId, "ParkingSpotCreated", payload),
-                "ParkingSpotCreated", ack);
+        consumer.onMessage(record(UUID.randomUUID(), spotId, "ParkingSpotExpired", payload),
+                "ParkingSpotExpired", ack);
 
         verify(service, never()).handleParkingSpotRejected(any());
         verify(service, never()).handleParkingSpotVerified(any());
         verify(service, never()).handleParkingSpotReviewFailed(any());
+        verify(spotCreated, never()).handle(any());
         verify(ack).acknowledge();
     }
 

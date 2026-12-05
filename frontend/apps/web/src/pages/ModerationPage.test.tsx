@@ -270,6 +270,39 @@ describe('ModerationPage resolve actions', () => {
     expect(screen.queryByRole('button', { name: 'Bana ata' })).not.toBeInTheDocument();
   });
 
+  // #841: the spot may have been published; it ended because its owner's account was erased.
+  it.each([
+    ['tr', /hesabı silindi/, /yayınlanmayacak/],
+    ['en', /account was deleted/, /will not be published/],
+  ] as const)(
+    'explains in %s that the spot owner was erased, not that the spot was never published',
+    async (locale, ownerErased, notPublished) => {
+      await withLocale(locale);
+      useModerationHandlers();
+      server.use(
+        http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+          HttpResponse.json({
+            ...openCase,
+            status: 'EXPIRED',
+            resolvedAt: '2026-06-11T10:00:00Z',
+            expiryReason: 'OWNER_ERASED',
+          }),
+        ),
+      );
+      renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+      const tr = locale === 'tr';
+      await userEvent
+        .setup()
+        .click(await screen.findByRole('button', { name: tr ? /Sahte fotoğraf/ : /Fake photo/ }));
+
+      const closed = await screen.findByText(tr ? /Karar verilmeden kapandı/ : /Closed without a decision/);
+      expect(closed).toHaveTextContent(ownerErased);
+      expect(closed).not.toHaveTextContent(notPublished);
+      expect(screen.queryByRole('button', { name: tr ? 'Vakayı çöz' : 'Resolve case' })).not.toBeInTheDocument();
+    },
+  );
+
   it('says in Turkish why a late decision on an expired case is refused', async () => {
     await withLocale('tr');
     useModerationHandlers();
