@@ -3,6 +3,7 @@ import {
   MODERATION_ACTIONS,
   MODERATION_STATUSES,
   hasPrivilegedRole,
+  isClosedModerationStatus,
   type ModerationAppeal,
   type ModerationCase,
   type ModerationStatus,
@@ -200,7 +201,7 @@ function CaseDetail({ caseId }: { caseId: string }) {
   }
 
   const moderationCase = query.data;
-  const terminal = moderationCase.status === 'RESOLVED' || moderationCase.status === 'REJECTED';
+  const terminal = isClosedModerationStatus(moderationCase.status);
 
   return (
     <Card>
@@ -240,7 +241,11 @@ function CaseDetail({ caseId }: { caseId: string }) {
         </View>
       ) : (
         <AppText variant="body" tone="muted">
-          This case is already closed.
+          {moderationCase.status === 'EXPIRED'
+            ? `This case closed without a decision: the spot's review ended (${humanizeEnum(
+                moderationCase.expiryReason ?? 'UNKNOWN',
+              )}).`
+            : 'This case is already closed.'}
         </AppText>
       )}
     </Card>

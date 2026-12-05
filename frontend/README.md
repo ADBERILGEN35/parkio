@@ -1347,8 +1347,8 @@ replacement-navigation compatibility alias. Endpoints (all via gateway):
 
 | Action | Endpoint | Notes |
 |--------|----------|-------|
-| List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`) is the only supported filter |
-| Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]` |
+| List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`/`EXPIRED`) is the only supported filter |
+| Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]`; an `EXPIRED` case (#814) carries `expiryReason` |
 | Own spot? (#808) | `GET /parking/my-spots/{spotId}` | Key `['moderation','own-spot',spotId]`, for a case about a spot: 200 means the moderator submitted it, so the resolve form is closed; 404 or any other answer leaves it open (moderation-service still refuses) |
 | Assign case | `POST /moderation/cases/{caseId}/assign` | No body — assigns to the caller, status → `IN_REVIEW` |
 | Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_RISKY` (others → `RESOLVED`). `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` are ADMIN-only (403 `FORBIDDEN` for a moderator); `MARK_FILLED` is refused for every role (409). The form offers `moderationActionsFor(roles)` only |
@@ -1400,9 +1400,13 @@ Expected errors: `403 FORBIDDEN`, `403 OWN_SPOT_DECISION` (a spot the moderator
 submitted), `503 PARKING_UNAVAILABLE` (the submitter check could not run),
 `404 CASE_NOT_FOUND`/`APPEAL_NOT_FOUND`,
 `409 INVALID_CASE_STATE` (case already closed, or the waiting spot already has a
-decision), `409 INVALID_APPEAL_STATE`
+decision), `409 CASE_EXPIRED` (the spot's review ended in parking-service before a decision,
+#814; the shared catalogue message, and the case detail refetches to show the case closed),
+`409 INVALID_APPEAL_STATE`
 (appeal already resolved) — mapped to friendly messages with `code`/`traceId`. Closed
-(`RESOLVED`/`REJECTED`) cases hide the assign/resolve controls and show the resolution.
+(`RESOLVED`/`REJECTED`/`EXPIRED`, `isClosedModerationStatus`) cases hide the assign/resolve
+controls and show the resolution; an `EXPIRED` one says it closed without a decision and why
+(`expiryReason`, e.g. too old to publish).
 
 Limitations (backend): **no evidence/media comparison** — `CaseResponse` exposes no
 report photos, media diffs or evidence attachments, so the detail panel renders only

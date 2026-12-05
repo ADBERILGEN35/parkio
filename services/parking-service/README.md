@@ -60,6 +60,7 @@ Every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status` and
 | `ParkingSpotClaimedEvent` | A user **successfully claimed/parked in** the spot | `parkingSpotId`, `ownerUserId`, `actorUserId` (claimer), `status` (`FILLED`) |
 | `ParkingSpotExpiredEvent` | The validity window elapsed | `parkingSpotId`, `ownerUserId`, `status` (`EXPIRED`) |
 | `ParkingSpotRejectedEvent` | Legacy confirmed-rejection contract; no longer emitted for community verification | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result`, `status` (`REJECTED`) |
+| `ParkingSpotReviewFailedEvent` | A pending spot moves to the terminal `REVIEW_FAILED`; also re-emitted once, by the opt-in `ReviewFailureReemissionRunner` (#814), for spots that failed before moderation-service consumed it (spot moderation runbook) | `parkingSpotId`, `ownerUserId`, `mediaId`, `previousStatus`, `reason`, `attempts` |
 
 `ParkingSpotClaimedEvent` is the authoritative "a user took this spot" signal
 (distinct from `ParkingSpotMarkedFilledEvent`, which is driven by community

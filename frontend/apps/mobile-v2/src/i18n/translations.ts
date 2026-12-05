@@ -908,6 +908,7 @@ export const tr = {
   'mod.filter.IN_REVIEW': 'İncelemede',
   'mod.filter.RESOLVED': 'Sonuçlanan',
   'mod.filter.REJECTED': 'Kapatılan',
+  'mod.filter.EXPIRED': 'Süresi dolan',
   'mod.empty': 'Bu durumda vaka yok.',
   'mod.loadError': 'Vakalar yüklenemedi.',
   'mod.case.title': 'Vaka',
@@ -921,6 +922,8 @@ export const tr = {
   'mod.case.noteLabel': 'Karar notu (isteğe bağlı)',
   'mod.case.notePlaceholder': 'Kararın gerekçesi…',
   'mod.case.resolved': 'Vaka sonuçlandı.',
+  'mod.case.expired':
+    'Karar verilmeden kapandı: yerin incelemesi bir moderatör karar vermeden sona erdi. Yer yayınlanmayacak, bu yüzden karar verilemez.',
   'mod.case.loadError': 'Vaka yüklenemedi.',
   'mod.severity.LOW': 'Düşük',
   'mod.severity.MEDIUM': 'Orta',
@@ -1987,6 +1990,7 @@ export const en: Record<TranslationKey, string> = {
   'mod.filter.IN_REVIEW': 'In review',
   'mod.filter.RESOLVED': 'Resolved',
   'mod.filter.REJECTED': 'Dismissed',
+  'mod.filter.EXPIRED': 'Expired',
   'mod.empty': 'No cases in this state.',
   'mod.loadError': 'The cases could not be loaded.',
   'mod.case.title': 'Case',
@@ -2000,6 +2004,8 @@ export const en: Record<TranslationKey, string> = {
   'mod.case.noteLabel': 'Resolution note (optional)',
   'mod.case.notePlaceholder': 'Reasoning for the decision…',
   'mod.case.resolved': 'Case resolved.',
+  'mod.case.expired':
+    "Closed without a decision: the spot's review ended before a moderator decided. The spot will not be published, so no decision can be made.",
   'mod.case.loadError': 'The case could not be loaded.',
   'mod.severity.LOW': 'Low',
   'mod.severity.MEDIUM': 'Medium',

@@ -179,6 +179,36 @@ class ParkingSpotTest {
         assertThat(spot.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
     }
 
+    /**
+     * Account erasure clears a spot's photo (#816). A closed spot without one still loads, so a
+     * late verdict or a lookup about it is settled instead of failing; an open spot without one
+     * is refused, since nothing may publish, show or keep a spot without its photo.
+     */
+    @Test
+    void aSpotWithoutAPhotoLoadsOnlyOnceItIsClosed() {
+        for (ParkingSpotStatus status : ParkingSpotStatus.values()) {
+            if (status.isTerminal()) {
+                ParkingSpot closed = withoutPhoto(status);
+                assertThat(closed.mediaId()).as(status.name()).isNull();
+                assertThat(closed.isVisibleForSearch(NOW)).as(status.name()).isFalse();
+                assertThat(closed.applyModeratorApproval(NOW, POLICY)).as(status.name()).isFalse();
+            } else {
+                assertThatThrownBy(() -> withoutPhoto(status)).as(status.name())
+                        .isInstanceOf(NullPointerException.class)
+                        .hasMessage("mediaId");
+            }
+        }
+    }
+
+    /** A stored spot in {@code status} whose photo was cleared, as the persistence mapper loads it. */
+    private static ParkingSpot withoutPhoto(ParkingSpotStatus status) {
+        return new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), null, 41.0, 29.0, null, null, false,
+                Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(), status,
+                1.0, 0, 0, NOW.minusSeconds(60), NOW.minus(Duration.ofMinutes(20)), NOW.minusSeconds(60), 3L,
+                NOW.minus(Duration.ofMinutes(15)), NOW.minus(Duration.ofMinutes(18)), 0, NOW.minusSeconds(60),
+                null, null);
+    }
+
     @Test
     void validationRetriesAreBoundedThenTheSpotFailsTerminally() {
         ParkingSpot spot = createSpot();

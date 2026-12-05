@@ -5,6 +5,7 @@ import {
   MODERATION_STATUSES,
   SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
+  isClosedModerationStatus,
   moderationActionsFor,
   type AppealStatus,
   type LegalStatus,
@@ -54,6 +55,7 @@ const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   IN_REVIEW: 'warning',
   RESOLVED: 'success',
   REJECTED: 'neutral',
+  EXPIRED: 'neutral',
 };
 
 const SEVERITY_TONE: Record<ModerationSeverity, BadgeTone> = {
@@ -274,7 +276,8 @@ function SpotReviewItem({
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: () => {
-      // A 409 means another moderator decided first: the next fetch leaves the spot out.
+      // A 409 means another moderator decided first, or the spot's review already ended
+      // (CASE_EXPIRED, #814): the next fetch leaves the spot out.
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -398,7 +401,9 @@ function SpotReviewItem({
           <FriendlyApiErrorMessage
             error={decideMutation.error}
             mapper={(error) =>
-              error.status === 409 ? t('spotReviews.alreadyDecided') : mapModerationError(t, error)
+              error.status === 409 && error.code !== 'CASE_EXPIRED'
+                ? t('spotReviews.alreadyDecided')
+                : mapModerationError(t, error)
             }
           />
         ) : null}
@@ -589,13 +594,21 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) }),
     ]);
 
+  // The case closed meanwhile (its spot's review ended, #814): show it as it is now.
+  const refreshIfExpired = (error: unknown) => {
+    if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') void invalidateCases();
+  };
+
   const assignMutation = useMutation({
     mutationFn: () => moderationApi.assignModerationCase(caseId),
     onSuccess: () => {
       showSuccess(t('detail.assignSuccess'));
       void invalidateCases();
     },
-    onError: () => showError(t('detail.assignError')),
+    onError: (error) => {
+      showError(t('detail.assignError'));
+      refreshIfExpired(error);
+    },
   });
 
   const {
@@ -619,7 +632,10 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       await invalidateCases();
       showSuccess(t('detail.resolveSuccess'));
     },
-    onError: () => showError(t('detail.resolveError')),
+    onError: (error) => {
+      showError(t('detail.resolveError'));
+      refreshIfExpired(error);
+    },
   });
 
   if (query.isPending) {
@@ -638,7 +654,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   }
 
   const moderationCase = query.data;
-  const terminal = moderationCase.status === 'RESOLVED' || moderationCase.status === 'REJECTED';
+  const terminal = isClosedModerationStatus(moderationCase.status);
+  const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
   const onResolve = handleSubmit((values) => {
     if (!ownSpot) resolveMutation.mutate(values);
@@ -720,7 +737,15 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         {terminal ? (
           <div className="rounded-xl bg-surface-container-low p-md">
             <p className="m-0 text-body-md text-on-surface">
-              {moderationCase.resolvedAt ? (
+              {expired ? (
+                // #814: closed without a decision; parking-service ended the spot's review first.
+                t('detail.expired', {
+                  reason: moderationCase.expiryReason
+                    ? moderationLabel(t, 'expiryReason', moderationCase.expiryReason)
+                    : i18n.t('common:unknownEnum'),
+                  when: moderationCase.resolvedAt ? formatInstant(moderationCase.resolvedAt) : '—',
+                })
+              ) : moderationCase.resolvedAt ? (
                 t('detail.resolutionAt', {
                   action: resolutionActionLabel,
                   when: formatInstant(moderationCase.resolvedAt),
@@ -1000,8 +1025,13 @@ function mapModerationError(
   error: ParkioApiError,
   needs: 'staff' | 'admin' = 'staff',
 ): string | null {
-  if (error.code === 'OWN_SPOT_DECISION' || error.code === 'PARKING_UNAVAILABLE') {
-    // The shared catalogue says why (#808): a moderator's own spot, or the check could not run.
+  if (
+    error.code === 'OWN_SPOT_DECISION' ||
+    error.code === 'PARKING_UNAVAILABLE' ||
+    error.code === 'CASE_EXPIRED'
+  ) {
+    // The shared catalogue says why: a moderator's own spot, the check could not run (#808), or
+    // the spot's review ended before a decision (#814).
     return null;
   }
   if (error.status === 403) {

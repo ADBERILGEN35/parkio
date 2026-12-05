@@ -245,6 +245,57 @@ describe('ModerationPage resolve actions', () => {
     expect(await screen.findByText(/Mark filled/)).toBeInTheDocument();
   });
 
+  // #814: the spot's review ended in parking-service before a moderator decided.
+  it('shows why an expired case closed without a decision, in Turkish, and offers no decision', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({
+          ...openCase,
+          status: 'EXPIRED',
+          resolvedAt: '2026-06-11T10:00:00Z',
+          expiryReason: 'STALE_BEFORE_PUBLICATION',
+        }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+
+    expect(await screen.findByText(/Karar verilmeden kapandı/)).toHaveTextContent(
+      /yayınlanamayacak kadar eskidi/,
+    );
+    expect(screen.queryByRole('button', { name: 'Vakayı çöz' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bana ata' })).not.toBeInTheDocument();
+  });
+
+  it('says in Turkish why a late decision on an expired case is refused', async () => {
+    await withLocale('tr');
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(
+          apiErrorBody('CASE_EXPIRED', "Case expired: the spot's review ended in parking-service."),
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'REJECT');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    expect(
+      await screen.findByText(
+        'Bu yerin incelemesi karar verilmeden sona erdi; yer yayınlanmayacak, bu yüzden karar verilemez.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Bu vaka zaten çözüldü veya reddedildi.')).not.toBeInTheDocument();
+  });
+
   it('keeps the moderator copy for a refused content action', async () => {
     await withLocale('tr');
     useModerationHandlers();

@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -76,6 +77,36 @@ class ParkingEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /** #814: a spot whose review ended in parking-service closes its case as EXPIRED. */
+    @Test
+    void dispatchesParkingSpotReviewFailedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        // Producer fields moderation does not use must be tolerated.
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("mediaId", mediaId.toString());
+        payload.put("previousStatus", "PENDING_REVIEW");
+        payload.put("reason", "STALE_BEFORE_PUBLICATION");
+        payload.put("attempts", 2);
+        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotReviewFailed", payload),
+                "ParkingSpotReviewFailed", ack);
+
+        ArgumentCaptor<ParkingSpotReviewFailedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotReviewFailedEvent.class);
+        verify(service).handleParkingSpotReviewFailed(captor.capture());
+        assertThat(captor.getValue().eventId()).isEqualTo(eventId);
+        assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
+        assertThat(captor.getValue().mediaId()).isEqualTo(mediaId);
+        assertThat(captor.getValue().reason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        verify(ack).acknowledge();
+    }
+
     @Test
     void ignoresUnsupportedEventTypeButStillAcks() throws Exception {
         UUID spotId = UUID.randomUUID();
@@ -89,6 +120,7 @@ class ParkingEventsKafkaConsumerTest {
 
         verify(service, never()).handleParkingSpotRejected(any());
         verify(service, never()).handleParkingSpotVerified(any());
+        verify(service, never()).handleParkingSpotReviewFailed(any());
         verify(ack).acknowledge();
     }
 
