@@ -138,7 +138,75 @@ web case detail says why it closed. From then on every decision on the spot is r
 case list or the queue), because parking-service would ignore it. Abuse or illegal content seen
 in the photo is handled through a separate case about the user. moderation-service opens no new
 case for the spot (a late AI result or a report is recorded without one). A case a moderator
-already decided keeps its decision when parking-service then fails the spot as stale.
+already decided keeps its decision when parking-service then fails the spot as stale. The failure
+and an AI result, report or decision about the same spot take the spot's lock in
+moderation-service, so they never interleave: no case is left open on a failed spot.
+
+**Spots that failed before #814 (once, after deploying it).** Before that release
+moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
+failed earlier can still have an open case, and a decision on it is recorded and sent but ignored
+by parking-service. After the deploy, an operator with database access runs, in one psql session:
+
+1. **Count (read-only, prints counts only).** The parking and moderation databases are separate,
+   so psql carries the failed spots in a variable (`\gset`) instead of printing them.
+
+   ```sql
+   -- connected to parkio_parking
+   BEGIN READ ONLY;
+   SELECT count(*) AS review_failed_spots,
+          coalesce(string_agg(format('(%L::uuid, %L, %L::timestamptz)', id, reason, failed_at), ','),
+                   '(NULL::uuid, NULL::text, NULL::timestamptz)') AS failed_rows
+   FROM (
+       SELECT DISTINCT ON (s.id) s.id,
+              left(coalesce(h.reason, 'UNKNOWN'), 64) AS reason,
+              coalesce(h.created_at, s.moderation_decided_at, s.updated_at) AS failed_at
+       FROM parking_spots s
+       LEFT JOIN parking_spot_status_history h
+              ON h.spot_id = s.id AND h.new_status = 'REVIEW_FAILED'
+       WHERE s.status = 'REVIEW_FAILED'
+       ORDER BY s.id, h.created_at
+   ) failed \gset
+   ROLLBACK;
+   \echo review_failed_spots = :review_failed_spots
+
+   -- \connect to parkio_moderation (its own host and user)
+   BEGIN READ ONLY;
+   WITH failed(spot_id, reason, failed_at) AS (VALUES :failed_rows)
+   SELECT count(*) FILTER (WHERE c.status IN ('OPEN', 'IN_REVIEW'))       AS still_open,
+          count(*) FILTER (WHERE c.resolution_action IS NOT NULL
+                             AND c.resolved_at > f.failed_at)            AS decided_after_failure,
+          count(*) FILTER (WHERE c.status = 'EXPIRED')                     AS expired
+   FROM moderation_cases c
+   JOIN failed f ON f.spot_id = c.target_id
+   WHERE c.target_type = 'PARKING_SPOT';
+   ROLLBACK;
+   ```
+
+   `still_open` is what the import closes. `decided_after_failure` counts decisions parking-service
+   ignored before #814; they stay in the audit as recorded.
+2. **Import (owner decision, 2026-12-05).** Still connected to parkio_moderation:
+
+   ```sql
+   BEGIN;
+   INSERT INTO spot_review_failures (parking_spot_id, reason, failed_at, recorded_at)
+   SELECT spot_id, reason, failed_at, now()
+   FROM (VALUES :failed_rows) AS failed(spot_id, reason, failed_at)
+   WHERE spot_id IS NOT NULL
+   ON CONFLICT (parking_spot_id) DO NOTHING;
+   COMMIT;
+   ```
+
+   It writes only `spot_review_failures`, the same row the event writes, so it is safe to repeat
+   and to run while events arrive (a spot keeps its first failure). It carries spot ids, reasons
+   and times, no user data. It does not touch the cases.
+3. **Close and check.** `SpotReviewFailureExpiryJob` closes the open case of each imported spot as
+   `EXPIRED` with the imported reason, without a decision or an event, on its next pass (a minute
+   after start, then every 15 minutes; at most 200 spots a pass). Moderators' decisions on those
+   spots get 409 `CASE_EXPIRED` from the import on. Repeat the count after a pass: `still_open`
+   must be 0.
+
+`MEDIA` cases opened before #821 are not linked to their spot, so neither the count nor the job
+sees them. Such a case stays open for a moderator; a decision on a `MEDIA` case reaches no spot.
 
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That

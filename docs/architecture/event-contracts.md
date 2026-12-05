@@ -514,6 +514,9 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
   kept), then refuses any later decision on the spot, from a case or the review queue, with
   `409 CASE_EXPIRED`, and opens no new case for it (late AI result, report). A case a moderator
   already decided keeps its decision. No owner penalty: the failure is the platform's.
+  Events published before moderation-service consumed this type were acknowledged without
+  effect; their failures are imported once from parking-service's data (spot moderation
+  runbook), and a moderation job closes the cases they left open.
 - **Envelope:** `eventType=ParkingSpotReviewFailed`.
 
 | Field | Type | Required | Meaning |
