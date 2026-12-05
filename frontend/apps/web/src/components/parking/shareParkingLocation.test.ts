@@ -63,20 +63,40 @@ describe('shareParkingLocation', () => {
     expect(writeText.mock.calls[0]![0]).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
   });
 
-  it('returns unavailable when clipboard also fails', async () => {
-    const writeText = vi.fn(async () => {
+  it('returns unavailable with the link to copy by hand when clipboard also fails (#811)', async () => {
+    const writeText = vi.fn<typeof navigator.clipboard.writeText>(async () => {
       throw new Error('denied');
     });
     vi.stubGlobal('navigator', { clipboard: { writeText } });
 
-    await expect(
-      shareParkingLocation({
-        latitude: 38.42,
-        longitude: 27.14,
-        title: 'Parked location',
-        lead: 'My parking location:',
-      }),
-    ).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    const result = await shareParkingLocation({
+      latitude: 38.42,
+      longitude: 27.14,
+      title: 'Parked location',
+      lead: 'My parking location:',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'unavailable', url: writeText.mock.calls[0]![0] });
+    expect(result.ok === false && result.reason === 'unavailable' && result.url).toMatch(
+      /^https:\/\/www\.openstreetmap\.org\//,
+    );
+  });
+
+  it('returns the link to copy by hand when neither Web Share nor the clipboard exists (#811)', async () => {
+    // An embedded browser can offer neither navigator.share nor navigator.clipboard.
+    vi.stubGlobal('navigator', {});
+
+    const result = await shareParkingLocation({
+      latitude: 38.42,
+      longitude: 27.14,
+      title: 'Parked location',
+      lead: 'My parking location:',
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: 'unavailable' });
+    const url = result.ok === false && result.reason === 'unavailable' ? result.url : '';
+    expect(url).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
+    expect(url).not.toMatch(/aaaaaaaa|session|user/i);
   });
 
   it('rejects invalid coordinates without sharing', async () => {

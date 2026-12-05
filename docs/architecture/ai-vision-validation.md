@@ -258,7 +258,8 @@ billing or credit problem, or a provider outage:
   miss: refusals and truncated answers (never counted by the breaker), malformed answers,
   media fetch failures, and provider errors too few to open the breaker at beta volume. The
   day-long window lets a handful of photos a day reach 3; one failed photo among three stays
-  quiet.
+  quiet. It clears at the latest 6h after the last failed photo, and within an hour for a
+  provider that `PARKIO_AI_VISION_PROVIDER` no longer names.
 
 For claude, each failed photo also logs one WARN line, `Claude vision request failed`, with
 the HTTP status, error type, error code and request id (never the key or the API's message

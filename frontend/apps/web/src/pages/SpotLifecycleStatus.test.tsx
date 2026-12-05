@@ -98,6 +98,8 @@ function serveSpot(spot: PublicSpot) {
 }
 
 function renderDetail() {
+  // The action card asks which spots are the viewer's own (#810); here, none are.
+  server.use(http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([])));
   return renderWithProviders(
     <Routes>
       <Route path="/spots/:spotId" element={<SpotDetailPage />} />

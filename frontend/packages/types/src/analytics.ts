@@ -5,12 +5,22 @@
  * never returned or accepted, so it is not typed here.
  */
 
-/** Mirrors `AnalyticsMetricType` — the wire format is the enum name as a string. */
+/**
+ * Mirrors `AnalyticsMetricType` — the wire format is the enum name as a string.
+ * `frontend/scripts/contracts/enum-labels.mjs` checks that this list and the enum name the same
+ * constants, each with a web label (#809).
+ */
 export const ANALYTICS_METRIC_TYPES = [
   'PARKING_CREATED',
   'PARKING_VERIFIED',
   'PARKING_CLAIMED',
   'PARKING_REJECTED',
+  'PARKING_SESSION_STARTED_MANUAL',
+  'PARKING_SESSION_STARTED_COMMUNITY',
+  'PARKING_SESSION_STARTED_OTHER',
+  'PARKING_SESSION_COMPLETED',
+  'PARKING_SESSION_CANCELLED',
+  'PARKING_SESSION_HISTORY_DELETED',
   'POINTS_EARNED',
   'LEVEL_UP',
   'NOTIFICATION_CREATED',

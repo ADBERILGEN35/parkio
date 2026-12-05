@@ -874,11 +874,21 @@ groups:
         # among three stays quiet. The window is a day: beta sees a handful of photos a day, which rarely puts
         # three within one hour. VisionMetrics creates the counted series at 0, so increase() sees the first
         # validation after a restart.
+        # Two more conditions keep the day-long window from holding the alert up (#817). A validation must
+        # have failed closed in the last 6h: after a recovery the alert clears 6h after the last failed
+        # photo, and every new one fires it again, so an ongoing problem still fires. And the provider must
+        # have been exported in the last hour: after PARKIO_AI_VISION_PROVIDER changes, the old provider's
+        # series stop and its alert clears within an hour instead of a day. VisionMetrics exports the
+        # configured provider's series from startup, with or without traffic.
         expr: |
           sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome="FAIL_CLOSED"}[1d]))
             / sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome!="REUSED"}[1d])) > 0.5
             and on (service, provider)
           sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome!="REUSED"}[1d])) >= 3
+            and on (service, provider)
+          sum by (service, provider) (increase(parkio_ai_vision_validations_total{job="parkio-services",outcome="FAIL_CLOSED"}[6h])) > 0
+            and on (service, provider)
+          max by (service, provider) (present_over_time(parkio_ai_vision_validations_total{job="parkio-services"}[1h]))
         for: 10m
         labels:
           severity: warning

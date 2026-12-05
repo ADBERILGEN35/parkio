@@ -59,6 +59,12 @@
     "PARKING_VERIFIED": "Park doğrulandı",
     "PARKING_CLAIMED": "Park talep edildi",
     "PARKING_REJECTED": "Park reddedildi",
+    "PARKING_SESSION_STARTED_MANUAL": "Park oturumu başladı (manuel)",
+    "PARKING_SESSION_STARTED_COMMUNITY": "Park oturumu başladı (topluluk park yeri)",
+    "PARKING_SESSION_STARTED_OTHER": "Park oturumu başladı (diğer)",
+    "PARKING_SESSION_COMPLETED": "Park oturumu tamamlandı",
+    "PARKING_SESSION_CANCELLED": "Park oturumu iptal edildi",
+    "PARKING_SESSION_HISTORY_DELETED": "Park geçmişi silindi",
     "POINTS_EARNED": "Puan kazanıldı",
     "LEVEL_UP": "Seviye atlandı",
     "NOTIFICATION_CREATED": "Bildirim oluşturuldu"
