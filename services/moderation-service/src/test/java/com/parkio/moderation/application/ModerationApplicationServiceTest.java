@@ -11,6 +11,7 @@ import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
+import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
@@ -87,7 +88,7 @@ class ModerationApplicationServiceTest {
                 outbox, inbox, new ModerationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, spotSubmitters, Clock.fixed(NOW, ZoneOffset.UTC));
+                }, spotSubmitters, new FakeMediaSpotLinks(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -772,6 +773,102 @@ class ModerationApplicationServiceTest {
         assertThat(cases.byId).hasSize(1);
     }
 
+    // --- #821: ai-validation reports a spot photo twice (upload without a spot, then the spot) ---
+
+    @Test
+    void anAiRejectedSpotPhotoOpensOneCaseOnTheSpotWhenTheUploadResultComesFirst() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+            assertThat(opened.status()).isEqualTo(ModerationStatus.OPEN);
+            assertThat(opened.reason()).isEqualTo(ModerationReason.NOT_A_PARKING_SPOT);
+            assertThat(opened.severity()).isEqualTo(ModerationSeverity.HIGH);
+            assertThat(opened.reportCount()).isEqualTo(1);
+        });
+        assertThat(outbox.events).hasExactlyElementsOfTypes(ModerationCaseOpenedEvent.class);
+    }
+
+    @Test
+    void anAiRejectedSpotPhotoOpensOneCaseOnTheSpotWhenTheSpotResultComesFirst() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+            assertThat(opened.reportCount()).isEqualTo(1);
+        });
+        assertThat(outbox.events).hasExactlyElementsOfTypes(ModerationCaseOpenedEvent.class);
+    }
+
+    /** A moderator already working the upload's case keeps it when it moves to the spot. */
+    @Test
+    void anUploadCaseAlreadyInReviewMovesToTheSpotWithItsModerator() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+        UUID caseId = cases.byId.keySet().iterator().next();
+        service.assignCase(caseId, moderator);
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(moved -> {
+            assertThat(moved.id()).isEqualTo(caseId);
+            assertThat(moved.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(moved.targetId()).isEqualTo(spot);
+            assertThat(moved.status()).isEqualTo(ModerationStatus.IN_REVIEW);
+            assertThat(moved.assignedModeratorId()).isEqualTo(moderator);
+        });
+    }
+
+    /**
+     * A later result for the media alone (for example a revalidation after the provider failed)
+     * is about the spot the media belongs to, even when the spot's own result opened no case.
+     */
+    @Test
+    void aLaterResultForTheMediaAloneOpensItsCaseOnTheSpot() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(new AiValidationCompletedEvent(
+                UUID.randomUUID(), media, spot, "PASSED", 80, 5, 90, 88, List.of(), NOW));
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+        });
+    }
+
+    /** A media object that no spot result ever named is standalone: its case stays on the media. */
+    @Test
+    void aStandaloneMediaValidationStillOpensAMediaCase() {
+        UUID standalone = UUID.randomUUID();
+        service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), UUID.randomUUID()));
+
+        service.handleAiValidationCompleted(notAParkingSpot(standalone, null));
+
+        assertThat(cases.byId.values())
+                .filteredOn(c -> c.targetType() == ModerationTargetType.MEDIA)
+                .singleElement()
+                .satisfies(opened -> assertThat(opened.targetId()).isEqualTo(standalone));
+    }
+
+    private static AiValidationCompletedEvent notAParkingSpot(UUID media, UUID spot) {
+        return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
+                "FAILED", 0, 10, 20, 97, List.of("NOT_A_PARKING_SPOT"), NOW);
+    }
+
     // --- RBAC: admin-only actions are fail-closed at the service layer ------
 
     @Test
@@ -988,6 +1085,20 @@ class ModerationApplicationServiceTest {
         @Override
         public boolean tryClaim(UUID eventId, String eventType, Instant processedAt) {
             return claimed.add(eventId);
+        }
+    }
+
+    private static final class FakeMediaSpotLinks implements MediaSpotLinkRepository {
+        private final Map<UUID, UUID> spotByMedia = new HashMap<>();
+
+        @Override
+        public void link(UUID mediaId, UUID parkingSpotId, Instant linkedAt) {
+            spotByMedia.putIfAbsent(mediaId, parkingSpotId);
+        }
+
+        @Override
+        public Optional<UUID> findSpotOf(UUID mediaId) {
+            return Optional.ofNullable(spotByMedia.get(mediaId));
         }
     }
 

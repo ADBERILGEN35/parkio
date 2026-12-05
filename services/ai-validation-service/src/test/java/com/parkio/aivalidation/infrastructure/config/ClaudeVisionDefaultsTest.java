@@ -17,9 +17,9 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.FileSystemResource;
 
 /**
- * Claude provider defaults, and the revalidation kill switch, must agree in three places: the
- * Java defaults, the production {@code application.yml}, and the Compose passthrough, whose own
- * {@code :-default} wins over the application.yml default in production (#523/#577). The files
+ * Claude provider defaults must agree in three places: the Java defaults, the production
+ * {@code application.yml}, and the Compose passthrough, whose own {@code :-default} wins over
+ * the application.yml default in production (#523/#577). The files
  * are read from disk on purpose: {@code src/test/resources} carries its own
  * {@code application.yml}, which shadows the production one in every test JVM.
  */
@@ -27,7 +27,8 @@ class ClaudeVisionDefaultsTest {
 
     static final Path ROOT = Path.of("").toAbsolutePath();
     static final Path APPLICATION_YAML = ROOT.resolve("src/main/resources/application.yml");
-    static final Path APPS_COMPOSE = ROOT.resolve("../../docker/docker-compose.apps.yml").normalize();
+    static final Path DOCKER = ROOT.resolve("../../docker").normalize();
+    static final Path APPS_COMPOSE = DOCKER.resolve("docker-compose.apps.yml");
 
     @Test
     void javaDefaultsMatchTheApplicationYamlDefaults() {
@@ -81,22 +82,18 @@ class ClaudeVisionDefaultsTest {
                 "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}");
     }
 
-    /** The re-check sweep is off by default everywhere, and Compose passes the switch through. */
+    /**
+     * #815 removed the photo re-check sweep. Its switch is configured nowhere any more, so no
+     * file suggests that setting it does anything.
+     */
     @Test
-    void revalidationIsOffByDefaultInJavaApplicationYamlAndCompose() throws Exception {
-        String prefix = "parkio.ai.vision.revalidation";
-        assertThat(bind(prefix, VisionProperties.Revalidation.class, Map.of()).isEnabled())
-                .isEqualTo(new VisionProperties().getRevalidation().isEnabled())
-                .isFalse();
-        assertThat(bind(prefix, VisionProperties.Revalidation.class,
-                Map.of("PARKIO_AI_VISION_REVALIDATION_ENABLED", "true")).isEnabled()).isTrue();
-
-        List<String> mappings = Files.readAllLines(APPS_COMPOSE).stream()
-                .map(String::strip)
-                .filter(line -> line.startsWith("PARKIO_AI_VISION_REVALIDATION_"))
-                .toList();
-        assertThat(mappings).containsExactly(
-                "PARKIO_AI_VISION_REVALIDATION_ENABLED: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:-false}");
+    void theRemovedRevalidationSwitchIsConfiguredNowhere() throws Exception {
+        assertThat(Files.readString(APPLICATION_YAML))
+                .doesNotContain("revalidation:", "PARKIO_AI_VISION_REVALIDATION");
+        for (Path file : List.of(APPS_COMPOSE, DOCKER.resolve(".env.example"),
+                DOCKER.resolve(".env.hosted-beta.example"), DOCKER.resolve(".env.azure-hosted-beta.example"))) {
+            assertThat(Files.readString(file)).as(file.toString()).doesNotContain("PARKIO_AI_VISION_REVALIDATION");
+        }
     }
 
     /**

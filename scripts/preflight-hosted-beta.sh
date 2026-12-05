@@ -913,6 +913,17 @@ ENV_UNICODE_SPACE_ERE="([$ENV_ASCII_BLANKS]|$ENV_NEL|$ENV_NBSP|$(printf '%s' "$E
 # Go's regexp \s, without the newline, after `export`.
 ENV_EXPORT_BLANKS=$(printf ' \t\f\r')
 
+# compose_env_key_re KEY prints the extended regex that matches a line of the env file setting KEY, up to
+# and including the `=` or `:` after it, as compose_env_value below describes.
+compose_env_key_re() {
+  printf '%s' "^$ENV_UNICODE_SPACE_ERE*(export[$ENV_EXPORT_BLANKS]+$ENV_ISSPACE_ERE*)?$1$ENV_ISSPACE_ERE*[=:]"
+}
+
+# compose_env_sets KEY succeeds when a line of the env file sets KEY, whatever its value (empty included).
+compose_env_sets() {
+  LC_ALL=C grep -Eq "$(compose_env_key_re "$1")" "$ENV_FILE"
+}
+
 # compose_env_value KEY prints KEY's value as docker compose reads it from the env file, which env_get
 # does not quite do. The last line that sets KEY wins. Blanks (Go's unicode.IsSpace) may come before the
 # key, and an `export ` prefix. isSpace blanks may surround the `=` or `:` that follows the key. A
@@ -920,7 +931,7 @@ ENV_EXPORT_BLANKS=$(printf ' \t\f\r')
 # its unicode.IsSpace blanks at the end. Prints nothing for an unset or empty KEY. Returns 4 for an
 # opening quote with no closing one: docker compose then cannot read the file.
 compose_env_value() {
-  cev_re="^$ENV_UNICODE_SPACE_ERE*(export[$ENV_EXPORT_BLANKS]+$ENV_ISSPACE_ERE*)?$1$ENV_ISSPACE_ERE*[=:]"
+  cev_re=$(compose_env_key_re "$1")
   cev_v=$(LC_ALL=C grep -E "$cev_re" "$ENV_FILE" | tail -n 1 | LC_ALL=C sed -E "s/$cev_re//")
   while :; do
     case $cev_v in
@@ -1088,18 +1099,23 @@ else
   fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY), or heuristic for fail-closed manual review"
 fi
 
-# The vision re-check sweep (VisionRevalidationJob) stays off until #815 is fixed: its results never reach
-# the spot, closed moderation cases reopen, and a photo that keeps failing is re-checked with billed provider
-# calls without end. The value is read as docker compose reads it; Spring switches the job on for true in
-# any letter case.
-VISION_REVALIDATION=$(compose_env_value PARKIO_AI_VISION_REVALIDATION_ENABLED)
-if [ "$?" -eq 4 ]; then
-  fail "PARKIO_AI_VISION_REVALIDATION_ENABLED" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote"
-elif [ "$(printf '%s' "$VISION_REVALIDATION" | tr '[:upper:]' '[:lower:]')" = "true" ]; then
-  fail "PARKIO_AI_VISION_REVALIDATION_ENABLED" "must stay false until #815 is fixed: re-checked photos never reach their spot, closed moderation cases reopen, and a photo that keeps failing is re-checked with billed provider calls without end" "remove the line or set PARKIO_AI_VISION_REVALIDATION_ENABLED=false (https://github.com/ADBERILGEN35/parkio/issues/815)"
-else
-  ok
-fi
+# The photo re-check sweep (VisionRevalidationJob) and its settings were removed in #815. A line that still
+# sets one of them has no effect, whatever its value (true, false, empty, or interpolated with $), so it is
+# reported for deletion and blocks nothing. An unclosed quote still fails: docker compose then cannot read
+# the env file at all.
+VISION_REVALIDATION_LEFT=0
+for VISION_REVALIDATION_KEY in ENABLED FIXED_DELAY_MS MIN_AGE MAX_AGE BATCH_SIZE; do
+  VISION_REVALIDATION_KEY=PARKIO_AI_VISION_REVALIDATION_$VISION_REVALIDATION_KEY
+  compose_env_sets "$VISION_REVALIDATION_KEY" || continue
+  VISION_REVALIDATION_LEFT=1
+  compose_env_value "$VISION_REVALIDATION_KEY" >/dev/null
+  if [ "$?" -eq 4 ]; then
+    fail "$VISION_REVALIDATION_KEY" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote, or delete the line: the setting was removed in #815"
+  else
+    warn "$VISION_REVALIDATION_KEY" "removed in #815 with the photo re-check sweep, so this line has no effect whatever its value: delete it from the env file"
+  fi
+done
+[ "$VISION_REVALIDATION_LEFT" -eq 1 ] || ok
 
 # --------------------------------------------------------------------------- #
 category "Deployment safety"

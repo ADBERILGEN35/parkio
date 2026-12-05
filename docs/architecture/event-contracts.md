@@ -738,10 +738,21 @@ moderation-service's local DTO mirrors this schema exactly (`status` as `String`
 | `status=WARNING` with a legal-risk `detectedRiskTypes` value **or** high `legalRiskScore` (≥ 50) | Opens an `ILLEGAL_OR_RISKY` case — `LOW`, or `MEDIUM` for an explicit legal-risk flag / `legalRiskScore` ≥ 75. |
 | `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT` | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case. |
 
-**`parkingSpotId` nullable behavior:** the target is chosen from which id is present —
-`parkingSpotId` present ⇒ `targetType=PARKING_SPOT` (target = the spot); `parkingSpotId`
-null (a standalone media validation) ⇒ `targetType=MEDIA` (target = `mediaId`). A case
-is opened only if no active case already exists for that target (idempotent), and
+**`parkingSpotId` nullable behavior (#821):** ai-validation publishes this event twice for a
+spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Both are keyed by
+`mediaId`, so they reach moderation in the order they were published, usually the upload's
+first. moderation-service gives the photo **one case, on the spot**:
+
+- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`; the first
+  link of a media object is kept) and targets `PARKING_SPOT`. If the upload's result already
+  opened a case on the media, that case moves to the spot (same case id, reports, assignment
+  and status); no new event is published for the move. If the spot already has an open case of
+  its own (from a report or a community verification), both stay open and a warning is logged.
+- A result with `parkingSpotId` null targets the linked spot when the media has one (for
+  example a revalidation that arrives after the spot's result), otherwise `targetType=MEDIA`
+  (target = `mediaId`): a standalone media validation.
+
+A case is opened only if no active case already exists for that target (idempotent), and
 consumption is deduplicated by `eventId` via the inbox.
 
 > `detectedRiskTypes` is the primary driver of moderation decisioning here; the legal-risk

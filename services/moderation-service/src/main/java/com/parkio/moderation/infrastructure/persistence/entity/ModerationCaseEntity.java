@@ -24,11 +24,12 @@ public class ModerationCaseEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
+    // Updatable only for ModerationCase.moveToSpot: a media case moves to its spot (#821).
     @Enumerated(EnumType.STRING)
-    @Column(name = "target_type", nullable = false, updatable = false)
+    @Column(name = "target_type", nullable = false)
     private ModerationTargetType targetType;
 
-    @Column(name = "target_id", nullable = false, updatable = false)
+    @Column(name = "target_id", nullable = false)
     private UUID targetId;
 
     @Column(name = "owner_user_id", updatable = false)
