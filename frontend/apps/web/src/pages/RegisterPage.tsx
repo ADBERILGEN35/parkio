@@ -228,16 +228,28 @@ export function RegisterPage() {
             />
             <span>
               {t('auth:register.termsPrefix')}{' '}
-              <a href="https://parkio.dev/terms/" className="font-semibold text-primary hover:underline">
+              {/* parkio.dev publishes both documents in English only (#811). */}
+              <a
+                href="https://parkio.dev/terms/"
+                hrefLang="en"
+                className="font-semibold text-primary hover:underline"
+              >
                 {t('auth:register.terms')}
               </a>{' '}
               {t('auth:register.termsAnd')}{' '}
-              <a href="https://parkio.dev/privacy/" className="font-semibold text-primary hover:underline">
+              <a
+                href="https://parkio.dev/privacy/"
+                hrefLang="en"
+                className="font-semibold text-primary hover:underline"
+              >
                 {t('auth:register.privacy')}
               </a>
               .
             </span>
           </label>
+          <p className="m-0 text-label-sm text-on-surface-variant">
+            {t('auth:register.legalEnglishOnly')}
+          </p>
           {errors.termsAccepted?.message ? (
             <span className="text-label-sm text-error">{errors.termsAccepted.message}</span>
           ) : null}

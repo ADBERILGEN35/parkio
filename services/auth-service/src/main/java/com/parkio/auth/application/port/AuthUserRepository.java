@@ -36,8 +36,13 @@ public interface AuthUserRepository {
 
     long countByStatus(AuthUserStatus status);
 
+    /** Accounts with a verified email, leaving out accounts that are erased or being erased. */
     long countVerified();
 
+    /**
+     * Accounts without a verified email, leaving out accounts that are erased or being erased:
+     * erasure clears email verification, and an erased account can never verify (#809).
+     */
     long countUnverified();
 
     long countCreatedSince(Instant since);

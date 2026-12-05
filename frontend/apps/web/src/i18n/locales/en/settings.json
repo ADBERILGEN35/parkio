@@ -112,7 +112,7 @@
   },
   "smartReturn": {
     "title": "Smart Return",
-    "description": "Remind yourself when to leave so parking near your saved home can free up for neighbors.",
+    "description": "Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.",
     "setupHeadline": "Never circle the block again",
     "setupDescription": "Smart Return checks for parking near home so a spot is waiting when you get back.",
     "benefits": {

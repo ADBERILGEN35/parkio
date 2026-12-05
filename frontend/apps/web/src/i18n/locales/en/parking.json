@@ -271,7 +271,8 @@
     "ptsRange": "–{{max}} pts",
     "ruleSummary": "{{radius}} m radius · {{results}} results · {{views}} views/day",
     "verifiedPrioritySuffix": " · verified priority",
-    "notificationPrioritySuffix": " · notification priority"
+    "notificationPrioritySuffix": " · notification priority",
+    "limitsNotApplied": "Not applied yet: these level limits and priorities do not change your searches today. Map search offers the same radius and result limits at every level."
   },
   "leaderboard": {
     "title": "Leaderboard",

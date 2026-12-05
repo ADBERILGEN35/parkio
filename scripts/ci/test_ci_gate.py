@@ -236,6 +236,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count(
             "Error catalogue coverage passed: 124 codes, each with a tr and an en message.",
             pattern["error catalogue codes"]), 124)
+        # The summary line of frontend/scripts/contracts/enum-labels.mjs (#809).
+        self.assertEqual(ci_gate.evidence_count(
+            "Enum label coverage passed: 19 constants in 2 enums, each with a tr and an en label.",
+            pattern["labelled enum constants"]), 19)
 
     def test_evidence_ignores_ansi_colour_codes(self):
         self.assertEqual(ci_gate.evidence_count("\x1b[2m Tests \x1b[22m \x1b[1m\x1b[32m928 passed\x1b[39m", r"Tests\s+(\d+) passed"), 928)

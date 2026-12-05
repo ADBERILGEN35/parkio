@@ -1429,12 +1429,14 @@ class AuthApplicationServiceTest {
 
         @Override
         public long countVerified() {
-            return byId.values().stream().filter(AuthUser::emailVerified).count();
+            return byId.values().stream()
+                    .filter(u -> u.emailVerified() && !u.status().isErasureLocked()).count();
         }
 
         @Override
         public long countUnverified() {
-            return byId.values().stream().filter(u -> !u.emailVerified()).count();
+            return byId.values().stream()
+                    .filter(u -> !u.emailVerified() && !u.status().isErasureLocked()).count();
         }
 
         @Override
