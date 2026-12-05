@@ -59,6 +59,12 @@
     "PARKING_VERIFIED": "Parking verified",
     "PARKING_CLAIMED": "Parking claimed",
     "PARKING_REJECTED": "Parking rejected",
+    "PARKING_SESSION_STARTED_MANUAL": "Parking session started (manual)",
+    "PARKING_SESSION_STARTED_COMMUNITY": "Parking session started (community spot)",
+    "PARKING_SESSION_STARTED_OTHER": "Parking session started (other)",
+    "PARKING_SESSION_COMPLETED": "Parking session completed",
+    "PARKING_SESSION_CANCELLED": "Parking session cancelled",
+    "PARKING_SESSION_HISTORY_DELETED": "Parking history deleted",
     "POINTS_EARNED": "Points earned",
     "LEVEL_UP": "Level up",
     "NOTIFICATION_CREATED": "Notification created"

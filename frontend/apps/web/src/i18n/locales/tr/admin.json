@@ -27,6 +27,8 @@
     "PENDING_VERIFICATION": "Doğrulama bekliyor",
     "SUSPENDED": "Askıya alındı",
     "BANNED": "Yasaklandı",
+    "ERASURE_IN_PROGRESS": "Siliniyor",
+    "ERASED": "Silindi",
     "all": "Tüm durumlar"
   },
   "common": {
@@ -49,6 +51,7 @@
     "accounts": "Hesaplar",
     "platformActivity": "Platform etkinliği (analitik)",
     "analyticsUnavailable": "Platform analitiği kullanılamıyor. Yukarıdaki hesap KPI’ları auth-service verisini yansıtmaya devam eder.",
+    "verificationCountsNote": "Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir.",
     "metrics": {
       "totalUsers": "Toplam kullanıcı",
       "verified": "Doğrulanmış",
@@ -145,7 +148,8 @@
       "sessionExpires": "bitiş {{expiresAt}}",
       "auditTitle": "Yönetim geçmişi",
       "auditEmptyTitle": "Denetim olayı yok",
-      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi."
+      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
+      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",

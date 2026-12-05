@@ -14,7 +14,12 @@ describe('app metadata and crawler surface', () => {
   it('keeps the SPA shell truthful about public Explore while leaving private routes noindex', () => {
     const html = readHtml();
 
-    expect(html).toContain('<title>Parkio — Public Parking Explore</title>');
+    // Every route sets its localized title once it renders; until then the tab shows the brand
+    // only, never an English phrase to a Turkish user (#811).
+    expect(html).toContain('<title>Parkio</title>');
+    expect(html).toContain('<meta property="og:title" content="Parkio" />');
+    expect(html).toContain('<meta name="twitter:title" content="Parkio" />');
+    expect(html).not.toContain('Public Parking Explore');
     expect(html).toContain('lang="en"');
     expect(html).toContain('<link rel="canonical" href="https://app.parkio.dev/explore" />');
     expect(html).toContain('<meta name="robots" content="noindex,follow" />');

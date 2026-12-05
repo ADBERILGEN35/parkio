@@ -280,6 +280,7 @@ function BenefitsContent({ policy }: { policy: GamificationAccessPolicy }) {
       <p className="m-0 text-body-md text-on-surface-variant">
         {t('gamification.benefitsIntro', { level: policy.currentLevel })}
       </p>
+      <LevelLimitsNote />
       <dl className="m-0 grid grid-cols-1 gap-sm sm:grid-cols-3">
         <BenefitStat
           label={t('gamification.searchRadius')}
@@ -312,6 +313,21 @@ function BenefitsContent({ policy }: { policy: GamificationAccessPolicy }) {
         </SoftBadge>
       </div>
     </div>
+  );
+}
+
+/**
+ * The access policy and the level rules are display-only today (#811): no service reads them, and
+ * parking-service caps nearby and municipal searches the same way at every level. Shown wherever
+ * the limits are listed, so the numbers never read as the caps a search actually applies.
+ */
+function LevelLimitsNote() {
+  const { t } = useTranslation('parking');
+  return (
+    <p className="m-0 flex items-start gap-xs rounded-lg bg-surface-container-low px-sm py-xs text-label-sm text-on-surface-variant">
+      <Icon name="info" className="mt-[2px] text-[16px] leading-none text-primary" />
+      <span>{t('gamification.limitsNotApplied')}</span>
+    </p>
   );
 }
 
@@ -348,16 +364,19 @@ function LevelsCard() {
       ) : levels.data.length === 0 ? (
         <EmptyState icon="stairs" title={t('gamification.noLevelsDefined')} />
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-sm p-0">
-          {levels.data.map((rule) => (
-            <LevelRuleItem
-              key={rule.level}
-              rule={rule}
-              current={currentLevel === rule.level}
-              completed={currentLevel !== null && rule.level < currentLevel}
-            />
-          ))}
-        </ol>
+        <div className="flex flex-col gap-sm">
+          <LevelLimitsNote />
+          <ol className="m-0 flex list-none flex-col gap-sm p-0">
+            {levels.data.map((rule) => (
+              <LevelRuleItem
+                key={rule.level}
+                rule={rule}
+                current={currentLevel === rule.level}
+                completed={currentLevel !== null && rule.level < currentLevel}
+              />
+            ))}
+          </ol>
+        </div>
       )}
     </Card>
   );

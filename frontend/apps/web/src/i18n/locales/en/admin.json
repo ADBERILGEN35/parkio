@@ -27,6 +27,8 @@
     "PENDING_VERIFICATION": "Pending verification",
     "SUSPENDED": "Suspended",
     "BANNED": "Banned",
+    "ERASURE_IN_PROGRESS": "Deletion in progress",
+    "ERASED": "Deleted",
     "all": "All statuses"
   },
   "common": {
@@ -49,6 +51,7 @@
     "accounts": "Accounts",
     "platformActivity": "Platform activity (analytics)",
     "analyticsUnavailable": "Platform analytics unavailable. Account KPIs above still reflect auth-service data.",
+    "verificationCountsNote": "Verified and unverified counts leave out deleted accounts and accounts being deleted.",
     "metrics": {
       "totalUsers": "Total users",
       "verified": "Verified",
@@ -145,7 +148,8 @@
       "sessionExpires": "expires {{expiresAt}}",
       "auditTitle": "Administrative history",
       "auditEmptyTitle": "No audit events",
-      "auditEmptyDescription": "No admin actions recorded for this user yet."
+      "auditEmptyDescription": "No admin actions recorded for this user yet.",
+      "erasureLockedNote": "This account is deleted or being deleted. Only actions that take access away are available."
     },
     "toast": {
       "actionCompleted": "Admin action completed",

@@ -130,6 +130,11 @@ decisions are refused with `503 PARKING_UNAVAILABLE` until parking-service runs 
 has it: deploy parking-service with or before moderation-service, and do not roll
 parking-service back alone past that release.
 
+#821 adds `media_spot_links` (V16) and moves a media case to its spot by updating the case's
+`target_type` / `target_id`. An earlier image ignores the table (Flyway ignores applied
+migrations it does not know) and loads moved cases as ordinary spot cases, so it is an
+acceptable rollback; after it, an upload's result opens a separate `MEDIA` case again.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -141,8 +146,11 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 - Legacy `ParkingSpotRejected` → opens the same case for already-published records
 - `MediaRejected` → opens a `MEDIA` case for `IMAGE_SAFETY` (→ `FAKE_PHOTO`) or
   `PARKING_RELEVANCE` (→ `NOT_A_PARKING_SPOT`); other media rejections are ignored
-- `AiValidationCompleted`: a not-a-parking-spot verdict opens a `PARKING_SPOT`
-  case (`NOT_A_PARKING_SPOT`)
+- `AiValidationCompleted`: a meaningful verdict (see `event-contracts.md`) opens one case per
+  photo, on the spot (#821). ai-validation reports a spot photo for the upload (no spot id)
+  and for the spot; the result that names the spot links the media to it
+  (`media_spot_links`) and moves a case the upload's result opened on the media to the spot.
+  Only a media object no result linked to a spot gets a `MEDIA` case.
 
 Handlers open a case only if no active one already exists for the target.
 

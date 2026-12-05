@@ -44,8 +44,7 @@ class VisionClassifierWiringTest {
             "parkio.ai.vision.provider=gemini",
             "parkio.ai.vision.gemini.api-key=test-only-key",
             "parkio.ai.vision.gemini.base-url=http://localhost:1",
-            "parkio.ai.vision.media-client.base-url=http://localhost:1",
-            "parkio.ai.vision.revalidation.enabled=false"
+            "parkio.ai.vision.media-client.base-url=http://localhost:1"
     })
     class GeminiEnabled {
 
@@ -76,7 +75,8 @@ class VisionClassifierWiringTest {
             "parkio.ai.vision.claude.api-key=test-key",
             "parkio.ai.vision.claude.base-url=http://localhost:1",
             "parkio.ai.vision.media-client.base-url=http://localhost:1",
-            "parkio.ai.vision.revalidation.enabled=false"
+            // #815 removed the re-check sweep; a host env file may still set its old switch.
+            "parkio.ai.vision.revalidation.enabled=true"
     })
     class ClaudeEnabled {
 
@@ -89,11 +89,20 @@ class VisionClassifierWiringTest {
         @Autowired
         private MeterRegistry meters;
 
+        @Autowired
+        private ApplicationContext context;
+
         @Test
         void visionClassifierBecomesPrimaryOnTheClaudeClient() {
             assertThat(classifier).isInstanceOf(VisionContentRiskClassifier.class);
             assertThat(providerClient.providerId()).isEqualTo("claude");
             assertThat(providerClient.modelId()).isEqualTo("claude-haiku-5-5");
+        }
+
+        /** The old switch binds to nothing: the context starts and no re-check job exists. */
+        @Test
+        void theRemovedRevalidationSwitchStartsNoRecheckJob() {
+            assertThat(context.containsBean("visionRevalidationJob")).isFalse();
         }
 
         @Test

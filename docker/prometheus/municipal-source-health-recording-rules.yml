@@ -19,3 +19,26 @@ groups:
         expr: parkio_municipal_source_seconds_since_success{source_mode="SCHEDULED"}
       - record: parkio:municipal_source:recoveries_total
         expr: parkio_municipal_source_recoveries_total
+      # İSPARK known access windows (#523, owner option c): api.ibb.gov.tr refuses the production
+      # host's address 15:00-17:00 and 22:00-06:00 UTC, so every run fails with connect_timeout. The
+      # series exists only while all of these hold, and the İSPARK critical alerts are held back
+      # while it exists (the warnings still fire):
+      # - now is inside one of the windows;
+      # - the last success came at most 5 minutes before that window opened, so the outage began
+      #   with the window;
+      # - no İSPARK run failed with another error_category in the last 15 minutes.
+      # (time() + 32400) % 86400 is the time since 15:00 UTC; (time() + 7200) % 86400 since 22:00 UTC.
+      # Value: seconds since the last successful İSPARK run.
+      - record: parkio:municipal_source:ispark_known_access_window
+        expr: |
+          (
+              (time() - parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks"})
+                <= on() group_left()
+              ((vector((time() + 32400) % 86400) < 7200) + 300)
+            or
+              (time() - parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks"})
+                <= on() group_left()
+              ((vector((time() + 7200) % 86400) < 28800) + 300)
+          )
+          unless on(source_key)
+          (increase(parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category!="connect_timeout"}[15m]) > 0)

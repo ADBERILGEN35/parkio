@@ -62,6 +62,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription,
     selectionSummary,
     fanOutMunicipalMarkers,
+    onViewCenterChange,
   }: {
     center: { lat: number; lng: number };
     onPickCenter: (lat: number, lng: number) => void;
@@ -77,6 +78,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
+    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
     return (
@@ -90,6 +92,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
         stub-pick-center
+      </button>
+      {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
+      <button type="button" onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}>
+        stub-pan-to-ankara
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -564,6 +570,80 @@ describe('MapPage', () => {
 
     expect(await screen.findByText('Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
     expect(screen.getByText('Vali Konağı Caddesi')).toBeInTheDocument();
+  });
+
+  it('lists suggestions near the map first and drops a repeated one (#811)', async () => {
+    let requestedLimit: string | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requestedLimit = new URL(request.url).searchParams.get('limit');
+        return HttpResponse.json({
+          results: [
+            geocodeResult({ id: 'sivas', primary: 'Konak', secondary: 'Yıldızeli, Sivas', lat: 39.86, lng: 36.6 }),
+            geocodeResult({ id: 'way-1' }),
+            geocodeResult({ id: 'izmir', primary: 'Konak', secondary: 'İzmir', lat: 38.4189, lng: 27.1287 }),
+            // The same pier again, as another provider object a few metres away.
+            geocodeResult({ id: 'node-2', lat: 38.4202, lng: 27.1402 }),
+          ],
+        });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre) before any search.
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Yıldızeli, Sivas');
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['Konak PierKonak, İzmir', 'Konakİzmir', 'KonakYıldızeli, Sivas']);
+    // More candidates than it lists, so places near the map can make the list.
+    expect(requestedLimit).toBe('10');
+  });
+
+  it('sends the map centre so the geocoder prefers places near it (#811)', async () => {
+    let requested: URLSearchParams | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requested = new URL(request.url).searchParams;
+        return HttpResponse.json({ results: [geocodeResult()] });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre, 38.4237, 27.1428).
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Konak Pier');
+
+    // Rounded to about 10 km: the server needs no finer location to prefer the area.
+    expect(requested!.get('lat')).toBe('38.4');
+    expect(requested!.get('lng')).toBe('27.1');
+  });
+
+  it('prefers the area the user panned the map to (#811)', async () => {
+    let requested: URLSearchParams | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requested = new URL(request.url).searchParams;
+        return HttpResponse.json({ results: [geocodeResult()] });
+      }),
+    );
+
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    // The map opens over İzmir; the user pans it to Ankara without moving the search centre.
+    await user.click(await screen.findByRole('button', { name: 'stub-pan-to-ankara' }));
+
+    await user.type(screen.getByLabelText('Search location'), 'Kızılay');
+    await screen.findByText('Konak Pier');
+
+    expect(requested!.get('lat')).toBe('39.9');
+    expect(requested!.get('lng')).toBe('32.9');
+    // Panning looks around; it does not move the parking search.
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
   });
 
   it('shows "No places found" when the typeahead returns nothing', async () => {

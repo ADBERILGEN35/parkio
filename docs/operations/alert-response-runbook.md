@@ -252,7 +252,7 @@ For claude, each failed photo logs one WARN line with the HTTP status, error typ
 docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
 ```
 
-The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). The re-check sweep (`PARKIO_AI_VISION_REVALIDATION_ENABLED`) stays off until [#815](https://github.com/ADBERILGEN35/parkio/issues/815) is fixed, and preflight refuses it; see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). Nothing re-checks them once the provider recovers: the re-check sweep was removed in [#815](https://github.com/ADBERILGEN35/parkio/issues/815); see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
 
 ## AiVisionProviderRejectingRequests
 
@@ -277,7 +277,7 @@ The alert clears 15m after the last rejection. The photos that failed closed mea
 
 ## AiVisionFailClosedShareHigh
 
-More than half of the last day's vision validations in ai-validation-service failed closed into PENDING_REVIEW, out of at least three (reused results do not count). Nothing goes public without a moderator, and the uploader sees no error. This alert catches what the other two AI vision alerts miss: a refusal or an answer cut off at the token limit never counts toward the breaker, a malformed answer or a media fetch failure is not a 4xx, and at beta volume provider errors may be too few to open the breaker. If [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) or [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too, start there.
+More than half of the last day's vision validations in ai-validation-service failed closed into PENDING_REVIEW, out of at least three (reused results do not count), and one failed closed in the last 6h. Nothing goes public without a moderator, and the uploader sees no error. This alert catches what the other two AI vision alerts miss: a refusal or an answer cut off at the token limit never counts toward the breaker, a malformed answer or a media fetch failure is not a 4xx, and at beta volume provider errors may be too few to open the breaker. If [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) or [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too, start there.
 
 Find the reason:
 
@@ -301,7 +301,11 @@ Each photo that failed closed logs one WARN line with its reason:
 docker logs parkio-ai-validation-service-1 --since 24h 2>&1 | grep 'Vision validation failed closed'
 ```
 
-The alert clears once passing photos bring the fail-closed share to half or less, or a day after the failures. After a fix, a [silence](./alerting.md#silence--acknowledgement) until then is expected. The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
+The alert clears once passing photos bring the fail-closed share to half or less, or 6h after the last failed photo. While the day's share stays above half, a new failed photo fires it again 10m later, so failures more than 6h apart clear it and fire it again each time. After a fix, a [silence](./alerting.md#silence--acknowledgement) for those 6h is expected.
+
+After `PARKIO_AI_VISION_PROVIDER` changes, ai-validation-service no longer exports the old provider's series, and the old provider's alert clears within an hour. Until then, silence it with the matchers `alertname="AiVisionFailClosedShareHigh"` and `provider="<old provider>"`, for example `provider="gemini"`, with a 1h expiry. The new provider's alert counts only its own validations.
+
+The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
 
 ## ParkioSpotReviewOverdue
 

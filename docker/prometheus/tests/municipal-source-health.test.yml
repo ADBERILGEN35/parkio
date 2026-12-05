@@ -1,5 +1,6 @@
 # promtool unit tests for municipal IZUM + ISPARK SLA alert rules.
 rule_files:
+  - ../municipal-source-health-recording-rules.yml
   - ../municipal-source-health-alert-rules.yml
 
 evaluation_interval: 1m
@@ -237,3 +238,283 @@ tests:
               description: istanbul-ispark-parks beslemesi 1h 0m 0s süredir bir önceki çalıştırmayla birebir aynı kayıtları döndürüyor. Kamuya açık tazelik ve sayılar etkilenmez; kaynak tarafında donmuş bir önbellek olabilir.
               operator_action: Runbook’u açın; municipal_sync_feed_unchanged_threshold log satırını ve kaynağın kendi API yanıtını kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  # --- İSPARK known access windows (#523, owner option c): api.ibb.gov.tr refuses the production
+  # host 15:00-17:00 and 22:00-06:00 UTC. promtool's clock starts at 1970-01-01 00:00 UTC, so
+  # eval_time 15h is 15:00 UTC and 27h is 03:00 UTC the next day; sample n of a 1m series is minute n.
+  - name: ispark evening access window covers 15:00 to 16:59 UTC for an outage that began with it
+    interval: 1m
+    input_series:
+      # Last success 14:58 UTC.
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "53880x1020"
+    promql_expr_test:
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 14h59m
+        exp_samples: []
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 120
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 16h59m
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 7260
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 17h
+        exp_samples: []
+
+  - name: ispark night access window covers 22:00 to 05:59 UTC across midnight
+    interval: 1m
+    input_series:
+      # Last success 21:58 UTC.
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "79080x1800"
+    promql_expr_test:
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 21h59m
+        exp_samples: []
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 22h
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 120
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 29h59m
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 28860
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 30h
+        exp_samples: []
+
+  - name: ispark access window does not cover an outage that began more than five minutes before it
+    interval: 1m
+    input_series:
+      # Last success 14:54 UTC, six minutes before the window opens.
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "53640x960"
+    promql_expr_test:
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h
+        exp_samples: []
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h30m
+        exp_samples: []
+
+  - name: an ispark failure other than connect_timeout in the last 15 minutes ends the access window
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "53880x960"
+      # Every run from 15:00 times out on connect.
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="connect_timeout"}'
+        values: "0x899 1+1x60"
+      # One schema_contract failure at 15:20.
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="schema_contract"}'
+        values: "0x919 1x40"
+    promql_expr_test:
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h19m
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 1260
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h20m
+        exp_samples: []
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h30m
+        exp_samples: []
+      - expr: parkio:municipal_source:ispark_known_access_window
+        eval_time: 15h40m
+        exp_samples:
+          - labels: 'parkio:municipal_source:ispark_known_access_window{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+            value: 2520
+
+  - name: ispark evening access window holds back the critical alerts and keeps the warnings
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "53880x960"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x899 1+1x60"
+      - series: 'parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "60x899 120+60x60"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x960"
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="connect_timeout"}'
+        values: "0x899 1+1x60"
+    alert_rule_test:
+      - eval_time: 15h45m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts: []
+      - eval_time: 15h45m
+        alertname: MunicipalIsparkSecondsSinceSuccessCritical
+        exp_alerts: []
+      - eval_time: 15h45m
+        alertname: MunicipalIsparkConsecutiveFailuresWarning
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalIsparkConsecutiveFailuresWarning
+              severity: warning
+              owner: parking
+              source_key: istanbul-ispark-parks
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İSPARK ardışık hata eşiği (uyarı)
+              description: İSPARK senkron ardışık hataları yükseldi. Operasyonel SLA durumunu ve sınırlı hata kategorisini actuator health ayrıntılarından kontrol edin.
+              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: ispark night access window holds back the critical alerts across midnight
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "79080x1650"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x1319 1+1x330"
+      - series: 'parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "60x1319 120+60x330"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x1650"
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="connect_timeout"}'
+        values: "0x1319 1+1x330"
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: MunicipalIsparkSecondsSinceSuccessCritical
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: MunicipalIsparkSecondsSinceSuccessWarning
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalIsparkSecondsSinceSuccessWarning
+              severity: warning
+              owner: parking
+              source_key: istanbul-ispark-parks
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İSPARK son başarıdan beri geçen süre (uyarı)
+              description: İSPARK uyarı SLA penceresi (600s / ~5 kaçırılan 2 dakikalık döngü) içinde başarılı senkron tamamlamadı.
+              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: an ispark outage that outlasts the night access window pages critical after it closes
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "79080x1815"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x1319 1+1x495"
+      - series: 'parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "60x1319 120+60x495"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x1815"
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="connect_timeout"}'
+        values: "0x1319 1+1x495"
+    alert_rule_test:
+      # 06:03 UTC: pending, the outage has to last five minutes past the window.
+      - eval_time: 30h3m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts: []
+      - eval_time: 30h10m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts:
+          - &ispark-consecutive-failures-critical
+            exp_labels:
+              alertname: MunicipalIsparkConsecutiveFailuresCritical
+              severity: critical
+              owner: parking
+              source_key: istanbul-ispark-parks
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İSPARK ardışık hata eşiği (kritik)
+              description: İSPARK senkron ardışık hataları kritik. Sınırlı error_category ile upstream timeout ile schema_contract ayrımını yapın. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
+              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+      - eval_time: 30h10m
+        alertname: MunicipalIsparkSecondsSinceSuccessCritical
+        exp_alerts:
+          - &ispark-seconds-since-success-critical
+            exp_labels:
+              alertname: MunicipalIsparkSecondsSinceSuccessCritical
+              severity: critical
+              owner: parking
+              source_key: istanbul-ispark-parks
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İSPARK son başarıdan beri geçen süre (kritik)
+              description: İSPARK kritik SLA penceresi (1800s) içinde başarılı senkron tamamlamadı. Genel doluluk STALE/null olabilir. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
+              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: an ispark outage that began before the evening access window keeps paging critical in it
+    interval: 1m
+    input_series:
+      # Last success 14:00 UTC, failing since.
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "50400x960"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x840 1+1x119"
+      - series: 'parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "60x840 120+60x119"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x960"
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="connect_timeout"}'
+        values: "0x840 1+1x119"
+    alert_rule_test:
+      - eval_time: 15h1m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts:
+          - *ispark-consecutive-failures-critical
+      - eval_time: 15h30m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts:
+          - *ispark-consecutive-failures-critical
+      - eval_time: 15h30m
+        alertname: MunicipalIsparkSecondsSinceSuccessCritical
+        exp_alerts:
+          - *ispark-seconds-since-success-critical
+
+  - name: an ispark failure other than connect_timeout inside an access window pages critical
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "53880x960"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x899 1+1x60"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x960"
+      - series: 'parkio_municipal_sync_runs_total{source_key="istanbul-ispark-parks",status="FAILED",error_category="schema_contract"}'
+        values: "0x899 1+1x60"
+    alert_rule_test:
+      - eval_time: 15h20m
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts:
+          - *ispark-consecutive-failures-critical
+
+  - name: an ispark outage outside the access windows pages critical as before
+    interval: 1m
+    input_series:
+      # Last success 09:00 UTC, failing since.
+      - series: 'parkio_municipal_source_last_success_unixtime{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "32400x660"
+      - series: 'parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "0x540 1+1x120"
+      - series: 'parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"}'
+        values: "60x540 120+60x120"
+      - series: 'parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"}'
+        values: "0x660"
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: MunicipalIsparkConsecutiveFailuresCritical
+        exp_alerts:
+          - *ispark-consecutive-failures-critical
+      - eval_time: 10h
+        alertname: MunicipalIsparkSecondsSinceSuccessCritical
+        exp_alerts:
+          - *ispark-seconds-since-success-critical

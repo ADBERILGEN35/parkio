@@ -743,17 +743,46 @@ run_case "gemini with a key and an empty Claude key exits 0" "$VISION" 0
 vision "PARKIO_AI_VISION_PROVIDER=openai"
 run_case "an unsupported vision provider exits 1" "$VISION" 1
 expect "the fix names both real providers" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY)"
-# The vision re-check sweep stays off until #815 is fixed.
-vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=true"
-run_case "the vision re-check sweep switched on exits 1" "$VISION" 1
-expect "the re-check sweep is refused until #815" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED: must stay false until #815 is fixed"
-expect "the fix links #815" "https://github.com/ADBERILGEN35/parkio/issues/815"
-vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=false" "export PARKIO_AI_VISION_REVALIDATION_ENABLED=\"TRUE\" # temporary"
-run_case "TRUE, quoted after export and before a comment, switches it on too and exits 1" "$VISION" 1
-expect "any letter case is refused" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED: must stay false until #815 is fixed"
-vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=true" "PARKIO_AI_VISION_REVALIDATION_ENABLED=false"
-run_case "the re-check sweep switched off by the last line exits 0" "$VISION" 0
-expect_not "false raises no re-check failure" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED"
+# The photo re-check sweep and its settings were removed in #815. A line that still sets one of them is
+# reported for deletion whatever its value, and blocks nothing; only an unclosed quote, which docker compose
+# cannot read, still fails. Run through the preflight's shebang and under bash.
+REVALIDATION_WARN="WARN PARKIO_AI_VISION_REVALIDATION_ENABLED: removed in #815 with the photo re-check sweep"
+REVALIDATION_SHELLS=sh
+if command -v bash >/dev/null 2>&1; then
+  REVALIDATION_SHELLS="sh bash"
+fi
+for PREFLIGHT_RUNNER in $REVALIDATION_SHELLS; do
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+  run_case "$PREFLIGHT_RUNNER: no re-check line exits 0" "$VISION" 0
+  expect_not "$PREFLIGHT_RUNNER: no re-check line, no re-check message" "PARKIO_AI_VISION_REVALIDATION_"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=true"
+  run_case "$PREFLIGHT_RUNNER: the removed switch set to true exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: true is reported for deletion" "$REVALIDATION_WARN"
+  expect "$PREFLIGHT_RUNNER: the message says to delete the line" "this line has no effect whatever its value: delete it from the env file"
+  expect_not "$PREFLIGHT_RUNNER: true no longer fails" "FAIL PARKIO_AI_VISION_REVALIDATION_"
+  vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=false"
+  run_case "$PREFLIGHT_RUNNER: the removed switch set to false exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: false is reported for deletion too" "$REVALIDATION_WARN"
+  # shellcheck disable=SC2016 # the $ is the env file's own interpolation, written out on purpose
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" 'export PARKIO_AI_VISION_REVALIDATION_ENABLED="${X:-true}" # temporary'
+  run_case "$PREFLIGHT_RUNNER: an interpolated value after export exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: an interpolated value is reported for deletion" "$REVALIDATION_WARN"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED="
+  run_case "$PREFLIGHT_RUNNER: an empty value exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: an empty value is reported for deletion" "$REVALIDATION_WARN"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "$(printf '\t export PARKIO_AI_VISION_REVALIDATION_BATCH_SIZE : 20')" "PARKIO_AI_VISION_REVALIDATION_MIN_AGE=5m"
+  run_case "$PREFLIGHT_RUNNER: the removed sweep settings exit 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: batch size after blanks, export and ':' is reported" "WARN PARKIO_AI_VISION_REVALIDATION_BATCH_SIZE: removed in #815"
+  expect "$PREFLIGHT_RUNNER: min age is reported" "WARN PARKIO_AI_VISION_REVALIDATION_MIN_AGE: removed in #815"
+  expect_not "$PREFLIGHT_RUNNER: an unset switch is not reported" "PARKIO_AI_VISION_REVALIDATION_ENABLED"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "# PARKIO_AI_VISION_REVALIDATION_ENABLED=true" "PARKIO_AI_VISION_REVALIDATION_ENABLED_NOTE=x"
+  run_case "$PREFLIGHT_RUNNER: a commented-out line and a longer name exit 0" "$VISION" 0
+  expect_not "$PREFLIGHT_RUNNER: a commented-out line and a longer name are not reported" "PARKIO_AI_VISION_REVALIDATION_ENABLED:"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=\"true"
+  run_case "$PREFLIGHT_RUNNER: an unclosed quote exits 1" "$VISION" 1
+  expect "$PREFLIGHT_RUNNER: an unclosed quote still fails" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED: the quote that opens the value is not closed"
+done
+PREFLIGHT_RUNNER=
 rm -f "$VISION"
 
 # ---- committed templates must never pass ------------------------------------
@@ -762,10 +791,11 @@ expect "template blocked" "PREFLIGHT: FAIL"
 expect_not "the template's Expo bounds are valid" "FAIL PARKIO_EXPO_PUSH_"
 expect_not "the template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"
 expect_not "the template's empty Claude key is not flagged while the provider is gemini" "FAIL PARKIO_AI_VISION_CLAUDE_"
-expect_not "the template keeps the re-check sweep off" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED"
+expect_not "the template does not set the removed re-check settings" "PARKIO_AI_VISION_REVALIDATION_"
 run_case "docker/.env.azure-hosted-beta.example exits 1" ../../docker/.env.azure-hosted-beta.example 1
 expect "Azure template blocked" "PREFLIGHT: FAIL"
 expect_not "the Azure template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"
+expect_not "the Azure template does not set the removed re-check settings" "PARKIO_AI_VISION_REVALIDATION_"
 
 rm -f "$OUT"
 

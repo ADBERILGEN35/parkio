@@ -661,6 +661,31 @@ class AuthApplicationServiceTest {
     }
 
     @Test
+    void resendVerificationSendsNothingForAnAccountBeingErasedOrErased() {
+        service.register(new RegisterCommand("leaving@example.com", VALID_PASSWORD));
+        int sendsAtRegistration = emailVerificationSender.sendCount("leaving@example.com");
+        AuthUser user = authUsers.findByEmail("leaving@example.com").orElseThrow();
+        user.beginErasure(clock.instant());
+        authUsers.save(user);
+
+        service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
+                "leaving@example.com"));
+
+        assertThat(emailVerificationSender.sendCount("leaving@example.com")).isEqualTo(sendsAtRegistration);
+        assertThat(user.emailVerificationTokenHash()).isNull();
+
+        // Erasure clears emailVerified, so the tombstone row looks unverified.
+        String tombstone = "erased-" + user.id() + "@invalid.localhost";
+        user.finishErasure(tombstone, "replacement-hash", clock.instant());
+        authUsers.save(user);
+
+        service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(tombstone));
+
+        assertThat(emailVerificationSender.sendCount(tombstone)).isZero();
+        assertThat(user.emailVerificationTokenHash()).isNull();
+    }
+
+    @Test
     void registerPersistsPreferredLocaleAndResendIgnoresRequestLocaleOverride() {
         RegisterResult result = service.register(new RegisterCommand(
                 "locale@example.com", VALID_PASSWORD, EmailLocale.EN));
@@ -1429,12 +1454,14 @@ class AuthApplicationServiceTest {
 
         @Override
         public long countVerified() {
-            return byId.values().stream().filter(AuthUser::emailVerified).count();
+            return byId.values().stream()
+                    .filter(u -> u.emailVerified() && !u.status().isErasureLocked()).count();
         }
 
         @Override
         public long countUnverified() {
-            return byId.values().stream().filter(u -> !u.emailVerified()).count();
+            return byId.values().stream()
+                    .filter(u -> !u.emailVerified() && !u.status().isErasureLocked()).count();
         }
 
         @Override

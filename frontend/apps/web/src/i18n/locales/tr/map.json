@@ -281,6 +281,7 @@
       "messageLead": "Park konumum:",
       "copied": "Harita bağlantısı panoya kopyalandı.",
       "failed": "Park konumu paylaşılamadı. Tekrar deneyin.",
+      "copyByHand": "Park konumu paylaşılamadı ve kopyalanamadı. Bu harita bağlantısını kendiniz kopyalayın:",
       "invalidCoordinates": "Park konumu paylaşım için kullanılamıyor."
     },
     "complete": {
