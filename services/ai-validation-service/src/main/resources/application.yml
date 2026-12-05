@@ -175,14 +175,6 @@ parkio:
       semantic-uncertain-reuse-ttl: ${PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL:24h}
       accept-confidence: ${PARKIO_AI_VISION_ACCEPT_CONFIDENCE:0.70}
       reject-confidence: ${PARKIO_AI_VISION_REJECT_CONFIDENCE:0.70}
-      revalidation:
-        # Off by default (PR #813 review): the re-check sweep stays off until #815 is fixed,
-        # and preflight refuses true. Compose passes the same default (ClaudeVisionDefaultsTest).
-        enabled: ${PARKIO_AI_VISION_REVALIDATION_ENABLED:false}
-        fixed-delay-ms: ${PARKIO_AI_VISION_REVALIDATION_FIXED_DELAY_MS:300000}
-        min-age: ${PARKIO_AI_VISION_REVALIDATION_MIN_AGE:5m}
-        max-age: ${PARKIO_AI_VISION_REVALIDATION_MAX_AGE:7d}
-        batch-size: ${PARKIO_AI_VISION_REVALIDATION_BATCH_SIZE:20}
       media-client:
         # Internal media-content endpoint (GET /internal/media/{id}/content). Bytes
         # stay on the private service network; no presigned/public URL is created.

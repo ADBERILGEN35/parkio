@@ -113,22 +113,6 @@ public class AiValidationApplicationService {
     }
 
     /**
-     * Operator / scheduled recovery: re-runs classification for media that previously
-     * failed closed on infrastructure. Does not claim an inbox event; persists a new
-     * result + outbox. Conclusive reuse / semantic-UNCERTAIN TTL still apply inside
-     * the classifier.
-     */
-    public AiValidationResult revalidateInfrastructureFailure(UUID mediaId) {
-        Instant now = clock.instant();
-        AiValidationResult result = validator.validate(mediaId, null, null, now);
-        return transactionTemplate.execute(status -> {
-            AiValidationResult saved = results.save(result);
-            outbox.append(AiValidationCompletedEvent.of(saved, now));
-            return saved;
-        });
-    }
-
-    /**
      * Phase A (short TX): skip if already processed.
      * Phase B (no TX): validator / classifier / provider I/O.
      * Phase C (short TX): claim + save + outbox.

@@ -145,6 +145,21 @@ describe('GamificationPage', () => {
     expect(link.className.split(/\s+/)).toContain('underline');
   });
 
+  it('says that the level limits do not change searches yet, next to each list of them (#811)', async () => {
+    useGamificationHandlers();
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    // No service reads the access policy: parking-service caps nearby and municipal searches the
+    // same way at every level. The benefits card and the roadmap both list the limits.
+    await screen.findByText('2000 m');
+    await screen.findByText('You');
+    expect(
+      screen.getAllByText(
+        'Not applied yet: these level limits and priorities do not change your searches today. Map search offers the same radius and result limits at every level.',
+      ),
+    ).toHaveLength(2);
+  });
+
   it('highlights the current level in the roadmap', async () => {
     useGamificationHandlers();
     renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });

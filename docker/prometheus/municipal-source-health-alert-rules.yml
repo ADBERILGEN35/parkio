@@ -165,11 +165,16 @@ groups:
           operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
+      # The two İSPARK critical alerts are held back inside a known access window (#523, owner
+      # option c; see parkio:municipal_source:ispark_known_access_window). An outage that is still
+      # failing 5 minutes after the window closes pages as before.
       - alert: MunicipalIsparkConsecutiveFailuresCritical
         expr: |
           parkio_municipal_source_consecutive_failures{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"} >= 5
           and on(source_key)
           parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"} == 0
+          unless on(source_key)
+          parkio:municipal_source:ispark_known_access_window
         for: 5m
         labels:
           severity: critical
@@ -178,7 +183,7 @@ groups:
           source_mode: SCHEDULED
         annotations:
           summary: İSPARK ardışık hata eşiği (kritik)
-          description: İSPARK senkron ardışık hataları kritik. Sınırlı error_category ile upstream timeout ile schema_contract ayrımını yapın.
+          description: İSPARK senkron ardışık hataları kritik. Sınırlı error_category ile upstream timeout ile schema_contract ayrımını yapın. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
           operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
@@ -204,6 +209,8 @@ groups:
           parkio_municipal_source_seconds_since_success{source_key="istanbul-ispark-parks",source_mode="SCHEDULED"} >= 1800
           and on(source_key)
           parkio_municipal_source_operational_state{source_key="istanbul-ispark-parks",state="DISABLED"} == 0
+          unless on(source_key)
+          parkio:municipal_source:ispark_known_access_window
         for: 5m
         labels:
           severity: critical
@@ -212,7 +219,7 @@ groups:
           source_mode: SCHEDULED
         annotations:
           summary: İSPARK son başarıdan beri geçen süre (kritik)
-          description: İSPARK kritik SLA penceresi (1800s) içinde başarılı senkron tamamlamadı. Genel doluluk STALE/null olabilir.
+          description: İSPARK kritik SLA penceresi (1800s) içinde başarılı senkron tamamlamadı. Genel doluluk STALE/null olabilir. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
           operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 

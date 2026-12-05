@@ -35,6 +35,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotMap } from '@/components/map/SpotMap';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
+  useMySpotsQuery,
   useSpotDetailQuery,
   useSpotMediaAccessUrlQuery,
 } from '@/data/hooks/useParkingQueries';
@@ -524,12 +525,17 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
 
 /**
  * Premium sticky action card — verify, claim, and report grouped in one raised surface.
- * Owner restrictions stay backend-enforced; UI only disables terminal statuses.
+ * Owner restrictions stay backend-enforced (OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM). The
+ * public spot payload carries no owner id, so the owner is recognised by the spot being one of
+ * their own (`/parking/my-spots`, as mobile does) and is told why instead of offered verify and
+ * claim (#810). Until that list answers, the actions show and the backend guard still applies.
  */
 function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
+  const mySpots = useMySpotsQuery();
+  const isOwnSpot = mySpots.data?.some((own) => own.id === spot.id) ?? false;
   const [claimed, setClaimed] = useState(false);
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
@@ -623,92 +629,108 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         </p>
       ) : null}
 
-      {/* Verify availability */}
-      <form onSubmit={onVerify} className="mt-lg">
-        <fieldset disabled={disabled} className="m-0 flex flex-col gap-sm border-0 p-0">
-          <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
-          <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
-            {t('spotDetail.verifyObserve')}
-            <select defaultValue="" className={FIELD_CLASSES} {...registerVerify('result')}>
-              <option value="">{t('spotDetail.select')}</option>
-              {VERIFICATION_RESULTS.map((result) => (
-                <option key={result} value={result}>
-                  {enumLabel(result, t, ['verificationResult'])}
-                </option>
-              ))}
-            </select>
-          </label>
-          {verifyErrors.result ? (
-            <p className="m-0 text-label-sm text-error">{verifyErrors.result.message}</p>
-          ) : null}
-          <Button type="submit" disabled={disabled} className="w-full">
-{verifyMutation.isPending ? t('spotDetail.submitting') : t('spotDetail.submitVerification')}
-          </Button>
-        </fieldset>
-      </form>
-      {verifyMutation.isError ? (
-        <div className="mt-sm">
-          <FriendlyApiErrorMessage error={verifyMutation.error} mapper={mapParkingActionError} />
-        </div>
-      ) : null}
-      {verifyMutation.isSuccess ? (
-        <p className="m-0 mt-sm flex items-center gap-xs text-body-md font-medium text-secondary">
-          <Icon name="check_circle" className="text-[16px] leading-none" />
-          {t('spotDetail.verifyThanks')}
-        </p>
-      ) : null}
-
-      {/* Claim as filled */}
-      <div className="mt-lg flex flex-col gap-sm border-t border-outline-variant/30 pt-lg">
-        <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.claim')}</h3>
-        <p className="m-0 text-label-sm text-on-surface-variant">
-          {t('spotDetail.claimHint')}
-        </p>
-        {claimed ? (
-          <p className="m-0 flex items-center gap-xs text-body-md font-medium text-secondary">
-            <Icon name="check_circle" className="text-[16px] leading-none" />
-            {t('spotDetail.claimConfirmed')}
-          </p>
-        ) : confirmingClaim ? (
-          // Explicit confirmation for an irreversible, everyone-visible change.
-          <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md">
-            <p className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface">
-              <Icon name="warning" className="text-[16px] leading-none text-tertiary" />
-              {t('spotDetail.claimConfirmPrompt')}
+      {isOwnSpot ? (
+        <div className="mt-lg flex gap-sm rounded-2xl bg-surface-container-low px-md py-sm">
+          <Icon name="info" className="text-primary" />
+          <div className="min-w-0">
+            <p className="m-0 text-body-md font-semibold text-on-surface">
+              {t('spotDetail.ownSpotTitle')}
             </p>
-            <div className="flex gap-sm">
+            <p className="m-0 mt-xs text-body-md text-on-surface-variant">
+              {t('spotDetail.ownSpotBody')}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Verify availability */}
+          <form onSubmit={onVerify} className="mt-lg">
+            <fieldset disabled={disabled} className="m-0 flex flex-col gap-sm border-0 p-0">
+              <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
+              <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
+                {t('spotDetail.verifyObserve')}
+                <select defaultValue="" className={FIELD_CLASSES} {...registerVerify('result')}>
+                  <option value="">{t('spotDetail.select')}</option>
+                  {VERIFICATION_RESULTS.map((result) => (
+                    <option key={result} value={result}>
+                      {enumLabel(result, t, ['verificationResult'])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {verifyErrors.result ? (
+                <p className="m-0 text-label-sm text-error">{verifyErrors.result.message}</p>
+              ) : null}
+              <Button type="submit" disabled={disabled} className="w-full">
+    {verifyMutation.isPending ? t('spotDetail.submitting') : t('spotDetail.submitVerification')}
+              </Button>
+            </fieldset>
+          </form>
+          {verifyMutation.isError ? (
+            <div className="mt-sm">
+              <FriendlyApiErrorMessage error={verifyMutation.error} mapper={mapParkingActionError} />
+            </div>
+          ) : null}
+          {verifyMutation.isSuccess ? (
+            <p className="m-0 mt-sm flex items-center gap-xs text-body-md font-medium text-secondary">
+              <Icon name="check_circle" className="text-[16px] leading-none" />
+              {t('spotDetail.verifyThanks')}
+            </p>
+          ) : null}
+
+          {/* Claim as filled */}
+          <div className="mt-lg flex flex-col gap-sm border-t border-outline-variant/30 pt-lg">
+            <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.claim')}</h3>
+            <p className="m-0 text-label-sm text-on-surface-variant">
+              {t('spotDetail.claimHint')}
+            </p>
+            {claimed ? (
+              <p className="m-0 flex items-center gap-xs text-body-md font-medium text-secondary">
+                <Icon name="check_circle" className="text-[16px] leading-none" />
+                {t('spotDetail.claimConfirmed')}
+              </p>
+            ) : confirmingClaim ? (
+              // Explicit confirmation for an irreversible, everyone-visible change.
+              <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md">
+                <p className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface">
+                  <Icon name="warning" className="text-[16px] leading-none text-tertiary" />
+                  {t('spotDetail.claimConfirmPrompt')}
+                </p>
+                <div className="flex gap-sm">
+                  <Button
+                    variant="secondary"
+                    onClick={onClaim}
+                    disabled={disabled}
+                    className="flex-1"
+                  >
+    {claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setConfirmingClaim(false)}
+                    disabled={claimMutation.isPending}
+                    className="flex-1"
+                  >
+                    {t('actions.cancel', { ns: 'common' })}
+                  </Button>
+                </div>
+              </div>
+            ) : (
               <Button
                 variant="secondary"
-                onClick={onClaim}
+                onClick={() => setConfirmingClaim(true)}
                 disabled={disabled}
-                className="flex-1"
+                className="w-full"
               >
-{claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
+                {t('spotDetail.claimThisSpot')}
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setConfirmingClaim(false)}
-                disabled={claimMutation.isPending}
-                className="flex-1"
-              >
-                {t('actions.cancel', { ns: 'common' })}
-              </Button>
-            </div>
+            )}
+            {claimMutation.isError ? (
+              <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
+            ) : null}
           </div>
-        ) : (
-          <Button
-            variant="secondary"
-            onClick={() => setConfirmingClaim(true)}
-            disabled={disabled}
-            className="w-full"
-          >
-            {t('spotDetail.claimThisSpot')}
-          </Button>
-        )}
-        {claimMutation.isError ? (
-          <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
-        ) : null}
-      </div>
+        </>
+      )}
 
       {/* Report issue */}
       <form onSubmit={onReport} className="mt-lg border-t border-outline-variant/30 pt-lg">

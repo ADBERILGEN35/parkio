@@ -138,6 +138,26 @@ describe('ActiveParkingSessionCard', () => {
     });
   });
 
+  it('shows the map link to copy by hand when it can neither share nor copy (#811)', async () => {
+    const copyByHand = vi.spyOn(toast, 'showErrorWithCopyableText').mockImplementation(() => undefined);
+    vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
+      ok: false,
+      reason: 'unavailable',
+      url: 'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
+    });
+    renderCard(session);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId('active-parking-share'));
+    await waitFor(() => {
+      expect(copyByHand).toHaveBeenCalledWith(
+        "Couldn't share or copy the parked location. Copy this map link yourself:",
+        'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
+      );
+    });
+    expect(toast.showError).not.toHaveBeenCalled();
+  });
+
   it('does not toast an error when native share is cancelled', async () => {
     vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
       ok: false,

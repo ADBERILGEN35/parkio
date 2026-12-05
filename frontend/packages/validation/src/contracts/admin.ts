@@ -1,16 +1,17 @@
 import { z } from 'zod';
-import type {
-  AdminAuditEvent,
-  AdminAuditListParams,
-  AdminDashboard,
-  AdminPage,
-  AdminReasonBody,
-  AdminRoleChangeBody,
-  AdminSecuritySummary,
-  AdminSession,
-  AdminUserDetail,
-  AdminUserListParams,
-  AdminUserSummary,
+import {
+  AUTH_USER_STATUSES,
+  type AdminAuditEvent,
+  type AdminAuditListParams,
+  type AdminDashboard,
+  type AdminPage,
+  type AdminReasonBody,
+  type AdminRoleChangeBody,
+  type AdminSecuritySummary,
+  type AdminSession,
+  type AdminUserDetail,
+  type AdminUserListParams,
+  type AdminUserSummary,
 } from '@parkio/types';
 import {
   finiteNumberSchema,
@@ -19,12 +20,7 @@ import {
   uuidSchema,
 } from './primitives';
 
-const authUserStatusSchema = z.enum([
-  'PENDING_VERIFICATION',
-  'ACTIVE',
-  'SUSPENDED',
-  'BANNED',
-]);
+const authUserStatusSchema = z.enum(AUTH_USER_STATUSES);
 const adminRoleNameSchema = z.enum(['USER', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN']);
 const adminAuditActionSchema = z.enum([
   'ADMIN_USER_SUSPENDED',

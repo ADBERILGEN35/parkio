@@ -2,7 +2,10 @@ import { buildParkingShareContent } from './parkingLocationLinks';
 
 export type ShareParkingLocationResult =
   | { ok: true; method: 'share' | 'clipboard' }
-  | { ok: false; reason: 'invalid_destination' | 'cancelled' | 'unavailable' };
+  | { ok: false; reason: 'invalid_destination' }
+  | { ok: false; reason: 'cancelled' }
+  /** Neither Web Share nor the clipboard worked: `url` is the map link for the user to copy by hand. */
+  | { ok: false; reason: 'unavailable'; url: string };
 
 function isShareCancellation(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -28,6 +31,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
 /**
  * Share parked location: Web Share API first, then clipboard fallback.
  * User-cancelled native share is not treated as failure when distinguishable.
+ * When neither works (an embedded browser can offer neither), the result carries the map link so
+ * the caller can show it for the user to copy by hand (#811).
  */
 export async function shareParkingLocation(options: {
   latitude: number;
@@ -72,5 +77,5 @@ export async function shareParkingLocation(options: {
     return { ok: true, method: 'clipboard' };
   }
 
-  return { ok: false, reason: 'unavailable' };
+  return { ok: false, reason: 'unavailable', url: content.url };
 }
