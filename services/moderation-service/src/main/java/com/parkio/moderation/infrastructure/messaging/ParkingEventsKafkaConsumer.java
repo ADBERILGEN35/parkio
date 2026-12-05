@@ -5,6 +5,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ParkingSpotCreatedHandler;
+import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
@@ -25,7 +26,8 @@ import org.springframework.stereotype.Component;
  * <p>{@code ParkingSpotVerified} is handled only when its result is
  * {@code ILLEGAL_OR_RISKY}. Legacy {@code ParkingSpotRejected} events remain supported.
  * {@code ParkingSpotReviewFailed} closes the spot's open case as {@code EXPIRED} (#814).
- * Other lifecycle events and unknown future types are ignored and acked. On failure the record is retried and
+ * {@code ParkingSpotCreated} records the spot's owner, so the owner's account erasure can close the
+ * spot's moderation (#841). Other lifecycle events and unknown future types are ignored and acked. On failure the record is retried and
  * ultimately dead-lettered by the container's error handler (reuses the service's
  * {@code moderationKafkaListenerContainerFactory} → {@code parkio.dlt.moderation}).
  */
@@ -38,6 +40,7 @@ public class ParkingEventsKafkaConsumer {
     private static final String SPOT_REJECTED = "ParkingSpotRejected";
     private static final String SPOT_VERIFIED = "ParkingSpotVerified";
     private static final String SPOT_REVIEW_FAILED = "ParkingSpotReviewFailed";
+    private static final String SPOT_CREATED = "ParkingSpotCreated";
 
     private static final Logger log = LoggerFactory.getLogger(ParkingEventsKafkaConsumer.class);
 
@@ -70,6 +73,8 @@ public class ParkingEventsKafkaConsumer {
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectedEvent.class));
             case SPOT_REVIEW_FAILED -> moderationService.handleParkingSpotReviewFailed(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotReviewFailedEvent.class));
+            case SPOT_CREATED -> spotCreated.handle(
+                    objectMapper.treeToValue(envelope.payload(), ParkingSpotCreatedEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, PARKING_SPOT_TOPIC);
         }
         ack.acknowledge();

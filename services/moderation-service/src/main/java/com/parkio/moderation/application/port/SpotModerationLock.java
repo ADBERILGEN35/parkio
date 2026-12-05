@@ -15,8 +15,8 @@ import java.util.UUID;
  * then stay open on a spot that takes no decision.
  *
  * <p>Every other use case locks one spot. Account erasure locks each spot of the erased owner
- * (#841), so it takes them in ascending spot-id order; a second transaction that ever locks more
- * than one spot must use the same order, or the two can deadlock.
+ * (#841), so it takes all of them, in ascending spot-id order, before it writes anything; a second
+ * transaction that ever locks more than one spot must do the same, or the two can deadlock.
  */
 public interface SpotModerationLock {
 
@@ -25,9 +25,9 @@ public interface SpotModerationLock {
 
     /**
      * {@link #lock(UUID)}, but a lock row this has to create is stamped {@code createdAtIfNew}
-     * instead of the clock's time. Account erasure locks with a time taken from the spot's case
-     * (#841): nothing erasure writes may carry the time of the erasure, which the erasure tombstone
-     * keeps next to the user id.
+     * instead of the clock's time. Closing an erased owner's spots locks with a time moderation
+     * already had for the spot, its creation or its case's opening (#841): nothing erasure writes
+     * may carry the time of the erasure, which the erasure tombstone keeps next to the user id.
      */
     void lock(UUID parkingSpotId, Instant createdAtIfNew);
 }

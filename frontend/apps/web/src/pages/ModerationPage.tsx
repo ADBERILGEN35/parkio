@@ -737,7 +737,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         {terminal ? (
           <div className="rounded-xl bg-surface-container-low p-md">
             <p className="m-0 text-body-md text-on-surface">
-              {expired ? (
+              {expired && moderationCase.expiryReason === 'OWNER_ERASED' ? (
+                // #841: the owner's erasure ended the spot, which may have been published.
+                t('detail.expiredOwnerErased', {
+                  when: moderationCase.resolvedAt ? formatInstant(moderationCase.resolvedAt) : '—',
+                })
+              ) : expired ? (
                 // #814: closed without a decision; parking-service ended the spot's review first.
                 t('detail.expired', {
                   reason: moderationCase.expiryReason

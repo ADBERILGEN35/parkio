@@ -227,11 +227,12 @@ where it closes as `EXPIRED` (or closes on the media when the spot already has a
 
 **Spots of erased owners.** The re-emission leaves out `REVIEW_FAILED` spots whose owner was
 erased (`erasedOwnerSpots` in its line), as the erasure path sends nothing for them.
-moderation-service closes those spots' cases in its own erasure handling instead (#841), and V19
-closed the ones earlier erasures left open; both record the spot with reason `OWNER_ERASED`, so
-the step 2 count sees them. A case that carries no owner id is not reached: see
-[An erased owner's spots](#an-erased-owners-spots) for that remaining gap and how to find such
-cases.
+moderation-service closes those spots' moderation in its own erasure handling instead (#841),
+finding them from the owners it keeps from `ParkingSpotCreated` (V20) and from the owner's own
+cases, and V19 closed the cases earlier erasures left with the sentinel owner; both record the
+spot with reason `OWNER_ERASED`, so the step 2 count sees them. Not reached: a spot created before
+V20 whose open case carries no owner id. See [An erased owner's spots](#an-erased-owners-spots)
+for that remaining gap and how to count it.
 
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That
@@ -241,7 +242,14 @@ rollback. The same holds from the release that ships #814: its `EXPIRED` cases c
 by an earlier image. Its migration V17 adds a table and a nullable column that an earlier image
 ignores, so here too the schema check passes and recovery is a forward fix. V19 (#841) is data
 only and writes nothing the #814 release cannot read (`EXPIRED` cases, `spot_review_failures`
-rows), so moderation-service can go back to that release; the cases it closed stay closed.
+rows), and V20 (#841) adds a table (`spot_owners`) an earlier image ignores, so moderation-service
+can go back to the #814 release; the cases it closed stay closed. While the earlier image runs it
+acknowledges `ParkingSpotCreated` without keeping the owner, so the spots created meanwhile join
+the pre-V20 gap in [An erased owner's spots](#an-erased-owners-spots), and the erasures it runs
+leave their owners' `spot_owners` rows behind and their spots' cases open. After moving forward
+again, check `SELECT count(*) FROM spot_owners o JOIN erased_user_tombstones t ON t.auth_user_id =
+o.owner_user_id;` (read-only, a count) and, when it is not 0, replay those users' erasures (a
+coordinator replay runs the same erase): that closes their spots and deletes the rows.
 
 **Deploy order.** From the same release, moderation-service asks parking-service before it
 records a queue decision, or a decision on a spot case that does not carry the owner's id.
@@ -270,7 +278,7 @@ spot in review with its submission age.
 | A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
 | A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (`decideSpotReview` always asks parking-service's internal submitter check; `resolveCase` compares the case's owner id when the case carries one, and asks otherwise; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
 | An erased owner's spot never stays open without its photo | `AccountErasureHandler` ends the user's open spots before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open. See [An erased owner's spots](#an-erased-owners-spots) for what is written |
-| An erased owner's spot case does not stay open to take a decision nobody applies | moderation-service `AccountErasureHandler`, in the erasure transaction under each spot's lock: the owner's open `PARKING_SPOT` cases and their linked photos' cases close as `EXPIRED` (`OWNER_ERASED`), the spot is recorded in `spot_review_failures`, and a later decision is refused with 409 `CASE_EXPIRED` (#841). V19 closed those of earlier erasures. A spot case that carries no owner id is not reached (see [An erased owner's spots](#an-erased-owners-spots)) |
+| An erased owner's spot case does not stay open to take a decision nobody applies | moderation-service `AccountErasureHandler` → `SpotOwners`, in the erasure transaction: the owner's spots (from `spot_owners`, kept from `ParkingSpotCreated`, and from the owner's own cases) are all locked first, in spot-id order; each is recorded in `spot_review_failures` (`OWNER_ERASED`), its open cases (an AI result's, a report's, a community signal's) and its linked photos' cases close as `EXPIRED`, a later decision is refused with 409 `CASE_EXPIRED`, and the owner's `spot_owners` rows are deleted. A `ParkingSpotCreated` arriving after the erasure closes its spot the same way (`ParkingSpotCreatedHandler`). V19 closed the cases of earlier erasures (#841). Not reached: a spot created before V20 whose case carries no owner id (see [An erased owner's spots](#an-erased-owners-spots)) |
 | One broken elapsed spot never stops expiry | `ParkingApplicationService.expireElapsedSpots`: each spot runs in its own transaction; one the job cannot load or update is logged (`Spot expiry skipped`), counted and left as it was, and the rest of the batch goes on (#816). Candidates are picked earliest expiry first (`ParkingSpotJpaRepository.findExpiredCandidates`), so a spot that always fails takes a batch slot on every run; a full batch of them (`PARKIO_PARKING_EXPIRY_BATCH_SIZE`, 100) stops expiry for every spot behind them |
 | Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly for them. Decisions reach parking-service only as events; moderation-service asks parking-service's read-only submitter check (#808) before it records a queue decision, or a decision on a spot case that does not carry the owner's id |
 
@@ -298,53 +306,88 @@ back to the user. `updated_at` is left as it was, and the history row is stamped
 after the spot's last recorded change, so it still sorts last. V44 ended, the same way, the open
 spots an erasure left without a photo before this fix.
 
-**moderation-service closes the erased owner's spot cases (#841, owner decision 2026-12-06).**
-parking-service publishes no event for the spots erasure ends, so moderation-service's own erasure
-handling closes their cases, in its erasure transaction (`AccountErasureHandler`, the same erase a
-restore replay runs) and before it rewrites the owner id to the sentinel:
+**moderation-service closes the moderation of the erased owner's spots (#841, owner decision
+2026-12-06).** parking-service publishes no event for the spots erasure ends, and it does not need
+to: moderation-service keeps each spot's owner from `ParkingSpotCreated` (`spot_owners`, V20: spot
+id, owner id and the spot's creation time) and closes the owner's spots itself, in its erasure
+transaction (`AccountErasureHandler` → `SpotOwners`, the same erase a restore replay runs), before
+it rewrites the owner id to the sentinel. It never writes the owner onto a case:
+`moderation_cases.owner_user_id` is whom `ParkingSpotRejectedByModerator` names, and gamification
+penalises that user.
 
-- It takes the lock of every spot on which the user has an open (`OPEN`, `IN_REVIEW`)
-  `PARKING_SPOT` case: the lock every path that writes a spot's case takes (#814). One erasure can
-  lock several spots, so it takes them in ascending spot-id order.
-- It records the spot in `spot_review_failures` with reason `OWNER_ERASED` (a failure already
-  recorded is kept). From then on every decision on the spot is refused with 409 `CASE_EXPIRED`,
-  from the case list and from the queue, a decision that loaded the case before the erasure
-  committed included, and no new case opens for the spot.
-- It closes the spot's open cases as `EXPIRED` with the spot's reason, and the open `MEDIA` cases
-  of the photos linked to the spot (`media_spot_links`) on the media, as #814 does. Nobody decided:
-  no decision is recorded and no event is published.
-- A redelivered request, a coordinator replay or a restore replay finds no open case of the user
-  and changes nothing more. An open case a restored backup brought back is closed the same way.
+- The owner's spots are those `spot_owners` names and those of the owner's own open
+  `PARKING_SPOT` cases (a community rejection or verification records the owner on its case).
+- It takes the lock of every one of those spots (#814), in ascending spot-id order, before it
+  writes anything, so it cannot deadlock with a use case that holds one spot's lock.
+- It records each spot in `spot_review_failures` with reason `OWNER_ERASED` (a failure already
+  recorded is kept), with or without a case. From then on every decision on the spot is refused
+  with 409 `CASE_EXPIRED`, from the case list and from the queue, a decision that loaded the spot
+  case before the erasure committed included, and no new case opens for it (an AI result or a
+  report arriving later opens nothing).
+- It closes the spot's open cases as `EXPIRED` with the spot's reason, whoever opened them (an AI
+  result, a report, a community signal), and the open `MEDIA` cases of the photos linked to the
+  spot (`media_spot_links`) on the media, as #814 does. Nobody decided: no decision is recorded
+  and no event is published.
+- It deletes the owner's `spot_owners` rows.
+- A spot's `ParkingSpotCreated` can arrive after its owner's erasure (events are not ordered across
+  topics). moderation-service then finds the owner's tombstone, writes no owner row, and closes the
+  spot's moderation the same way (`ParkingSpotCreatedHandler`). The owner fence orders the two: the
+  erasure holds it exclusively and the event handler shared, so the erasure either finds the row
+  or the handler finds the tombstone.
+- The inbox drops a redelivered `ParkingSpotCreated`, and a second one about the same spot keeps
+  the first owner row. A redelivered request, a coordinator replay or a restore replay changes
+  nothing more; owner rows and open cases a restored backup brought back are closed and deleted
+  the same way.
 
-Nothing this writes carries the time of the erasure either. A case closes at its own last change
-(`resolved_at` = `updated_at` = `GREATEST(opened_at, updated_at)`), the spot's failure is stamped
-with the latest of those, and a lock row it has to create gets the case's opening time. So the
-closing time the case detail shows is the case's last change before the erasure, not the moment it
-closed. V19 closed, the same way, the open spot cases (and their photos' cases) an earlier erasure
-left with the sentinel as owner: parking-service had already ended every open spot of those owners
-(erasure since #816, V44 before it), so no live spot is behind them.
+Nothing this writes carries the time of the erasure either; the code that closes the spots has no
+clock. A case closes at its own last change (`resolved_at` = `updated_at` =
+`GREATEST(opened_at, updated_at)`), the spot's failure is stamped with the latest time moderation
+already had for the spot (its creation, or the last change of an open case on it), and a lock row
+it has to create gets the earliest. So the closing time the case detail shows is the case's last
+change before the erasure, not the moment it closed, and the web says the spot's owner was erased
+(it may have been published). V19 closed, the same way, the open spot cases (and their photos'
+cases) an earlier erasure left with the sentinel as owner: parking-service had already ended every
+open spot of those owners (erasure since #816, V44 before it), so no live spot is behind them.
 
-**Remaining gap: spot cases that carry no owner id.** moderation-service knows a spot's owner only
-when the case was opened from a community rejection or verification (`ParkingSpotRejected`,
-`ParkingSpotVerified`). A case an AI result opened (the usual one for a spot in review), one a
-report opened, and a photo's case moved onto its spot carry no owner id, so neither the erasure nor
-V19 can tell that such a case belongs to an erased owner. It stays open; a decision on it asks
-parking-service's submitter check, is recorded and sent, and parking-service ignores it
-(`REVIEW_ALREADY_FAILED`, or `NOT_IN_REVIEW` from the queue). moderation-service's own database
-cannot say which open cases these are. It bounds them, read-only:
+**A moderator who still has a closed case open.** A decision or an assignment made after the
+erasure is refused with 409 `CASE_EXPIRED` and records nothing. One exception: a photo's (`MEDIA`)
+case, or an assignment, loaded before the erasure committed takes no spot lock, so it fails on the
+case's version instead and gets 409 `CONFLICT` ("modified concurrently; please retry"). Nothing is
+recorded or sent either; reloading the case shows it `EXPIRED`, and a retry gets `CASE_EXPIRED`.
+
+**Remaining gap: spots created before V20.** A spot created before this release has no
+`spot_owners` row, and nothing is backfilled: re-emitting `ParkingSpotCreated` would pay
+gamification's upload reward again. For such a spot the erasure still reaches a case that carries
+the owner's id, but not one an AI result or a report opened (before or after the deploy). That
+case stays open after its owner's erasure; a decision on it asks parking-service's submitter
+check, is recorded and sent, and parking-service ignores it (`REVIEW_ALREADY_FAILED`, or
+`NOT_IN_REVIEW` from the queue). The gap shrinks on its own for spots in review, which end within
+max-publishable-age while their owner is not erased, and lasts longer for published spots. Also
+not reached: a photo's case still on the media whose spot-level AI result never arrived (the
+erasure finds photos through `media_spot_links`, which that result writes).
+
+Count what an erasure could not reach today (read-only, moderation database, counts only):
 
 ```sql
--- connected to parkio_moderation: open spot cases without an owner id, and how many a report opened
+-- connected to parkio_moderation: open spot cases an owner's erasure cannot reach
 BEGIN READ ONLY;
-SELECT count(*) AS open_without_owner,
-       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM user_reports r WHERE r.case_id = c.id)) AS opened_by_a_report
+SELECT count(*) AS unreachable_open_cases,
+       -- a report and the case it opens share their creation time; a report that only fed
+       -- a case an AI result opened has a later one and is not counted
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM user_reports r
+                                      WHERE r.case_id = c.id AND r.created_at = c.opened_at))
+           AS opened_by_a_report
 FROM moderation_cases c
-WHERE c.target_type = 'PARKING_SPOT' AND c.status IN ('OPEN', 'IN_REVIEW') AND c.owner_user_id IS NULL;
+WHERE c.target_type = 'PARKING_SPOT' AND c.status IN ('OPEN', 'IN_REVIEW')
+  AND c.owner_user_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM spot_owners o WHERE o.parking_spot_id = c.target_id)
+  AND NOT EXISTS (SELECT 1 FROM spot_review_failures f WHERE f.parking_spot_id = c.target_id);
 ROLLBACK;
 ```
 
-Which of them are an erased owner's takes parking-service's spot ids: two read-only queries, each
-on its own service's database, carrying spot ids only.
+That is an upper bound: most of those spots' owners are not erased. Which cases belong to an
+erased owner takes parking-service's spot ids: two read-only queries, each on its own service's
+database, carrying spot ids only.
 
 ```sql
 -- connected to parkio_parking: the spots erasure ended (the erasure sentinel owns them)
@@ -357,10 +400,11 @@ WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW')
   AND target_id IN (<the spot ids above>);
 ```
 
-After #841 and V19, the second query returns only cases without an owner id. Closing those needs
-parking-service to tell moderation-service that the spot ended (for example
-`ParkingSpotReviewFailed` with reason `OWNER_ERASED`, the option #841 did not take), which erasure
-does not do today.
+After #841 the second query returns only such pre-V20 cases (or, for a moment, one whose
+`ParkingSpotCreated` is still on its way). moderation-service cannot close them by itself, as it
+never learned those spots' owners. Closing them takes a one-off from parking-service for the spots
+erasure ended, as an event that pays no reward (for example `ParkingSpotReviewFailed` with reason
+`OWNER_ERASED`, never `ParkingSpotCreated`): a follow-up that needs the owner's sign-off.
 
 ## V16 migration safety
 

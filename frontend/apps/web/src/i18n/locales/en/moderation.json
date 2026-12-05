@@ -51,6 +51,7 @@
     "resolution": "Resolution: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Closed without a decision · {{when}}. The spot's review ended before a moderator decided ({{reason}}), so the spot will not be published and a decision would change nothing.",
+    "expiredOwnerErased": "Closed without a decision · {{when}}. The spot owner's account was deleted, so Parkio took the spot down and a decision would change nothing.",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
     "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
     "assignToMe": "Assign to me",
