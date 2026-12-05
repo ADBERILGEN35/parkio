@@ -1,5 +1,5 @@
 import { toParkioError } from '@parkio/api-client';
-import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName } from '@parkio/types';
+import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName, type AuthUserStatus } from '@parkio/types';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
@@ -121,14 +121,14 @@ describe('AdminUserDetailPage confirm dialog', () => {
 
 /** auth-service refuses suspend, reactivate, resend verification and role grants on these accounts. */
 describe('AdminUserDetailPage erasure-locked account', () => {
-  function erasureLocked(status: string): AdminUserDetail {
+  function erasureLocked(status: AuthUserStatus): AdminUserDetail {
     return {
       ...detail,
       user: {
         ...detail.user,
         // Erasure clears emailVerified and leaves a tombstone address.
         email: `erased-${USER_ID}@invalid.localhost`,
-        status: status as AdminUserDetail['user']['status'],
+        status,
         emailVerified: false,
         roles: ['USER', 'MODERATOR'],
         activeSessionCount: 0,
@@ -141,7 +141,7 @@ describe('AdminUserDetailPage erasure-locked account', () => {
     getUser.mockReset();
   });
 
-  it.each(['ERASED', 'ERASURE_IN_PROGRESS'])('offers only actions that take access away for %s', async (status) => {
+  it.each<AuthUserStatus>(['ERASED', 'ERASURE_IN_PROGRESS'])('offers only actions that take access away for %s', async (status) => {
     getUser.mockResolvedValue(erasureLocked(status));
     renderPage(['SUPER_ADMIN']);
 

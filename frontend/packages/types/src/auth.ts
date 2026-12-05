@@ -101,11 +101,10 @@ export interface RegistrationModeResponse {
 
 /**
  * Mirrors auth-service `AuthUserStatus#isErasureLocked`: an account being deleted or deleted, which
- * refuses suspend, reactivate, resend verification and role grants. Takes a plain string so it holds
- * whether or not `AuthUserStatus` lists these statuses yet.
+ * refuses suspend, reactivate, resend verification and role grants.
  */
-export const ERASURE_LOCKED_USER_STATUSES: readonly string[] = ['ERASURE_IN_PROGRESS', 'ERASED'];
+export const ERASURE_LOCKED_USER_STATUSES: readonly AuthUserStatus[] = ['ERASURE_IN_PROGRESS', 'ERASED'];
 
-export function isErasureLockedUserStatus(status: string): boolean {
+export function isErasureLockedUserStatus(status: AuthUserStatus): boolean {
   return ERASURE_LOCKED_USER_STATUSES.includes(status);
 }

@@ -17,7 +17,7 @@ Database-per-service is preserved. Auth never queries parking/media DBs; admin U
 
 ### Suspend / reactivate sync
 
-Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If a newer status change has already applied, the action is refused with `CONFLICT` and emits nothing.
+Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event or audit row is written. The client then gets the shared optimistic-lock response, `401 INVALID_REFRESH_TOKEN`, not `409`.
 
 ### Accounts being deleted or deleted
 
