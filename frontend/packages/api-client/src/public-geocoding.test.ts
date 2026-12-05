@@ -43,7 +43,7 @@ describe('createPublicGeocodingApi', () => {
     });
   });
 
-  it('sends the near point as lat and lng, rounded to about 1 km (#811)', async () => {
+  it('sends the near point as lat and lng, rounded to about 10 km (#811)', async () => {
     const get = vi.fn().mockResolvedValue({ data: { results: [] } });
     const api = createPublicGeocodingApi({ get } as unknown as AxiosInstance);
     const signal = new AbortController().signal;
@@ -51,7 +51,7 @@ describe('createPublicGeocodingApi', () => {
     await api.searchPlaces('Alsancak', 10, signal, { lat: 38.4237, lng: 27.1428 });
 
     expect(get).toHaveBeenCalledWith('/public/geocoding/search', {
-      params: { q: 'Alsancak', limit: 10, lat: 38.42, lng: 27.14 },
+      params: { q: 'Alsancak', limit: 10, lat: 38.4, lng: 27.1 },
       signal,
     });
   });

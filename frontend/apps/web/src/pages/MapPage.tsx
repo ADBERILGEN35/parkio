@@ -56,6 +56,7 @@ import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import {
   EMPTY_FILTERS,
   availableMunicipalFacilityTypes,
@@ -722,6 +723,9 @@ export function MapPage({
   // Never open on empty ocean: fall back to the İzmir beta center until the user
   // locates/picks coordinates (this fallback is shown only — not auto-searched).
   const center = hasCenter ? { lat: latValue, lng: lngValue } : DEFAULT_MAP_CENTER;
+  // Place search prefers the area the user is looking at, which panning can move away from the
+  // parking search's centre (#811).
+  const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(center);
 
   const applyCoords = useCallback((lat: number, lng: number) => {
     setValue('lat', Number(lat.toFixed(6)), { shouldValidate: true });
@@ -1089,6 +1093,7 @@ export function MapPage({
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
             municipalFreshnessClock={municipalFreshnessClock}
+            onViewCenterChange={onViewCenterChange}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');
               focusParkedCar();
@@ -1184,7 +1189,7 @@ export function MapPage({
             ) : null}
 
             <div className="mt-md">
-              <PlaceSearch onSelect={selectPlace} near={center} />
+              <PlaceSearch onSelect={selectPlace} near={visibleCenter} />
             </div>
 
             {smartParkingAssistantEnabled ? (
@@ -1253,7 +1258,7 @@ export function MapPage({
                     compact
                     placeholder={t('searchPlaceholder')}
                     onSelect={selectPlace}
-                    near={center}
+                    near={visibleCenter}
                   />
                 </div>
               )}

@@ -39,6 +39,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleUnavailable,
     fanOutMunicipalMarkers,
     topOverlayRef,
+    onViewCenterChange,
   }: {
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
@@ -49,6 +50,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleUnavailable?: () => void;
     fanOutMunicipalMarkers?: boolean;
     topOverlayRef?: { current: HTMLElement | null };
+    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
   }) => {
     mapRenders.push({ municipalFacilities, fanOutMunicipalMarkers, topOverlayRef });
     return (
@@ -56,6 +58,14 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       {/* Stands in for MapLibre reporting a style that never loaded (CL-F20). */}
       <button type="button" data-testid="fail-map-style" onClick={() => onStyleUnavailable?.()}>
         Fail style
+      </button>
+      {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
+      <button
+        type="button"
+        data-testid="pan-map-to-ankara"
+        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}
+      >
+        Pan to Ankara
       </button>
       <button
         type="button"
@@ -896,13 +906,34 @@ describe('PublicExplorePage', () => {
     // Asks for the public endpoint's maximum (10) so nearby places and the ones left after
     // dropping repeats can fill the five listed suggestions (#811). Still one request per lookup.
     expect(geocodeCalls.mock.calls[0]![0].limit).toBe('10');
-    // The map centre (the default, 38.4237, 27.1428), rounded to about 1 km, so the server
+    // The map centre (the default, 38.4237, 27.1428), rounded to about 10 km, so the server
     // prefers places near it (#811).
-    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('38.42');
-    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('27.14');
+    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('38.4');
+    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('27.1');
     expect(privateGeocode).not.toHaveBeenCalled();
     expect(privatePlaces).not.toHaveBeenCalled();
     expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();
+  });
+
+  it('prefers the area the user panned the map to (#811)', async () => {
+    const geocodeCalls = vi.fn();
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      http.get(`${API_BASE}/public/geocoding/search`, ({ request }) => {
+        geocodeCalls(Object.fromEntries(new URL(request.url).searchParams.entries()));
+        return HttpResponse.json({ results: [] });
+      }),
+    );
+
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    // The map opens over İzmir; the user pans it to Ankara.
+    await userEvent.click(await screen.findByTestId('pan-map-to-ankara'));
+
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Kızılay');
+    await waitFor(() => expect(geocodeCalls).toHaveBeenCalled());
+
+    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('39.9');
+    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('32.9');
   });
 
   it('hides discovery chrome while autocomplete is active and restores after select or clear', async () => {

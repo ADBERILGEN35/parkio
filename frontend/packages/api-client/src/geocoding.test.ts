@@ -31,15 +31,26 @@ describe('createGeocodingApi', () => {
     });
   });
 
-  it('sends the near point as lat and lng, rounded to about 1 km (#811)', async () => {
+  it('sends the near point as lat and lng, rounded to about 10 km (#811)', async () => {
     const { get, api } = apiWithGet();
     const signal = new AbortController().signal;
 
     await api.searchPlaces('Konak', 10, signal, { lat: 38.4237, lng: 27.1428 });
 
     expect(get).toHaveBeenCalledWith('/geocoding/search', {
-      params: { q: 'Konak', limit: 10, lat: 38.42, lng: 27.14 },
+      params: { q: 'Konak', limit: 10, lat: 38.4, lng: 27.1 },
       signal,
+    });
+  });
+
+  it('sends a point just south-west of 0,0 as 0, not -0 (#811)', async () => {
+    const { get, api } = apiWithGet();
+
+    await api.searchPlaces('Null Island', 10, undefined, { lat: -0.04, lng: -0.04 });
+
+    expect(get).toHaveBeenCalledWith('/geocoding/search', {
+      params: { q: 'Null Island', limit: 10, lat: 0, lng: 0 },
+      signal: undefined,
     });
   });
 
