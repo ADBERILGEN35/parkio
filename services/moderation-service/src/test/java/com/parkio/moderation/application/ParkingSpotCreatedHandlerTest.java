@@ -41,7 +41,7 @@ class ParkingSpotCreatedHandlerTest {
         spotOwners = mock(SpotOwners.class);
         when(inbox.tryClaim(any(), any(), any())).thenReturn(true);
         when(spotOwners.closeSpotOfErasedOwner(any(), any())).thenReturn(new SpotOwners.Closed(1, 1, 0));
-        handler =new ParkingSpotCreatedHandler(inbox, ownerFence, spotOwners, Clock.fixed(NOW, ZoneOffset.UTC));
+        handler = new ParkingSpotCreatedHandler(inbox, ownerFence, spotOwners, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /** The owner fence (shared) orders this against the owner's erasure, which holds it exclusively. */

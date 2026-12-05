@@ -160,6 +160,13 @@ As with `AI_UNCERTAIN`, the schema check does not catch it: no earlier image is 
 rollback for this release. Recover with a forward fix. Its V18 (`spot_moderation_locks`) holds
 only spot ids and is ignored by an earlier image.
 
+#841 adds V19 (data only: closes the spot cases earlier erasures left open) and V20
+(`spot_owners`), both of which the #814 release reads or ignores, so it is an acceptable
+rollback. An instance of an earlier image, during a rollback or a rolling deploy, acknowledges
+`ParkingSpotCreated` without keeping the owner and runs erasures that leave their owners' spots
+open; the spot moderation runbook ("Rollback", "Rolling deploy of V20") has the check and the
+replay for afterwards.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -181,6 +188,13 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   moves to the spot and expires with it. No event is emitted. Events from before the release
   that consumes it were acknowledged without effect; parking-service re-emits those failures
   once (spot moderation runbook), and a repeat is ignored like any redelivery.
+- `ParkingSpotCreated` (#841) → keeps the spot's owner in `spot_owners` (spot id, owner id, the
+  event's `occurredAt`; the first row of a spot kept). Used **only** by account erasure, to find
+  the owner's spots and close their moderation (purpose limitation, PRIV-001): it never fills a
+  case's `owner_user_id` (whom a moderator rejection penalises), opens no case and names nobody in
+  an event. The erasure deletes the owner's rows. An event whose owner was already erased writes
+  no row and closes the spot's moderation the same way (spot moderation runbook, "An erased
+  owner's spots").
 
 Handlers open a case only if no active one already exists for the target, and never on a spot
 whose review ended.
@@ -188,7 +202,10 @@ whose review ended.
 ## Backlog (not yet implemented)
 
 - Threshold-based case opening for accumulated non-serious reports.
-- Spot-owner appeals (moderation does not currently resolve a spot → owner mapping).
+- Spot-owner appeals. moderation-service has no spot → owner mapping it may use for them: a case
+  names the owner only when a community rejection or verification opened it, and `spot_owners`
+  (#841) is kept for account erasure only (PRIV-001). Appeals need their own owner source and
+  their own privacy review.
 
 ## Configuration
 

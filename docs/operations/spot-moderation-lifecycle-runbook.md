@@ -251,6 +251,22 @@ again, check `SELECT count(*) FROM spot_owners o JOIN erased_user_tombstones t O
 o.owner_user_id;` (read-only, a count) and, when it is not 0, replay those users' erasures (a
 coordinator replay runs the same erase): that closes their spots and deletes the rows.
 
+**Rolling deploy of V20.** The same holds while instances of an earlier image and of this release
+consume side by side: from the first instance of this release (which applies V20) until the last
+earlier one stops. A `ParkingSpotCreated` an earlier instance takes is acknowledged without
+keeping the owner, so that spot joins the pre-V20 gap (its open case counts in
+`unreachable_open_cases` in [An erased owner's spots](#an-erased-owners-spots)); the dropped events
+are not replayed, as that would pay the upload reward again. An erasure an earlier instance runs
+closes none of the owner's spots and leaves the owner's `spot_owners` rows. Once only this release
+runs, use the same check as after a rollback (the `spot_owners` count above) and, when it is not 0,
+the same replay. Such an erasure also rewrites the owner's own open spot cases to the sentinel,
+which no replay finds again; count them, read-only, with `SELECT count(*) FROM moderation_cases
+WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW') AND owner_user_id =
+'00000000-0000-4000-8000-000000000001';` (V19 left none, so any are from the window or a
+rollback): they join the same gap and its follow-up. Hosted beta runs one moderation-service
+container, which Compose stops before it starts the new one, so there the window is empty; it
+opens only with more than one instance.
+
 **Deploy order.** From the same release, moderation-service asks parking-service before it
 records a queue decision, or a decision on a spot case that does not carry the owner's id.
 Deploy parking-service with or before moderation-service, and do not roll parking-service back
