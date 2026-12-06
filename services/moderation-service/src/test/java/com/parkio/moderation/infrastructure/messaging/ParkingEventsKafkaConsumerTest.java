@@ -112,6 +112,35 @@ class ParkingEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /**
+     * #841: parking-service's one-off re-emission for a spot the erasure sentinel owns. The payload
+     * has no {@code mediaId} (the erasure cleared the photo), the owner field is the sentinel and the
+     * spot may have been published; it still reaches the handler with the spot's recorded end.
+     */
+    @Test
+    void dispatchesAnOwnerErasedReviewFailureWithoutAPhotoAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", "00000000-0000-4000-8000-000000000001");
+        payload.put("previousStatus", "ACTIVE");
+        payload.put("reason", "OWNER_ERASED");
+        payload.put("attempts", 0);
+        payload.put("occurredAt", "2026-03-05T11:20:00.000001Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotReviewFailed", payload),
+                "ParkingSpotReviewFailed", ack);
+
+        ArgumentCaptor<ParkingSpotReviewFailedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotReviewFailedEvent.class);
+        verify(service).handleParkingSpotReviewFailed(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ParkingSpotReviewFailedEvent(eventId, spotId, null, "ACTIVE",
+                "OWNER_ERASED", Instant.parse("2026-03-05T11:20:00.000001Z")));
+        verify(ack).acknowledge();
+    }
+
     /** #841: the spot's owner, so the owner's erasure can find the spot. */
     @Test
     void dispatchesParkingSpotCreatedAndAcks() throws Exception {

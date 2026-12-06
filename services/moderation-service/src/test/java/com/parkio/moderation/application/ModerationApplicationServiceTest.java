@@ -1045,6 +1045,29 @@ class ModerationApplicationServiceTest {
         assertThat(spotReviewFailures.findReason(spot)).contains("STALE_BEFORE_PUBLICATION");
     }
 
+    /**
+     * parking-service always sends the spot's recorded end. An {@code OWNER_ERASED} event without it
+     * is logged and dropped: it must not take the #814 path, which would stamp the spot's failure and
+     * its case's closing with the clock (the time this erasure-related event is handled).
+     */
+    @Test
+    void anOwnerErasedReviewFailureWithoutItsEndIsDroppedInsteadOfStampedWithTheClock() {
+        UUID spot = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+        outbox.events.clear();
+        spotLocks.locked.clear(); // opening the case locked the spot
+
+        service.handleParkingSpotReviewFailed(ownerErased(UUID.randomUUID(), spot, null));
+
+        Mockito.verifyNoInteractions(spotOwners);
+        assertThat(spotLocks.locked).isEmpty();
+        assertThat(spotReviewFailures.hasFailed(spot)).isFalse();
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(cases.byId.get(caseId).resolvedAt()).isNull();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
     private static ParkingSpotReviewFailedEvent ownerErased(UUID eventId, UUID spot, Instant endedAt) {
         return new ParkingSpotReviewFailedEvent(eventId, spot, null, "PENDING_REVIEW", "OWNER_ERASED", endedAt);
     }

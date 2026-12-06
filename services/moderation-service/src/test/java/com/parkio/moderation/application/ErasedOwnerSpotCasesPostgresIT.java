@@ -670,6 +670,38 @@ class ErasedOwnerSpotCasesPostgresIT {
     }
 
     /**
+     * A spot whose review had already failed for another reason (here STALE_BEFORE_PUBLICATION) before
+     * its owner was erased, with a case still open on it and on its linked photo. The OWNER_ERASED
+     * re-emission keeps the first failure as it was recorded, and closes the open cases with that
+     * reason, at their own last change, as #814 and the owner's erasure do. A late decision is refused.
+     */
+    @Test
+    void anOwnerErasedReemissionKeepsTheSpotsEarlierFailureAndExpiresItsCasesWithThatReason() {
+        UUID spot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        UUID spotCase = insertSpotCase(spot, null, "OPEN", OPENED, UPDATED);
+        insertFailure(spot, "STALE_BEFORE_PUBLICATION", OPENED);
+        link(media, spot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        Map<String, Long> outboxBefore = outboxTypes();
+        long decisionsBefore = count("SELECT count(*) FROM moderation_decisions");
+
+        service.handleParkingSpotReviewFailed(ownerErased(spot, "PENDING_REVIEW"));
+
+        assertThat(failure(spot)).isEqualTo("STALE_BEFORE_PUBLICATION failed=" + OPENED + " recorded=" + OPENED);
+        assertExpiredWithItsOwnTimes(spotCase, "STALE_BEFORE_PUBLICATION", UPDATED);
+        assertExpiredWithItsOwnTimes(photo, "STALE_BEFORE_PUBLICATION", UPDATED);
+        assertThat(caseRow(photo).target()).isEqualTo("MEDIA " + media);
+        assertThat(count("SELECT count(*) FROM moderation_decisions")).isEqualTo(decisionsBefore);
+        assertThat(outboxTypes()).isEqualTo(outboxBefore);
+        assertThatThrownBy(() -> service.resolveCase(
+                new ResolveCaseCommand(spotCase, UUID.randomUUID(), ModerationAction.REJECT, "late", false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+    }
+
+    /**
      * #816 / #837 rule for the re-emission: nothing moderation-service writes for it carries the time
      * of the erasure, nor the clock at which the event arrived. Every timestamp on the rows it closed
      * or created is one moderation already had (a case's own times) or the spot's end parking-service

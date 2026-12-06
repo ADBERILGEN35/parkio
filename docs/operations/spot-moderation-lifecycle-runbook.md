@@ -196,19 +196,29 @@ ignore it, so owners are not notified again.
    docker compose <stack -f/--env-file flags> run --rm \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
-     parking-service
+     parking-service 2>&1 | tee -ia review-failure-reemission.log
    ```
 
-   Wait for the line `Review failure re-emission DRY_RUN`, stop the container (Ctrl-C), and
-   `docker compose <stack flags> start parking-service`. A dry run writes nothing. The line
-   reports `scanned` (failed spots of owners not erased), `emitted` (the events an execution would
-   append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `erasedOwnerSpots` and
-   `complete`.
+   Keep the output: `run --rm` removes the container when it stops, so its lines are not in
+   `docker compose logs parking-service` afterwards; `tee -ia` appends every run's output to the
+   file (`-i` keeps it writing through Ctrl-C). The file holds spot ids and counts, no user id; keep
+   it with the run's evidence. Wait for the line `Review failure re-emission DRY_RUN`, stop the
+   container (Ctrl-C), and `docker compose <stack flags> start parking-service`. A dry run writes
+   nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
+   an execution would append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`,
+   `erasedOwnerSpots`, `complete`, `startAfter` and `lastSpotId`. One run walks at most
+   `..._BATCH_SIZE` × `..._MAX_BATCHES` spots (200 × 50 = 10,000 by default); past that it stops
+   with `complete=false`, and the next run goes on with `..._START_AFTER` (step 4).
 4. **Execute.** The same, with `PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=false`. Each batch
    (`..._BATCH_SIZE`, default 200 spots) is its own transaction; a run stops after `..._MAX_BATCHES`
-   (default 50). When the line says `complete=false`, run it again: spots already sent are
-   skipped. `failed=true` means a batch rolled back (the warning before the line names where); fix
-   the cause and run it again. Stop the container once the line is logged; parking-service relays
+   (default 50). When the line says `complete=false`, run it again with
+   `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_START_AFTER=<the line's lastSpotId>`: it goes on
+   after the last spot the previous run reached, until a line says `complete=true`. Without it a
+   run starts from the first spot again, and the spots already sent still count towards the cap, so
+   past 10,000 spots it would stop at the same place every time. `failed=true` means a batch rolled
+   back (the warning before the line names where; `lastSpotId` is the last spot of the last batch
+   that committed): fix the cause and run it again with the same `START_AFTER`. A dry run past the
+   cap goes on the same way. Stop the container once the line is logged; parking-service relays
    whatever is left in its outbox after it starts again.
 5. **Check.** Once parking-service's outbox has sent them (no unpublished
    `ParkingSpotReviewFailed` rows: `SELECT count(*) FROM outbox_events WHERE event_type =
@@ -253,8 +263,8 @@ moving forward again, check `SELECT count(*) FROM spot_owners o JOIN erased_user
 t.auth_user_id = o.owner_user_id;` (read-only, a count) and, when it is not 0, replay those users'
 erasures (a coordinator replay runs the same erase): that closes their spots and deletes the rows.
 An erasure of the owner of a spot created meanwhile reaches only the cases that carry the owner's
-id; run the `ERASED_OWNER_SPOTS` re-emission again for the rest (spots it already sent are
-skipped). An earlier moderation-service image handles that re-emission's events as ordinary review
+id; run the `ERASED_OWNER_SPOTS` re-emission again for the rest, through to `complete=true` as in
+its steps (spots it already sent are skipped). An earlier moderation-service image handles that re-emission's events as ordinary review
 failures, so do not run it while one consumes.
 
 **Rolling deploy of V20.** The same holds while instances of an earlier image and of this release
@@ -405,8 +415,10 @@ opt-in `ReviewFailureReemissionRunner` in its own mode, `ERASED_OWNER_SPOTS` (ow
 Every spot the sentinel owns is closed (erasure leaves none open: pending → `REVIEW_FAILED`,
 published → `EXPIRED`, V44 for earlier erasures), so the runner checks each one again under its row
 lock (still the sentinel's, still closed), in batches of `..._BATCH_SIZE` (200) spots, each in its
-own transaction, and stops after `..._MAX_BATCHES` (50). A spot without such a history row is
-reported (`withoutHistory`, a WARN line with its spot id) and not sent.
+own transaction, and stops after `..._MAX_BATCHES` (50). A run that stops there reports the last
+spot it reached (`lastSpotId`), and the next run goes on after it (`..._START_AFTER`). A spot
+without such a history row is reported (`withoutHistory`, a WARN line with its spot id in the run's
+output) and not sent.
 
 The event is the one moderation-service already consumes for a spot that takes no more decisions,
 and it pays nothing: only moderation-service acts on it (notification, analytics, gamification and
@@ -420,7 +432,8 @@ opened them, and the open cases of the photos linked to it (`media_spot_links`) 
 their own last change, and refuses any later decision with 409 `CASE_EXPIRED`. Nothing it writes
 takes the clock, so no time of the erasure or of the re-emission is written either (only the inbox
 keeps when the event was consumed, as for every event). A spot the owner's erasure already closed
-keeps what that erasure wrote.
+keeps what that erasure wrote. An `OWNER_ERASED` event without `occurredAt` (parking-service never
+sends one) is logged and dropped, never closed with the clock.
 
 Still not reached: a photo's case still on the media whose spot-level AI result never arrived (the
 erasure and the re-emission find photos through `media_spot_links`, which that result writes, and
@@ -447,7 +460,10 @@ the event carries no photo), and a spot reported as `withoutHistory`.
 
    All of them must be closed statuses (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`); an open
    one is a bug to report, not to run over. On parkio_moderation, `unreachable_open_cases` below,
-   and the two queries after it for the open cases on those spots.
+   and the two queries after it for the open cases on those spots. One run walks at most
+   `..._BATCH_SIZE` × `..._MAX_BATCHES` spots (200 × 50 = 10,000 by default): with a larger total,
+   expect `complete=false` and go on with `..._START_AFTER` (steps 3 and 4), or set
+   `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES=<total / 200 + 1>` on every run.
 3. **Dry run.**
 
    ```bash
@@ -456,16 +472,30 @@ the event carries no photo), and a spot reported as `withoutHistory`.
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE=ERASED_OWNER_SPOTS \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
-     parking-service
+     parking-service 2>&1 | tee -ia erased-owner-reemission.log
    ```
 
-   Wait for the line `Erased-owner spot re-emission DRY_RUN`, stop the container (Ctrl-C) and
+   Keep the output, as in the #814 steps: `run --rm` removes the container, so neither the totals
+   line nor the WARN lines naming `withoutHistory` spots are in `docker compose logs
+   parking-service` afterwards. `tee -ia` appends every run's output to the file (spot ids and
+   counts, no user id; keep it with the run's evidence). Wait for the line
+   `Erased-owner spot re-emission DRY_RUN`, stop the container (Ctrl-C) and
    `docker compose <stack flags> start parking-service`. A dry run writes nothing. `scanned` is the
-   number of sentinel spots (the step 2 total), `emitted` the events an execution would append,
-   then `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `complete` and `failed`.
-4. **Execute.** The same with `PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=false`. When the
-   line says `complete=false`, run it again: spots already sent are skipped. `failed=true` means a
-   batch rolled back (the warning before the line names where): fix the cause and run it again.
+   number of sentinel spots the run walked: the step 2 total when the line says `complete=true`,
+   at most the cap otherwise. `emitted` is the events an execution would append, then
+   `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `complete`, `failed`, `startAfter` and
+   `lastSpotId`. With `complete=false`, repeat the dry run with
+   `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_START_AFTER=<the line's lastSpotId>` and add up
+   the totals until a line says `complete=true`.
+4. **Execute.** The same with `PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=false` (and no
+   `START_AFTER` on the first run). When the line says `complete=false`, run it again with
+   `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_START_AFTER=<the line's lastSpotId>`, until a line
+   says `complete=true`. Without it a run starts from the first spot again and the spots already
+   sent count towards the cap, so past 10,000 spots it would stop at the same place every time.
+   `failed=true` means a batch rolled back (the warning before the line names where; `lastSpotId`
+   is the last spot of the last batch that committed): fix the cause and run it again with the same
+   `START_AFTER`. `grep 'Erased-owner spot re-emission' erased-owner-reemission.log` lists every
+   run's totals line and each `withoutHistory` spot.
 5. **Verify.** Once parking-service's outbox has sent them (`SELECT count(*) FROM outbox_events
    WHERE event_type = 'ParkingSpotReviewFailed' AND NOT published;` on parkio_parking is 0), run the
    two queries below again: the second must return no rows. Events moderation-service could not
@@ -576,8 +606,10 @@ docker compose logs parking-service | grep 'Moderation timeout skipped'
 # Elapsed spots the expiry job could not process (WARN, with the spot id and the cause)
 docker compose logs parking-service | grep 'Spot expiry skipped'
 
-# The erased owners' spot re-emission (#841): its totals, and the spots it could not send
-docker compose logs parking-service | grep 'Erased-owner spot re-emission'
+# The re-emission runners (#814, #841) run in a one-off `docker compose run --rm` container, so
+# their lines are not in `docker compose logs`: grep the file the run's output was tee'd into
+grep 'Review failure re-emission' review-failure-reemission.log
+grep 'Erased-owner spot re-emission' erased-owner-reemission.log
 
 # The invariant alarm — this should return nothing, ever
 docker compose logs parking-service | grep 'Invariant violated'

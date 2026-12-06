@@ -140,7 +140,7 @@ class ReviewFailureReemissionPostgresIT {
         UUID withoutHistory = insertSpot(UUID.randomUUID(), "REVIEW_FAILED");
         UUID active = insertSpot(UUID.randomUUID(), "ACTIVE");
 
-        ReviewFailureReemissionRunner.Report dryRun = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, true, 1, 100).reemit();
+        ReviewFailureReemissionRunner.Report dryRun = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, true, 1, 100, null).reemit();
 
         assertThat(dryRun.emitted()).isEqualTo(1);
         assertThat(dryRun.withoutHistory()).isEqualTo(1);
@@ -148,7 +148,7 @@ class ReviewFailureReemissionPostgresIT {
         assertThat(dryRun.complete()).isTrue();
         assertThat(reviewFailedRows(failed, erasedOwners, withoutHistory, active)).isEmpty();
 
-        ReviewFailureReemissionRunner.Report execution = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, false, 1, 100).reemit();
+        ReviewFailureReemissionRunner.Report execution = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, false, 1, 100, null).reemit();
 
         assertThat(execution.emitted()).isEqualTo(1);
         assertThat(execution.batches()).isEqualTo(3);
@@ -165,7 +165,7 @@ class ReviewFailureReemissionPostgresIT {
                 .isEqualTo(ParkingSpotReviewFailedEvent.REASON_STALE_BEFORE_PUBLICATION);
         assertThat(Instant.parse(payload.get("occurredAt").asText())).isEqualTo(FAILED_AT);
 
-        ReviewFailureReemissionRunner.Report again = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, false, 1, 100).reemit();
+        ReviewFailureReemissionRunner.Report again = new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, false, 1, 100, null).reemit();
 
         assertThat(again.emitted()).isZero();
         assertThat(again.alreadyInOutbox()).isEqualTo(1);
@@ -237,7 +237,7 @@ class ReviewFailureReemissionPostgresIT {
 
         // The #814 mode still leaves the sentinel's spots out and reports the failed ones.
         ReviewFailureReemissionRunner.Report reviewFailedMode = new ReviewFailureReemissionRunner(
-                service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, true, 200, 50).reemit();
+                service, ReviewFailureReemissionRunner.Mode.REVIEW_FAILED, true, 200, 50, null).reemit();
         assertThat(reviewFailedMode.scanned()).isEqualTo(1);
         assertThat(reviewFailedMode.erasedOwnerSpots()).isEqualTo(2);
     }
@@ -310,9 +310,59 @@ class ReviewFailureReemissionPostgresIT {
         }
     }
 
+    /**
+     * More sentinel spots than one run's cap (batch size x max batches). A run that stops at the cap
+     * says where it stopped ({@code lastSpotId}). Run again from the first spot, it walks only the
+     * spots already sent and stops at the same place; started after that spot, it goes on to the
+     * rest, until a run comes back complete.
+     */
+    @Test
+    void aRunStoppedByItsCapGoesOnFromItsLastSpotIdWhenStartedAfterIt() {
+        List<UUID> spots = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            UUID spot = insertSpot(SENTINEL, "REVIEW_FAILED");
+            insertHistory(spot, "PENDING_REVIEW", "REVIEW_FAILED", "OWNER_ERASED", FAILED_AT);
+            spots.add(spot);
+        }
+        UUID[] all = spots.toArray(UUID[]::new);
+
+        ReviewFailureReemissionRunner.Report first = cappedErasedOwnerRunner(null).reemit();
+
+        assertThat(first.emitted()).isEqualTo(2);
+        assertThat(first.complete()).isFalse();
+        assertThat(first.lastSpotId()).isNotNull();
+        assertThat(reviewFailedRows(all)).hasSize(2);
+
+        ReviewFailureReemissionRunner.Report fromTheFirstSpotAgain = cappedErasedOwnerRunner(null).reemit();
+
+        assertThat(fromTheFirstSpotAgain.emitted()).isZero();
+        assertThat(fromTheFirstSpotAgain.alreadyInOutbox()).isEqualTo(2);
+        assertThat(fromTheFirstSpotAgain.lastSpotId()).isEqualTo(first.lastSpotId());
+        assertThat(reviewFailedRows(all)).hasSize(2);
+
+        ReviewFailureReemissionRunner.Report second = cappedErasedOwnerRunner(first.lastSpotId().toString()).reemit();
+
+        assertThat(second.emitted()).isEqualTo(2);
+        assertThat(second.alreadyInOutbox()).isZero();
+        assertThat(second.complete()).isFalse();
+
+        ReviewFailureReemissionRunner.Report third = cappedErasedOwnerRunner(second.lastSpotId().toString()).reemit();
+
+        assertThat(third.scanned()).isEqualTo(1);
+        assertThat(third.emitted()).isEqualTo(1);
+        assertThat(third.complete()).isTrue();
+        assertThat(reviewFailedRows(all)).hasSize(5);
+    }
+
+    /** One batch of two spots per run. */
+    private ReviewFailureReemissionRunner cappedErasedOwnerRunner(String startAfter) {
+        return new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.ERASED_OWNER_SPOTS,
+                false, 2, 1, startAfter);
+    }
+
     private ReviewFailureReemissionRunner erasedOwnerRunner(boolean dryRun) {
         return new ReviewFailureReemissionRunner(service, ReviewFailureReemissionRunner.Mode.ERASED_OWNER_SPOTS,
-                dryRun, 2, 100);
+                dryRun, 2, 100, null);
     }
 
     private void assertOwnerErasedEvent(JsonNode event, String previousStatus, Instant occurredAt) {
