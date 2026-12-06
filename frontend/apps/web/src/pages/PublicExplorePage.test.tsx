@@ -3,7 +3,12 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import {
+  createTestAppRuntime,
+  createTestQueryClient,
+  renderWithProviders,
+  withLocale,
+} from '@/test/utils';
 import { PublicExplorePage } from './PublicExplorePage';
 
 vi.mock('@/config/env', async (importOriginal) => {
@@ -201,6 +206,100 @@ describe('PublicExplorePage', () => {
 
     expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
     expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  // #811: a direct load of /explore restores the session. Until that settles the header offers
+  // neither sign-in nor the map, so a signed-in visitor never sees "Sign in" flash.
+  describe('while a direct load restores the session', () => {
+    const restoredUser = {
+      id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+      email: 'driver@parkio.dev',
+      status: 'ACTIVE',
+      roles: ['USER'],
+    } as const;
+
+    async function renderRestoringExplore() {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse()),
+        ),
+      );
+      const runtime = createTestAppRuntime(createTestQueryClient(), ['/explore'], {
+        bootstrapPending: true,
+      });
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'], runtime });
+      const header = await screen.findByRole('banner');
+      return { runtime, header };
+    }
+
+    it('offers neither sign-in nor the map, then the map once the session is back', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+      expect(within(header).queryByRole('link', { name: 'Go to map' })).not.toBeInTheDocument();
+      // The page itself does not wait for the restore.
+      expect(await screen.findByTestId('public-explore-map')).toBeInTheDocument();
+
+      act(() => {
+        const store = runtime.authStore.getState();
+        store.restoreSession(store.sessionEpoch, 'restored-token', {
+          ...restoredUser,
+          roles: [...restoredUser.roles],
+        });
+        store.endBootstrap();
+      });
+
+      expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
+      expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    });
+
+    it('offers sign-in once the restore finds no session', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+      expect(within(header).queryByRole('link', { name: 'Go to map' })).not.toBeInTheDocument();
+    });
+
+    it('closes a sign-in gate opened during the restore once the session is back', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => {
+        const store = runtime.authStore.getState();
+        store.restoreSession(store.sessionEpoch, 'restored-token', {
+          ...restoredUser,
+          roles: [...restoredUser.roles],
+        });
+      });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument(),
+      );
+    });
+
+    it('keeps the gate open when the restore finds no session', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(screen.getByTestId('auth-gate-dialog')).toBeInTheDocument();
+    });
+
+    it('offers sign-in while the restore waits for the server', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      // A slow or failing server: the restore keeps trying, and the visitor can still sign in.
+      act(() => runtime.authStore.getState().markRestorePending());
+
+      expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    });
   });
 
   it('shows contribution CTA that opens AuthGate without private route fetches', async () => {

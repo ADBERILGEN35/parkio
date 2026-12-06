@@ -113,3 +113,64 @@ test.describe('default route (/)', () => {
     await expect(page).toHaveURL(/\/login/);
   });
 });
+
+/** #811: a direct load of public Explore restores the session in place, without a redirect. */
+test.describe('public Explore on a direct load', () => {
+  async function mockEmptyDiscovery(page: Page) {
+    await page.route('**/api/v1/public/explore/facilities**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          facilities: [],
+          municipalTotalInScope: 0,
+          municipalHiddenCount: 0,
+          communitySpotCountInScope: null,
+        }),
+      }),
+    );
+  }
+
+  test('offers a signed-in visitor the map, never Sign in, on load and on reload', async ({ page }) => {
+    await installMockApi(page, { hasSession: true });
+    await mockEmptyDiscovery(page);
+    // Holds the restore, to see what the header offers while it runs.
+    let releaseRestore = () => {};
+    const restoreHeld = new Promise<void>((resolve) => {
+      releaseRestore = resolve;
+    });
+    await page.route('**/api/v1/auth/refresh-token', async (route) => {
+      await restoreHeld;
+      await route.fallback();
+    });
+
+    await page.goto('/explore');
+    const header = page.getByRole('banner');
+    await expect(page.getByTestId('public-explore-product')).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Parkio home' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    await expect(header.getByRole('link', { name: 'Go to map' })).toHaveCount(0);
+
+    releaseRestore();
+    await expect(header.getByRole('link', { name: 'Go to map' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/explore$/);
+
+    await page.reload();
+    await expect(header.getByRole('link', { name: 'Go to map' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/explore$/);
+  });
+
+  test('offers a signed-out visitor Sign in and stays on Explore', async ({ page }) => {
+    await installMockApi(page, { hasSession: false });
+    await mockEmptyDiscovery(page);
+
+    await page.goto('/explore');
+
+    const header = page.getByRole('banner');
+    await expect(header.getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Go to map' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/explore$/);
+  });
+});

@@ -7,6 +7,7 @@ import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { createWebAppRuntime, type WebAppRuntime } from '@/app/runtime';
 import { createMemoryAppRouter } from '@/routing/create-app-router';
 import {
+  ROUTE_IDS,
   ROUTE_MANIFEST,
   buildRoutePath,
   type RouteManifestEntry,
@@ -45,6 +46,12 @@ const PUBLIC_ENTRY_CASES = ROUTE_MANIFEST.filter(
   (entry) =>
     (entry.kind === 'path' || entry.kind === 'index') &&
     entry.bootstrap === 'public-immediate',
+).map((entry) => [entry.id, addressablePath(entry)] as const);
+
+const PUBLIC_RESTORE_ENTRY_CASES = ROUTE_MANIFEST.filter(
+  (entry) =>
+    (entry.kind === 'path' || entry.kind === 'index') &&
+    entry.bootstrap === 'public-restore',
 ).map((entry) => [entry.id, addressablePath(entry)] as const);
 
 const PROTECTED_ENTRY_CASES = ROUTE_MANIFEST.filter(
@@ -119,6 +126,49 @@ describe('AuthBootstrap', () => {
         ),
       );
       expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  // #811: a signed-in visitor who loads public Explore (or a missing page) directly must not be
+  // offered sign-in, so these public routes restore the session too, without waiting on it.
+  it('silently restores only on the public routes that show who is signed in', () => {
+    expect(PUBLIC_RESTORE_ENTRY_CASES.map(([routeId]) => routeId)).toEqual([
+      ROUTE_IDS.PUBLIC_EXPLORE,
+      ROUTE_IDS.NOT_FOUND,
+    ]);
+  });
+
+  it.each(PUBLIC_RESTORE_ENTRY_CASES)(
+    'silently restores manifest-owned public entry %s through the SDK, in place',
+    async (_routeId, pathname) => {
+      const activeRuntime = createRuntime(pathname);
+      const refresh = vi.fn(async () => 'access-token');
+      setRefreshHandler(refresh);
+
+      renderBootstrap(activeRuntime);
+
+      await waitFor(() =>
+        expect(activeRuntime.authStore.getState().bootstrapPending).toBe(false),
+      );
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(activeRuntime.router.state.location.pathname).toBe(pathname);
+    },
+  );
+
+  it.each(PUBLIC_RESTORE_ENTRY_CASES)(
+    'settles public entry %s signed out, in place, when there is no session to restore',
+    async (_routeId, pathname) => {
+      const activeRuntime = createRuntime(pathname);
+      const refresh = vi.fn(async () => null);
+      setRefreshHandler(refresh);
+
+      renderBootstrap(activeRuntime);
+
+      await waitFor(() =>
+        expect(activeRuntime.authStore.getState().lifecycle).toBe('anonymous'),
+      );
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(activeRuntime.router.state.location.pathname).toBe(pathname);
     },
   );
 

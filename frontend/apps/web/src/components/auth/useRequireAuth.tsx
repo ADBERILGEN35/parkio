@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuthStore } from '@/auth/store';
 import { AuthGateDialog, type AuthGateIntent } from './AuthGateDialog';
 
@@ -27,6 +27,14 @@ export function useRequireAuth() {
     setReturnPath(null);
     setIntent('generic');
   }, []);
+
+  // A gate opened while a public page's load restores the session (#811) closes when the session
+  // comes back: it would otherwise keep offering sign-in to a visitor who is signed in.
+  useEffect(() => {
+    if (isAuthenticated) {
+      closeGate();
+    }
+  }, [isAuthenticated, closeGate]);
 
   const authGate = (
     <AuthGateDialog
