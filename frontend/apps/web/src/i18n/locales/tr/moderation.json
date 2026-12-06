@@ -51,6 +51,7 @@
     "resolution": "Çözüm: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Karar verilmeden kapandı · {{when}}. Yerin incelemesi bir moderatör karar vermeden sona erdi ({{reason}}); yer yayınlanmayacak, bu yüzden bir karar hiçbir şeyi değiştirmez.",
+    "expiredOwnerErased": "Karar verilmeden kapandı · {{when}}. Yerin sahibinin hesabı silindi ve Parkio yeri kaldırdı; bu yüzden bir karar hiçbir şeyi değiştirmez.",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
     "assignToMe": "Bana ata",
@@ -100,7 +101,8 @@
   "expiryReason": {
     "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
-    "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu"
+    "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "severity": {
     "LOW": "Düşük",

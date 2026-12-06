@@ -3,6 +3,8 @@ package com.parkio.moderation.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -36,6 +38,8 @@ class AccountErasureHandlerTest {
     private ErasedUserTombstoneJpaRepository tombstones;
     private JdbcTemplate jdbc;
     private ErasureAckOutbox ackOutbox;
+    private ModerationOwnerFence ownerFence;
+    private SpotOwners spotOwners;
     private AccountErasureHandler handler;
 
     @BeforeEach
@@ -44,8 +48,30 @@ class AccountErasureHandlerTest {
         jdbc = mock(JdbcTemplate.class);
         ackOutbox = mock(ErasureAckOutbox.class);
         when(tombstones.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        ModerationOwnerFence ownerFence = mock(ModerationOwnerFence.class);
-        handler = new AccountErasureHandler(tombstones, jdbc, ackOutbox, ownerFence, Clock.fixed(NOW, ZoneOffset.UTC));
+        ownerFence = mock(ModerationOwnerFence.class);
+        spotOwners = mock(SpotOwners.class);
+        when(spotOwners.closeSpotsOfErasedOwner(any())).thenReturn(new SpotOwners.Closed(0, 0, 0));
+        handler = new AccountErasureHandler(tombstones, jdbc, ackOutbox, ownerFence, spotOwners,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /**
+     * #841: erasure closes the moderation of the owner's spots (SpotOwnersTest covers how) after the
+     * erasure fence and before the owner id is rewritten to the sentinel: afterwards the owner's cases
+     * are no longer theirs.
+     */
+    @Test
+    void closesTheOwnersSpotsAfterTheFenceAndBeforeTheOwnerRewrite() {
+        UUID user = UUID.randomUUID();
+
+        handler.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), user, NOW));
+
+        InOrder order = inOrder(ownerFence, tombstones, spotOwners, jdbc);
+        order.verify(ownerFence).holdForErasure(user);
+        order.verify(tombstones).save(any());
+        order.verify(spotOwners).closeSpotsOfErasedOwner(user);
+        order.verify(jdbc).update(startsWith("UPDATE moderation_cases SET owner_user_id"),
+                eq(AccountErasureHandler.ERASED_USER_SENTINEL), eq(user));
     }
 
     @Test

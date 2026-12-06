@@ -8,7 +8,9 @@ import java.util.UUID;
 /**
  * The spots whose review ended in parking-service ({@code ParkingSpotReviewFailed}, #814). Such a
  * spot is never published and parking-service ignores any decision about it, so moderation
- * refuses decisions on it and opens no new case for it.
+ * refuses decisions on it and opens no new case for it. Account erasure records the spots of the
+ * erased owner here too, with reason {@code OWNER_ERASED} (#841): parking-service ended them in its
+ * own erasure and sends no event for them.
  */
 public interface SpotReviewFailureRepository {
 

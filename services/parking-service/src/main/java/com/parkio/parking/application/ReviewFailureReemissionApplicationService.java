@@ -27,7 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
  * new; moderation-service's inbox and its handler ignore a repeat as well. The event carries the
  * spot's recorded failure (previous status, reason and time from its status history). A spot
  * without such a history row is reported and not re-emitted. Spots of erased owners are left
- * out, as the erasure path emits nothing for them either.
+ * out, as the erasure path emits nothing for them either: moderation-service closes their moderation
+ * in its own erasure handling, from the owners it keeps from {@code ParkingSpotCreated}, and its V19
+ * closed the cases earlier erasures left with the sentinel owner (#841).
  *
  * <p>Runs only through the opt-in {@code ReviewFailureReemissionRunner}, one batch per call and
  * per transaction.

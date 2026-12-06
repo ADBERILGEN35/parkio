@@ -3,6 +3,7 @@ package com.parkio.moderation.infrastructure.persistence;
 import com.parkio.moderation.application.port.SpotModerationLock;
 import com.parkio.moderation.infrastructure.persistence.jpa.SpotModerationLockJpaRepository;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,7 +29,13 @@ public class SpotModerationLockAdapter implements SpotModerationLock {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void lock(UUID parkingSpotId) {
-        jpa.insertIfAbsent(parkingSpotId, clock.instant());
+        lock(parkingSpotId, clock.instant());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lock(UUID parkingSpotId, Instant createdAtIfNew) {
+        jpa.insertIfAbsent(parkingSpotId, createdAtIfNew);
         jpa.lockRow(parkingSpotId).orElseThrow(() ->
                 new IllegalStateException("The spot's moderation lock row is missing spotId=" + parkingSpotId));
     }

@@ -263,6 +263,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 - **Producer:** `parking-service`
 - **Expected consumers:** `gamification-service` (owner upload reward — wired);
+  `moderation-service` (spot owner for account erasure, #841 — wired);
   `notification-service`, `analytics-service` (planned).
 - **Envelope:** `eventType=ParkingSpotCreated`.
 
@@ -278,6 +279,18 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | Creation time. |
 
 - **Version:** 1. **Compatibility:** append-only.
+- **Consumer behavior — `moderation-service`** (`ParkingEventsKafkaConsumer`, group
+  `parkio.moderation`, #841): reads `eventId`, `parkingSpotId`, `ownerUserId` and `occurredAt`
+  only, and ignores the other fields. Inbox dedup by `eventId`. It keeps the spot's owner and
+  creation time (`spot_owners`; the first row of a spot is kept) so that the owner's account
+  erasure can find the spot: a case an AI result or a report opens about it carries no owner id.
+  If the owner is already erased (its tombstone), it writes no owner row and closes the spot's
+  moderation as the erasure would have (spot recorded as ended with `OWNER_ERASED`, open cases
+  `EXPIRED`), stamped with `occurredAt` or a time the case already had, never the clock. It never
+  copies `ownerUserId` onto a case, so the event cannot make anyone the target of a
+  `ParkingSpotRejectedByModerator` penalty. It publishes nothing. An event without
+  `parkingSpotId`, `ownerUserId` or `occurredAt` is logged and acknowledged. Do not re-emit this
+  event to backfill moderation-service: gamification would pay the upload reward again.
 
 ## ParkingSpotVerifiedEvent
 

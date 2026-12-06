@@ -153,10 +153,15 @@ public class AccountErasureHandler {
      * watermark, so it is ignored as {@code REVIEW_ALREADY_FAILED}.
      *
      * <p>No event is published and no outcome is evaluated: the spot did not fail or expire for
-     * anything its report said. Known gap: a spot that was in review keeps its moderation case open
-     * in moderation-service, which closes a spot's case when it hears {@code ParkingSpotReviewFailed};
-     * a moderator decision on that case is then ignored here as {@code REVIEW_ALREADY_FAILED}.
-     * Closing those cases is a cross-service decision (docs/operations/spot-moderation-lifecycle-runbook.md).
+     * anything its report said. moderation-service closes the moderation of the owner's spots in its
+     * own erasure handling instead (#841), with nothing from here: it knows each spot's owner from
+     * {@code ParkingSpotCreated} (and from the owner's own cases), records the spot as ended
+     * ({@code OWNER_ERASED}), closes its open cases, whoever opened them, and refuses a later
+     * decision with {@code CASE_EXPIRED}. Remaining gap: a spot created before moderation-service
+     * kept owners (its V20) whose case carries no owner id, such as one an AI result or a report
+     * opened. That case stays open there, and a moderator decision on it is ignored here as
+     * {@code REVIEW_ALREADY_FAILED} (docs/operations/spot-moderation-lifecycle-runbook.md,
+     * "An erased owner's spots").
      */
     private void endOpenSpots(UUID authUserId) {
         List<Map<String, Object>> open = jdbc.queryForList(
