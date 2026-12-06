@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { useRequireAuth } from '@/components/auth/useRequireAuth';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
@@ -74,7 +75,8 @@ export function PublicExplorePage() {
   const { publicExploreApi, publicGeocodingApi } = useParkioSdk();
   const { t } = useTranslation(['explore', 'navigation', 'map']);
   const navigate = useNavigate();
-  const { requireAuth, authGate, isAuthenticated } = useRequireAuth();
+  const { requireAuth, authGate } = useRequireAuth();
+  const publicAuth = usePublicAuthState();
   // Ages cached live occupancy on the markers and the preview (#669).
   const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -324,18 +326,21 @@ export function PublicExplorePage() {
             {t('navigation:brand')}
           </Link>
           <div className="flex items-center gap-sm">
-            {/* A signed-in tab can be here too, e.g. when a session restore succeeds after the
-                waiting page sent it to public Explore (#739): it gets the way into the app. */}
-            <Link
-              to={
-                isAuthenticated
-                  ? getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)
-                  : '/login'
-              }
-              className="rounded-full px-md py-sm text-label-md font-semibold text-primary hover:bg-primary/10"
-            >
-              {isAuthenticated ? t('explore:goToMap') : t('explore:signIn')}
-            </Link>
+            {/* A signed-in tab can be here too: a direct load restores the session (#811), and a
+                restore can succeed after the waiting page sent the tab here (#739). It gets the way
+                into the app. While the load's restore runs, neither link shows. */}
+            {publicAuth === 'restoring' ? null : (
+              <Link
+                to={
+                  publicAuth === 'signed-in'
+                    ? getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)
+                    : '/login'
+                }
+                className="rounded-full px-md py-sm text-label-md font-semibold text-primary hover:bg-primary/10"
+              >
+                {publicAuth === 'signed-in' ? t('explore:goToMap') : t('explore:signIn')}
+              </Link>
+            )}
           </div>
         </div>
       </header>

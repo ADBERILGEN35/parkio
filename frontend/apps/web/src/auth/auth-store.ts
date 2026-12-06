@@ -56,11 +56,16 @@ export interface AuthState {
   suspended: boolean;
   /** True while user-service is provisioning the post-registration profile. */
   provisioning: boolean;
-  /** True until public entry settles or protected entry completes SDK restoration. */
+  /**
+   * True until a public entry settles, or a protected or public-restore entry (#811) completes SDK
+   * restoration. A protected route waits for it; a public-restore page renders at once and offers
+   * neither sign-in nor the app meanwhile (`usePublicAuthState`).
+   */
   bootstrapPending: boolean;
   /**
-   * True while a protected entry's restore waits to be retried after a transient failure
-   * (offline, timeout, 5xx, 429): the refresh cookie may still hold the session (#720).
+   * True while the page load's restore waits to be retried after a transient failure
+   * (offline, timeout, 5xx, 429): the refresh cookie may still hold the session (#720), or while
+   * it has run longer than 5 s. A public-restore entry's retries end after a few attempts.
    * Whatever settles the bootstrap ends it.
    */
   restorePending: boolean;

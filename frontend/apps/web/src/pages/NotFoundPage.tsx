@@ -1,11 +1,13 @@
 import { Icon } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { useAuthStore } from '@/auth/store';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 
 export function NotFoundPage() {
   const { t } = useTranslation('common');
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  // A direct load restores the session first (#811): until then, neither way on is offered.
+  const publicAuth = usePublicAuthState();
+  const isAuthenticated = publicAuth === 'signed-in';
   const target = isAuthenticated ? '/map' : '/login';
   const label = isAuthenticated ? t('notFound.goToMap') : t('notFound.goToLogin');
 
@@ -23,13 +25,15 @@ export function NotFoundPage() {
         </p>
         <h1 className="m-0 mt-xs text-headline-md text-on-surface">{t('notFound.title')}</h1>
         <p className="m-0 mt-sm text-body-md text-on-surface-variant">{t('notFound.description')}</p>
-        <Link
-          to={target}
-          className="mt-lg inline-flex items-center justify-center gap-sm rounded-full bg-primary px-lg py-sm text-label-md text-on-primary shadow-sm transition-all duration-std hover:bg-primary/90 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
-        >
-          <Icon name={isAuthenticated ? 'map' : 'login'} className="text-[18px] leading-none" />
-          {label}
-        </Link>
+        {publicAuth === 'restoring' ? null : (
+          <Link
+            to={target}
+            className="mt-lg inline-flex items-center justify-center gap-sm rounded-full bg-primary px-lg py-sm text-label-md text-on-primary shadow-sm transition-all duration-std hover:bg-primary/90 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
+          >
+            <Icon name={isAuthenticated ? 'map' : 'login'} className="text-[18px] leading-none" />
+            {label}
+          </Link>
+        )}
       </section>
     </main>
   );
