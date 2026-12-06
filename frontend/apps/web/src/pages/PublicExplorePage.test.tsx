@@ -262,6 +262,36 @@ describe('PublicExplorePage', () => {
       expect(within(header).queryByRole('link', { name: 'Go to map' })).not.toBeInTheDocument();
     });
 
+    it('closes a sign-in gate opened during the restore once the session is back', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => {
+        const store = runtime.authStore.getState();
+        store.restoreSession(store.sessionEpoch, 'restored-token', {
+          ...restoredUser,
+          roles: [...restoredUser.roles],
+        });
+      });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument(),
+      );
+    });
+
+    it('keeps the gate open when the restore finds no session', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(screen.getByTestId('auth-gate-dialog')).toBeInTheDocument();
+    });
+
     it('offers sign-in while the restore waits for the server', async () => {
       const { runtime, header } = await renderRestoringExplore();
 

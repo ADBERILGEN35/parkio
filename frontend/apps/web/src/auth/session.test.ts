@@ -377,6 +377,67 @@ describe('a cold-start restore that fails transiently', () => {
     expect(authStore.getState().lifecycle).toBe('bootstrapping');
   });
 
+  // From the review of #844: a public page restores for anonymous visitors too, and every refresh
+  // spends the per-IP auth budget that sign-in and registration share. So an open public Explore or
+  // missing-page tab must not refresh every 30 s for as long as an outage or a 429 lasts.
+  describe('on a public-restore entry', () => {
+    it('retries three times with backoff, then settles signed out', async () => {
+      vi.mocked(authApi.refresh).mockRejectedValue(unavailable());
+
+      await expect(authSession.bootstrap('public-restore')).resolves.toBe('bootstrapping');
+      expect(authStore.getState().restorePending).toBe(true);
+
+      for (const wait of [2_000, 4_000, 8_000]) {
+        const attempts = vi.mocked(authApi.refresh).mock.calls.length;
+        await vi.advanceTimersByTimeAsync(wait - 1);
+        expect(authApi.refresh).toHaveBeenCalledTimes(attempts);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(authApi.refresh).toHaveBeenCalledTimes(attempts + 1);
+      }
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(4);
+      expect(authStore.getState()).toMatchObject({
+        lifecycle: 'anonymous',
+        bootstrapPending: false,
+        restorePending: false,
+      });
+      // Settling is not a sign-out: the other tabs keep their sessions.
+      expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+      await expectNoMoreAttempts();
+    });
+
+    it('restores the session when a retry gets through', async () => {
+      vi.mocked(authApi.refresh)
+        .mockRejectedValueOnce(unavailable())
+        .mockRejectedValueOnce(new RateLimitError(errorBody('RATE_LIMITED')));
+      await authSession.bootstrap('public-restore');
+
+      await vi.advanceTimersByTimeAsync(2_000 + 4_000);
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(3);
+      expect(authStore.getState()).toMatchObject({
+        lifecycle: 'authenticated',
+        accessToken: 'fresh-token',
+        restorePending: false,
+      });
+      await expectNoMoreAttempts();
+    });
+
+    it('counts the retries the browser coming back online starts', async () => {
+      vi.mocked(authApi.refresh).mockRejectedValue(new NetworkError('Network Error'));
+      await authSession.bootstrap('public-restore');
+
+      for (let online = 0; online < 3; online += 1) {
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+
+      expect(authApi.refresh).toHaveBeenCalledTimes(4);
+      expect(authStore.getState().lifecycle).toBe('anonymous');
+      await expectNoMoreAttempts();
+    });
+  });
+
   it('signs out only on a definite 401', async () => {
     vi.mocked(authApi.refresh)
       .mockRejectedValueOnce(unavailable())

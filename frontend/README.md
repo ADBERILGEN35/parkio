@@ -500,7 +500,12 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   into the app) restore the same way, through the same coordinator, but render at
   once and never redirect (#811). While that restore runs they offer neither
   sign-in nor the app (`usePublicAuthState`); if it finds no session, or waits for
-  the server after a transient failure, they offer sign-in.
+  the server after a transient failure, they offer sign-in. Unlike a protected
+  entry, which retries a transient failure until the server answers, a
+  public-restore entry retries three times (after 2, 4 and 8 s) and then settles
+  signed out, so open anonymous tabs do not spend the shared per-IP auth budget
+  during an outage. A sign-in gate opened during the restore closes when the
+  session comes back.
 - Logout calls `POST /auth/logout` with the HttpOnly refresh cookie, then **always**
   clears local auth state — even if the backend call fails — and lands on `/login`.
 - **Multi-tab:** single-flight refresh is **per-tab** (it cannot stop a second tab
@@ -698,7 +703,9 @@ sends. To improve onboarding, the register form additionally collects **Full nam
   network/401/403/404/409/422/429/5xx states get consistent wording, code, and
   `traceId` display.
 - Unknown routes render a real 404 page. Anonymous users get a login CTA;
-  authenticated users get a map CTA. Do not silently redirect unknown paths.
+  authenticated users get a map CTA. A direct load restores the session first
+  (`public-restore`, #811); while that runs the page shows neither CTA. Do not
+  silently redirect unknown paths.
 
 ## PWA and offline behavior
 

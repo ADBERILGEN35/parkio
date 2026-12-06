@@ -21,16 +21,18 @@ export interface LogoutResult {
 
 /**
  * How the page load's first route treats the session in the refresh cookie: `public` settles signed
- * out without a refresh; `public-restore` and `protected` restore it. They restore it the same way;
- * only a protected route waits for that before it renders (see the route manifest's bootstrap).
+ * out without a refresh; `public-restore` and `protected` restore it, through the same restore. A
+ * protected route waits for it before it renders, and its restore keeps retrying after a transient
+ * failure (#720). A public-restore route renders at once, and its restore gives up after
+ * {@link PUBLIC_RESTORE_MAX_RETRIES} retries (see the route manifest's bootstrap).
  */
 export type AuthBootstrapEntry = 'public' | 'public-restore' | 'protected';
 
 export interface AuthSession {
   bootstrap(entry: AuthBootstrapEntry): Promise<AuthLifecycle>;
   /**
-   * Retries a protected entry's restore that is waiting after a transient failure (#720) now,
-   * instead of at its next scheduled attempt. Does nothing unless a restore is waiting.
+   * Retries the page load's restore that is waiting after a transient failure (#720) now, instead
+   * of at its next scheduled attempt. Does nothing unless a restore is waiting.
    */
   retryRestore(): Promise<AuthLifecycle>;
   /**
@@ -131,12 +133,21 @@ function clearSignOutPending() {
 }
 
 /**
- * A protected entry's restore that failed transiently is retried after this long, then after twice
- * as long each time, up to {@link RESTORE_RETRY_MAX_MS} (#720). The browser coming back online
- * retries it at once.
+ * The page load's restore that failed transiently is retried after this long, then after twice as
+ * long each time, up to {@link RESTORE_RETRY_MAX_MS} (#720). The browser coming back online retries
+ * it at once.
  */
 const RESTORE_RETRY_BASE_MS = 2_000;
 const RESTORE_RETRY_MAX_MS = 30_000;
+
+/**
+ * A public-restore entry's restore is retried at most this many times (after 2, 4 and 8 s, or as
+ * soon as the browser is back online); then the page settles signed out and offers sign-in. Such a
+ * page restores for anonymous visitors too, and each refresh spends the per-IP auth budget that
+ * sign-in and registration share: an open tab must not refresh every 30 s for as long as an outage
+ * or a 429 lasts. A protected entry keeps retrying: its page waits for the session.
+ */
+const PUBLIC_RESTORE_MAX_RETRIES = 3;
 
 /**
  * A restore still running after this long shows the waiting state, with its retry and sign-out,
@@ -251,6 +262,8 @@ export function createAuthSession({
   let restoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let slowRestoreTimer: ReturnType<typeof setTimeout> | null = null;
   let restoreRetries = 0;
+  /** The entry of the page load's restore, which decides whether its retries end. */
+  let restoreEntry: Exclude<AuthBootstrapEntry, 'public'> = 'protected';
   let disposed = false;
   /** Sessions that appeared in this tab: sign-ins, and restores. */
   let signIns = 0;
@@ -375,6 +388,14 @@ export function createAuthSession({
           // session for it. Any other failure (another 4xx, a malformed response) would only
           // repeat, so it settles as before.
           if (isBootstrapping() && isParkioSdkError(error) && error.retryable) {
+            if (
+              restoreEntry === 'public-restore' &&
+              restoreRetries >= PUBLIC_RESTORE_MAX_RETRIES
+            ) {
+              // A public page stops here and offers sign-in. Not a sign-out: other tabs keep theirs.
+              authStore.getState().endBootstrap();
+              return;
+            }
             authStore.getState().markRestorePending();
             scheduleRestoreRetry();
             return;
@@ -567,6 +588,7 @@ export function createAuthSession({
         return Promise.resolve(authStore.getState().lifecycle);
       }
 
+      restoreEntry = entry;
       return restore();
     },
 
