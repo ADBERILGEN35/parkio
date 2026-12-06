@@ -495,7 +495,12 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   instead of redirecting, so a session being restored from the cookie does not
   flash `/login`. **public-immediate** initial routes (login, register, legal,
   and other public auth surfaces) settle without that protected-entry refresh;
-  they do not require every app start to call refresh.
+  they do not require every app start to call refresh. **public-restore** initial
+  routes (public Explore and the not-found page, which offer sign-in or the way
+  into the app) restore the same way, through the same coordinator, but render at
+  once and never redirect (#811). While that restore runs they offer neither
+  sign-in nor the app (`usePublicAuthState`); if it finds no session, or waits for
+  the server after a transient failure, they offer sign-in.
 - Logout calls `POST /auth/logout` with the HttpOnly refresh cookie, then **always**
   clears local auth state — even if the backend call fails — and lands on `/login`.
 - **Multi-tab:** single-flight refresh is **per-tab** (it cannot stop a second tab

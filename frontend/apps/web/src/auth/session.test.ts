@@ -109,7 +109,7 @@ afterEach(() => {
  * a browser where nobody signs in again, for example after the account was verified on a phone.
  */
 describe('pending registration profile on every page load', () => {
-  it.each(['public', 'protected'] as const)('drops an expired record on a %s entry', async (entry) => {
+  it.each(['public', 'public-restore', 'protected'] as const)('drops an expired record on a %s entry', async (entry) => {
     vi.mocked(authApi.refresh).mockRejectedValueOnce(new Error('no session'));
     localStorage.setItem(
       'parkio.pendingProfile',
@@ -151,6 +151,25 @@ describe('deterministic authentication bootstrap', () => {
 
     expect(authApi.refresh).not.toHaveBeenCalled();
     expect(authStore.getState().lifecycle).toBe('anonymous');
+  });
+
+  // #811: public Explore and the missing-page route restore the session in place.
+  it('restores a public-restore entry through the SDK', async () => {
+    await expect(authSession.bootstrap('public-restore')).resolves.toBe('authenticated');
+
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    expect(authStore.getState().accessToken).toBe('fresh-token');
+  });
+
+  it('settles a public-restore entry as anonymous when there is no session', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
+
+    await expect(authSession.bootstrap('public-restore')).resolves.toBe('anonymous');
+
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+    expect(authStore.getState().bootstrapPending).toBe(false);
   });
 
   it('settles protected entry as anonymous when SDK restoration fails', async () => {

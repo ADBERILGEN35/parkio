@@ -440,6 +440,13 @@ describe('route graph invariants', () => {
       code: 'invalid-public-policy',
     },
     {
+      name: 'a protected route that restores without waiting',
+      manifest: replaceRoute(ROUTE_IDS.PROTECTED_BOUNDARY, {
+        bootstrap: 'public-restore',
+      }),
+      code: 'invalid-protected-policy',
+    },
+    {
       name: 'a lazy route without a fallback',
       manifest: replaceRoute(ROUTE_IDS.MAP, { fallback: 'none' }),
       code: 'invalid-loading-policy',
@@ -676,7 +683,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "f7b9d17e",
+        "fingerprint": "846e3fcc",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",

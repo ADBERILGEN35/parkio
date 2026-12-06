@@ -19,7 +19,12 @@ export interface LogoutResult {
   readonly backendSucceeded: boolean;
 }
 
-export type AuthBootstrapEntry = 'public' | 'protected';
+/**
+ * How the page load's first route treats the session in the refresh cookie: `public` settles signed
+ * out without a refresh; `public-restore` and `protected` restore it. They restore it the same way;
+ * only a protected route waits for that before it renders (see the route manifest's bootstrap).
+ */
+export type AuthBootstrapEntry = 'public' | 'public-restore' | 'protected';
 
 export interface AuthSession {
   bootstrap(entry: AuthBootstrapEntry): Promise<AuthLifecycle>;
@@ -345,7 +350,7 @@ export function createAuthSession({
     return state.bootstrapPending || state.lifecycle === 'bootstrapping';
   };
 
-  /** The protected entry's restore: one attempt at a time, shared by every caller. */
+  /** The page load's restore (protected or public-restore entry): one attempt at a time, shared by every caller. */
   const restore = (): Promise<AuthLifecycle> => {
     if (bootstrapPromise) {
       return bootstrapPromise;
