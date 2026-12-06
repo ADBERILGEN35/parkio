@@ -90,6 +90,12 @@ function setRuntimeRoute(
 export function createTestAppRuntime(
   queryClient = createTestQueryClient(),
   initialEntries: TestInitialEntries = ['/'],
+  {
+    bootstrapPending = false,
+  }: {
+    /** Keep the page load's session restore pending, for tests of what a page shows meanwhile. */
+    readonly bootstrapPending?: boolean;
+  } = {},
 ): WebAppRuntime {
   const runtime = createWebAppRuntime({
     queryClient,
@@ -97,7 +103,9 @@ export function createTestAppRuntime(
   });
   // General component tests start after the application's bootstrap attempt.
   // Bootstrap-specific tests explicitly restore the pending state they exercise.
-  runtime.authStore.getState().endBootstrap();
+  if (!bootstrapPending) {
+    runtime.authStore.getState().endBootstrap();
+  }
   return runtime;
 }
 
