@@ -95,6 +95,7 @@ public class ModerationApplicationService {
     private final MediaSpotLinkRepository mediaSpots;
     private final SpotReviewFailureRepository spotReviewFailures;
     private final SpotModerationLock spotLock;
+    private final SpotOwners spotOwners;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -109,6 +110,7 @@ public class ModerationApplicationService {
                                         MediaSpotLinkRepository mediaSpots,
                                         SpotReviewFailureRepository spotReviewFailures,
                                         SpotModerationLock spotLock,
+                                        SpotOwners spotOwners,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -122,6 +124,7 @@ public class ModerationApplicationService {
         this.mediaSpots = mediaSpots;
         this.spotReviewFailures = spotReviewFailures;
         this.spotLock = spotLock;
+        this.spotOwners = spotOwners;
         this.clock = clock;
     }
 

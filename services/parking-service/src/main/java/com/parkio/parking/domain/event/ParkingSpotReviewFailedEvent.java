@@ -43,6 +43,13 @@ public record ParkingSpotReviewFailedEvent(
      * advertise a fresh TTL for an availability report that is already untrustworthy.
      */
     public static final String REASON_STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
+    /**
+     * The spot's owner was erased (#841). Never emitted live: the erasure publishes nothing (#816).
+     * Only the opt-in one-off re-emission sends it, for spots the erasure sentinel owns, so that
+     * moderation-service closes their moderation. The same string as the erasure's status-history
+     * reason ({@code AccountErasureHandler.REASON_OWNER_ERASED}).
+     */
+    public static final String REASON_OWNER_ERASED = "OWNER_ERASED";
 
     public static ParkingSpotReviewFailedEvent of(ParkingSpot spot, ParkingSpotStatus previousStatus,
                                                   String reason, Instant occurredAt) {
@@ -69,6 +76,17 @@ public record ParkingSpotReviewFailedEvent(
     public static UUID reemissionEventId(UUID parkingSpotId) {
         return UUID.nameUUIDFromBytes(
                 (TYPE + "|reemission|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** RED skeleton (#841): replaced by the implementation in the next commit. */
+    public static ParkingSpotReviewFailedEvent ownerErasedReemissionOf(ParkingSpot spot, ParkingSpotStatus previousStatus,
+                                                                       Instant occurredAt) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    /** RED skeleton (#841): replaced by the implementation in the next commit. */
+    public static UUID ownerErasedReemissionEventId(UUID parkingSpotId) {
+        return reemissionEventId(parkingSpotId);
     }
 
     @Override

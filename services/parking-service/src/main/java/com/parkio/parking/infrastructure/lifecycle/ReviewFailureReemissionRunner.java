@@ -26,17 +26,23 @@ public class ReviewFailureReemissionRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(ReviewFailureReemissionRunner.class);
 
+    /** RED skeleton (#841). */
+    public enum Mode { REVIEW_FAILED, ERASED_OWNER_SPOTS }
+
     private final ReviewFailureReemissionApplicationService service;
+    private final Mode mode;
     private final boolean dryRun;
     private final int batchSize;
     private final int maxBatches;
 
     public ReviewFailureReemissionRunner(
             ReviewFailureReemissionApplicationService service,
+            @Value("${parkio.parking.review-failure-reemission.mode:REVIEW_FAILED}") Mode mode,
             @Value("${parkio.parking.review-failure-reemission.dry-run:true}") boolean dryRun,
             @Value("${parkio.parking.review-failure-reemission.batch-size:200}") int batchSize,
             @Value("${parkio.parking.review-failure-reemission.max-batches:50}") int maxBatches) {
         this.service = service;
+        this.mode = mode;
         this.dryRun = dryRun;
         this.batchSize = Math.max(1, batchSize);
         this.maxBatches = Math.max(1, maxBatches);
@@ -91,12 +97,12 @@ public class ReviewFailureReemissionRunner implements ApplicationRunner {
             }
             afterId = batch.lastSpotId();
         }
-        return new Report(dryRun, batches, scanned, emitted, alreadyInOutbox, withoutHistory, noLongerEligible,
+        return new Report(mode, dryRun, batches, scanned, emitted, alreadyInOutbox, withoutHistory, noLongerEligible,
                 service.countReviewFailedSpotsOfErasedOwners(), complete, failed);
     }
 
     /** One run's totals; {@code complete} is true once a batch came back short of a full page. */
-    record Report(boolean dryRun, int batches, long scanned, long emitted, long alreadyInOutbox,
+    record Report(Mode mode, boolean dryRun, int batches, long scanned, long emitted, long alreadyInOutbox,
                   long withoutHistory, long noLongerEligible, long erasedOwnerSpots, boolean complete,
                   boolean failed) {
     }

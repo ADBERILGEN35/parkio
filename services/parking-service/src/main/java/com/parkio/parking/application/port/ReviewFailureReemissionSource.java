@@ -35,7 +35,20 @@ public interface ReviewFailureReemissionSource {
     /** {@code REVIEW_FAILED} spots whose owner was erased; they are not re-emitted. */
     long countReviewFailedSpotsOfErasedOwners();
 
+    /** RED skeleton (#841). */
+    List<UUID> findErasedOwnerSpotsAfter(UUID afterId, int limit);
+
+    /** RED skeleton (#841). */
+    boolean lockIfStillErasedOwnerSpot(UUID spotId);
+
+    /** RED skeleton (#841). */
+    Optional<SpotEnd> findErasedOwnerSpotEnd(UUID spotId);
+
     /** How a spot reached {@code REVIEW_FAILED}, as its status history recorded it. */
     record ReviewFailure(ParkingSpotStatus previousStatus, String reason, Instant failedAt) {
+    }
+
+    /** RED skeleton (#841). */
+    record SpotEnd(ParkingSpotStatus previousStatus, Instant endedAt) {
     }
 }

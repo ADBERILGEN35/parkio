@@ -92,6 +92,21 @@ public class ReviewFailureReemissionSourceAdapter implements ReviewFailureReemis
         return count == null ? 0L : count;
     }
 
+    @Override
+    public List<UUID> findErasedOwnerSpotsAfter(UUID afterId, int limit) {
+        return List.of();
+    }
+
+    @Override
+    public boolean lockIfStillErasedOwnerSpot(UUID spotId) {
+        return false;
+    }
+
+    @Override
+    public Optional<SpotEnd> findErasedOwnerSpotEnd(UUID spotId) {
+        return Optional.empty();
+    }
+
     /** A row without a known previous status cannot fill the event's required field. */
     private static ParkingSpotStatus statusOrNull(String value) {
         if (value == null) {

@@ -76,6 +76,12 @@ public class ReviewFailureReemissionApplicationService {
                 lastSpotId);
     }
 
+    /** RED skeleton (#841): replaced by the implementation in the next commit. */
+    @Transactional
+    public BatchResult reemitErasedOwnerBatch(UUID afterId, int batchSize, boolean dryRun) {
+        return new BatchResult(0, 0, 0, 0, 0, null);
+    }
+
     /** {@code REVIEW_FAILED} spots of erased owners, which are not re-emitted. */
     @Transactional(readOnly = true)
     public long countReviewFailedSpotsOfErasedOwners() {
