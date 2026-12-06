@@ -4,6 +4,7 @@ import com.parkio.parking.application.port.OutboxEventAppender;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.ReviewFailureReemissionSource;
 import com.parkio.parking.application.port.ReviewFailureReemissionSource.ReviewFailure;
+import com.parkio.parking.application.port.ReviewFailureReemissionSource.SpotEnd;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.event.ParkingSpotReviewFailedEvent;
 import java.util.List;
@@ -27,9 +28,16 @@ import org.springframework.transaction.annotation.Transactional;
  * new; moderation-service's inbox and its handler ignore a repeat as well. The event carries the
  * spot's recorded failure (previous status, reason and time from its status history). A spot
  * without such a history row is reported and not re-emitted. Spots of erased owners are left
- * out, as the erasure path emits nothing for them either: moderation-service closes their moderation
- * in its own erasure handling, from the owners it keeps from {@code ParkingSpotCreated}, and its V19
- * closed the cases earlier erasures left with the sentinel owner (#841).
+ * out of it: they have a mode of their own.
+ *
+ * <p>The erased owners' spots (#841, {@link #reemitErasedOwnerBatch}): moderation-service closes the
+ * moderation of an erased owner's spots in its own erasure, from the owners it keeps from
+ * {@code ParkingSpotCreated} (its V20), but not that of a spot created before V20 whose case carries
+ * no owner id (one an AI result or a report opened). For every spot the erasure sentinel owns, this
+ * appends one {@code ParkingSpotReviewFailed} with reason {@code OWNER_ERASED}, the sentinel as owner
+ * and the time the spot's history records its end (its {@code OWNER_ERASED} row, which the erasure
+ * stamps from the spot's own last change), never the clock or the erasure time, under an event id of
+ * its own. Never {@code ParkingSpotCreated}: gamification would pay the upload reward again.
  *
  * <p>Runs only through the opt-in {@code ReviewFailureReemissionRunner}, one batch per call and
  * per transaction.
@@ -76,6 +84,33 @@ public class ReviewFailureReemissionApplicationService {
                 lastSpotId);
     }
 
+    /**
+     * Re-emits the end of up to {@code batchSize} spots the erasure sentinel owns after
+     * {@code afterId} ({@code null} for the first batch), in one transaction (#841): one
+     * {@link ParkingSpotReviewFailedEvent#ownerErasedReemissionOf OWNER_ERASED event} per spot, for
+     * moderation-service to close the cases the owner's erasure could not reach. A dry run appends
+     * nothing and reports what an execution would do.
+     */
+    @Transactional
+    public BatchResult reemitErasedOwnerBatch(UUID afterId, int batchSize, boolean dryRun) {
+        List<UUID> spotIds = source.findErasedOwnerSpotsAfter(afterId, Math.max(1, batchSize));
+        int emitted = 0;
+        int alreadyInOutbox = 0;
+        int withoutHistory = 0;
+        int noLongerEligible = 0;
+        for (UUID spotId : spotIds) {
+            switch (reemitErasedOwnerSpot(spotId, dryRun)) {
+                case EMITTED -> emitted++;
+                case ALREADY_IN_OUTBOX -> alreadyInOutbox++;
+                case WITHOUT_HISTORY -> withoutHistory++;
+                case NO_LONGER_ELIGIBLE -> noLongerEligible++;
+            }
+        }
+        UUID lastSpotId = spotIds.isEmpty() ? null : spotIds.get(spotIds.size() - 1);
+        return new BatchResult(spotIds.size(), emitted, alreadyInOutbox, withoutHistory, noLongerEligible,
+                lastSpotId);
+    }
+
     /** {@code REVIEW_FAILED} spots of erased owners, which are not re-emitted. */
     @Transactional(readOnly = true)
     public long countReviewFailedSpotsOfErasedOwners() {
@@ -106,6 +141,32 @@ public class ReviewFailureReemissionApplicationService {
             ReviewFailure recorded = failure.get();
             outbox.append(ParkingSpotReviewFailedEvent.reemissionOf(
                     spot.get(), recorded.previousStatus(), recorded.reason(), recorded.failedAt()));
+        }
+        return Outcome.EMITTED;
+    }
+
+    private Outcome reemitErasedOwnerSpot(UUID spotId, boolean dryRun) {
+        // Lock first, then look in the outbox, as for #814.
+        if (!source.lockIfStillErasedOwnerSpot(spotId)) {
+            return Outcome.NO_LONGER_ELIGIBLE;
+        }
+        if (source.isInOutbox(ParkingSpotReviewFailedEvent.ownerErasedReemissionEventId(spotId))) {
+            return Outcome.ALREADY_IN_OUTBOX;
+        }
+        Optional<ParkingSpot> spot = spots.findById(spotId);
+        // The event names the spot's owner: it may only ever be the sentinel, never an erased user.
+        if (spot.isEmpty() || !AccountErasureHandler.ERASED_USER_SENTINEL.equals(spot.get().ownerUserId())) {
+            return Outcome.NO_LONGER_ELIGIBLE;
+        }
+        Optional<SpotEnd> end = source.findErasedOwnerSpotEnd(spotId);
+        if (end.isEmpty()) {
+            log.warn("Erased-owner spot re-emission skipped spotId={}: no status-history row records its end "
+                    + "with a previous status", spotId);
+            return Outcome.WITHOUT_HISTORY;
+        }
+        if (!dryRun) {
+            outbox.append(ParkingSpotReviewFailedEvent.ownerErasedReemissionOf(
+                    spot.get(), end.get().previousStatus(), end.get().endedAt()));
         }
         return Outcome.EMITTED;
     }

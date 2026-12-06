@@ -534,18 +534,35 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
   (a name-based UUID), so a repeat run appends nothing new and consumers dedupe it. A
   moderation job closes, as a safety net, any case of a spot with a recorded failure that is
   still open.
+- **Reason `OWNER_ERASED` (#841): the erased owners' spots.** Never emitted live: account erasure
+  ends an erased owner's open spots without an event (#816). The same runner, in its own mode
+  (`ERASED_OWNER_SPOTS`, opt-in, run once by an operator), emits one event per spot the erasure
+  sentinel owns, so moderation-service closes the cases its own erasure handling could not find
+  (spots created before it kept spot owners, V20). Such an event differs from the others:
+  `ownerUserId` is the sentinel (`00000000-0000-4000-8000-000000000001`), never the erased user;
+  the spot may be in any closed status (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`), so
+  `previousStatus` and `occurredAt` come from the status-history row that ended it (its
+  `OWNER_ERASED` row, or the row that closed it before its owner was erased), never from the
+  clock or the erasure; `mediaId` is absent (the erasure cleared it); `attempts` is the spot's
+  count; `eventId` is a name-based UUID per spot in a namespace of its own, distinct from the
+  #814 re-emission's. moderation-service handles it as the owner's erasure would have
+  (`SpotOwners`): the spot is recorded as ended with `OWNER_ERASED` (a failure already recorded
+  is kept), its open cases and the open cases of the photos linked to it (`media_spot_links`)
+  close as `EXPIRED` at their own last change, later decisions get `409 CASE_EXPIRED`; nothing it
+  writes takes the clock. Notification, analytics, gamification and ai-validation ignore the
+  event type, so nobody is notified, penalised or rewarded, the sentinel included.
 - **Envelope:** `eventType=ParkingSpotReviewFailed`.
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The failed spot (partition key). |
-| `ownerUserId` | UUID (string) | yes | Spot owner. moderation-service does not use it. |
-| `mediaId` | UUID (string) | no | The spot's photo (media-service). |
-| `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`). |
-| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records). |
+| `ownerUserId` | UUID (string) | yes | Spot owner (the erasure sentinel for reason `OWNER_ERASED`). moderation-service does not use it. |
+| `mediaId` | UUID (string) | no | The spot's photo (media-service). Absent for reason `OWNER_ERASED`. |
+| `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`); for reason `OWNER_ERASED`, before the status-history row that ended the spot. |
+| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records); `OWNER_ERASED` only from the #841 re-emission. |
 | `attempts` | integer | yes | AI publication-gate attempts made. |
-| `occurredAt` | timestamp (UTC) | yes | When the spot failed. |
+| `occurredAt` | timestamp (UTC) | yes | When the spot failed; for reason `OWNER_ERASED`, when the spot's status history records its end. |
 
 - **Version:** 1. **Compatibility:** append-only.
 

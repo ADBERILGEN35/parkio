@@ -59,6 +59,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 /**
  * Behavioural unit tests for {@link ModerationApplicationService} using in-memory
@@ -79,6 +80,7 @@ class ModerationApplicationServiceTest {
     private FakeSpotSubmitters spotSubmitters;
     private FakeSpotReviewFailures spotReviewFailures;
     private FakeSpotLocks spotLocks;
+    private SpotOwners spotOwners;
     private ModerationApplicationService service;
 
     @BeforeEach
@@ -93,11 +95,12 @@ class ModerationApplicationServiceTest {
         spotSubmitters = new FakeSpotSubmitters();
         spotReviewFailures = new FakeSpotReviewFailures(cases);
         spotLocks = new FakeSpotLocks();
+        spotOwners = Mockito.mock(SpotOwners.class);
         service = new ModerationApplicationService(cases, reports, appeals, violations, decisions,
                 outbox, inbox, new ModerationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, spotSubmitters, new FakeMediaSpotLinks(), spotReviewFailures, spotLocks,
+                }, spotSubmitters, new FakeMediaSpotLinks(), spotReviewFailures, spotLocks, spotOwners,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -989,6 +992,61 @@ class ModerationApplicationServiceTest {
             assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
         });
         assertThat(outbox.events).isEmpty();
+    }
+
+    // --- #841: parking-service's one-off OWNER_ERASED re-emission for the erasure sentinel's spots ---
+
+    /**
+     * A spot whose owner was erased before moderation-service kept spot owners (V20): its case an AI
+     * result opened carries no owner id, so the owner's erasure could not find it. parking-service
+     * re-emits the spot's end as {@code OWNER_ERASED}; moderation-service closes the spot the way the
+     * owner's erasure closes it ({@link SpotOwners}: lock, record, close the spot's and its linked
+     * photos' cases at their own times), with the spot's recorded end and never the clock, instead of
+     * the review-failure path, which stamps the case with the clock.
+     */
+    @Test
+    void anOwnerErasedReviewFailureClosesTheSpotTheWayTheOwnersErasureDoes() {
+        UUID spot = UUID.randomUUID();
+        Instant ended = Instant.parse("2026-11-22T09:30:00.000001Z");
+        Mockito.when(spotOwners.closeSpotOfErasedOwner(spot, ended)).thenReturn(new SpotOwners.Closed(1, 1, 0));
+
+        service.handleParkingSpotReviewFailed(ownerErased(UUID.randomUUID(), spot, ended));
+
+        Mockito.verify(spotOwners).closeSpotOfErasedOwner(spot, ended);
+        // Nothing here stamps the spot with the clock: no lock row or failure at NOW from this path.
+        assertThat(spotLocks.locked).isEmpty();
+        assertThat(spotReviewFailures.hasFailed(spot)).isFalse();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** The inbox drops a redelivery; another event about the spot closes nothing new (SpotOwners is idempotent). */
+    @Test
+    void aRedeliveredOwnerErasedReviewFailureIsDroppedByTheInbox() {
+        UUID spot = UUID.randomUUID();
+        Instant ended = Instant.parse("2026-11-22T09:30:00.000001Z");
+        ParkingSpotReviewFailedEvent event = ownerErased(UUID.randomUUID(), spot, ended);
+        Mockito.when(spotOwners.closeSpotOfErasedOwner(spot, ended)).thenReturn(new SpotOwners.Closed(1, 1, 0));
+
+        service.handleParkingSpotReviewFailed(event);
+        service.handleParkingSpotReviewFailed(event);
+
+        Mockito.verify(spotOwners, Mockito.times(1)).closeSpotOfErasedOwner(spot, ended);
+    }
+
+    /** Any other reason still takes the #814 path; SpotOwners is only for the erased owner's spots. */
+    @Test
+    void anotherReviewFailureReasonDoesNotTakeTheErasedOwnersPath() {
+        UUID spot = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, null));
+
+        Mockito.verifyNoInteractions(spotOwners);
+        assertThat(spotReviewFailures.findReason(spot)).contains("STALE_BEFORE_PUBLICATION");
+    }
+
+    private static ParkingSpotReviewFailedEvent ownerErased(UUID eventId, UUID spot, Instant endedAt) {
+        return new ParkingSpotReviewFailedEvent(eventId, spot, null, "PENDING_REVIEW", "OWNER_ERASED", endedAt);
     }
 
     /** The upload's case is still on the media when the spot fails: it moves to the spot and expires. */

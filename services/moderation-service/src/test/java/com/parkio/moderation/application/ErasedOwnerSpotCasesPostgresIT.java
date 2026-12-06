@@ -9,6 +9,7 @@ import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
+import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.moderation.domain.ModerationAction;
@@ -71,6 +72,11 @@ class ErasedOwnerSpotCasesPostgresIT {
     private static final Instant UPDATED = Instant.parse("2026-03-04T17:40:05.654321Z");
     /** When the spots ParkingSpotCreated announces in these tests were created, before their cases opened. */
     private static final Instant CREATED = Instant.parse("2026-03-01T07:45:10.111111Z");
+    /**
+     * When parking-service's status history says an erased owner's spot ended (its OWNER_ERASED row,
+     * one microsecond after the spot's last update): the time its one-off re-emission sends (#841).
+     */
+    private static final Instant SPOT_ENDED = Instant.parse("2026-03-05T11:20:00.000001Z");
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -555,6 +561,158 @@ class ErasedOwnerSpotCasesPostgresIT {
     private static AiValidationCompletedEvent legalRiskWarning(UUID media, UUID spot) {
         return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot, "WARNING", 70, 55, 80, 70,
                 List.of("FIRE_HYDRANT"), Instant.now());
+    }
+
+    // --- parking-service's one-off OWNER_ERASED re-emission for the spots before V20 (#841) ---
+
+    /**
+     * The remaining gap of the erasure: spots created before V20 have no spot_owners row, and the
+     * cases an AI result or a report opened on them carry no owner id, so the owner's erasure leaves
+     * them open. parking-service then re-emits each sentinel spot's end as ParkingSpotReviewFailed,
+     * reason OWNER_ERASED, at the time its status history records (never the clock or the erasure
+     * time). moderation-service closes each spot as the owner's erasure would have: the AI case on the
+     * spot in review, the report's case on the published spot and the photo case linked to the spot
+     * close as EXPIRED at their own last change, each spot is recorded as ended at the latest time
+     * moderation had for it, a spot without a case at the time parking sent, and a late decision is
+     * refused with CASE_EXPIRED. Nobody decided: no decision, no event.
+     */
+    @Test
+    void theOwnerErasedReemissionClosesTheCasesOfSpotsTheErasureCouldNotReach() {
+        UUID owner = UUID.randomUUID();
+        UUID inReviewSpot = UUID.randomUUID();
+        UUID publishedSpot = UUID.randomUUID();
+        UUID quietSpot = UUID.randomUUID();
+        UUID photoMedia = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), inReviewSpot));
+        service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                publishedSpot, ModerationReason.PRIVATE_PROPERTY, "blocks a driveway"));
+        link(photoMedia, inReviewSpot);
+        UUID photo = insertMediaCase(photoMedia, OPENED, UPDATED);
+        UUID aiCase = openCaseOn(inReviewSpot);
+        UUID reportCase = openCaseOn(publishedSpot);
+        erasure.handle(request(owner));
+        // The gap: nothing told moderation-service these spots were the owner's.
+        assertThat(caseRow(aiCase).status()).isEqualTo("OPEN");
+        assertThat(caseRow(reportCase).status()).isEqualTo("OPEN");
+        assertThat(caseRow(photo).status()).isEqualTo("OPEN");
+        CaseRow aiBefore = caseRow(aiCase);
+        CaseRow reportBefore = caseRow(reportCase);
+        Map<String, Long> outboxBefore = outboxTypes();
+        long decisionsBefore = count("SELECT count(*) FROM moderation_decisions");
+
+        service.handleParkingSpotReviewFailed(ownerErased(inReviewSpot, "PENDING_REVIEW"));
+        service.handleParkingSpotReviewFailed(ownerErased(publishedSpot, "ACTIVE"));
+        service.handleParkingSpotReviewFailed(ownerErased(quietSpot, "ACTIVE"));
+
+        assertClosedWithoutDecision(aiCase, OWNER_ERASED, aiBefore);
+        assertClosedWithoutDecision(reportCase, OWNER_ERASED, reportBefore);
+        assertExpiredWithItsOwnTimes(photo, OWNER_ERASED, UPDATED);
+        assertThat(caseRow(photo).target()).isEqualTo("MEDIA " + photoMedia);
+        assertThat(caseRow(aiCase).owner()).isNull();
+        assertThat(caseRow(reportCase).owner()).isNull();
+        // The spots' own cases changed after the end parking recorded, so each keeps its latest time.
+        assertThat(failure(inReviewSpot)).isEqualTo(ended(lastChange(aiBefore)));
+        assertThat(failure(publishedSpot)).isEqualTo(ended(lastChange(reportBefore)));
+        assertThat(failure(quietSpot)).isEqualTo(ended(SPOT_ENDED));
+        assertThat(lockCreatedAt(quietSpot)).isEqualTo(SPOT_ENDED);
+        assertThat(count("SELECT count(*) FROM moderation_decisions")).isEqualTo(decisionsBefore);
+        assertThat(outboxTypes()).isEqualTo(outboxBefore);
+
+        for (ModerationAction action : List.of(ModerationAction.REJECT, ModerationAction.APPROVE)) {
+            assertThatThrownBy(() -> service.resolveCase(
+                    new ResolveCaseCommand(aiCase, UUID.randomUUID(), action, "late", false)))
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        }
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(inReviewSpot, UUID.randomUUID(), ModerationAction.APPROVE, "late")))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        // A late AI result opens nothing on the ended spot.
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), quietSpot));
+        assertThat(openCasesOn(quietSpot)).isZero();
+    }
+
+    /**
+     * Running the re-emission again is idempotent: the same event (same fixed event id) is dropped
+     * by the inbox, and another event about the same spot finds the spot recorded and its cases
+     * closed. A spot the owner's erasure already closed (it knew the owner from ParkingSpotCreated)
+     * keeps what the erasure wrote.
+     */
+    @Test
+    void aRepeatedOwnerErasedReemissionChangesNothing() {
+        UUID owner = UUID.randomUUID();
+        UUID preV20Spot = UUID.randomUUID();
+        UUID knownSpot = UUID.randomUUID();
+        spotCreated.handle(created(knownSpot, owner));
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), preV20Spot));
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), knownSpot));
+        UUID preV20Case = openCaseOn(preV20Spot);
+        UUID knownCase = openCaseOn(knownSpot);
+        erasure.handle(request(owner));
+        Map<String, String> knownAfterErasure = snapshot(List.of(knownCase), List.of(knownSpot));
+        ParkingSpotReviewFailedEvent preV20 = ownerErased(preV20Spot, "PENDING_REVIEW");
+        service.handleParkingSpotReviewFailed(preV20);
+        service.handleParkingSpotReviewFailed(ownerErased(knownSpot, "PENDING_REVIEW"));
+        Map<String, String> afterFirst = snapshot(List.of(preV20Case, knownCase), List.of(preV20Spot, knownSpot));
+        assertThat(caseRow(preV20Case).status()).isEqualTo("EXPIRED");
+        assertThat(snapshot(List.of(knownCase), List.of(knownSpot))).isEqualTo(knownAfterErasure);
+        Map<String, Long> outboxBefore = outboxTypes();
+
+        service.handleParkingSpotReviewFailed(preV20); // the same event again
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), preV20Spot, null,
+                "PENDING_REVIEW", OWNER_ERASED, SPOT_ENDED.plusSeconds(60))); // another event about the spot
+
+        assertThat(snapshot(List.of(preV20Case, knownCase), List.of(preV20Spot, knownSpot))).isEqualTo(afterFirst);
+        assertThat(outboxTypes()).isEqualTo(outboxBefore);
+    }
+
+    /**
+     * #816 / #837 rule for the re-emission: nothing moderation-service writes for it carries the time
+     * of the erasure, nor the clock at which the event arrived. Every timestamp on the rows it closed
+     * or created is one moderation already had (a case's own times) or the spot's end parking-service
+     * sent, from before the erasure.
+     */
+    @Test
+    void nothingTheOwnerErasedReemissionWritesCarriesTheTimeOfTheErasure() {
+        UUID owner = UUID.randomUUID();
+        UUID aiSpot = UUID.randomUUID();
+        UUID quietSpot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), aiSpot));
+        link(media, aiSpot);
+        UUID photo = insertMediaCase(media, OPENED, UPDATED);
+        UUID aiCase = openCaseOn(aiSpot);
+        erasure.handle(request(owner));
+        Instant erasedAt = instant("SELECT erased_at FROM erased_user_tombstones WHERE auth_user_id = ?", owner);
+        Instant started = Instant.now();
+
+        service.handleParkingSpotReviewFailed(ownerErased(aiSpot, "PENDING_REVIEW"));
+        service.handleParkingSpotReviewFailed(ownerErased(quietSpot, "ACTIVE"));
+
+        List<Instant> written = new ArrayList<>();
+        for (UUID caseId : List.of(aiCase, photo)) {
+            CaseRow row = caseRow(caseId);
+            assertThat(row.status()).isEqualTo("EXPIRED");
+            written.add(row.openedAt());
+            written.add(row.updatedAt());
+            written.add(row.resolvedAt());
+        }
+        for (UUID spot : List.of(aiSpot, quietSpot)) {
+            written.add(instant("SELECT failed_at FROM spot_review_failures WHERE parking_spot_id = ?", spot));
+            written.add(instant("SELECT recorded_at FROM spot_review_failures WHERE parking_spot_id = ?", spot));
+            written.add(lockCreatedAt(spot));
+        }
+        assertThat(written).hasSize(12).doesNotContainNull().doesNotContain(erasedAt)
+                .allSatisfy(time -> assertThat(time).isBefore(started));
+    }
+
+    /** parking-service's re-emitted end of an erased owner's spot: the sentinel's, at {@link #SPOT_ENDED}. */
+    private static ParkingSpotReviewFailedEvent ownerErased(UUID spot, String previousStatus) {
+        return new ParkingSpotReviewFailedEvent(UUID.nameUUIDFromBytes(("owner-erased|" + spot).getBytes()), spot,
+                null, previousStatus, OWNER_ERASED, SPOT_ENDED);
     }
 
     private UUID openCaseOn(UUID spot) {

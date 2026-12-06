@@ -529,6 +529,8 @@ parkio:
     # (docs/operations/spot-moderation-lifecycle-runbook.md).
     review-failure-reemission:
       enabled: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED:false}
+      # REVIEW_FAILED (#814) or ERASED_OWNER_SPOTS (#841: every spot the erasure sentinel owns, as OWNER_ERASED).
+      mode: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE:REVIEW_FAILED}
       dry-run: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN:true}
       batch-size: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_BATCH_SIZE:200}
       max-batches: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES:50}

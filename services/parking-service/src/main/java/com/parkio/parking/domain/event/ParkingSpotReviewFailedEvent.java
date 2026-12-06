@@ -43,6 +43,13 @@ public record ParkingSpotReviewFailedEvent(
      * advertise a fresh TTL for an availability report that is already untrustworthy.
      */
     public static final String REASON_STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
+    /**
+     * The spot's owner was erased (#841). Never emitted live: the erasure publishes nothing (#816).
+     * Only the opt-in one-off re-emission sends it, for spots the erasure sentinel owns, so that
+     * moderation-service closes their moderation. The same string as the erasure's status-history
+     * reason ({@code AccountErasureHandler.REASON_OWNER_ERASED}).
+     */
+    public static final String REASON_OWNER_ERASED = "OWNER_ERASED";
 
     public static ParkingSpotReviewFailedEvent of(ParkingSpot spot, ParkingSpotStatus previousStatus,
                                                   String reason, Instant occurredAt) {
@@ -69,6 +76,35 @@ public record ParkingSpotReviewFailedEvent(
     public static UUID reemissionEventId(UUID parkingSpotId) {
         return UUID.nameUUIDFromBytes(
                 (TYPE + "|reemission|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The end of a spot the erasure sentinel owns, emitted once for moderation-service (#841): the
+     * owner's erasure ended the spot (or found it already closed) and published nothing, and a case an
+     * AI result or a report opened on it before moderation-service kept spot owners stayed open there.
+     *
+     * <p>{@code reason} is {@link #REASON_OWNER_ERASED} whatever ended the spot, and the owner is the
+     * spot's, which is the sentinel: the erased user's id is no longer anywhere on the spot.
+     * {@code previousStatus} and {@code occurredAt} are the status-history row that recorded the spot's
+     * end, never the clock: the erasure stamps its {@code OWNER_ERASED} row from the spot's own last
+     * change, not with the time of the erasure (#837). {@code mediaId} is null once the erasure has
+     * cleared the photo. The spot may be {@code REVIEW_FAILED}, {@code EXPIRED}, {@code FILLED} or
+     * {@code REJECTED}: for moderation-service the event means the spot takes no more decisions.
+     */
+    public static ParkingSpotReviewFailedEvent ownerErasedReemissionOf(ParkingSpot spot, ParkingSpotStatus previousStatus,
+                                                                       Instant occurredAt) {
+        return new ParkingSpotReviewFailedEvent(ownerErasedReemissionEventId(spot.id()), spot.id(), spot.ownerUserId(),
+                spot.mediaId(), previousStatus, REASON_OWNER_ERASED, spot.moderationAttempts(), occurredAt);
+    }
+
+    /**
+     * The eventId of an erased owner's spot's re-emitted end. Fixed per spot, so a re-run dedups in
+     * the outbox and in every consumer's inbox, and named apart from {@link #reemissionEventId}, so
+     * the two re-emissions of one spot never share an id.
+     */
+    public static UUID ownerErasedReemissionEventId(UUID parkingSpotId) {
+        return UUID.nameUUIDFromBytes(
+                (TYPE + "|owner-erased-reemission|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
