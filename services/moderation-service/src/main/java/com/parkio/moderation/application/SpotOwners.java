@@ -189,9 +189,15 @@ public class SpotOwners {
     }
 
     /**
-     * A spot whose {@code ParkingSpotCreated} arrived after its owner's erasure (events are not
-     * ordered across topics): parking-service ended the spot in that erasure, so its moderation
-     * closes now, the same way, at the spot's creation or later. No owner row is written.
+     * One spot of an erased owner, closed the same way as the erasure closes them, at the given time
+     * or later (a later change of an open case on it). No owner row is written. Two callers:
+     * <ul>
+     *   <li>a spot whose {@code ParkingSpotCreated} arrived after its owner's erasure (events are not
+     *       ordered across topics), at the spot's creation;</li>
+     *   <li>parking-service's one-off {@code OWNER_ERASED} re-emission for the spots the erasure
+     *       sentinel owns (#841), which reaches the spots created before V20 the erasure could not
+     *       find, at the time parking-service's history records the spot's end.</li>
+     * </ul>
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Closed closeSpotOfErasedOwner(UUID parkingSpotId, Instant createdAt) {
