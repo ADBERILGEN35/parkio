@@ -3,7 +3,7 @@
 springBoot = "4.1.2"
 springDependencyManagement = "1.1.7"
 # JJWT is not part of the Spring Boot BOM, so it needs an explicit version.
-jjwt = "0.12.6"
+jjwt = "0.13.0"
 # MinIO client is not part of the Spring Boot BOM, so it needs an explicit version.
 minio = "8.6.0"
 # Google Cloud Storage client (auth-service GCS Object Retention Lock adapter; default-off).
@@ -25,11 +25,11 @@ kafkaClients = "4.2.2"
 # Applied by the convention plugin; consumed by buildSrc. Not part of any BOM. Spring Boot 4
 # requires 3.0.0 or later.
 cyclonedx = "3.5.1"
-commonsCsv = "1.11.0"
+commonsCsv = "1.14.1"
 # LocationTech JTS — OGC-faithful prepared geometry for municipal district coverage (DATA-WP-19).
 jts = "1.20.0"
 # Official Anthropic Java SDK (ai-validation-service `claude` vision provider). Not in the Spring Boot BOM.
-anthropicJava = "3.16.0"
+anthropicJava = "3.17.0"
 
 [libraries]
 # Spring Boot starters. Concrete versions are supplied by the Spring Boot BOM,
