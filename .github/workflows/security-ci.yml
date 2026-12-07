@@ -130,7 +130,7 @@ jobs:
       # saves it on api). After a miss the autobuild downloads everything, as before.
       - name: Restore Backend CI's Gradle dependencies
         if: matrix.language == 'java-kotlin'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches/*
@@ -185,7 +185,7 @@ jobs:
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Trivy database
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}/db
           key: trivy-db-${{ runner.os }}-${{ env.TRIVY_IMAGE }}-${{ steps.trivy-day.outputs.day }}
@@ -344,7 +344,7 @@ jobs:
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Trivy database
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}/db
           key: trivy-db-${{ runner.os }}-${{ env.TRIVY_IMAGE }}-${{ steps.trivy-day.outputs.day }}
@@ -371,7 +371,7 @@ jobs:
       # Gradle build.
       - name: Restore Backend CI's Gradle dependencies
         if: matrix.service != 'web'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches/*
