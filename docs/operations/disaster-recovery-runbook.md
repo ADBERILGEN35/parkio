@@ -342,8 +342,9 @@ does not cover:
 
 **Another VM is not covered.** The exception replaces the disk of the existing production VM. D-DP1
 forbids moving real production backups "onto another host"
-([f27 design matrix](f27-production-recovery-coverage-design-matrix.md) §5). Whether that includes
-rebuilding production itself on a new VM is not decided.
+([f27 design matrix](f27-production-recovery-coverage-design-matrix.md) §5). Whether production itself
+may be rebuilt on a new VM is a question for counsel first
+([decision memo](../architecture/n02-production-recovery-coverage-decision-memo.md), D1, question 10).
 
 **Conditions, all required:**
 1. **Approval to restore.** The owner approves this incident's restore in writing, before it starts. The
@@ -365,7 +366,8 @@ rebuilding production itself on a new VM is not decided.
 | Logs | **Nothing usable.** auth-service logs an erasure's request id, not the account |
 
 A partial list is not enough, and neither is a list compiled by hand. Until the list is complete, the
-restored system stays closed. How long such a closed copy may be kept is not decided (#365, D1).
+restored system stays closed. How long such a closed copy may be kept is part of the same question for
+counsel.
 
 **Steps, and what the repository supports today**
 
@@ -380,9 +382,10 @@ restored system stays closed. How long such a closed copy may be kept is not dec
 | Open the system | Only when all four conditions are met |
 
 Do not improvise the steps that are not supported. Two traps:
-- **The older replay does not finish the erasure.** `parkio_replay_erasure_tombstones` sets the accounts
-  to `ERASURE_IN_PROGRESS`, and `POST /internal/erasure/replay` then sends no erasure event for accounts
-  in that state. Their data in the other services stays.
+- **The older replay is not enough** (`parkio_replay_erasure_tombstones`, then
+  `POST /internal/erasure/replay`). It misses accounts that were not `ACTIVE` in the snapshot, such as
+  suspended ones. An auth-service without the fix in #857 also leaves the other accounts' data in the
+  other services.
 - **Starting the normal event relay sends more than erasures.** It also publishes every event that was
   waiting when the snapshot was taken.
 

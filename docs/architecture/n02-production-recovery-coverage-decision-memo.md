@@ -180,6 +180,11 @@ questions for the owner and counsel; this memo answers none of them.
    - the privacy notice (aydınlatma metni, KVKK Art. 10)?
 9. **Processor terms.** Does Google act as processor for this store under its cloud data processing terms? Is
    anything further needed?
+10. **Rebuilding production after the loss of its disk.** A snapshot or backup of production holds accounts that
+    were erased after it was taken.
+    - May production itself be rebuilt from one on a new VM, in the same Google Cloud project and closed to
+      users? D-DP1 forbids moving real production backups "onto another host".
+    - How long may such a closed copy be kept while the list of erased accounts is incomplete?
 
 ### D2. Signing-key custody
 
