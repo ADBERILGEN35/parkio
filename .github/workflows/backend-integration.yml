@@ -51,7 +51,7 @@ jobs:
       shards: ${{ steps.shards.outputs.shards }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -89,7 +89,7 @@ jobs:
         shard: ${{ fromJSON(needs.detect.outputs.shards) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -185,7 +185,7 @@ jobs:
           echo passed > "$RUNNER_TEMP/integration-shard/reuse-check"
 
       - name: Upload this shard's record
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: integration-shard-${{ matrix.shard }}
           path: |
@@ -211,7 +211,7 @@ jobs:
 
       - name: Upload integration test reports on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: integration-test-reports-${{ matrix.shard }}
           path: |
@@ -233,7 +233,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Fail summary if a required gate failed
         env:
@@ -245,7 +245,7 @@ jobs:
       # In scope, every shard succeeded. Each left a record of the tasks it executed.
       - name: Download the shard records
         if: needs.detect.outputs.run == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: integration-shard-*
           path: ${{ runner.temp }}/integration-shards

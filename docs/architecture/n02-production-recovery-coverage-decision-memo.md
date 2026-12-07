@@ -47,7 +47,7 @@ production acceptance ([disaster-recovery-runbook.md](../operations/disaster-rec
 | A | Bundle-validation wrapper (`scripts/production-recovery-evidence.sh`, default-off) | Done (#481; #366 and #367 closed) |
 | B | GCS Object Retention Lock adapter (default-off) | Merged (#484, #491), **not ready for production**. [#493](https://github.com/ADBERILGEN35/parkio/issues/493) (unbounded pagination) is closed: listings are bounded since #576, with the follow-ups of [#616](https://github.com/ADBERILGEN35/parkio/issues/616). Enablement waits for C and D |
 | Store | `ObjectLockDurableErasureRecordStore`, shared by every provider route | [#494](https://github.com/ADBERILGEN35/parkio/issues/494) (per-write history cost) is closed: conditional writes since #578, so a write's cost no longer grows with the history. Enablement waits for C and D |
-| C | Real-provider acceptance on a dedicated bucket with synthetic data | Plan approved by the owner; the run ([#483](https://github.com/ADBERILGEN35/parkio/issues/483)) is pending |
+| C | Real-provider acceptance on a dedicated bucket with synthetic data | Done: [#483](https://github.com/ADBERILGEN35/parkio/issues/483) passed on 2026-11-24, its cleanup is recorded, and it is closed |
 | D | Production export, enablement, exposure and legal retention | **Open: this memo** |
 
 #494 is provider-neutral, after the owner's 2026-10-29 correction: it sits in the store class and also applies
@@ -347,6 +347,12 @@ while holding the store lock, on the request thread for records.
 | F2b. Fail fast on the first 429 and let the worker resend | Shortest request path. More `PENDING_DURABLE` time and more worker load |
 | F2c. Keep as is | Under throttling, request threads stall up to 16.5 s per write, and lock contention blocks other erasures |
 
+**Built, default-off (2026-12-07): F2a.** One store operation pauses at most 5 s in total, then fails to the
+retry worker. What stays:
+- The bound counts pauses, not the provider's response times.
+- Operations still queue for the store's lock, so under throttling a request can also wait for those ahead of it.
+- There is no alert of its own: `AccountErasureStuck` fires for a request still open after about 1 h 15 min.
+
 **Finding 3: no checkpoint resume path.** `publishCheckpoint` cannot resume a checkpoint that was published but
 not yet covered by the frontier, and every call writes the frontier twice.
 
@@ -375,10 +381,22 @@ that permission, so retention protects the evidence, not IAM. #483 measures this
 | F7a. Periodic re-check of the bucket features, exported as a metric with an alert (**recommended, with F7b**) | Catches configuration drift before erasures pile up. A few extra metadata reads |
 | F7b. Alert on `PENDING_DURABLE` growth and recording failures only | No extra calls. Detects the drift only after erasures start waiting |
 
+**Built, default-off (2026-12-07): F7a.** A check every 5 minutes, a metric and the alert
+`ErasureEvidenceBucketCheckFailing`
+([n02-gcs-evidence-adapter-design.md](../operations/n02-gcs-evidence-adapter-design.md)). For F7b the existing
+`AccountErasureStuck` is the only alert: it counts requests waiting in `PENDING_DURABLE`, after about 1 h 15 min.
+The bucket's other D3.5 settings, such as "no lifecycle rule", are not checked.
+
+**From the review of #631, before enablement:**
+- **The fallback read has no budget.** When the live frontier does not verify, the store reads every version
+  under its lock: at 30,000 versions about 15 to 25 minutes after a restart.
+- **No full listing page has been measured** on a real bucket (#483 listed at most 8 generations). The history
+  warning comes in time only while a full page takes under about 200 ms.
+
 **Before enablement:**
 - #493 must be merged (GCS route only). Done: #576, 2026-11-24.
 - #494 must be merged (any route), with conditional writes per the owner's decision. Done: #578, 2026-11-24.
-- #483 must pass, and its cleanup must be recorded.
+- #483 must pass, and its cleanup must be recorded. Done: 2026-11-25.
 
 ### D5. Disk snapshot restores
 
@@ -400,8 +418,8 @@ stay open.
 
 Steps 1 to 3 can run in parallel. The rest are ordered.
 
-1. Run #483 (approved) and record its cleanup. It confirms the GCS route or refutes it; if refuted, D3 moves to
-   the S3 contingency.
+1. Run #483 (approved) and record its cleanup (done: 2026-11-25, PASS). It confirms the GCS route or refutes it;
+   if refuted, D3 moves to the S3 contingency.
 2. Merge #493 and #494 (done: #576 and #578, 2026-11-24).
 3. Counsel answers D1. The owner records on #365:
    - D1: the lock period, the answer on indefinite retention, and the lawful-basis outcome;

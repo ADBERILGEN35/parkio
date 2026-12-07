@@ -27,9 +27,11 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -184,6 +186,46 @@ class GcsObjectRetentionBucketTest {
         assertThat(refusing.attempts).hasValue(GcsObjectRetentionBucket.RATE_LIMIT_PAUSES.size() + 1);
         assertThat(pauses).isEqualTo(GcsObjectRetentionBucket.RATE_LIMIT_PAUSES);
         assertThat(bucket.versionCount("records/x.json")).isZero();
+    }
+
+    /**
+     * #365 finding 2: the caller holds the store's lock while it pauses, on the request thread for records.
+     * Each write alone stays under the bound here (3.3 s); the four writes of one record together do not.
+     */
+    @Test
+    void oneStoreOperationPausesAtMostFiveSecondsInTotalAndLeavesTheRestToTheRetryWorker() {
+        List<Duration> pauses = new ArrayList<>();
+        AtomicBoolean throttling = new AtomicBoolean(true);
+        RefusingTransport refusing = new RefusingTransport(transport,
+                attempt -> throttling.get() && attempt % 3 != 0, 429);
+        ObjectLockDurableErasureRecordStore throttled = store(new GcsObjectRetentionBucket(refusing, pauses::add));
+        DurableErasureRecord record = DurableErasureRecord.of(UUID.randomUUID(), UUID.randomUUID(),
+                Instant.parse("2026-10-21T11:05:00Z"));
+
+        assertThatThrownBy(() -> throttled.putIfAbsent(record))
+                .isInstanceOfSatisfying(AuthException.class, ex -> assertThat(ex.errorCode())
+                        .isEqualTo(AuthErrorCode.DURABLE_RECORDING_UNAVAILABLE));
+        assertThat(total(pauses)).isPositive().isLessThanOrEqualTo(Duration.ofSeconds(5));
+        assertThat(throttled.findByRequestId(record.erasureRequestId())).isEmpty();
+
+        // The worker's next attempt has a bound of its own and completes the same record.
+        throttling.set(false);
+        assertThat(throttled.putIfAbsent(record).created()).isTrue();
+        assertThat(throttled.findByRequestId(record.erasureRequestId())).contains(record);
+        assertThat(bucket.keys("sequences/")).hasSize(1);
+    }
+
+    /** #365 finding 2, the checkpoint path: it holds the same lock, so records would wait behind it. */
+    @Test
+    void aCheckpointThatKeepsBeingThrottledPausesAtMostFiveSecondsInTotal() {
+        List<Duration> pauses = new ArrayList<>();
+        ObjectLockDurableErasureRecordStore throttled = store(new GcsObjectRetentionBucket(
+                new RefusingTransport(transport, Integer.MAX_VALUE, 429), pauses::add));
+        Instant capturedAt = Instant.parse("2026-10-21T11:06:00Z");
+
+        assertThatThrownBy(() -> throttled.publishCheckpoint(() -> new CapturedErasureLedger(List.of(), capturedAt)))
+                .isInstanceOf(AuthException.class);
+        assertThat(total(pauses)).isPositive().isLessThanOrEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -517,6 +559,15 @@ class GcsObjectRetentionBucketTest {
         throw new StorageException(0, "the test provider never answered this page");
     }
 
+    private static ObjectLockDurableErasureRecordStore store(GcsObjectRetentionBucket bucket) {
+        return new ObjectLockDurableErasureRecordStore(bucket, TRUST, PRODUCER.keyId(),
+                EvidenceRetentionMode.GOVERNANCE, RETENTION, CLOCK);
+    }
+
+    private static Duration total(List<Duration> pauses) {
+        return pauses.stream().reduce(Duration.ZERO, Duration::plus);
+    }
+
     private static GcsObjectRetentionBucket bounded(GcsObjectRetentionTransport transport,
                                                     GcsObjectRetentionBucket.ListBounds bounds,
                                                     LongSupplier nanoTime) {
@@ -580,17 +631,22 @@ class GcsObjectRetentionBucketTest {
         }
     }
 
-    /** Refuses the first {@code refusals} writes with the given HTTP status; everything else is delegated. */
+    /** Refuses the writes {@code refused} names (from 1) with the given HTTP status; everything else is delegated. */
     private static final class RefusingTransport implements GcsObjectRetentionTransport {
 
         final AtomicInteger attempts = new AtomicInteger();
         private final GcsObjectRetentionTransport delegate;
-        private final int refusals;
+        private final IntPredicate refused;
         private final int code;
 
+        /** Refuses the first {@code refusals} writes. */
         RefusingTransport(GcsObjectRetentionTransport delegate, int refusals, int code) {
+            this(delegate, attempt -> attempt <= refusals, code);
+        }
+
+        RefusingTransport(GcsObjectRetentionTransport delegate, IntPredicate refused, int code) {
             this.delegate = delegate;
-            this.refusals = refusals;
+            this.refused = refused;
             this.code = code;
         }
 
@@ -607,7 +663,7 @@ class GcsObjectRetentionBucketTest {
         @Override
         public long createGeneration(String objectName, byte[] bytes, EvidenceRetentionMode mode,
                                      Instant retainUntil, OptionalLong ifGenerationMatch) {
-            if (attempts.incrementAndGet() <= refusals) {
+            if (refused.test(attempts.incrementAndGet())) {
                 throw new StorageException(code, "refused by the test transport");
             }
             return delegate.createGeneration(objectName, bytes, mode, retainUntil, ifGenerationMatch);

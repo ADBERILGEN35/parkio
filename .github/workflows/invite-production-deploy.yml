@@ -106,7 +106,7 @@ jobs:
       manifest_artifact: ${{ steps.manifest_ref.outputs.artifact }}
       manifest_sha256: ${{ steps.manifest_ref.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.git_sha || github.sha }}
           fetch-depth: 0
@@ -345,7 +345,7 @@ jobs:
           exit "$finalize_status"
 
       - name: Upload secret-free manifest evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: invite-production-manifest-${{ steps.meta.outputs.git_sha }}
           path: |
@@ -396,7 +396,7 @@ jobs:
       AZURE_CONFIG_DIR: /dev/shm/parkio-azure-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout exact api SHA into a unique workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.git_sha }}
           fetch-depth: 0
@@ -559,7 +559,7 @@ jobs:
       AZURE_CONFIG_DIR: /dev/shm/parkio-azure-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout exact api SHA into a unique workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.git_sha }}
           fetch-depth: 0
@@ -630,7 +630,7 @@ jobs:
       PARKIO_JOB_LOG: /dev/shm/parkio-deploy-${{ github.run_id }}-${{ github.run_attempt }}.log
     steps:
       - name: Checkout exact api SHA into a unique workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.git_sha }}
           fetch-depth: 0
@@ -770,7 +770,7 @@ jobs:
       PARKIO_JOB_LOG: /dev/shm/parkio-rollback-${{ github.run_id }}-${{ github.run_attempt }}.log
     steps:
       - name: Checkout exact api SHA into a unique workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.git_sha }}
           fetch-depth: 0
@@ -831,7 +831,7 @@ jobs:
       # By the id the resolver checked, not by name. With merge-multiple the files land directly
       # in path, as a download by name does.
       - name: Download secret-free rollback manifest
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.manifest_run.outputs.artifact_id }}
           merge-multiple: true

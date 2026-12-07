@@ -2,6 +2,7 @@ package com.parkio.auth.infrastructure.durable;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -9,6 +10,9 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.auth.application.durable.TrustedKey;
 import com.parkio.auth.domain.exception.AuthException;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,17 +25,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * The GCS durable store is off by default, refuses half-configuration without leaking secrets, and
@@ -181,6 +191,84 @@ class GcsDurableStoreConfigTest {
                         .hasMessageContaining("cannot both be true")
                         .hasMessageNotContaining(HexFormat.of().formatHex(SECRET)));
         Files.deleteIfExists(file);
+    }
+
+    /**
+     * #365 finding 7: versioning suspended after startup shows in the metric, and clears once it is back. Runs
+     * the enabled configuration on its schedule, with a stub provider.
+     */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aBucketSettingTurnedOffAfterStartupShowsInTheCheckAgeUntilItIsBack(CapturedOutput output) throws Exception {
+        Path file = TrustDocuments.write(DATABASE, KEY);
+        when(jdbc.queryForObject(anyString(), eq(String.class))).thenReturn(DATABASE);
+        InMemoryGcsObjectRetentionTransport transport = new InMemoryGcsObjectRetentionTransport("parkio-config-test");
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-07T10:00:00Z"));
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenAnswer(invocation -> now.get());
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        new ApplicationContextRunner()
+                .withUserConfiguration(Scheduling.class)
+                .withBean(StubbedProvider.class, () -> new StubbedProvider(transport))
+                .withBean(Clock.class, () -> clock)
+                .withBean(MeterRegistry.class, () -> meters)
+                .withBean(JdbcTemplate.class, () -> jdbc)
+                .withPropertyValues(
+                        PREFIX + "enabled=true",
+                        PREFIX + "project-id=parkio-test",
+                        PREFIX + "bucket=parkio-config-test",
+                        PREFIX + "retention-mode=GOVERNANCE",
+                        PREFIX + "retention=2h",
+                        PREFIX + "trust-file=" + file,
+                        PREFIX + "producer-key-id=" + KEY.keyId(),
+                        PREFIX + "bucket-check-interval-ms=20")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    Gauge age = meters.find("parkio.erasure.store.bucket.check.age").gauge();
+                    assertThat(age).as("the age of the last passed bucket check").isNotNull();
+                    assertThat(age.value()).isZero();
+
+                    // Checks never overlap, so after one failed no earlier pass is still to be recorded.
+                    transport.setVersioningEnabled(false);
+                    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(output).contains(
+                            "erasure evidence bucket check failed, last passed 2026-12-07T10:00:00Z",
+                            "bucket parkio-config-test does not have Object Versioning enabled"));
+                    now.updateAndGet(instant -> instant.plusSeconds(1_200));
+                    assertThat(age.value()).isEqualTo(1_200);
+
+                    transport.setVersioningEnabled(true);
+                    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(age.value()).isZero());
+                });
+        Files.deleteIfExists(file);
+    }
+
+    @Test
+    void noBucketCheckOrMetricUnlessTheStoreIsEnabled() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        runner.withUserConfiguration(Scheduling.class).withBean(MeterRegistry.class, () -> meters)
+                .run(context -> assertThat(context).hasNotFailed());
+        assertThat(meters.getMeters()).isEmpty();
+    }
+
+    @Configuration
+    @EnableScheduling
+    static class Scheduling {
+    }
+
+    /** The production configuration over a stub provider instead of Cloud Storage. */
+    @Configuration
+    static class StubbedProvider extends GcsDurableStoreConfig {
+
+        private final GcsObjectRetentionTransport transport;
+
+        StubbedProvider(GcsObjectRetentionTransport transport) {
+            this.transport = transport;
+        }
+
+        @Override
+        GcsObjectRetentionTransport transport(GcsDurableStoreProperties properties) {
+            return transport;
+        }
     }
 
     private static GcsDurableStoreProperties bind(String... namesAndValues) {

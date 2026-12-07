@@ -66,7 +66,7 @@ jobs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -128,7 +128,7 @@ jobs:
           done
 
       - name: Upload deploy manifest artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: deploy-manifest-${{ steps.meta.outputs.git_sha }}
           path: |
@@ -169,7 +169,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Deploy current commit
         env:
@@ -194,7 +194,7 @@ jobs:
       # rendered from the runner's real docker/.env (secrets) and the smoke logs, and artifacts of
       # this public repository are downloadable, so the upload is an allowlist (#204 review N6).
       - name: Upload post-deploy manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: deploy-manifest-live-${{ needs.build-images.outputs.git_sha }}
           path: deploy-artifacts/deploy-*.json
@@ -231,7 +231,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # The manifest is an artifact of the earlier deploy run, which download-artifact can only
       # reach with that run's id and a token (U13 CL-F06). The run must be a successful
@@ -250,7 +250,7 @@ jobs:
       # By the id the resolver checked, not by name. With merge-multiple the files land directly
       # in path, as a download by name does.
       - name: Download manifest artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.manifest_run.outputs.artifact_id }}
           merge-multiple: true
