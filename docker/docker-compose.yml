@@ -330,7 +330,9 @@ services:
       retries: 5
       start_period: 10s
 
-  # One-shot: create the media bucket so media-service has somewhere to write.
+  # One-shot, safe to repeat: creates the media bucket and media-service's own account, limited to
+  # that bucket. mc reads the keys from stdin, so they are never a process argument. The reason for
+  # each action, the host switch and password rotation: docs/operations/media-storage-account.md
   minio-setup:
     <<: *hardening
     read_only: true
@@ -344,15 +346,46 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-parkio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
       MINIO_BUCKET: ${MINIO_BUCKET:-parkio-media}
+      MINIO_MEDIA_USER: ${MINIO_MEDIA_USER:-parkio-media}
+      MINIO_MEDIA_PASSWORD: ${MINIO_MEDIA_PASSWORD:?set MINIO_MEDIA_PASSWORD in .env}
       # /root in the mc image is read-only (0550) for root without CAP_DAC_OVERRIDE.
       MC_CONFIG_DIR: /tmp/.mc
     entrypoint:
       - /bin/sh
       - -c
       - |
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
-        mc mb --ignore-existing "local/$$MINIO_BUCKET" &&
-        mc anonymous set none "local/$$MINIO_BUCKET" &&
+        set -eu
+        printf '%s\n%s\n' "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" | mc alias set local http://minio:9000
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        mc anonymous set none "local/$$MINIO_BUCKET"
+        mc admin policy create local parkio-media-service /dev/stdin <<POLICY
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["s3:ListBucketVersions"],
+              "Resource": ["arn:aws:s3:::$$MINIO_BUCKET"]
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
+              "Resource": ["arn:aws:s3:::$$MINIO_BUCKET/*"]
+            },
+            {
+              "Effect": "Deny",
+              "Action": ["admin:*"]
+            }
+          ]
+        }
+        POLICY
+        printf '%s\n%s\n' "$$MINIO_MEDIA_USER" "$$MINIO_MEDIA_PASSWORD" | mc admin user add local
+        # The September 2024 server answers a repeated attach with an error.
+        attached="$$(mc admin policy attach local parkio-media-service --user "$$MINIO_MEDIA_USER" 2>&1)" ||
+          case "$$attached" in
+            *"already in effect"*) ;;
+            *) echo "$$attached" >&2; exit 1 ;;
+          esac
         echo "MinIO bucket '$$MINIO_BUCKET' ready."
     networks: [parkio-backend]
     restart: "no"

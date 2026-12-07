@@ -160,7 +160,7 @@
     ]
   },
   "azure-hosted-beta": {
-    "configuredExpectedMemoryMiB": 15872,
+    "configuredExpectedMemoryMiB": 15936,
     "resourceCeilingMiB": 16384,
     "clamavRequiredMemoryMiB": 3072,
     "runtimeTargets": [

@@ -146,7 +146,8 @@ document the intended wiring without implying any business logic.
 - Application services wait for their dependencies via `depends_on:
   condition: service_healthy`, so they only start once the databases, Kafka, etc.
   are actually ready. `media-service` also waits for the one-shot `minio-setup`
-  job that creates the media bucket.
+  job that creates the media bucket and media-service's own account, limited to that bucket
+  ([details](../docs/operations/media-storage-account.md)).
 
 ## Networks
 
