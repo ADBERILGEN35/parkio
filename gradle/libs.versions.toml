@@ -8,9 +8,10 @@ jjwt = "0.13.0"
 minio = "8.6.0"
 # Google Cloud Storage client (auth-service GCS Object Retention Lock adapter; default-off).
 # 2.60.0+ pulls grpc-netty-shaded ≥1.76 (CVE-2025-55163 fixed in 1.75.0).
-# 2.72.0 is the last release whose dependencies all fit the versions the Spring Boot 4.1.2 BOM sets: 2.73.0
-# needs a newer Gson, and later ones a newer Jackson 2, gRPC and OpenTelemetry. Raise it with Spring Boot.
-googleCloudStorage = "2.72.0"
+# Stays at 2.60.0: the live acceptance plan relies on this client's source (n02-gcs-provider-acceptance-plan.md
+# §3), and another version reopens those facts. 2.73.0 and later also need a newer Gson, Jackson 2, gRPC or
+# OpenTelemetry than the Spring Boot 4.1.2 BOM sets.
+googleCloudStorage = "2.60.0"
 # A CVE floor. The services run the version the BOM sets (1.84.1), so a higher value here changes nothing.
 grpcNettyShaded = "1.76.0"
 # Bouncy Castle arrives transitively (MinIO → media; spring-cloud-starter → gateway).
