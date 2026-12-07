@@ -216,7 +216,8 @@ reverse proxy the only public entrypoint and stops publishing all other ports.
   preserves the `Host` header (its default), which SigV4 validation requires — so
   `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT` must equal `https://${PARKIO_MEDIA_DOMAIN}` (the exact
   host the browser uses). Uploads go through the API (`/api/v1/media` → gateway →
-  media-service → MinIO over the private network), never directly to MinIO. `<img src>` loads
+  media-service → MinIO over the private network), never directly to MinIO. Caddy passes only
+  GET and HEAD under `/${MINIO_BUCKET}/` to MinIO and answers 403 to anything else. `<img src>` loads
   need no bucket CORS; only set MinIO bucket CORS if the SPA fetches media via JS.
 
 ### Forwarded headers & proxy-aware rate limiting
