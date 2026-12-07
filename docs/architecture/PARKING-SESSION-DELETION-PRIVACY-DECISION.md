@@ -100,7 +100,7 @@ Consumers of `ParkingSpotClaimed`:
 
 | Store | Behavior |
 |---|---|
-| `idempotency_records` (V10) | Session start/complete/cancel store serialized `ParkingSessionResponse` (includes lat/lng) for TTL default 24h; opportunistic delete on expired-key reuse only |
+| `idempotency_records` (V10) | Session start/complete/cancel store serialized `ParkingSessionResponse` (includes lat/lng) for TTL default 24h; expired rows are deleted hourly by `IdempotencyService.deleteExpired` (since 2026-12-08; until then only when an expired key was reused) |
 | `outbox_events` / `inbox_events` | Cleaned by `RetentionCleanupJob` (defaults P7D / P30D) — transport only |
 | `parking_sessions` | **No retention sweeper** |
 
@@ -615,7 +615,7 @@ Still open after S1-P0-07:
 | Missing / foreign / already deleted | Opaque `204` |
 | Hard delete (no soft delete / tombstone column) | JPQL `@Modifying` DELETE |
 | Non-cascade COMMUNITY evidence | PostGIS IT asserts spot/history/outbox retained |
-| Idempotency residue purge | **Not** implemented; expire via existing TTL / future sweeper |
+| Idempotency residue purge | Expired rows: hourly sweep (`IdempotencyService.deleteExpired`, 2026-12-08). Rows still within the TTL are **not** purged on a session delete |
 | Mobile/Web deletion UI | Out of scope |
 | Account erasure saga | Out of scope |
 

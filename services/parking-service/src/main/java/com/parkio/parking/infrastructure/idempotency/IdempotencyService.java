@@ -6,11 +6,15 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,8 +23,11 @@ public class IdempotencyService {
 
     public static final String HEADER_NAME = "Idempotency-Key";
 
+    private static final Logger log = LoggerFactory.getLogger(IdempotencyService.class);
+
     private static final int MIN_KEY_LENGTH = 8;
     private static final int MAX_KEY_LENGTH = 128;
+    private static final int CLEANUP_BATCH_SIZE = 1000;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -68,13 +75,15 @@ public class IdempotencyService {
             }
 
             StoredRecord existing = find(userId, method, key);
+            if (existing == null) {
+                continue; // deleteExpired removed it after the claim saw it
+            }
             if (!existing.expiresAt().isAfter(now)) {
-                int deleted = jdbc.update(
+                // Claim again even if someone else deleted it: an expired response is never replayed.
+                jdbc.update(
                         "DELETE FROM idempotency_records WHERE id = ? AND expires_at <= ?",
                         existing.id(), toTimestamp(now));
-                if (deleted == 1) {
-                    continue;
-                }
+                continue;
             }
             if (!existing.path().equals(path) || !existing.fingerprint().equals(fingerprint)) {
                 throw conflict();
@@ -92,6 +101,33 @@ public class IdempotencyService {
         throw new IdempotencyException(
                 "IDEMPOTENCY_REQUEST_IN_PROGRESS",
                 "A request with this Idempotency-Key is still in progress.");
+    }
+
+    /**
+     * Deletes expired records. They are never replayed, but the stored response can hold the user's
+     * data (a parking session's coordinates), so it must not outlive the TTL. Rows locked by a
+     * request or an account erasure are skipped, so the cleanup never waits for one.
+     */
+    @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
+    public int deleteExpired() {
+        Timestamp now = toTimestamp(clock.instant());
+        String sql = """
+                DELETE FROM idempotency_records WHERE id IN (
+                    SELECT id FROM idempotency_records
+                     WHERE expires_at <= ?
+                     ORDER BY expires_at LIMIT ?%s
+                )
+                """.formatted(postgresql ? " FOR UPDATE SKIP LOCKED" : "");
+        int total = 0;
+        int deleted;
+        do {
+            deleted = jdbc.update(sql, now, CLEANUP_BATCH_SIZE);
+            total += deleted;
+        } while (deleted >= CLEANUP_BATCH_SIZE);
+        if (total > 0) {
+            log.info("Deleted expired idempotency records; count={}", total);
+        }
+        return total;
     }
 
     private int claim(UUID recordId,
@@ -132,7 +168,7 @@ public class IdempotencyService {
     }
 
     private StoredRecord find(UUID userId, String method, String key) {
-        return jdbc.queryForObject("""
+        List<StoredRecord> found = jdbc.query("""
                 SELECT id, operation_path, request_fingerprint, status,
                        response_status, response_body, expires_at
                   FROM idempotency_records
@@ -146,6 +182,7 @@ public class IdempotencyService {
                 rs.getString("response_body"),
                 rs.getTimestamp("expires_at").toInstant()),
                 userId, method, key);
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     private String validateKey(String rawKey) {
