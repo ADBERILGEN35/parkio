@@ -69,19 +69,12 @@ export function FitDiscoveryFrame({
       });
     };
 
-    // Let an in-flight Recenter easeTo settle briefly, then frame facilities.
-    const timer = window.setTimeout(() => {
-      if (!map.isStyleLoaded()) {
-        map.once('load', apply);
-        return;
-      }
-      apply();
-    }, 80);
+    // Let an in-flight Recenter easeTo settle briefly, then frame facilities. This does not wait for the
+    // style: camera moves do not need it, and isStyleLoaded() can be false after the map's only 'load'
+    // event, so waiting for that event could leave the map unframed.
+    const timer = window.setTimeout(apply, 80);
 
-    return () => {
-      window.clearTimeout(timer);
-      map.off('load', apply);
-    };
+    return () => window.clearTimeout(timer);
   }, [map, enabled, revision, anchor.lat, anchor.lng, points, topOverlayRef]);
 
   return null;
