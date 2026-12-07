@@ -159,6 +159,10 @@ public final class ObjectLockDurableErasureRecordStore
 
     @Override
     public synchronized DurableErasurePutResult putIfAbsent(DurableErasureRecord record) {
+        return bucket.operation(() -> put(record));
+    }
+
+    private DurableErasurePutResult put(DurableErasureRecord record) {
         requireNoTransaction();
         signingKey();
         String key = DurableErasureEvidence.recordKey(record.erasureRequestId());
@@ -201,6 +205,10 @@ public final class ObjectLockDurableErasureRecordStore
      */
     @Override
     public synchronized DurableErasureCheckpoint publishCheckpoint(ErasureLedgerCapture capture) {
+        return bucket.operation(() -> captureAndPublish(capture));
+    }
+
+    private DurableErasureCheckpoint captureAndPublish(ErasureLedgerCapture capture) {
         requireNoTransaction();
         signingKey();
         CapturedErasureLedger ledger = Objects.requireNonNull(capture.capture(), "capture");
@@ -226,6 +234,11 @@ public final class ObjectLockDurableErasureRecordStore
         advanceFrontier(frontier, sequence, sequence);
         return new DurableErasureCheckpoint(sequence, ledger.entries().size(), verified.ledgerDigest(),
                 ledger.coveredThrough(), reservation.abandoned());
+    }
+
+    /** Fails unless the bucket still has the retention features the store needs; takes no store lock. */
+    void requireRetentionFeature() {
+        bucket.requireRetentionFeature();
     }
 
     /** Read access to the bucket's evidence, for recovery checks. */

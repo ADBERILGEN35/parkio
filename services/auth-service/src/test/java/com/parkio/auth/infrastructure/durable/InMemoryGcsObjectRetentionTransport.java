@@ -32,7 +32,7 @@ final class InMemoryGcsObjectRetentionTransport implements GcsObjectRetentionTra
     private final ConcurrentNavigableMap<String, List<Stored>> objects = new ConcurrentSkipListMap<>();
     private final ReentrantLock lock = new ReentrantLock();
     private boolean objectRetentionEnabled = true;
-    private boolean versioningEnabled = true;
+    private volatile boolean versioningEnabled = true;
     private boolean unavailable;
     private boolean missingListPermission;
     private boolean missingWritePermission;

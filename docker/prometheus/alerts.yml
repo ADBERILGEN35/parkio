@@ -788,6 +788,21 @@ groups:
           description: "{{ $value }} erasure request(s) still incomplete after 1h SLA. Check auth-service erasure_requests and participant ACKs, then look for dead-lettered erasure messages (OutboxDeadlettered rows with event type UserErasure*, DLT records from parkio.privacy.erasure): retry them once the cause is fixed and never acknowledge them. Do not reverse completed deletions."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/dlq-redrive-runbook.md#erasure-messages"
 
+      - alert: ErasureEvidenceBucketCheckFailing
+        # auth-service checks the erasure evidence bucket's settings every 5 minutes
+        # (durable-store.gcs.bucket-check-interval-ms) and exports the time since the last check that
+        # passed (#365 finding 7). Fires about 20 minutes after that check: a setting was turned off, the
+        # provider does not answer, or no check runs. The metric exists only while the GCS evidence store is
+        # enabled; it is off by default.
+        expr: parkio_erasure_store_bucket_check_age_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The erasure evidence bucket has not passed its settings check"
+          description: "{{ $labels.service }} last confirmed Object Retention Lock and Object Versioning on the erasure evidence bucket {{ $value | humanizeDuration }} ago; it checks every 5 minutes. New erasures may be waiting in PENDING_DURABLE. Do not restart auth-service before the cause is fixed: its startup check would fail too, and logins would stop."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#erasureevidencebucketcheckfailing"
+
   # Smart Return morning prompt (notification-service, #769). A run claims due users in batches until a
   # batch comes back short. Its batch bound, its time budget or a failure can stop it first; the next run
   # goes on with the rest, so a run that stops early is no alert. The day's last run has no next run: the
