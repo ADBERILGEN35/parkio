@@ -1,0 +1,83 @@
+# Builds the MinIO server and mc images from docker/minio, scans them, and proves the upgrade from the
+# September 2024 images on synthetic data. Publishes nothing: docs/operations/minio-upgrade-runbook.md.
+name: MinIO upgrade drill
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "docker/minio/**"
+      - "scripts/ci/minio-upgrade-drill.sh"
+      - ".github/workflows/minio-upgrade-drill.yml"
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: minio-upgrade-drill-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MINIO_NEW_IMAGE: parkio-minio:candidate
+  MINIO_NEW_MC_IMAGE: parkio-mc:candidate
+  TRIVY_IMAGE: aquasec/trivy:0.64.1
+
+jobs:
+  drill:
+    name: Build, scan and drill the MinIO images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fail closed on fork PRs needing private MinIO
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
+          exit 1
+
+      - name: Log in to GHCR for the September 2024 images
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          docker buildx build --load --target server -t "$MINIO_NEW_IMAGE" docker/minio
+          docker buildx build --load --target mc -t "$MINIO_NEW_MC_IMAGE" docker/minio
+          docker run --rm "$MINIO_NEW_IMAGE" --version
+          docker run --rm "$MINIO_NEW_MC_IMAGE" --version
+
+      - name: Scan the images (HIGH and CRITICAL block)
+        run: |
+          set -euo pipefail
+          for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/root/.cache" \
+              "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image"
+          done
+
+      - name: Upgrade and rollback drill
+        run: bash scripts/ci/minio-upgrade-drill.sh
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The tests pin the deployed image. In this checkout only, point them at the candidate.
+      - name: MinIO integration tests against the candidate
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(grep -rlE 'ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}' services/*/src/test)
+          test "${#files[@]}" -gt 0
+          sed -i -E "s#ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}#$MINIO_NEW_IMAGE#" "${files[@]}"
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain --continue -Pparkio.integrationTest.requireDocker=true \
+            :services:media-service:integrationTest :services:auth-service:integrationTest --tests '*ObjectLock*' --tests '*ErasureCheckpoint*'
