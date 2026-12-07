@@ -55,7 +55,7 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -184,7 +184,7 @@ jobs:
       # also when the measurement passes (#247 review N4).
       - name: Upload accessibility results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: a11y-results-attempt-${{ github.run_attempt }}
           path: frontend/apps/web/test-results/a11y/
@@ -253,7 +253,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Installs the pnpm version pinned in frontend/package.json ("packageManager").
       - name: Set up pnpm
@@ -307,7 +307,7 @@ jobs:
       # Traces, screenshots, error contexts and JSON reports of every suite (mocked data only).
       - name: Upload Playwright results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-regression-results-attempt-${{ github.run_attempt }}
           path: frontend/apps/web/test-results/
@@ -325,7 +325,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Fail summary if a required gate failed
         working-directory: .

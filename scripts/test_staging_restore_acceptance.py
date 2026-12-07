@@ -202,7 +202,7 @@ class StagingRestoreAcceptanceTest(unittest.TestCase):
         upload = [s for s in restore["steps"] if s.get("name") == "Upload operational evidence"]
         self.assertEqual(len(upload), 1)
         self.assertEqual(upload[0]["if"], "always()")
-        self.assertEqual(upload[0]["uses"], "actions/upload-artifact@v4")
+        self.assertEqual(upload[0]["uses"], "actions/upload-artifact@v7")
         self.assertEqual(upload[0]["with"]["name"], "wp062-operational-evidence-${{ github.run_id }}")
         self.assertEqual(upload[0]["with"]["path"], "build/operational-evidence/")
         # Upload ignores missing files. Job success is not artifact validation.

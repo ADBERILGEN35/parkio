@@ -146,7 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install validation tools
         run: sudo apt-get update && sudo apt-get install -y jq python3-yaml
@@ -366,7 +366,7 @@ jobs:
     # minutes, so a slow but passing run must not time out sooner than it used to.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install validation tools
         run: sudo apt-get update && sudo apt-get install -y jq python3-yaml
