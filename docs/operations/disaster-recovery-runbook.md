@@ -11,9 +11,10 @@ Until it lands, the paths below that restore data are marked **BLOCKED** with th
 refuses them. Do not work around a refusal (for example by lowering the cutoff, editing a
 stamp or restoring outside the scripts).
 
-**Restoring a disk snapshot is a data restore too, and it is refused.** No script runs when someone
-restores a snapshot, so this rule is the only thing that stops it. See
-[Disk snapshot restore](#disk-snapshot-restore--blocked).
+**Restoring a disk snapshot is a data restore too, and it is refused by default.** No script runs when
+someone restores a snapshot, so this rule is the only thing that stops it. The one exception is the
+loss of the production disk, with the owner's written approval, and the restored system stays closed
+to users: see [Disk snapshot restore](#disk-snapshot-restore--blocked-by-default).
 
 ## Scenarios
 
@@ -23,7 +24,7 @@ restores a snapshot, so this rule is the only thing that stops it. See
 | Data corruption (one DB) | **BLOCKED** | `restore-database.sh` refuses production apply: `parkio_restore_refuse_standalone_database` (it does not replay erasures) and `parkio_restore_refuse_unverified_production`, exit 3 |
 | Full host loss | **BLOCKED** for data | `restore-hosted-beta.sh` refuses a non-dry-run production restore: `parkio_restore_refuse_unverified_production`, exit 3. Stamp preflight and `--dry-run` still run |
 | MinIO only | **BLOCKED** | `restore-hosted-beta.sh --only minio` is refused: `parkio_restore_refuse_unsupported_production_scope` (restored objects would not get erasures applied), exit 3 |
-| Disk snapshot of the production VM | **BLOCKED by rule** | No script is involved, so no guard refuses it: see [Disk snapshot restore](#disk-snapshot-restore--blocked) |
+| Disk snapshot of the production VM | **BLOCKED by rule**, with one emergency exception | No script is involved, so no guard refuses it: see [Disk snapshot restore](#disk-snapshot-restore--blocked-by-default) |
 | Kafka/outbox poison | Supported | DLQ/outbox runbooks; no restore involved |
 
 **One compose file set (CL-F12).**
@@ -128,7 +129,7 @@ change.
 |-------|--------------------------|
 | Postgres (10 service DBs) | BLOCKED (see Scenarios); isolated drill only |
 | MinIO media | BLOCKED (see Scenarios) |
-| Production VM disk (snapshots) | BLOCKED by rule (see Scenarios) |
+| Production VM disk (snapshots) | BLOCKED by rule, with one emergency exception (see Scenarios) |
 | Kafka topics | Ephemeral; the outbox is the source of truth (redeploy / replay from outbox) |
 | App images | Rollback by image tag / digest (no data restore) |
 
@@ -140,8 +141,10 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
    partially restored stack back to users.
 2. **Preserve evidence.** Keep the backup stamps (local and offsite) untouched: no re-sealing,
    no `COMPLETE` edits, no pruning. Record the git SHA, the stamp names and their `COMPLETE` /
-   `SHA256SUMS` state, the time of the incident and what failed. Do not restore a disk snapshot,
-   not even to look at the data ([Disk snapshot restore](#disk-snapshot-restore--blocked)).
+   `SHA256SUMS` state, the time of the incident and what failed. Keep a failed production disk too:
+   it may hold the only complete list of erased accounts. Do not restore a disk snapshot, not even to
+   look at the data, unless the
+   [emergency exception](#emergency-exception-loss-of-the-production-disk) applies.
 3. **Escalate.** Page the incident commander and the data/privacy owner. Restoring user data
    needs an explicit decision, and on the current code there is no supported way to carry it
    out in production.
@@ -154,8 +157,8 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 ## Full host rebuild (outline)
 
-1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, never one made
-   from a production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked)).
+1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, not one made from a
+   production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked-by-default)).
 2. Install Docker, clone the repo at a known good tag, restore `docker/.env` from the secrets
    store. The host needs read access to the registry of the digest-pinned images (GHCR): log in
    with the recovery credential from the secrets store and run
@@ -309,7 +312,7 @@ recovery cutoff equals the stamp clock.
 `restore-hosted-beta.sh ... --only minio` exits 3
 (`parkio_restore_refuse_unsupported_production_scope`).
 
-### Disk snapshot restore — BLOCKED
+### Disk snapshot restore — BLOCKED by default
 
 The production VM's disk is snapshotted daily, and each snapshot is kept for 14 days. The Docker
 volumes are on that disk, so every snapshot restore brings user data back, with every account erased
@@ -317,21 +320,71 @@ since the snapshot, exactly like a backup.
 
 **The rule.** Restoring from a production disk snapshot counts as a production data restore. It is
 refused, like the restores above, until verified erasure coverage exists (`verifiedCoverage` is
-`false` today). Do not:
+`false` today). Outside the exception below, do not:
 - create a disk, an image or a VM from a snapshot, or replace the production disk with one;
 - attach such a disk to any host to copy files, volumes or a database out of it.
-
-**No exception for:**
-- **an outage:** follow [Incident response](#incident-response-while-data-recovery-is-blocked);
-- **another host, even an isolated one:** D-DP1 forbids transferring real production backups onto
-  another host ([f27 design matrix](f27-production-recovery-coverage-design-matrix.md) §5), and a
-  snapshot holds the same data. Drills use synthetic data;
-- **a failed boot or a bad OS change:** the same disk holds the data. Follow
-  [Full host rebuild](#full-host-rebuild-outline).
 
 **What enforces it.** Only this rule; no script checks it. Whether snapshots should also leave the
 data out, or be restorable by fewer people, is still open in #365
 ([decision memo](../architecture/n02-production-recovery-coverage-decision-memo.md), D5: S-B and S-C).
+
+#### Emergency exception: loss of the production disk
+
+**Today this can save the data, but it cannot reopen the site.** After a total loss of the disk, no
+complete list of the accounts erased since the snapshot survives (see "The list" below).
+
+**When it applies.** Only when the production disk is lost or has failed and cannot be repaired. It
+does not cover:
+- an outage, a failed boot or a bad OS change that can be repaired;
+- convenience, looking at data, or drills (drills use synthetic data);
+- copying data to another environment;
+- a restore by the scripts: they keep refusing.
+
+**Another VM is not covered.** The exception replaces the disk of the existing production VM. D-DP1
+forbids moving real production backups "onto another host"
+([f27 design matrix](f27-production-recovery-coverage-design-matrix.md) §5). Whether that includes
+rebuilding production itself on a new VM is not decided.
+
+**Conditions, all required:**
+1. **Approval to restore.** The owner approves this incident's restore in writing, before it starts. The
+   record names the snapshot and its time, the reason, and who does the work.
+2. **Closed.** The restored system takes no user traffic and sends nothing out: no schedulers,
+   notifications, e-mail, Slack or event relays.
+3. **Erased again.** Every account erased after the snapshot is erased again in every service, media
+   files included, and checked.
+4. **Approval to open.** The owner then approves opening the system, also in writing.
+
+**The list of accounts erased after the snapshot**
+
+| Source | What it gives |
+|---|---|
+| `erasure-tombstones.json` in offsite backup stamps newer than the snapshot | **Partial.** Erasures up to about the time of that nightly backup. Later ones are missing |
+| `erased_user_tombstones` in the auth database on the failed disk | Complete, but only if that database can still be read intact. A lost disk has none |
+| Erasure evidence store | **Nothing.** It is off in production (#365) |
+| The other services' tombstones, and Kafka | On the same disk, so lost with it |
+| Logs | **Nothing usable.** auth-service logs an erasure's request id, not the account |
+
+A partial list is not enough, and neither is a list compiled by hand. Until the list is complete, the
+restored system stays closed. How long such a closed copy may be kept is not decided (#365, D1).
+
+**Steps, and what the repository supports today**
+
+| Step | Supported |
+|---|---|
+| Keep the failed disk and the offsite stamps unchanged | Yes: do not delete or prune them |
+| Record the approval to restore | Yes: in writing, in the incident record |
+| Start from the snapshot with everything closed | **Not yet supported.** The containers restart with Docker (`restart: unless-stopped`), so booting the disk normally starts Caddy on ports 80 and 443, the schedulers and the relays. The backup cron job would run too. No tested procedure prevents this |
+| Download the newer stamps' lists | **Only on the production VM,** so it waits for the step above: elsewhere it would move a real backup onto another host (D-DP1). `scripts/backup-offsite-pull.sh` downloads and checks a whole stamp ([backup runbook](backup-runbook.md)); do not decrypt its dumps |
+| Read the list from the failed disk | **Not yet supported** |
+| Erase the accounts again and check them | **Not yet supported in production.** The stage-4 replay does it, but only for an isolated restore with trusted evidence ([restore-safe-preflight.md](restore-safe-preflight.md)) |
+| Open the system | Only when all four conditions are met |
+
+Do not improvise the steps that are not supported. Two traps:
+- **The older replay does not finish the erasure.** `parkio_replay_erasure_tombstones` sets the accounts
+  to `ERASURE_IN_PROGRESS`, and `POST /internal/erasure/replay` then sends no erasure event for accounts
+  in that state. Their data in the other services stays.
+- **Starting the normal event relay sends more than erasures.** It also publishes every event that was
+  waiting when the snapshot was taken.
 
 ## Contacts / secrets (owner)
 
