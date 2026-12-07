@@ -387,6 +387,10 @@ that permission, so retention protects the evidence, not IAM. #483 measures this
 | S-B. Exclude the data from snapshots, for example by moving the Docker volumes to a separate disk without a snapshot schedule, and rely on backups | One copy fewer, and the scripted refusal then covers data restores. Loses the fast whole-disk recovery path, and needs a migration on the production host |
 | S-C. Keep snapshots and restrict who may restore them (IAM), with S-A's rule | Narrows who can take the unrefused path. Still procedural |
 
+**Runbook text (2026-12-07).** S-A's rule is written in
+[disaster-recovery-runbook.md](../operations/disaster-recovery-runbook.md), "Disk snapshot restore", as the
+stricter default until D5 is decided. It records no owner decision: S-A alone, S-B and S-C all stay open.
+
 ## 3. Recommended sequence once the decisions exist
 
 Steps 1 to 3 can run in parallel. The rest are ordered.
@@ -425,7 +429,7 @@ Steps 1 to 3 can run in parallel. The rest are ordered.
 **What stays refused until then:**
 - Production data restore through the scripts: `restore-hosted-beta.sh` and `restore-database.sh` refuse with
   exit 3, and the MinIO-only scope stays unsupported.
-- Disk snapshot restores: no script refuses them, and D5 decides how they are held back.
+- Disk snapshot restores: no script refuses them; the recovery runbook's rule does. D5 stays open.
 - `verifiedCoverage` stays `false`. No evidence-file bypass is added.
 - The durable-recording and durable-store flags stay off by default in every environment.
 - No production RPO or RTO is offered.

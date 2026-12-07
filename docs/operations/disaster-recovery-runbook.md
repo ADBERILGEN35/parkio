@@ -11,6 +11,10 @@ Until it lands, the paths below that restore data are marked **BLOCKED** with th
 refuses them. Do not work around a refusal (for example by lowering the cutoff, editing a
 stamp or restoring outside the scripts).
 
+**Restoring a disk snapshot is a data restore too, and it is refused.** No script runs when someone
+restores a snapshot, so this rule is the only thing that stops it. See
+[Disk snapshot restore](#disk-snapshot-restore--blocked).
+
 ## Scenarios
 
 | Scenario | Status on current code | Path |
@@ -19,6 +23,7 @@ stamp or restoring outside the scripts).
 | Data corruption (one DB) | **BLOCKED** | `restore-database.sh` refuses production apply: `parkio_restore_refuse_standalone_database` (it does not replay erasures) and `parkio_restore_refuse_unverified_production`, exit 3 |
 | Full host loss | **BLOCKED** for data | `restore-hosted-beta.sh` refuses a non-dry-run production restore: `parkio_restore_refuse_unverified_production`, exit 3. Stamp preflight and `--dry-run` still run |
 | MinIO only | **BLOCKED** | `restore-hosted-beta.sh --only minio` is refused: `parkio_restore_refuse_unsupported_production_scope` (restored objects would not get erasures applied), exit 3 |
+| Disk snapshot of the production VM | **BLOCKED by rule** | No script is involved, so no guard refuses it: see [Disk snapshot restore](#disk-snapshot-restore--blocked) |
 | Kafka/outbox poison | Supported | DLQ/outbox runbooks; no restore involved |
 
 **One compose file set (CL-F12).**
@@ -123,6 +128,7 @@ change.
 |-------|--------------------------|
 | Postgres (10 service DBs) | BLOCKED (see Scenarios); isolated drill only |
 | MinIO media | BLOCKED (see Scenarios) |
+| Production VM disk (snapshots) | BLOCKED by rule (see Scenarios) |
 | Kafka topics | Ephemeral; the outbox is the source of truth (redeploy / replay from outbox) |
 | App images | Rollback by image tag / digest (no data restore) |
 
@@ -134,7 +140,8 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
    partially restored stack back to users.
 2. **Preserve evidence.** Keep the backup stamps (local and offsite) untouched: no re-sealing,
    no `COMPLETE` edits, no pruning. Record the git SHA, the stamp names and their `COMPLETE` /
-   `SHA256SUMS` state, the time of the incident and what failed.
+   `SHA256SUMS` state, the time of the incident and what failed. Do not restore a disk snapshot,
+   not even to look at the data ([Disk snapshot restore](#disk-snapshot-restore--blocked)).
 3. **Escalate.** Page the incident commander and the data/privacy owner. Restoring user data
    needs an explicit decision, and on the current code there is no supported way to carry it
    out in production.
@@ -147,7 +154,8 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 ## Full host rebuild (outline)
 
-1. Provision VPS (see `docs/operations/runtime-sizing.md`).
+1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, never one made
+   from a production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked)).
 2. Install Docker, clone the repo at a known good tag, restore `docker/.env` from the secrets
    store. The host needs read access to the registry of the digest-pinned images (GHCR): log in
    with the recovery credential from the secrets store and run
@@ -300,6 +308,30 @@ recovery cutoff equals the stamp clock.
 
 `restore-hosted-beta.sh ... --only minio` exits 3
 (`parkio_restore_refuse_unsupported_production_scope`).
+
+### Disk snapshot restore — BLOCKED
+
+The production VM's disk is snapshotted daily, and each snapshot is kept for 14 days. The Docker
+volumes are on that disk, so every snapshot restore brings user data back, with every account erased
+since the snapshot, exactly like a backup.
+
+**The rule.** Restoring from a production disk snapshot counts as a production data restore. It is
+refused, like the restores above, until verified erasure coverage exists (`verifiedCoverage` is
+`false` today). Do not:
+- create a disk, an image or a VM from a snapshot, or replace the production disk with one;
+- attach such a disk to any host to copy files, volumes or a database out of it.
+
+**No exception for:**
+- **an outage:** follow [Incident response](#incident-response-while-data-recovery-is-blocked);
+- **another host, even an isolated one:** D-DP1 forbids transferring real production backups onto
+  another host ([f27 design matrix](f27-production-recovery-coverage-design-matrix.md) §5), and a
+  snapshot holds the same data. Drills use synthetic data;
+- **a failed boot or a bad OS change:** the same disk holds the data. Follow
+  [Full host rebuild](#full-host-rebuild-outline).
+
+**What enforces it.** Only this rule; no script checks it. Whether snapshots should also leave the
+data out, or be restorable by fewer people, is still open in #365
+([decision memo](../architecture/n02-production-recovery-coverage-decision-memo.md), D5: S-B and S-C).
 
 ## Contacts / secrets (owner)
 
