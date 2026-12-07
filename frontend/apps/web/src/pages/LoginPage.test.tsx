@@ -1,18 +1,39 @@
+import type { AuthResponse } from '@parkio/types';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { I18nextProvider } from 'react-i18next';
+import { Route, RouterProvider, Routes } from 'react-router-dom';
 import { useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { clearPendingProfile, setPendingProfile } from '@/auth/pendingProfile';
 import { AUTH_RETURN_QUERY_PARAM } from '@/auth/redirect';
+import i18n from '@/i18n';
 import { useLocaleStore } from '@/i18n/localeStore';
+import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import {
+  createTestAppRuntime,
+  createTestAppRuntimeWithAppRouter,
+  renderWithProviders,
+} from '@/test/utils';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { LoginPage } from './LoginPage';
 
-const authResponse = {
+// The real app router lazy-loads MapPage for /map, which pulls in maplibre (jsdom cannot render it).
+vi.mock('@/pages/MapPage', () => ({
+  MapPage: () => <div>Map page stub</div>,
+}));
+
+const trackProductEvent = vi.hoisted(() => vi.fn());
+vi.mock('@/services/productAnalytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/productAnalytics')>()),
+  trackProductEvent,
+}));
+
+const authResponse: AuthResponse = {
   accessToken: 'access-1',
   tokenType: 'Bearer',
   accessTokenExpiresAt: '2026-06-11T11:00:00Z',
@@ -42,6 +63,7 @@ function renderLogin() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/preparing" element={<AccountPreparingPage />} />
       <Route path="/map" element={<div>Map page stub</div>} />
+      <Route path="/explore" element={<div>Explore page stub</div>} />
         <Route path="/profile" element={<ProfileRouteProbe />} />
         <Route path="/spots/:spotId" element={<ProfileRouteProbe />} />
         <Route path="/facilities/:facilityId" element={<ProfileRouteProbe />} />
@@ -49,6 +71,65 @@ function renderLogin() {
     { initialEntries: ['/login'] },
   );
 }
+
+/**
+ * Another request of this browser holds the session lock until `release()`, as a stalled refresh
+ * would. A sign-in that asks for the lock hears that it is busy and waits; it leaves the queue when
+ * its signal aborts first, as in the browser.
+ */
+function holdSessionLock() {
+  let release: () => void = () => undefined;
+  const otherRequestDone = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let busy = true;
+  const request = vi.fn(
+    async (
+      _name: string,
+      optionsOrCallback: LockOptions | ((lock: Lock | null) => unknown),
+      maybeCallback?: (lock: Lock | null) => unknown,
+    ) => {
+      const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
+      const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+      if (options.ifAvailable && busy) {
+        return callback(null);
+      }
+      const { signal } = options;
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        void otherRequestDone.then(resolve);
+      });
+      busy = false;
+      return callback({ name: 'parkio.auth.restore', mode: 'exclusive' } as Lock);
+    },
+  );
+  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+  return { release, request };
+}
+
+/** A login the server answers only when the test says so. */
+function holdLogin() {
+  let answer: () => void = () => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const handled = { count: 0 };
+  server.use(
+    http.post(`${API_BASE}/auth/login`, async () => {
+      handled.count += 1;
+      await answered;
+      return HttpResponse.json(authResponse);
+    }),
+  );
+  return { answer, handled };
+}
+
+const WAITING_TEXT =
+  'Waiting for another session request in this browser to finish. Your sign-in will complete right after.';
 
 async function fillAndSubmit(email: string, password: string) {
   const user = userEvent.setup();
@@ -58,7 +139,13 @@ async function fillAndSubmit(email: string, password: string) {
 }
 
 describe('LoginPage', () => {
-  beforeEach(() => clearPendingProfile());
+  beforeEach(() => {
+    clearPendingProfile();
+    trackProductEvent.mockClear();
+  });
+  afterEach(() => {
+    delete (navigator as { locks?: LockManager }).locks;
+  });
 
   it('renders in the language of a login link over a stored preference (CL-F21)', async () => {
     useLocaleStore.getState().setLocale('tr');
@@ -87,6 +174,159 @@ describe('LoginPage', () => {
     expect(state.accessToken).toBe('access-1');
     expect(localStorage.getItem('parkio.accessToken')).toBeNull();
     expect(localStorage.getItem('parkio.refreshToken')).toBeNull();
+  });
+
+  // #750: the sign-in takes its turn with this browser's session refreshes and sign-out revokes, so
+  // a stalled one makes it wait. The form says so instead of hanging silently.
+  it('says when the sign-in waits for another session request in this browser', async () => {
+    server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
+    const lock = holdSessionLock();
+
+    try {
+      const { runtime } = renderLogin();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WAITING_TEXT));
+      expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+      lock.release();
+
+      expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+      expect(runtime.authStore.getState().accessToken).toBe('access-1');
+    } finally {
+      lock.release();
+    }
+  });
+
+  // #768: the wait is over when the sign-in's turn comes; the login itself is under way then.
+  it('clears the waiting text when the sign-in gets its turn', async () => {
+    const login = holdLogin();
+    const lock = holdSessionLock();
+
+    try {
+      renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WAITING_TEXT));
+
+      lock.release();
+      await waitFor(() => expect(login.handled.count).toBe(1));
+      await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
+      expect(screen.queryByText('Map page stub')).not.toBeInTheDocument();
+
+      login.answer();
+      expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    } finally {
+      lock.release();
+      login.answer();
+    }
+  });
+
+  // #768: leaving the login page cancels a sign-in that still waits for its turn.
+  it('sends no login when the visitor leaves while the sign-in waits for its turn', async () => {
+    let loginsSent = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/login`, () => {
+        loginsSent += 1;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+    const lock = holdSessionLock();
+
+    try {
+      const { runtime } = renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WAITING_TEXT));
+
+      await userEvent.setup().click(screen.getByRole('link', { name: 'Explore without an account' }));
+      expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+      lock.release();
+
+      // The sign-in's request for the lock was withdrawn when the page went.
+      await expect(lock.request.mock.results.at(-1)?.value).rejects.toMatchObject({ name: 'AbortError' });
+      expect(loginsSent).toBe(0);
+      expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+      expect(screen.getByText('Explore page stub')).toBeInTheDocument();
+      // The attempt ends as cancelled, not as a failed login (#778).
+      await waitFor(() => expect(trackProductEvent).toHaveBeenCalledWith('auth_login_cancelled'));
+      expect(trackProductEvent.mock.calls.map(([name]) => name)).not.toContain('auth_login_failed');
+    } finally {
+      lock.release();
+    }
+  });
+
+  // #768: a login that has gone out may already have set the new cookie, so it finishes and its
+  // session is adopted. But the page is gone, so it moves the visitor nowhere.
+  it('finishes a sign-in whose login went out, without moving a visitor who left the page', async () => {
+    const login = holdLogin();
+
+    try {
+      const { runtime } = renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(login.handled.count).toBe(1));
+
+      await userEvent.setup().click(screen.getByRole('link', { name: 'Explore without an account' }));
+      expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+      login.answer();
+
+      await waitFor(() => expect(runtime.authStore.getState().accessToken).toBe('access-1'));
+      // Whatever the page would do next runs in microtasks after the sign-in; let it, then render.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.getByText('Explore page stub')).toBeInTheDocument();
+      expect(screen.queryByText('Map page stub')).not.toBeInTheDocument();
+    } finally {
+      login.answer();
+    }
+  });
+
+  // #778: the session such a late sign-in adopts is the visitor's now. Its pending profile starts
+  // provisioning, which their next protected page shows, and the success is recorded.
+  it('begins provisioning and records the success for a sign-in that finishes after the visitor left', async () => {
+    setPendingProfile({ displayName: 'Tester' }, authResponse.user.id);
+    const login = holdLogin();
+
+    try {
+      const { runtime } = renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(login.handled.count).toBe(1));
+      await userEvent.setup().click(screen.getByRole('link', { name: 'Explore without an account' }));
+      expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+
+      login.answer();
+
+      await waitFor(() => expect(runtime.authStore.getState().provisioning).toBe(true));
+      expect(trackProductEvent).toHaveBeenCalledWith('auth_login_api_succeeded');
+      expect(screen.getByText('Explore page stub')).toBeInTheDocument();
+    } finally {
+      login.answer();
+    }
+  });
+
+  // #778: a tab that signed out because another account signed in on this browser says so.
+  it.each([
+    ['says so after another account signed in on this browser', true],
+    ['says nothing after an ordinary sign-out', false],
+  ])('%s', (_label, forAnotherAccount) => {
+    const runtime = createTestAppRuntime(undefined, ['/login']);
+    runtime.authStore.getState().setSession('access-1', authResponse.user);
+    runtime.authStore.getState().clearSession({ forAnotherAccount });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    const notice = screen.queryByText(
+      'Another account signed in on this browser, so this tab was signed out. Sign in again to continue.',
+    );
+    if (forAnotherAccount) {
+      expect(notice).toBeInTheDocument();
+    } else {
+      expect(notice).not.toBeInTheDocument();
+    }
   });
 
   it('returns to a recognized internal route and preserves safe query state after login', async () => {
@@ -195,7 +435,7 @@ describe('LoginPage', () => {
     renderLogin();
 
     expect(screen.queryByRole('checkbox', { name: /remember me/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/HttpOnly refresh cookie/)).toBeInTheDocument();
+    expect(screen.getByText('Your session stays signed in securely in this browser.')).toBeInTheDocument();
   });
 
   it('uses neutral auth-layout copy without unsupported social proof', () => {
@@ -262,6 +502,41 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Please verify your email before signing in.')).toBeInTheDocument();
     expect(screen.getByText('Trace: trace-verify-1')).toBeInTheDocument();
+    expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+  });
+
+  // #670: auth-service refuses a suspended account's login with 403 USER_NOT_ACTIVE. The user lands
+  // on the app's suspended page, as at token refresh and mid-session, never on the raw English message.
+  it('shows the suspended page when the account is not active (USER_NOT_ACTIVE)', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/login`, () =>
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE', 'Account is not active.', 'trace-inactive-1'), {
+          status: 403,
+        }),
+      ),
+    );
+    const runtime = createTestAppRuntimeWithAppRouter(undefined, ['/login']);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AppRuntimeProvider runtime={runtime}>
+          <DisposeTestRuntime runtime={runtime} />
+          <QueryClientProvider client={runtime.queryClient}>
+            <RouterProvider router={runtime.router} useTransitions={false} />
+          </QueryClientProvider>
+        </AppRuntimeProvider>
+      </I18nextProvider>,
+    );
+
+    // The app router focuses the page heading after each route render (RouteAccessibility); typing
+    // before that would lose keystrokes to the heading.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Welcome back' })).toHaveFocus());
+    await fillAndSubmit('tester@parkio.dev', 'password-1');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your account is not active' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Account is not active.')).not.toBeInTheDocument();
+    expect(runtime.authStore.getState().restriction).toBe('ACCOUNT_NOT_ACTIVE');
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 

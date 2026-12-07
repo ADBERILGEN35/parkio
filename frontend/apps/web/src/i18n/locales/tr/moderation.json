@@ -1,5 +1,29 @@
 {
   "title": "Moderasyon",
+  "spotReviews": {
+    "title": "İnceleme bekleyen yerler",
+    "description": "Yapay zekâ kontrolü bu yerler için karar veremedi; bu yüzden henüz başka kimse görmüyor. Her birini yayınlanabilir durumdayken yayınlayın ya da reddedin; her karar kayda geçer.",
+    "emptyTitle": "Bekleyen yer yok",
+    "emptyDescription": "Yapay zekânın karar veremediği yerler, yayınlanabildikleri sürece burada görünür.",
+    "refreshFailed": "Liste yenilenemedi. Yerler en son yüklendikleri hâliyle gösteriliyor.",
+    "submitted": "{{when}} gönderildi · {{time}}",
+    "windowOpen": "{{time}} tarihine kadar yayınlanabilir · {{remaining}}",
+    "lessThanAMinute": "1 dk'dan az kaldı",
+    "windowClosed": "Yayınlamak için geç: inceleme başarısız olarak işaretlenecek.",
+    "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
+    "manualLocation": "Konum elle belirlendi",
+    "photoAlt": "İnceleme bekleyen yerin fotoğrafı",
+    "photoLoading": "Fotoğraf yükleniyor…",
+    "photoUnavailable": "Fotoğraf kullanılamıyor",
+    "noteLabel": "İç not (isteğe bağlı)",
+    "noteHint": "Kararla birlikte saklanır. Yerin sahibi bu notu görmez.",
+    "approve": "Yayınla",
+    "reject": "Reddet",
+    "approved": "Onay kaydedildi. Yayınlanma süresi dolmadıysa Parkio yeri yayınlar.",
+    "approvedTooLate": "Onay, yayınlanma süresi dolduktan sonra kaydedildi: yer yayınlanmayacak.",
+    "rejected": "Ret kaydedildi.",
+    "alreadyDecided": "Bu yer için zaten karar verilmiş."
+  },
   "cases": {
     "title": "Vakalar",
     "filterByStatus": "Duruma göre filtrele",
@@ -9,8 +33,8 @@
     "emptyFiltered": "{{status}} durumunda vaka yok.",
     "assigned": "atanmış",
     "unassigned": "atanmamış",
-    "reportCount": "{{count}} bildirim",
-    "reportCount_plural": "{{count}} bildirim",
+    "reportCount": "{{count}} rapor",
+    "reportCount_plural": "{{count}} rapor",
     "opened": "Açıldı {{when}}"
   },
   "detail": {
@@ -19,14 +43,17 @@
     "selectDescription": "Bağlamını incelemek ve işlem yapmak için kuyruktan bir vaka seçin.",
     "targetType": "Hedef türü",
     "target": "Hedef",
-    "reports": "Bildirimler",
+    "reports": "Raporlar",
     "assignedModerator": "Atanan moderatör",
     "unassigned": "Atanmamış",
     "opened": "Açıldı",
     "updated": "Güncellendi",
     "resolution": "Çözüm: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
+    "expired": "Karar verilmeden kapandı · {{when}}. Yerin incelemesi bir moderatör karar vermeden sona erdi ({{reason}}); yer yayınlanmayacak, bu yüzden bir karar hiçbir şeyi değiştirmez.",
+    "expiredOwnerErased": "Karar verilmeden kapandı · {{when}}. Yerin sahibinin hesabı silindi ve Parkio yeri kaldırdı; bu yüzden bir karar hiçbir şeyi değiştirmez.",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
+    "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
     "assignToMe": "Bana ata",
     "assigning": "Atanıyor…",
     "assignSuccess": "Vaka size atandı.",
@@ -43,7 +70,7 @@
   "appeals": {
     "title": "İtirazlar",
     "emptyTitle": "Henüz itiraz yok",
-    "footerNote": "Her durumdaki son itirazlar — backend itirazlar için durum filtresi sunmuyor.",
+    "footerNote": "Her durumdaki son itirazlar gösterilir; itirazlar duruma göre filtrelenemez.",
     "caseLabel": "Vaka:",
     "appellantLabel": "İtiraz eden:",
     "accept": "Kabul et",
@@ -54,19 +81,28 @@
     "resolveSuccess": "İtiraz çözüldü.",
     "resolveError": "İtiraz çözülemedi.",
     "resolved": "Çözüldü",
-    "resolvedAt": "Çözüldü {{when}}"
+    "resolvedAt": "Çözüldü {{when}}",
+    "adminOnly": "İtirazı yalnızca bir yönetici çözebilir."
   },
   "errors": {
     "forbidden": "Moderatör veya yönetici rolü gerekir.",
     "notFound": "Bulunamadı — kaldırılmış olabilir.",
     "appealAlreadyResolved": "Bu itiraz zaten çözüldü.",
-    "caseAlreadyClosed": "Bu vaka zaten çözüldü veya reddedildi."
+    "caseAlreadyClosed": "Bu vaka zaten çözüldü veya reddedildi.",
+    "adminRequired": "Bu işlem için yönetici rolü gerekir."
   },
   "status": {
     "OPEN": "Açık",
     "IN_REVIEW": "İncelemede",
     "RESOLVED": "Çözüldü",
-    "REJECTED": "Reddedildi"
+    "REJECTED": "Reddedildi",
+    "EXPIRED": "Süresi doldu"
+  },
+  "expiryReason": {
+    "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
+    "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
+    "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "severity": {
     "LOW": "Düşük",
@@ -86,15 +122,16 @@
     "WRONG_LOCATION": "Yanlış konum",
     "NOT_A_PARKING_SPOT": "Park yeri değil",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
-    "WRONG_VEHICLE_SIZE": "Yanlış araç boyutu",
+    "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor",
     "PRIVATE_PROPERTY": "Özel mülk",
-    "SPAM_BEHAVIOR": "Spam davranışı",
-    "ABUSE_REPORT": "Kötüye kullanım bildirimi"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Hakaret veya kötüye kullanım",
+    "AI_UNCERTAIN": "Yapay zekâ karar veremedi"
   },
   "targetType": {
-    "PARKING_SPOT": "Park noktası",
+    "PARKING_SPOT": "Park yeri",
     "USER": "Kullanıcı",
-    "MEDIA": "Medya"
+    "MEDIA": "Fotoğraf"
   },
   "action": {
     "APPROVE": "Onayla",

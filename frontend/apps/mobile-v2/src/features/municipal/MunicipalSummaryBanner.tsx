@@ -4,6 +4,10 @@ import { Glass } from '@/components/ui/Glass';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import {
+  discoveryFailureCopyKey,
+  type DiscoveryLoadState,
+} from '@/features/map/discoveryQueryState';
 import type { MunicipalFilterEmptyReason, MunicipalFilterSummaryCounts } from './municipalFilterPipeline';
 
 export interface MunicipalSummaryBannerProps {
@@ -12,7 +16,12 @@ export interface MunicipalSummaryBannerProps {
   emptyReason: MunicipalFilterEmptyReason | null;
   resultLimitReached: boolean;
   resultLimit: number;
-  loading?: boolean;
+  /**
+   * The nearby query's state (#683). Until it has data, loading, errors, rate limits and
+   * offline get their own line; only a successful empty answer reads "none nearby".
+   */
+  state?: DiscoveryLoadState;
+  onRetry?: () => void;
   onResetFilters?: () => void;
   showReset?: boolean;
 }
@@ -27,7 +36,8 @@ export function MunicipalSummaryBanner({
   emptyReason,
   resultLimitReached,
   resultLimit,
-  loading,
+  state = 'ready',
+  onRetry,
   onResetFilters,
   showReset,
 }: MunicipalSummaryBannerProps) {
@@ -37,12 +47,33 @@ export function MunicipalSummaryBanner({
 
   if (!visible) return null;
 
-  if (loading && summary.total === 0 && emptyReason == null) {
+  if (state === 'loading') {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
         <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
           {t('map.municipal.summary.loading')}
         </AppText>
+      </Glass>
+    );
+  }
+
+  if (state !== 'ready') {
+    return (
+      <Glass radius={16} style={styles.host} contentStyle={styles.content}>
+        <AppText variant="bodySm" color={colors.onSurface} accessibilityLiveRegion="polite">
+          {t(discoveryFailureCopyKey(state, 'map.municipal.summary.error'))}
+        </AppText>
+        {onRetry ? (
+          <PressableScale
+            onPress={onRetry}
+            accessibilityRole="button"
+            accessibilityLabel={t('map.municipal.summary.retryA11y')}
+          >
+            <AppText variant="labelSm" color={colors.primary}>
+              {t('map.state.retry')}
+            </AppText>
+          </PressableScale>
+        ) : null}
       </Glass>
     );
   }

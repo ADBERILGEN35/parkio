@@ -1,8 +1,4 @@
 import type { MunicipalFacility, MunicipalOccupancyFreshness } from '@parkio/types';
-import {
-  MUNICIPAL_SOURCE_KEY_IZUM,
-  municipalSourceFamily,
-} from './municipalSourcePresentation';
 
 /** User-facing occupancy presentation class — never expose internal freshness enums raw. */
 export type MunicipalOccupancyPresentationKind =
@@ -11,6 +7,16 @@ export type MunicipalOccupancyPresentationKind =
   | 'stale_live'
   | 'static'
   | 'invalid';
+
+/**
+ * The fields the occupancy presentation reads. A facility has them; an answer that is not a
+ * facility, such as a recommendation candidate's availability, maps onto them
+ * (`occupancyPresentationKind`), so both are classified and aged the same way.
+ */
+export type MunicipalOccupancyFields = Pick<
+  MunicipalFacility,
+  'freshness' | 'availabilityFreshness' | 'availableSpaces' | 'lastUpdatedAt' | 'availabilityObservationTimestamp'
+>;
 
 export interface MunicipalOccupancySummary {
   total: number;
@@ -21,41 +27,113 @@ export interface MunicipalOccupancySummary {
   invalid: number;
 }
 
-function facilityHasIzum(facility: MunicipalFacility): boolean {
-  const keys = facility.contributingSourceKeys ?? [];
-  if (keys.some((key) => municipalSourceFamily(key) === 'izum')) {
-    return true;
-  }
-  if (facility.availabilitySource === MUNICIPAL_SOURCE_KEY_IZUM) {
-    return true;
-  }
-  return false;
+/**
+ * Client-side freshness bounds for published live occupancy (#669).
+ *
+ * The server classifies freshness once per request (`OccupancyFreshnessPolicy`) with bounds it
+ * reads per source from `municipal_data_sources`, adding the source's own `sourceAgeSeconds`.
+ * The client copies the bounds of the two sources that publish live occupancy today: İZUM (V28)
+ * and İSPARK (V34), both 300 s / 900 s, and neither sends a source age (their normalizers keep
+ * fetch-time provenance, so `source_observed_at` is NULL). If a live source gets other bounds or
+ * starts sending a source age, these constants no longer match it.
+ *
+ * A cached answer keeps the class it had when it arrived, so a tab left open, or a device whose
+ * refetches fail, would keep calling it live. Clients re-age it with these bounds; they never
+ * upgrade it.
+ */
+export const MUNICIPAL_LIVE_AGING_AFTER_MS = 300_000;
+export const MUNICIPAL_LIVE_STALE_AFTER_MS = 900_000;
+
+/**
+ * Device-clock anchors for aging a cached answer: `nowMs` is the device time now, and
+ * `receivedAtMs` the device time the response arrived (TanStack Query's `dataUpdatedAt`; 0 while
+ * none is known, as for placeholder data).
+ */
+export interface MunicipalFreshnessClock {
+  nowMs: number;
+  receivedAtMs: number;
 }
 
-function effectiveFreshness(facility: MunicipalFacility): MunicipalOccupancyFreshness | null {
+/** Age range `[lo, hi)` that the server's class implies when it answered. */
+const CLASS_AGE_RANGE_MS: Partial<Record<MunicipalOccupancyFreshness, readonly [number, number]>> = {
+  LIVE: [0, MUNICIPAL_LIVE_AGING_AFTER_MS],
+  AGING: [MUNICIPAL_LIVE_AGING_AFTER_MS, MUNICIPAL_LIVE_STALE_AFTER_MS],
+  STALE: [MUNICIPAL_LIVE_STALE_AFTER_MS, Number.POSITIVE_INFINITY],
+};
+
+function effectiveFreshness(facility: MunicipalOccupancyFields): MunicipalOccupancyFreshness | null {
   return facility.availabilityFreshness ?? facility.freshness;
+}
+
+/** When the published occupancy was observed: the availability timestamp, else lastUpdatedAt. */
+export function municipalObservationTimestamp(facility: MunicipalOccupancyFields): string | null {
+  return facility.availabilityObservationTimestamp ?? facility.lastUpdatedAt ?? null;
+}
+
+/**
+ * Age of the published observation now, in milliseconds, or null when the facility has no usable
+ * timestamp.
+ *
+ * The device clock may be off from the server's, so the device-clock age (now minus the server's
+ * timestamp) is clamped to the range the server's class implied on receipt, shifted by the time
+ * elapsed since: LIVE `[0, 300 s)`, AGING `[300 s, 900 s)`, STALE `[900 s, ∞)`. With synced clocks
+ * nothing changes; with skew, a transition moves by at most one class width, and a clock that is
+ * behind still ages on elapsed time.
+ */
+export function municipalObservationAgeMs(
+  facility: MunicipalOccupancyFields,
+  clock: MunicipalFreshnessClock,
+): number | null {
+  const timestamp = municipalObservationTimestamp(facility);
+  if (timestamp == null) return null;
+  const observedMs = Date.parse(timestamp);
+  if (!Number.isFinite(observedMs)) return null;
+  const deviceAgeMs = clock.nowMs - observedMs;
+  const freshness = effectiveFreshness(facility);
+  const range = freshness ? CLASS_AGE_RANGE_MS[freshness] : undefined;
+  if (!range) return Math.max(0, deviceAgeMs);
+  const elapsedMs = clock.receivedAtMs > 0 ? Math.max(0, clock.nowMs - clock.receivedAtMs) : 0;
+  const lowMs = range[0] + elapsedMs;
+  const highMs = range[1] + elapsedMs;
+  return Math.min(Math.max(deviceAgeMs, lowMs), highMs - 1);
+}
+
+function agedLiveKind(
+  kind: 'live' | 'aging',
+  facility: MunicipalOccupancyFields,
+  clock: MunicipalFreshnessClock | undefined,
+): MunicipalOccupancyPresentationKind {
+  if (clock === undefined) return kind;
+  const ageMs = municipalObservationAgeMs(facility, clock);
+  // Live numbers whose age cannot be known are not presented as live.
+  if (ageMs == null || ageMs >= MUNICIPAL_LIVE_STALE_AFTER_MS) return 'stale_live';
+  if (ageMs >= MUNICIPAL_LIVE_AGING_AFTER_MS) return 'aging';
+  return kind;
 }
 
 /**
  * Classify how a municipal facility's occupancy should be presented.
- * OSM (and other non-live sources) → static. İZUM STALE → stale_live (not static).
+ * Freshness takes precedence over retained numeric values, for every provider.
+ *
+ * Pass the page or screen clock wherever the result is shown to a user: a cached LIVE or AGING
+ * answer is then downgraded once its observation is older than
+ * {@link MUNICIPAL_LIVE_AGING_AFTER_MS} / {@link MUNICIPAL_LIVE_STALE_AFTER_MS}
+ * (see {@link municipalObservationAgeMs}). Without a clock the server's class is returned as is.
  */
 export function municipalOccupancyPresentationKind(
-  facility: MunicipalFacility,
+  facility: MunicipalOccupancyFields,
+  clock?: MunicipalFreshnessClock,
 ): MunicipalOccupancyPresentationKind {
   const freshness = effectiveFreshness(facility);
-  const izum = facilityHasIzum(facility);
-
-  if (facility.availableSpaces != null) {
-    if (freshness === 'AGING') return 'aging';
-    return 'live';
-  }
-
-  if (izum && freshness === 'STALE') {
+  if (freshness === 'STALE') {
     return 'stale_live';
   }
   if (freshness === 'INVALID') {
     return 'invalid';
+  }
+  if (facility.availableSpaces != null) {
+    if (freshness === 'LIVE') return agedLiveKind('live', facility, clock);
+    if (freshness === 'AGING') return agedLiveKind('aging', facility, clock);
   }
   return 'static';
 }
@@ -97,8 +175,10 @@ export function municipalFreshnessCopyKey(
   }
 }
 
+/** Count facilities per presentation kind; pass the clock to count aged answers as aged. */
 export function summarizeMunicipalOccupancy(
   facilities: readonly MunicipalFacility[],
+  clock?: MunicipalFreshnessClock,
 ): MunicipalOccupancySummary {
   const summary: MunicipalOccupancySummary = {
     total: facilities.length,
@@ -109,7 +189,7 @@ export function summarizeMunicipalOccupancy(
     invalid: 0,
   };
   for (const facility of facilities) {
-    switch (municipalOccupancyPresentationKind(facility)) {
+    switch (municipalOccupancyPresentationKind(facility, clock)) {
       case 'live':
         summary.live += 1;
         break;

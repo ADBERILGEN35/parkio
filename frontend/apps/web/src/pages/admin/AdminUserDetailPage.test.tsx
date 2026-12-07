@@ -1,0 +1,275 @@
+import { toParkioError } from '@parkio/api-client';
+import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName, type AuthUserStatus } from '@parkio/types';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
+import { renderWithProviders, withLocale } from '@/test/utils';
+import { AdminUserDetailPage } from './AdminUserDetailPage';
+
+const getUser = vi.fn();
+const suspendUser = vi.fn();
+const revokeAllSessions = vi.fn();
+
+vi.mock('@/app/AppRuntimeContext', async () => {
+  const actual = await vi.importActual<typeof import('@/app/AppRuntimeContext')>(
+    '@/app/AppRuntimeContext',
+  );
+  return {
+    ...actual,
+    useParkioSdk: () => ({
+      adminApi: { getUser, suspendUser, revokeAllSessions },
+    }),
+  };
+});
+
+const USER_ID = '11111111-0000-0000-0000-000000000001';
+
+const detail: AdminUserDetail = {
+  user: {
+    id: USER_ID,
+    email: 'driver@example.test',
+    status: 'ACTIVE',
+    emailVerified: true,
+    roles: ['USER'],
+    createdAt: '2026-11-01T09:00:00Z',
+    activeSessionCount: 1,
+  },
+  sessions: [],
+  recentAuditEvents: [],
+};
+
+function renderPage(authRoles: AuthRoleName[] = ['ADMIN']) {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+    </Routes>,
+    { authRoles, initialEntries: [`/admin/users/${USER_ID}`] },
+  );
+}
+
+function reasonField() {
+  return within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Reason' });
+}
+
+describe('AdminUserDetailPage confirm dialog', () => {
+  beforeEach(() => {
+    getUser.mockReset().mockResolvedValue(detail);
+    suspendUser.mockReset().mockResolvedValue(undefined);
+    revokeAllSessions.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('starts with an empty reason after a confirmed action', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+    expect(suspendUser).toHaveBeenCalledWith(USER_ID, { reason: 'spam' });
+    expect(await screen.findByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // The next action must not inherit "spam" and record it as its own audit reason.
+    await user.click(screen.getByRole('button', { name: 'Revoke all sessions' }));
+    expect(reasonField()).toHaveValue('');
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke sessions' });
+    expect(confirm).toBeDisabled();
+
+    await user.type(reasonField(), 'lost device');
+    await user.click(confirm);
+    expect(revokeAllSessions).toHaveBeenCalledWith(USER_ID, { reason: 'lost device' });
+  });
+
+  it('starts with an empty reason when the keyboard opens another action behind the open dialog', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    // The dialog traps no focus: Shift+Tab leaves the reason field for the role buttons behind it.
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Grant Moderator' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Grant Moderator' })).toBeInTheDocument();
+    expect(reasonField()).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Grant role' })).toBeDisabled();
+  });
+
+  it('starts with an empty reason after a cancelled action', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Revoke all sessions' }));
+    expect(reasonField()).toHaveValue('');
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Suspend' }));
+    expect(reasonField()).toHaveValue('');
+    expect(suspendUser).not.toHaveBeenCalled();
+    expect(revokeAllSessions).not.toHaveBeenCalled();
+  });
+});
+
+/** auth-service refuses suspend, reactivate, resend verification and role grants on these accounts. */
+describe('AdminUserDetailPage erasure-locked account', () => {
+  function erasureLocked(status: AuthUserStatus): AdminUserDetail {
+    return {
+      ...detail,
+      user: {
+        ...detail.user,
+        // Erasure clears emailVerified and leaves a tombstone address.
+        email: `erased-${USER_ID}@invalid.localhost`,
+        status,
+        emailVerified: false,
+        roles: ['USER', 'MODERATOR'],
+        activeSessionCount: 0,
+      },
+    };
+  }
+
+  beforeEach(async () => {
+    await withLocale('en');
+    getUser.mockReset();
+  });
+
+  it.each<AuthUserStatus>(['ERASED', 'ERASURE_IN_PROGRESS'])('offers only actions that take access away for %s', async (status) => {
+    getUser.mockResolvedValue(erasureLocked(status));
+    renderPage(['SUPER_ADMIN']);
+
+    expect(
+      await screen.findByText(
+        'This account is deleted or being deleted. Only actions that take access away are available.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reactivate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Grant / })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke Moderator' })).toBeInTheDocument();
+  });
+
+  it('says so in Turkish', async () => {
+    await withLocale('tr');
+    getUser.mockResolvedValue(erasureLocked('ERASED'));
+    renderPage(['SUPER_ADMIN']);
+
+    expect(
+      await screen.findByText(
+        'Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Askıya al' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every action for an account that is not being erased', async () => {
+    getUser.mockResolvedValue({ ...detail, user: { ...detail.user, emailVerified: false } });
+    renderPage(['SUPER_ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend verification' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grant Moderator' })).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'This account is deleted or being deleted. Only actions that take access away are available.',
+      ),
+    ).not.toBeInTheDocument();
+  });
+});
+
+/** #680: Turkish confirmations ask a question in "siz" instead of giving the admin a bare command. */
+describe('AdminUserDetailPage Turkish confirmations', () => {
+  beforeEach(async () => {
+    await withLocale('tr');
+    getUser.mockReset().mockResolvedValue(detail);
+  });
+
+  it('asks whether to grant the role', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Moderatör ver' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'driver@example.test için Moderatör rolü verilsin mi?',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says what revoking every session does', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Tüm oturumları iptal et' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'Bu kullanıcının tüm aktif yenileme jetonları geçersiz kılınır.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+/** #674: the action toast showed any error's own message, so a refusal showed the backend's English. */
+describe('AdminUserDetailPage action errors', () => {
+  const lastSuperAdmin: AdminUserDetail = {
+    ...detail,
+    user: { ...detail.user, roles: ['USER', 'SUPER_ADMIN'] },
+  };
+
+  beforeEach(async () => {
+    await withLocale('tr');
+    getUser.mockReset().mockResolvedValue(lastSuperAdmin);
+    suspendUser.mockReset();
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+  });
+
+  async function suspendWithReason() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Askıya al' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox'), 'Test nedeni');
+    await user.click(within(dialog).getByRole('button', { name: 'Askıya al' }));
+  }
+
+  it('toasts a refused action from the error catalogue, never the backend text', async () => {
+    const backendText = 'Cannot remove or demote the final SUPER_ADMIN.';
+    suspendUser.mockRejectedValue(
+      toParkioError(409, {
+        code: 'LAST_SUPER_ADMIN',
+        message: backendText,
+        traceId: 'trace-674',
+        timestamp: '2026-11-30T10:00:00Z',
+      }),
+    );
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
+  });
+
+  it('toasts the generic failure for an error without an API response', async () => {
+    suspendUser.mockRejectedValue(new Error('socket hang up'));
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith('İşlem başarısız');
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith('socket hang up');
+  });
+});

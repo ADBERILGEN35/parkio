@@ -91,12 +91,16 @@
     "selectReason": "Select a reason…",
     "expires": "Expires",
     "lifetimeNotStarted": "Starts after review",
+    "notPublished": "Not published",
+    "reviewFailedTitle": "Review could not be completed",
+    "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
     "parkingContext": "Parking context",
     "confidence": "Confidence",
     "lastUpdated": "Last updated",
     "created": "Created",
     "photoExpires": "Photo URL expires at {{time}}. If the image stops loading, refresh this page.",
     "updatedAgo": "updated {{time}}",
+    "submittedAgo": "submitted {{time}}",
     "media": "Photo",
     "signals": "Signals",
     "actions": "Actions",
@@ -134,11 +138,13 @@
     "communitySignalDesc": "Summary from this spot's record — not a full verification history.",
     "verificationCount": "Verification count",
     "filledReportCount": "Filled report count",
-    "freshnessNote": "Freshness reflects the record's last update — the backend does not expose a verification timeline or lastVerifiedAt yet.",
+    "freshnessNote": "Freshness shows when the record was last updated.",
     "location": "Location",
     "locationDesc": "Spot coordinates on the map — tap markers on the main map to browse nearby.",
     "actionsHint": "Help the community keep this spot accurate.",
-    "terminalStatus": "This spot is {{status}} — it can no longer be verified or claimed.",
+    "terminalStatus": "Status: {{status}}. This spot can no longer be verified or claimed.",
+    "ownSpotTitle": "You shared this spot",
+    "ownSpotBody": "You cannot verify or claim a spot you shared. Other drivers do that.",
     "verifyObserve": "Verify — what did you observe?",
     "select": "Select…",
     "submitVerification": "Submit verification",
@@ -190,10 +196,11 @@
     "appealTitle": "Appeal a moderation decision",
     "appealDescription": "Submit an appeal for a moderation case you disagree with.",
     "target": "Target:",
+    "reportedSpot": "The spot you reported",
     "caseOpened": "Case opened",
     "recorded": "Recorded",
     "caseLabel": "Case:",
-    "appealHelp": "If a case against your account was resolved and you disagree, you can appeal it once. Enter the case id from the warning you received — there is no way to list cases against your account here yet.",
+    "appealHelp": "If you disagree with a decision about your account, you can appeal it once.",
     "caseId": "Case id",
     "noteLabel": "Why should this decision be reconsidered? (optional)",
     "submitting": "Submitting…",
@@ -201,7 +208,28 @@
     "appealSubmittedPrefix": "Appeal submitted —",
     "caseNotFound": "Case not found — appeals are only possible for cases opened against your own account.",
     "duplicateAppeal": "You have already appealed this case.",
-    "caseNotResolved": "This case has not been resolved yet — only a resolved case can be appealed."
+    "caseNotResolved": "This case has not been resolved yet — only a resolved case can be appealed.",
+    "casesTitle": "Decisions about you",
+    "casesEmptyTitle": "No decisions about you",
+    "casesEmptyDescription": "If a moderation decision is made about your account, it appears here and you can appeal it from here.",
+    "decision": {
+      "APPROVE": "Closed, no violation found",
+      "REJECT": "The report about you was upheld",
+      "MARK_FILLED": "Marked as filled",
+      "MARK_RISKY": "Marked as risky",
+      "REDUCE_TRUST": "Your trust score was reduced",
+      "DEDUCT_POINTS": "Points were deducted",
+      "SUSPEND_USER": "Your account was suspended",
+      "RESTORE_USER": "Your account was restored"
+    },
+    "appealThisDecision": "Appeal this decision",
+    "appealState": {
+      "OPEN": "Your appeal is being reviewed",
+      "ACCEPTED": "Your appeal was accepted",
+      "REJECTED": "Your appeal was rejected"
+    },
+    "appealPickCase": "To appeal, choose a decision from “Decisions about you”.",
+    "caseNotAppealable": "This decision is not against you, so it cannot be appealed."
   },
   "gamification": {
     "title": "Your Impact",
@@ -243,7 +271,8 @@
     "ptsRange": "–{{max}} pts",
     "ruleSummary": "{{radius}} m radius · {{results}} results · {{views}} views/day",
     "verifiedPrioritySuffix": " · verified priority",
-    "notificationPrioritySuffix": " · notification priority"
+    "notificationPrioritySuffix": " · notification priority",
+    "limitsNotApplied": "Not applied yet: these level limits and priorities do not change your searches today. Map search offers the same radius and result limits at every level."
   },
   "leaderboard": {
     "title": "Leaderboard",
@@ -260,9 +289,11 @@
     "level": "Level",
     "notRanked": "You are not in the current Top N yet. Share and verify spots to climb the ranks.",
     "showingTop": "Showing top {{limit}}",
-    "footerNote": "Leaderboard is based on lifetime points. Weekly/monthly rankings require backend support.",
+    "footerNote": "The leaderboard is based on lifetime points.",
     "levelLabel": "Level {{level}}",
-    "you": "(you)"
+    "you": "(you)",
+    "anonymous": "Driver {{id}}",
+    "pointsValue": "{{points}} pts"
   },
   "notifications": {
     "title": "Notifications",
@@ -278,7 +309,7 @@
       "all": "All activity",
       "unread": "Unread",
       "moderation": "Moderation",
-      "gamification": "Gamification"
+      "gamification": "Contributions"
     },
     "markAsRead": "Mark as read",
     "marking": "Marking…",
@@ -354,7 +385,8 @@
           "body": "A moderation case about your account was resolved."
         }
       }
-    }
+    },
+    "viewDecision": "View the decision"
   },
   "enums": {
     "AVAILABLE": "Available",

@@ -35,15 +35,55 @@ device tokens (another user's id is treated as `404`).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /api/v1/notifications/me` | The caller's recent notifications |
-| `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ |
+| `GET /api/v1/notifications/me` | The caller's recent notifications: the 50 most recent |
+| `GET /api/v1/notifications/me/unread-count` | `{"count": n}`: how many of the caller's notifications are unread, all of them |
+| `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ; idempotent: `200` with the notification, also when it races read-all or another mark-read |
+| `PATCH /api/v1/notifications/me/read-all` | `{"markedRead": n}`: mark every unread notification of the caller READ, all of them; idempotent |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
-| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset) |
-| `PATCH /api/v1/notifications/me/preferences` | Update channel preferences |
+| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset); `pushEnabled` is the notifications switch as user-service last reported it |
+| `PATCH /api/v1/notifications/me/preferences` | Update the email/in-app channel preferences; `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`) |
+
+The **unread count** is what the apps' badges show. A notification is unread while its status is
+anything but `READ` (`PENDING`, `SENT` or `FAILED`), the rule of `isUnreadNotification` in
+`@parkio/types`, and the count covers all of the caller's notifications, so it is right past the 50
+that `GET /me` returns. Marking a notification read lowers it by one. It reads
+`idx_notifications_user_status (user_id, status)` (V19) alone, an index-only scan of the caller's
+entries, since notifications are kept with no retention.
+
+**Mark all read** is one `UPDATE` of the caller's unread rows, found through the same index: each
+becomes `READ` with the read time, and its `version` goes up by one, as a single mark-read would do.
+It covers notifications older than the 50 that `GET /me` lists, which the apps cannot reach one by
+one, so it brings the unread count to 0. Rows already `READ` keep their read time, and a second call
+marks none.
+
+**A mark-read that races** (#753). A single mark-read that loaded a row before read-all marked it
+is refused as stale rather than writing over it. The mark-read endpoint then reads the row once
+more, in a new transaction: it finds the row `READ`, writes nothing and answers `200` with the read
+notification. So the client sees it read, not an error. The same holds when two mark-reads of one
+notification race.
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
-re-registering a deactivated token reactivates it.
+re-registering a deactivated token reactivates it. A push token is **active for at most
+one account**: registering it deactivates every other user's active row for that token in
+the same transaction, so the account that used the device before stops receiving pushes
+there. A transaction-scoped advisory lock on the token serialises concurrent registrations
+(the last one wins). The erasure fence is checked first, so an erased user can neither
+register nor take a token over.
+
+The handover update finds the other accounts' rows through the partial index
+`idx_device_tokens_active_token` on `device_tokens (token) WHERE active` (V17, #601).
+From the token lock on, every lock wait of the registration, the handover's row locks
+included, gives up after 5 s (`lock_timeout`, set for that transaction only). The holders
+take milliseconds: other registrations of the token, an owner deactivating a token, the
+erasure handler, and a delivery tick, which writes a token it deactivated after
+`DeviceNotRegistered` only when its batch commits. The datasource itself sets no
+`lock_timeout` or `statement_timeout`.
+
+A registration that gives up is rolled back and answers the generic `500 INTERNAL_ERROR`,
+with no database detail; the error is logged at ERROR. The previous account's row stays
+active, so its pushes keep reaching the device. The mobile apps log the failure and
+register again only after their next start or sign-in.
 
 ## Event handling (inbox)
 
@@ -56,6 +96,9 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
 - `PointsDeducted` → `WARNING` in-app notification
 - `ParkingSpotRejected` → `WARNING` notification for the spot owner
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
+- `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
+  preference (see "The notifications switch" below); `UserProfileCreated` on the same
+  topic is ignored
 
 Content is rendered from seeded `notification_templates` (with a code fallback).
 Each created notification appends a `NotificationCreatedEvent` to the outbox.
@@ -71,6 +114,8 @@ with no Firebase/APNS/SMTP credentials.
   `GET /api/v1/notifications/me` API serves these.
 - **Push**: when a notification is created, `NotificationDeliveryService` enqueues
   delivery attempts in `notification_delivery_attempts`:
+  - the user's **notifications switch is off** (`push_enabled = false`, see below) → **no**
+    attempt is created;
   - push allowed + **active device token(s)** → one `PENDING` attempt per active
     token (due immediately via `next_attempt_at`);
   - push **explicitly enabled** + **no active token** → one `SKIPPED` attempt
@@ -82,14 +127,80 @@ with no Firebase/APNS/SMTP credentials.
     token, nothing is recorded.
 - **Email**: intentionally **not** implemented (see backlog).
 
+### Recipient locale
+
+Each notification is rendered in the recipient's `preferredLocale`, which this service reads from
+user-service (`GET /internal/users/{userId}/preferred-locale`) while it creates the notification.
+That happens mostly in the Kafka listener's transaction, so the lookup is bounded (#721): a
+user-service that does not connect or answer in time must not hold the listener and its
+partition. Any failure, a timeout included, renders the notification in `tr` and logs a warning
+(the exception type, no stack trace). `messageKey` is stored with it, so the apps can render it
+again in their own language.
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.notification.user-service.connect-timeout` | `PARKIO_USER_LOCALE_CONNECT_TIMEOUT` | `1s` | Bound on opening the connection; at most `2s` |
+| `parkio.notification.user-service.read-timeout` | `PARKIO_USER_LOCALE_READ_TIMEOUT` | `2s` | Bound on the whole lookup; at most `2s`, so a poll of 100 records stays under the listener's 300s poll interval |
+
+The service refuses to start with a timeout that is not greater than 0 or is longer than `2s`.
+
+### The notifications switch (#666)
+
+The apps' "Bildirimler" switch is user-service's `notificationsEnabled`
+(`PATCH /api/v1/users/me/preferences`), and it is the **one on/off source for push**.
+user-service writes each change to its outbox as `NotificationsSwitchChanged`
+(`authUserId`, `notificationsEnabled`, `occurredAt`; `docs/architecture/event-contracts.md`),
+in the same transaction. It publishes the event on `parkio.user.profile`, keyed by the
+authUserId. `UserProfileKafkaConsumer` (group `parkio.notification`) applies it to
+`notification_preferences.push_enabled` through the inbox:
+- **In order:** one user's events share a partition.
+- **Latest wins:** `notifications_switch_changed_at` keeps the `occurredAt` applied last, so a
+  late or replayed event cannot undo a newer one.
+- **Erasure:** an erased user's preferences are not recreated (owner fence).
+- **Contract breaks:** an event without the flag fails and is dead-lettered. It is never read
+  as off or on.
+
+That row is the value that gates delivery, so **delivery never calls user-service** and keeps
+working while user-service is down or restarting:
+- **Off:** `NotificationDeliveryService` creates no push attempt for any notification, Smart
+  Return included. user-service also stops claiming Smart Return prompts for that user.
+- **Already queued:** `PushDeliveryWorker` reads the switch again before each send, so an
+  attempt queued before the switch turned off ends `SKIPPED` (`NOTIFICATIONS_SWITCH_OFF`)
+  instead of being sent.
+- **On again:** pushes resume with the next notification.
+- **In-app:** the in-app notification is always created.
+- **Lag:** pushes stop and resume as soon as the event is consumed, usually within seconds.
+
+**One writer.** This service's own preference API no longer sets push, so it cannot disagree
+with the switch. `PATCH /me/preferences` refuses `pushEnabled` with
+`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`; `emailEnabled` and `inAppEnabled` still update.
+
+**Backfill.** user-service's migration `V22__backfill_notifications_switch_off.sql` queued
+one off event for each user who had already turned the switch off (erased users excepted).
+So their pushes stop from the first deploy, as soon as this service consumes the topic
+(`auto.offset.reset=earliest`; the topic keeps 7 days).
+
+**Re-queue.** This copy can lag the switch: after a restore of either database, after an
+event left in the dead-letter topic, after a rollback of user-service alone, or when more than
+7 days pass between the two deploys. `scripts/notifications-switch-resync.sh` then queues the
+current switch again through user-service's outbox, for every user or one user (#721;
+`docs/operations/disaster-recovery-runbook.md`). Each re-queued event carries the time the run
+started, so it is newer than the user's earlier events and is applied.
+
+**Legacy rows.** A `push_enabled = false` written earlier through this preference API (no
+client ever sent it) stays until the user's next switch change, or a re-queue that includes the
+user, which overwrites it.
+
 ### Push preference default (product decision)
 
-Push is **disabled until an opt-in signal exists**: either an explicit
-`pushEnabled=true` preference or a registered active device token. An explicit
-preference always wins (disabled blocks delivery even with active tokens). The
-preferences API continues to report the all-channels-enabled defaults for users
-without a stored preference row; actual push delivery additionally requires the
-device-token opt-in above.
+Push needs an **opt-in signal**: a registered active device token. Registering one
+requires the OS push permission. A user this service has no switch event for has no
+preference row, and push goes to their active tokens; with no token, nothing is
+recorded. Once a switch event has created the row, `push_enabled` (the switch) decides:
+- **Off:** no push, even with active tokens.
+- **On, with no active token:** one `SKIPPED` attempt is recorded, for auditability.
+
+The preferences API reports the all-channels-enabled defaults for users without a row.
 
 Delivery attempts store only a `device_token_id` reference, a provider message id and
 a sanitised failure reason — **never** the raw token value (ai-context/07).
@@ -101,6 +212,12 @@ a sanitised failure reason — **never** the raw token value (ai-context/07).
 `PushNotificationSender`, and marks the attempt `SENT` (with the provider message id)
 or records the failure. It is **disabled by default in tests**.
 
+**Scheduler.** The worker runs on its own scheduler, `pushDeliveryTaskScheduler`, with
+one `push-delivery-` thread. Every other scheduled job (the outbox relay, the retention
+cleanup and both Smart Return jobs) keeps Spring Boot's default scheduler, one
+`scheduling-` thread. While Expo does not answer, a tick waits out the read timeout once
+per attempt (see the Expo bounds below), and only push delivery waits with it (#641).
+
 **Cluster safety.** Each tick claims its batch with
 `SELECT … FOR UPDATE SKIP LOCKED` inside the tick's transaction, so multiple
 notification-service replicas can run the worker concurrently without ever sending
@@ -108,6 +225,18 @@ the same attempt twice: rows claimed by one replica are invisible to the others
 until the batch commits. The pending queue is served by a **partial index**
 (`idx_nda_pending_next_attempt` on `next_attempt_at WHERE status = 'PENDING'`) that
 stays small as terminal rows accumulate.
+
+**Shutdown.** When shutdown interrupts a tick that is still sending (the scheduler calls
+`shutdownNow()` once the 30s lifecycle stop phase has ended), the send in flight ends as
+`PROVIDER_OUTCOME_UNKNOWN`, because Expo may already have it. The tick sends nothing more:
+the attempts it has not sent, including one whose token and notification lookups the
+interrupt caught, stay `PENDING` and due. The commit releases their claims, and the next
+tick, on any replica, takes them (#651, #659). The scheduler then waits up to 5s for that
+commit, before the context closes the database. Without the wait, the outcome could roll
+back, and the attempt would be sent again after the restart. A stalled tick therefore
+holds shutdown for at most about 35s, inside Compose's 45s `stop_grace_period`. The wait
+is fixed: no property changes it, and `spring.task.scheduling.shutdown.*` applies only to
+Spring Boot's default scheduler.
 
 **Retry / backoff.** A failed send keeps the attempt `PENDING` and pushes
 `next_attempt_at` into the future with exponential backoff —
@@ -146,9 +275,61 @@ or token values.
 | `parkio.notification.delivery.push.expo.access-token` | `PARKIO_EXPO_ACCESS_TOKEN` | _(empty)_ | Expo access token |
 | `parkio.notification.delivery.push.expo.base-url` | `PARKIO_EXPO_PUSH_BASE_URL` | `https://exp.host/--/api/v2` | Expo Push API base |
 | `parkio.notification.delivery.push.expo.android-channel-id` | `PARKIO_EXPO_ANDROID_CHANNEL_ID` | `default` | Android notification channel |
+| `parkio.notification.delivery.push.expo.connect-timeout` | `PARKIO_EXPO_PUSH_CONNECT_TIMEOUT` | `2s` | Bound on opening the connection, TLS handshake included, DNS lookup not included; at most `30s` |
+| `parkio.notification.delivery.push.expo.read-timeout` | `PARKIO_EXPO_PUSH_READ_TIMEOUT` | `5s` | Bound on the whole exchange, DNS lookup and connecting included; at most `60s`, and longer than the connect timeout |
 
-Push metrics: `parkio.notification.push.{sent,failed,invalid_token,provider_unavailable}.count`,
+The delivery tick sends while it holds the `FOR UPDATE SKIP LOCKED` claims of its batch,
+so a send without a bound would stop push delivery until a restart (#595). A connection
+that does not open within the connect timeout stays `PROVIDER_UNAVAILABLE` and is retried;
+a response that does not complete within the read timeout is `PROVIDER_OUTCOME_UNKNOWN`,
+because Expo may already have the request. The read timeout runs from the start of the
+exchange, so the connect timeout must be shorter. The connect timeout does not cover the
+DNS lookup of the Expo host: the JDK resolves the name before it starts the connect timer,
+while the read timeout is already running (#641). When the lookup and the connection
+attempt together outlast the read timeout, the send therefore ends at the read timeout as
+`PROVIDER_OUTCOME_UNKNOWN` and is not retried, although no connection was opened. That is
+the case for a lookup slower than the read timeout, and for one slower than the read
+timeout minus the connect timeout (3s with the defaults) when the connect attempt then gets
+no answer until the connect timeout. The result errs on the side of no resend. Before the
+read timeout, only a refused connection, an unresolved host, no route and the connect
+timeout stay `PROVIDER_UNAVAILABLE`. A TLS handshake that fails, rather than gets no
+answer, is `PROVIDER_OUTCOME_UNKNOWN` (#659). The service refuses to start with a
+zero, negative or over-limit value, or with a connect timeout that is not shorter than the
+read timeout; the hosted-beta preflight checks the same rules. The Expo client is always
+the JDK HTTP client, whatever factory `spring.http.clients` selects for other clients,
+because only its `HttpConnectTimeoutException` is classified as a connect timeout that is
+safe to retry. While Expo stalls, a tick lasts at most about `batch-size` x `read-timeout`
+(100 x 5s by default). It runs on the worker's own scheduler thread, so no other scheduled
+job waits for it (#641).
+
+Push metrics: `parkio.notification.push.{sent,failed,invalid_token,provider_unavailable,outcome_unknown}.count`,
 `parkio.notification.delivery.retry.count`, `parkio.notification.delivery.worker.*`.
+`provider_unavailable` counts only retryable failures (no connection, or an HTTP rejection
+other than 401/403); `outcome_unknown` counts terminal `PROVIDER_OUTCOME_UNKNOWN` results;
+HTTP 401/403 counts under `failed`, like the ticket-level credential errors.
+
+Expo send accepts either a single ticket or a one-element ticket array. `SENT`
+means **Expo ticket accepted**, not delivery to FCM/APNs or a device; the real ticket
+ID is retained. Missing IDs, malformed/empty responses, a TLS handshake that fails, and
+transport failures after the connection is established (read timeouts, resets, unreadable
+responses) are terminal `FAILED` with `PROVIDER_OUTCOME_UNKNOWN`: acceptance is unresolved
+and the worker does not resend automatically. This trades possible missed notifications for
+avoiding duplicate sends when acceptance cannot be established. A failure to
+connect (refused, unresolved host, no route, connect timeout) proves Expo never
+received the request, so it is `PROVIDER_UNAVAILABLE` and keeps bounded backoff,
+like HTTP rejection (except 401/403) and other explicit ticket failures. The one
+exception is a slow DNS lookup: when the read timeout ends the send before the connection
+attempt has failed, it is `PROVIDER_OUTCOME_UNKNOWN` (see the Expo bounds above).
+`DeviceNotRegistered` is terminal and deactivates the token. Credential/configuration
+failures (HTTP 401/403, `InvalidCredentials`, `UNAUTHORIZED`, `MismatchSenderId`)
+are terminal `PROVIDER_CONFIGURATION_ERROR` and preserve the token.
+
+Receipt lookup is a **separate API contract** (IDs mapped to receipt objects), not
+implemented by this sender. Credential errors in receipts concern provider setup,
+not token validity. Receipt collection, retention and operator reconciliation of
+unknown outcomes require a separate design; no receipt polling or automatic
+unknown-outcome replay is implied here. See the
+[Expo send/ticket/receipt contract](https://docs.expo.dev/push-notifications/sending-notifications/).
 
 ### Required env vars for a real FCM provider (later)
 

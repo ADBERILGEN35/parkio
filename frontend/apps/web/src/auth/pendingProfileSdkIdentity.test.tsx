@@ -210,10 +210,98 @@ describe('pending profile PATCH identity through the SDK transport (CX-F04)', ()
     expect(backend.attempts[0]).toEqual({ authorization: 'Bearer token-A', body: A_FIELDS });
     expect(sentUnder(backend.attempts, 'token-B2')).toEqual([]);
     expect(backend.attempts).toHaveLength(1);
-    // The tab now legitimately holds B's restored session; A's data is gone.
-    expect(runtime.authStore.getState().user?.id).toBe(ACCOUNT_B.id);
+    // The tab signs out instead of turning into B (#767), and A's data goes with A's session.
+    expect(runtime.authStore.getState().user).toBeNull();
     expect(getPendingProfile()).toBeNull();
   });
+
+  // #767: a request bound to no account (a form submit, say) went out with A's expired token, and its
+  // 401 lands after another call's refresh signed the tab out for B. The SDK refreshes again for it;
+  // the tab stays signed out, so the request is never replayed under B's token.
+  it('E: a late 401 after the tab signed out for another account is not replayed as that account', async () => {
+    const lateAnswer = deferred();
+    const backend = installBackend({
+      validTokens: {},
+      // Another tab signed in as B: the refresh cookie now yields B.
+      cookie: { user: ACCOUNT_B, token: 'token-B2' },
+      beforePatchResponse: async (attempt) => {
+        if (attempt.authorization === 'Bearer token-A') await lateAnswer.promise;
+      },
+    });
+    const runtime = createTestAppRuntime(createTestQueryClient(), ['/']);
+    runtime.authStore.getState().setSession('token-A', ACCOUNT_A);
+
+    const submit = runtime.sdk.usersApi
+      .updateMyProfile({ displayName: 'Form of A' })
+      .then(
+        () => 'saved',
+        () => 'failed',
+      );
+    await waitFor(() => expect(backend.attempts).toHaveLength(1));
+    await expect(runtime.sdk.authApi.me()).rejects.toBeDefined();
+    expect(runtime.authStore.getState().user).toBeNull();
+    expect(backend.refreshes).toEqual([ACCOUNT_B.id]);
+
+    lateAnswer.resolve();
+
+    await expect(submit).resolves.toBe('failed');
+    expect(sentUnder(backend.attempts, 'token-B2')).toEqual([]);
+    expect(backend.attempts).toEqual([{ authorization: 'Bearer token-A', body: { displayName: 'Form of A' } }]);
+    expect(backend.refreshes).toEqual([ACCOUNT_B.id]);
+    expect(runtime.authStore.getState().user).toBeNull();
+    runtime.dispose();
+  });
+
+  // #777: a request still out when this tab signs in again, as another account or as the same one,
+  // gets its 401 after that sign-in. The SDK refreshes for it, but never replays it under the new
+  // session.
+  it.each([
+    ['another account', ACCOUNT_B, 'token-B'],
+    ['the same account again', ACCOUNT_A, 'token-A3'],
+  ] as const)(
+    'F: a request sent before a sign-in in this tab is not replayed under the new session (%s)',
+    async (_label, account, token) => {
+      const lateAnswer = deferred();
+      const backend = installBackend({
+        validTokens: {},
+        cookie: null,
+        beforePatchResponse: async (attempt) => {
+          if (attempt.authorization === 'Bearer token-A') await lateAnswer.promise;
+        },
+      });
+      server.use(
+        http.post(`${API_BASE}/auth/login`, () => {
+          backend.state.validTokens[`Bearer ${token}`] = account;
+          backend.state.cookie = { user: account, token: `${token}-2` };
+          return HttpResponse.json(authResponse(account, token));
+        }),
+      );
+      const runtime = createTestAppRuntime(createTestQueryClient(), ['/']);
+      runtime.authStore.getState().setSession('token-A', ACCOUNT_A);
+
+      const submit = runtime.sdk.usersApi
+        .updateMyProfile({ displayName: 'Form of A' })
+        .then(
+          () => 'saved',
+          () => 'failed',
+        );
+      await waitFor(() => expect(backend.attempts).toHaveLength(1));
+      await runtime.authSession.signIn(() =>
+        runtime.sdk.authApi.login({ email: account.email, password: 'password-1' }),
+      );
+      expect(runtime.authStore.getState().user?.id).toBe(account.id);
+
+      lateAnswer.resolve();
+
+      await expect(submit).resolves.toBe('failed');
+      expect(backend.attempts).toEqual([
+        { authorization: 'Bearer token-A', body: { displayName: 'Form of A' } },
+      ]);
+      // The new session stays.
+      expect(runtime.authStore.getState().user?.id).toBe(account.id);
+      runtime.dispose();
+    },
+  );
 
   it('D: same-account refresh still retries once under A\'s rotated token', async () => {
     const backend = installBackend({

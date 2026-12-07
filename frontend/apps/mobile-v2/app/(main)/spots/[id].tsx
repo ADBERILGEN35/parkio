@@ -8,10 +8,10 @@ import { DETAIL_ZOOM } from '@parkio/geo';
 import type { PublicSpot, Spot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -20,6 +20,7 @@ import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { DecisionCard } from '@/features/moderation/decision';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { MapSurface } from '@/features/map/MapSurface';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
@@ -38,6 +39,8 @@ export default function SpotDetailScreen() {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
+  // A spot link that opened the app has no screen to go back to; Back then opens the map (#723).
+  const backToMap = () => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'));
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
   const spotId = typeof params.id === 'string' ? params.id : '';
@@ -66,25 +69,45 @@ export default function SpotDetailScreen() {
   const spot: PublicSpot | null = spotQuery.data ?? ownSpot;
   const photo = useSpotPhoto(spot ? spotId : null);
 
-  if (spotQuery.isLoading && !spot) {
-    return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <View style={styles.loading}>
-          <Skeleton height={300} radius={0} />
-          <View style={styles.loadingBody}>
-            <Skeleton height={22} width="70%" />
-            <Skeleton height={16} width="45%" />
-            <Skeleton height={64} />
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  // An empty id never queries (the query is disabled); other ids the client refuses arrive as
+  // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
+  const loadState = spotId.length === 0 ? 'invalid_link' : discoveryLoadState(spotQuery);
 
   if (!spot) {
+    if (loadState === 'loading') {
+      return (
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <View style={styles.loading}>
+            <Skeleton height={300} radius={0} />
+            <View style={styles.loadingBody}>
+              <Skeleton height={22} width="70%" />
+              <Skeleton height={16} width="45%" />
+              <Skeleton height={64} />
+            </View>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    if (loadState === 'not_found' || loadState === 'invalid_link' || loadState === 'ready') {
+      return (
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <EmptyState
+            title={t(loadState === 'invalid_link' ? 'spot.invalidLink' : 'spot.notFound')}
+            ctaLabel={t('common.back')}
+            onCtaPress={backToMap}
+          />
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <EmptyState title={t('spot.notFound')} ctaLabel={t('common.back')} onCtaPress={() => router.back()} />
+        {/* The CTA retries; this is the way back (#683 review). */}
+        <ScreenHeader title="" onBack={backToMap} />
+        <EmptyState
+          title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
+          ctaLabel={t('map.state.retry')}
+          onCtaPress={() => void spotQuery.refetch()}
+        />
       </SafeAreaView>
     );
   }
@@ -94,7 +117,8 @@ export default function SpotDetailScreen() {
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
-  const chips = spotChips(spot, t);
+  // #811: the detail is where a driver checks the fit, so it names every size (no "+N").
+  const chips = spotChips(spot, t, { allSizes: true });
   const isOwner = ownSpot !== null;
   const dimmed = spot.status === 'FILLED' || spot.status === 'EXPIRED';
   const showActions = !isOwner && live;
@@ -188,7 +212,7 @@ export default function SpotDetailScreen() {
                 size={40}
                 variant="glassless"
                 accessibilityLabel={t('common.back')}
-                onPress={() => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'))}
+                onPress={backToMap}
               />
             </Glass>
             <Glass radius={999} contentStyle={styles.statusBadgeInner}>
@@ -223,12 +247,6 @@ export default function SpotDetailScreen() {
                 status={spot.status}
                 confidenceScore={ownSpot?.confidenceScore}
               />
-              <Button
-                label={t('spot.appeal')}
-                variant="tonal"
-                size="md"
-                onPress={() => router.push('/(main)/reports')}
-              />
             </View>
           )}
 
@@ -249,14 +267,6 @@ export default function SpotDetailScreen() {
                   </AppText>
                 </View>
               </View>
-              {spot.status === 'REJECTED' && (
-                <Button
-                  label={t('spot.appeal')}
-                  variant="tonal"
-                  size="md"
-                  onPress={() => router.push('/(main)/reports')}
-                />
-              )}
             </Card>
           )}
 

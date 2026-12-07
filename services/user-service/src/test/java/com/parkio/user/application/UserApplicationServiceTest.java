@@ -33,6 +33,7 @@ import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.VehicleType;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -42,6 +43,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -359,6 +361,29 @@ class UserApplicationServiceTest {
         assertThat(updated.preferredLocale()).isEqualTo(PreferredLocale.EN);
     }
 
+    /**
+     * #666: notification-service gates every push on the switch, so each change is queued in the
+     * outbox with the preference write. A change only: a repeat or a change of another field sends nothing.
+     */
+    @Test
+    void eachNotificationsSwitchChangeIsQueuedForNotificationService() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(2500, null, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, false, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, false, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, true, null));
+
+        assertThat(outbox.switchEvents).extracting(NotificationsSwitchChangedEvent::notificationsEnabled)
+                .containsExactly(false, true);
+        assertThat(outbox.switchEvents).allSatisfy(event -> {
+            assertThat(event.authUserId()).isEqualTo(authUserId);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.eventId()).isNotNull();
+        });
+    }
+
     @Test
     void updateMyPreferencesRejectsRadiusOutOfRange() {
         UUID authUserId = UUID.randomUUID();
@@ -449,6 +474,7 @@ class UserApplicationServiceTest {
                     assertThat(c.homeLatitude()).isEqualTo(38.4237);
                     assertThat(c.homeLongitude()).isEqualTo(27.1428);
                     assertThat(c.claimRetried()).isFalse();
+                    assertThat(c.claimedAt()).isEqualTo(NOW);
                 });
         assertThat(service.claimDueSmartReturnChecks(NOW, 10)).isEmpty();
         UserPreference claimed = service.getMySmartReturn(authUserId);
@@ -513,7 +539,7 @@ class UserApplicationServiceTest {
         service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
 
         service.claimDueSmartReturnChecks(NOW, 10);
-        service.completeSmartReturnCheck(authUserId, true, NOW.plusSeconds(5));
+        service.completeSmartReturnCheck(authUserId, NOW, true, NOW.plusSeconds(5));
 
         UserPreference completed = service.getMySmartReturn(authUserId);
         assertThat(completed.todayNotificationSentAt()).isEqualTo(NOW.plusSeconds(5));
@@ -531,11 +557,58 @@ class UserApplicationServiceTest {
         service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
 
         service.claimDueSmartReturnChecks(NOW, 10);
-        service.completeSmartReturnCheck(authUserId, false, NOW.plusSeconds(5));
+        service.completeSmartReturnCheck(authUserId, NOW, false, NOW.plusSeconds(5));
 
         UserPreference completed = service.getMySmartReturn(authUserId);
         assertThat(completed.todayNotificationSentAt()).isNull();
         assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(NOW.plusSeconds(5));
+        assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
+    }
+
+    @Test
+    void smartReturnCompletionAfterAnEditIsIgnoredSoTheEditedPlanGetsItsOwnCheck() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428,
+                        "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        Instant claimedAt = service.claimDueSmartReturnChecks(NOW, 10).get(0).claimedAt();
+
+        // While the check runs, the user moves the return an hour later. Then the check completes.
+        Instant movedTo = NOW.plusSeconds(3600);
+        service.updateSmartReturnTime(authUserId, new SmartReturnReturnTimeCommand(movedTo));
+        service.completeSmartReturnCheck(authUserId, claimedAt, true, NOW.plusSeconds(5));
+
+        UserPreference edited = service.getMySmartReturn(authUserId);
+        assertThat(edited.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(edited.todayExpectedReturnAt()).isEqualTo(movedTo);
+        assertThat(edited.todayReturnCheckCompletedAt()).isNull();
+        assertThat(edited.todayNotificationSentAt()).isNull();
+        assertThat(service.claimDueSmartReturnChecks(movedTo.minusSeconds(900), 10))
+                .singleElement()
+                .satisfies(c -> {
+                    assertThat(c.expectedReturnAt()).isEqualTo(movedTo);
+                    assertThat(c.claimRetried()).isFalse();
+                });
+    }
+
+    @Test
+    void smartReturnCompletionWithoutItsClaimAppliesAsBefore() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428,
+                        "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        service.claimDueSmartReturnChecks(NOW, 10);
+
+        // From a notification-service that does not send the claim back.
+        service.completeSmartReturnCheck(authUserId, null, true, NOW.plusSeconds(5));
+
+        UserPreference completed = service.getMySmartReturn(authUserId);
+        assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(NOW.plusSeconds(5));
+        assertThat(completed.todayNotificationSentAt()).isEqualTo(NOW.plusSeconds(5));
         assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
     }
 
@@ -616,13 +689,15 @@ class UserApplicationServiceTest {
         assertThat(view.trustBand()).isEqualTo(TrustBand.HIGH_TRUST);
         assertThat(view.currentLevel()).isEqualTo(1);
 
-        // Privacy guard: the public view must not carry email / phone / plate.
+        // Privacy guard: the public view must not carry email / phone / plate or the
+        // account's moderation status.
         List<String> componentNames = new ArrayList<>();
         for (RecordComponent rc : PublicProfileView.class.getRecordComponents()) {
             componentNames.add(rc.getName().toLowerCase());
         }
         assertThat(componentNames)
-                .noneMatch(n -> n.contains("email") || n.contains("phone") || n.contains("plate"));
+                .noneMatch(n -> n.contains("email") || n.contains("phone") || n.contains("plate")
+                        || n.contains("status"));
     }
 
     @Test
@@ -793,6 +868,153 @@ class UserApplicationServiceTest {
 
     // --- Fakes -----------------------------------------------------------
 
+    // --- #717: a "today" answer or plan belongs to one local day (Smart Return zone Europe/Istanbul, UTC+3) ---
+
+    /** 2026-11-29 23:59:59 in Istanbul. */
+    private static final Instant LAST_SECOND_OF_DAY_29 = Instant.parse("2026-11-29T20:59:59Z");
+    /** 2026-11-30 00:00:00 in Istanbul. */
+    private static final Instant START_OF_DAY_30 = Instant.parse("2026-11-29T21:00:00Z");
+
+    @Test
+    void theCheckClaimReadsPlansFromTheStartOfTheLocalDay() {
+        UserApplicationService users = serviceAt(new MutableClock(START_OF_DAY_30));
+
+        users.claimDueSmartReturnChecks(LAST_SECOND_OF_DAY_29, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(Instant.parse("2026-11-28T21:00:00Z"));
+
+        users.claimDueSmartReturnChecks(START_OF_DAY_30, 10);
+        assertThat(preferences.lastClaimDayStart).isEqualTo(START_OF_DAY_30);
+    }
+
+    private UserApplicationService serviceAt(MutableClock clock) {
+        return new UserApplicationService(profiles, preferences, vehicles, trustProfiles,
+                trustHistory, outbox, inbox, pendingStatusEvents, clock, new SmartReturnMetrics(meterRegistry));
+    }
+
+    private UUID smartReturnUser(UserApplicationService users) {
+        UUID authUserId = UUID.randomUUID();
+        users.createProfile(command(authUserId));
+        users.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15));
+        return authUserId;
+    }
+
+    @Test
+    void anAnswerFromAnEarlierLocalDayCountsAsNotAnsweredToday() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T15:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnNotByCar(authUserId);
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+        UserPreference nextMorning = users.getMySmartReturn(authUserId);
+
+        assertThat(nextMorning.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(nextMorning.todayExpectedReturnAt()).isNull();
+    }
+
+    @Test
+    void theTodayStateRollsOverAtLocalMidnight() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T20:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T20:50:00Z")));
+
+        clock.set(LAST_SECOND_OF_DAY_29);
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+
+        clock.set(START_OF_DAY_30);
+        UserPreference afterMidnight = users.getMySmartReturn(authUserId);
+        assertThat(afterMidnight.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(afterMidnight.todayExpectedReturnAt()).isNull();
+    }
+
+    @Test
+    void yesterdaysPlanIsNeverReturnChecked() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T13:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        // Planned for 18:30 local on the 29th; the scheduler did not run that evening.
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T15:30:00Z")));
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).isEmpty();
+    }
+
+    @Test
+    void theNextDayAsksAgainAndChecksTheNewPlan() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T13:00:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T15:30:00Z")));
+        clock.set(Instant.parse("2026-11-29T15:15:00Z"));
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).hasSize(1);
+        users.completeSmartReturnCheck(authUserId, Instant.parse("2026-11-29T15:15:00Z"), false,
+                Instant.parse("2026-11-29T15:16:00Z"));
+
+        clock.set(Instant.parse("2026-11-30T05:00:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-30T15:30:00Z")));
+        clock.set(Instant.parse("2026-11-30T15:15:00Z"));
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10))
+                .singleElement()
+                .satisfies(c -> assertThat(c.expectedReturnAt()).isEqualTo(Instant.parse("2026-11-30T15:30:00Z")));
+    }
+
+    @Test
+    void aPlanForJustAfterMidnightBelongsToTheDayOfTheReturn() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-29T20:50:00Z"));
+        UserApplicationService users = serviceAt(clock);
+        UUID authUserId = smartReturnUser(users);
+        // 23:50 local on the 29th, returning at 00:30 on the 30th.
+        users.markSmartReturnLeftByCar(authUserId,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-11-29T21:30:00Z")));
+
+        clock.set(Instant.parse("2026-11-29T20:55:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+
+        clock.set(Instant.parse("2026-11-29T21:15:00Z"));
+        assertThat(users.getMySmartReturn(authUserId).smartReturnTodayStatus())
+                .isEqualTo(SmartReturnTodayStatus.LEFT_BY_CAR);
+        assertThat(users.claimDueSmartReturnChecks(clock.instant(), 10)).hasSize(1);
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant instant;
+
+        MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        void set(Instant instant) {
+            this.instant = instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
     private static final class FakeUserProfileRepository implements UserProfileRepository {
         private final Map<UUID, UserProfile> byId = new HashMap<>();
 
@@ -820,6 +1042,7 @@ class UserApplicationServiceTest {
 
     private static final class FakeUserPreferenceRepository implements UserPreferenceRepository {
         private final Map<UUID, UserPreference> byProfile = new HashMap<>();
+        private Instant lastClaimDayStart;
 
         @Override
         public UserPreference save(UserPreference preference) {
@@ -838,14 +1061,19 @@ class UserApplicationServiceTest {
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
                     .filter(p -> p.lastSmartReturnPromptDate() == null
                             || !p.lastSmartReturnPromptDate().equals(promptDate))
+                    .filter(p -> !p.answersFor(promptDate))
                     .limit(limit)
                     .toList();
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart,
+                                                              int limit) {
+            lastClaimDayStart = dayStart;
             return byProfile.values().stream()
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
+                    .filter(p -> p.smartReturnTodayDate() != null && !p.smartReturnTodayDate().isBefore(today))
+                    .filter(p -> p.todayExpectedReturnAt() != null && !p.todayExpectedReturnAt().isBefore(dayStart))
                     .filter(p -> p.smartReturnTodayStatus() == SmartReturnTodayStatus.LEFT_BY_CAR
                             || (p.smartReturnTodayStatus() == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS
                             && p.todayReturnCheckClaimExpiresAt() != null
@@ -946,10 +1174,16 @@ class UserApplicationServiceTest {
 
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserProfileCreatedEvent> events = new ArrayList<>();
+        private final List<NotificationsSwitchChangedEvent> switchEvents = new ArrayList<>();
 
         @Override
         public void append(UserProfileCreatedEvent event) {
             events.add(event);
+        }
+
+        @Override
+        public void append(NotificationsSwitchChangedEvent event) {
+            switchEvents.add(event);
         }
     }
 

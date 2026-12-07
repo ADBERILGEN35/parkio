@@ -2,7 +2,11 @@ import type * as NotificationsTypes from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
+import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
+import { readJson, writeJson } from '@/services/jsonStore';
+import { useAuthStore } from '@/state/authStore';
 
 /**
  * Push notifications — the single seam over `expo-notifications`.
@@ -65,6 +69,20 @@ export interface PushRegistration {
 
 let registration: PushRegistration | null = null;
 let tokenRefreshSubscription: NotificationsTypes.EventSubscription | null = null;
+let stopSessionWatch: (() => void) | null = null;
+
+/**
+ * Drops this process's registration without a server call. A registration belongs to the session
+ * that made it: after that session ends, the next sign-in registers the token again, and the
+ * server hands it over from the previous account (#546).
+ */
+function forgetRegistration(): void {
+  registration = null;
+  tokenRefreshSubscription?.remove();
+  tokenRefreshSubscription = null;
+  stopSessionWatch?.();
+  stopSessionWatch = null;
+}
 
 /** Show notifications while foregrounded (banner, no sound). */
 export function configureForegroundHandling(): void {
@@ -106,6 +124,8 @@ async function registerTokenWithBackend(token: string): Promise<string | null> {
 export async function registerForPushNotifications(): Promise<PushRegistration | null> {
   if (!Notifications) return null;
   if (registration) return registration;
+  const sessionEpoch = useAuthStore.getState().sessionEpoch;
+  const sameSession = () => useAuthStore.getState().sessionEpoch === sessionEpoch;
   try {
     const current = await Notifications.getPermissionsAsync();
     const granted = current.granted
@@ -117,19 +137,33 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
 
     // Throws inside Expo Go on Android (no FCM) — fails soft with a log.
     const expoToken = await Notifications.getExpoPushTokenAsync();
+    // The session ended during the permission or token step: send nothing. Without a session the
+    // POST gets a 401, and its handler would clear the tokens of a sign-in being saved right now.
+    if (!sameSession()) return null;
     const backendTokenId = await registerTokenWithBackend(expoToken.data);
+    // The session ended meanwhile: keep nothing, so the next sign-in registers again.
+    if (!sameSession()) return null;
     registration = {
       token: expoToken.data,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
       backendTokenId,
     };
 
+    // Every session-clearing path (sign-out, an expired or revoked session, a failed refresh or
+    // session write) goes through clearSession(), which bumps sessionEpoch.
+    stopSessionWatch?.();
+    stopSessionWatch = useAuthStore.subscribe((state) => {
+      if (state.sessionEpoch !== sessionEpoch) forgetRegistration();
+    });
+
     // Token refresh: re-register the new token; the backend upserts by token.
     tokenRefreshSubscription?.remove();
     tokenRefreshSubscription = Notifications.addPushTokenListener((next) => {
       if (typeof next.data === 'string' && next.data !== registration?.token) {
         void registerTokenWithBackend(next.data).then((id) => {
-          registration = { ...registration!, token: next.data as string, backendTokenId: id };
+          if (registration && sameSession()) {
+            registration = { ...registration, token: next.data as string, backendTokenId: id };
+          }
         });
       }
     });
@@ -142,12 +176,15 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
   }
 }
 
+/** Whether this process holds a push registration (permission granted, token registered). */
+export function hasPushRegistration(): boolean {
+  return registration !== null;
+}
+
 /** Best-effort deactivation on logout so a signed-out device stops receiving pushes. */
 export async function unregisterPushToken(): Promise<void> {
   const backendTokenId = registration?.backendTokenId;
-  registration = null;
-  tokenRefreshSubscription?.remove();
-  tokenRefreshSubscription = null;
+  forgetRegistration();
   if (!backendTokenId) return;
   try {
     await notificationsApi.deactivateDeviceToken(backendTokenId);
@@ -199,29 +236,123 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
   const data = response.notification.request.content.data as {
     route?: unknown;
     deeplink?: unknown;
+    caseId?: unknown;
+    notificationType?: unknown;
   } | undefined;
   const deeplink = typeof data?.deeplink === 'string' ? data.deeplink : '';
+  // The return notification opens the map on the return outcome, ahead of the morning prompt (#780).
+  if (isSmartReturnOutcome(data?.notificationType, deeplink)) {
+    return SMART_RETURN_OUTCOME_ROUTE;
+  }
   if (deeplink.includes('parkingSession=active') || deeplink === '/map') {
     return '/(main)/(tabs)/map';
   }
   const raw = typeof data?.route === 'string' ? data.route : '';
-  return ROUTE_MAP[raw] ?? ROUTE_MAP[deeplink] ?? FALLBACK_ROUTE;
+  const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
+  // A decision about the user names its case: open that case's appeal (#667).
+  return route === '/(main)/reports' ? (appealRouteFor(data?.caseId) ?? route) : route;
+}
+
+/** Own entries only: a payload such as "constructor" must not resolve to an inherited member. */
+function mappedRoute(key: string): string | undefined {
+  return Object.hasOwn(ROUTE_MAP, key) ? ROUTE_MAP[key] : undefined;
+}
+
+/**
+ * The notification responses (taps) already routed (#686), oldest first. The platform keeps
+ * returning the most recent response from `getLastNotificationResponse` to every new subscriber,
+ * and may also deliver the response that started the app to the listener. On Android it outlives
+ * the process too: a process killed in the background and recreated from Recents gets the same
+ * launch intent, which expo-notifications reports as the last response again. So the keys are also
+ * kept in `jsonStore` (the last {@link HANDLED_TAPS_LIMIT}), and {@link loadHandledNotificationTaps}
+ * reads them back at start.
+ */
+const HANDLED_TAPS_KEY = 'push-handled-taps';
+const HANDLED_TAPS_LIMIT = 20;
+let handledResponses: string[] = [];
+
+/**
+ * Loads the taps routed by earlier processes (#686). Call it before the first
+ * {@link addNotificationTapListener}. Fails soft: unreadable storage reads as no taps.
+ */
+export async function loadHandledNotificationTaps(): Promise<void> {
+  const stored = await readJson<unknown>(HANDLED_TAPS_KEY);
+  const persisted = Array.isArray(stored)
+    ? stored.filter((key): key is string => typeof key === 'string')
+    : [];
+  // Taps routed in this process before the load stay, as the newest.
+  handledResponses = [
+    ...persisted.filter((key) => !handledResponses.includes(key)),
+    ...handledResponses,
+  ].slice(-HANDLED_TAPS_LIMIT);
+}
+
+function rememberHandled(key: string): void {
+  handledResponses = [...handledResponses, key].slice(-HANDLED_TAPS_LIMIT);
+  void writeJson(HANDLED_TAPS_KEY, handledResponses);
+}
+
+function responseKey(response: NotificationsTypes.NotificationResponse): string {
+  const { notification } = response;
+  return `${notification.request.identifier}@${notification.date}`;
+}
+
+function lastNotificationResponse(
+  notifications: typeof NotificationsTypes,
+): NotificationsTypes.NotificationResponse | null {
+  try {
+    return notifications.getLastNotificationResponse();
+  } catch {
+    // Not available in this runtime: there is no tap to replay.
+    return null;
+  }
 }
 
 /**
  * Notification tap handling — fires for taps while running AND for the tap
  * that cold-started the app. The allow-list mapping means a malformed payload
- * can never navigate somewhere unexpected.
+ * can never navigate somewhere unexpected. Each tap is routed once (#686),
+ * however often the caller subscribes again, and across restarts once
+ * {@link loadHandledNotificationTaps} has run.
  */
 export function addNotificationTapListener(onRoute: (route: string) => void): () => void {
   if (!Notifications) return () => {};
+  const notifications = Notifications;
   const handle = (response: NotificationsTypes.NotificationResponse) => {
+    const key = responseKey(response);
+    if (handledResponses.includes(key)) return;
+    rememberHandled(key);
+    try {
+      // So that no later subscriber sees it as new either.
+      notifications.clearLastNotificationResponse();
+    } catch {
+      // Not available in this runtime: the handled set still stops a repeat.
+    }
     onRoute(routeFromResponse(response));
   };
 
-  void Notifications.getLastNotificationResponseAsync().then((initial) => {
-    if (initial) handle(initial);
-  });
-  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  const initial = lastNotificationResponse(notifications);
+  if (initial) handle(initial);
+  const subscription = notifications.addNotificationResponseReceivedListener(handle);
   return () => subscription.remove();
+}
+
+/** Calls `onReceived` when a notification arrives while the app is open. Fails soft. */
+export function addNotificationReceivedListener(onReceived: () => void): () => void {
+  if (!Notifications) return () => {};
+  const subscription = Notifications.addNotificationReceivedListener(() => onReceived());
+  return () => subscription.remove();
+}
+
+/**
+ * Shows the unread count on the app icon where the platform allows it (#686): on iOS once the
+ * user allowed badges, and on Android launchers that show badges. `0` clears it. Fails soft.
+ */
+export async function setAppIconBadgeCount(count: number): Promise<void> {
+  if (!Notifications) return;
+  try {
+    await Notifications.setBadgeCountAsync(Math.max(0, count));
+  } catch {
+    // No badge in this runtime: the in-app count still shows.
+  }
 }

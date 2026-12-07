@@ -14,7 +14,12 @@ describe('app metadata and crawler surface', () => {
   it('keeps the SPA shell truthful about public Explore while leaving private routes noindex', () => {
     const html = readHtml();
 
-    expect(html).toContain('<title>Parkio — Public Parking Explore</title>');
+    // Every route sets its localized title once it renders; until then the tab shows the brand
+    // only, never an English phrase to a Turkish user (#811).
+    expect(html).toContain('<title>Parkio</title>');
+    expect(html).toContain('<meta property="og:title" content="Parkio" />');
+    expect(html).toContain('<meta name="twitter:title" content="Parkio" />');
+    expect(html).not.toContain('Public Parking Explore');
     expect(html).toContain('lang="en"');
     expect(html).toContain('<link rel="canonical" href="https://app.parkio.dev/explore" />');
     expect(html).toContain('<meta name="robots" content="noindex,follow" />');
@@ -35,7 +40,12 @@ describe('app metadata and crawler surface', () => {
   it('ships meaningful static explore HTML without a facility snapshot', () => {
     const html = readHtml('explore/index.html');
 
-    expect(html).toContain('<title>Parkio — Public parking explore</title>');
+    // nginx serves a direct load of /explore from this file, so its tab title is the brand only
+    // too, never an English phrase to a Turkish user, until the route sets its own (#811).
+    expect(html).toContain('<title>Parkio</title>');
+    expect(html).toContain('<meta property="og:title" content="Parkio" />');
+    expect(html).toContain('<meta name="twitter:title" content="Parkio" />');
+    expect(html).not.toMatch(/<title>[^<]*explore/i);
     expect(html).toContain('<link rel="canonical" href="https://app.parkio.dev/explore" />');
     expect(html).toContain('<meta name="robots" content="index,follow" />');
     expect(html).toContain('<meta property="og:url" content="https://app.parkio.dev/explore" />');

@@ -17,10 +17,44 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.scheduler-enabled` | `PARKIO_MUNICIPAL_IZUM_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.izum.fixed-delay-ms` | `PARKIO_MUNICIPAL_IZUM_FIXED_DELAY_MS` | 120000 |
 | `parkio.municipal.izum.connect-timeout` | `PARKIO_MUNICIPAL_IZUM_CONNECT_TIMEOUT` | 2s |
-| `parkio.municipal.izum.read-timeout` | `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT` | 5s |
+| `parkio.municipal.izum.read-timeout` | `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT` | 27s |
 | `parkio.municipal.izum.max-retries` | `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES` | 2 |
 | `parkio.municipal.izum.max-response-size` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
+| `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.ispark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ISPARK_FIXED_DELAY_MS` | 120000 |
+| `parkio.municipal.ispark.connect-timeout` | `PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT` | 2s |
+| `parkio.municipal.ispark.read-timeout` | `PARKIO_MUNICIPAL_ISPARK_READ_TIMEOUT` | 10s |
+| `parkio.municipal.ispark.max-retries` | `PARKIO_MUNICIPAL_ISPARK_MAX_RETRIES` | 1 |
+| `parkio.municipal.ispark.max-response-size` | `PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_SIZE` | 16MB |
+| `parkio.municipal.ispark.max-response-time` | `PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.ispark.proxy-host` | `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` | (empty) |
+| `parkio.municipal.ispark.proxy-port` | `PARKIO_MUNICIPAL_ISPARK_PROXY_PORT` | 3128 |
+| `parkio.municipal.anpark.enabled` | `PARKIO_MUNICIPAL_ANPARK_ENABLED` | false |
+| `parkio.municipal.anpark.scheduler-enabled` | `PARKIO_MUNICIPAL_ANPARK_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.anpark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ANPARK_FIXED_DELAY_MS` | 21600000 |
+| `parkio.municipal.anpark.connect-timeout` | `PARKIO_MUNICIPAL_ANPARK_CONNECT_TIMEOUT` | 2s |
+| `parkio.municipal.anpark.read-timeout` | `PARKIO_MUNICIPAL_ANPARK_READ_TIMEOUT` | 10s |
+| `parkio.municipal.anpark.max-retries` | `PARKIO_MUNICIPAL_ANPARK_MAX_RETRIES` | 1 |
+| `parkio.municipal.anpark.max-response-size` | `PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_SIZE` | 16MB |
+| `parkio.municipal.anpark.max-response-time` | `PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.konya.enabled` | `PARKIO_MUNICIPAL_KONYA_ENABLED` | false |
+| `parkio.municipal.konya.scheduler-enabled` | `PARKIO_MUNICIPAL_KONYA_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.konya.fixed-delay-ms` | `PARKIO_MUNICIPAL_KONYA_FIXED_DELAY_MS` | 86400000 |
+| `parkio.municipal.konya.connect-timeout` | `PARKIO_MUNICIPAL_KONYA_CONNECT_TIMEOUT` | 5s |
+| `parkio.municipal.konya.read-timeout` | `PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT` | 20s |
+| `parkio.municipal.konya.max-retries` | `PARKIO_MUNICIPAL_KONYA_MAX_RETRIES` | 1 |
+| `parkio.municipal.konya.max-response-size` | `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE` | 16MB |
+| `parkio.municipal.konya.max-response-time` | `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.kayseri.enabled` | `PARKIO_MUNICIPAL_KAYSERI_ENABLED` | false |
+| `parkio.municipal.kayseri.scheduler-enabled` | `PARKIO_MUNICIPAL_KAYSERI_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.kayseri.fixed-delay-ms` | `PARKIO_MUNICIPAL_KAYSERI_FIXED_DELAY_MS` | 86400000 |
+| `parkio.municipal.kayseri.connect-timeout` | `PARKIO_MUNICIPAL_KAYSERI_CONNECT_TIMEOUT` | 5s |
+| `parkio.municipal.kayseri.read-timeout` | `PARKIO_MUNICIPAL_KAYSERI_READ_TIMEOUT` | 20s |
+| `parkio.municipal.kayseri.max-retries` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RETRIES` | 1 |
+| `parkio.municipal.kayseri.max-response-size` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE` | 16MB |
+| `parkio.municipal.kayseri.max-response-time` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME` | 30s |
 | `parkio.municipal.registry.provenance-ingest-write-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED` | true |
 | `parkio.municipal.registry.provenance-publication-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` | true (prod profile: false) |
 | `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | true (prod profile: false) |
@@ -29,15 +63,223 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.ops.district-coverage-enabled` | `PARKIO_MUNICIPAL_OPS_DISTRICT_COVERAGE_ENABLED` | false |
 
 Every municipal source (izum, ispark, anpark, konya, kayseri) has the same two response bounds
-(CL-F23): `max-response-size` caps the body that is read and `max-response-time` caps the whole
-response from request start (a read already blocked still ends at `read-timeout`), so an oversized
-or slow-drip feed fails once (it is not retried) and takes the normal source-failure path. The
+(CL-F23): `max-response-size` caps the body that is read and `max-response-time` caps the time until
+the body has been read, counted from request start (the time is checked around each read, so a
+read that is waiting at the bound ends only with its next byte or at `read-timeout`). An oversized
+or slow-drip body fails once (it is not retried) and takes the normal source-failure path. The
 connection is then closed without reading the rest of the body. The per-read `read-timeout` alone
 does not bound a slow drip.
+
+**Header drip (not bounded).** The status line and the headers are read before the body bound
+starts to apply, so `max-response-time` does not cut off a feed that sends its headers slowly. Each
+byte only has to arrive within `read-timeout`, so such an attempt has no upper bound. Bounding it
+would need a second thread that closes the connection, or another HTTP client; that is not a small,
+safe change, so it is not done. A source caught in a header drip holds only its own sync thread (see
+below), and its next runs wait. No run completes, so its SLA gauges keep their last values until the
+stale-run watchdog marks the run `FAILED` after `sync.stale-running-threshold` (20m) and refreshes
+them. A restart ends the attempt; set the source's `scheduler-enabled=false` first if the feed keeps
+doing it.
+
+İZUM `read-timeout` has been 27s since #523. On 2026-11-23 the feed sent its first byte 11.6-24.9 s
+after the request, so the old 5s timed out on every attempt. The read timeout is also the wait for
+the first byte. Together with the 2s connect timeout it ends inside the 30s `max-response-time`.
+Startup refuses İZUM settings where `connect-timeout + read-timeout` reaches `max-response-time`
+(#615): a first byte that came in time could not be used, and the run would fail on the time bound
+without a retry, classified `unknown`. Startup also refuses a `connect-timeout` or `read-timeout`
+under 1ms, which the HTTP client treats as no timeout. `max-response-time` does not end a read that
+is waiting, so with no read timeout a stalled feed could hold the İZUM sync until a restart. It
+refuses a timeout of 2^31 ms (about 24.9 days) or more as well (#661): the client holds the timeout
+as an int of milliseconds, so a longer one wraps around, to a negative value that sets no timeout or
+to a much shorter one. The error names the property, its value and its origin. To give the feed more
+time, raise `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` together with
+`PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT`.
+
+**The other HTTP feeds (#637).** Startup applies these rules to İSPARK, ANPARK, Konya and Kayseri
+too, whether or not the source is enabled. The error starts with the source, for example
+`KONYA connect-timeout (5s) + read-timeout (30s) must be less than max-response-time (30s)`, and the
+startup failure names the property, its value and its origin. The other sources have no HTTP client
+and so no timeout to check: the OSM import reads a local file, İZELMAN imports CSV files from an
+operator directory (`parkio.municipal.izelman` sets that directory and a size cap, and no HTTP
+settings), and the fake test provider fetches nothing. Konya and Kayseri broke the rule with their
+former defaults (5s + 30s against 30s), so their `read-timeout` default is 20s since #637. Connect
+plus read timeout is then 25s, which leaves 5s of the 30s `max-response-time` for the body after a
+late first byte. The 5s connect timeout is unchanged
+([municipal-open-data-egress.md](municipal-open-data-egress.md) records why Kayseri's must not be
+raised), and `max-response-time` stays at the 30s that every feed uses. No slow first byte is on
+record for either feed: the 2026-08-13 egress diagnosis got Kayseri's GeoJSON with HTTP 200 in about
+35 ms from a Turkish residential client, and no response time is recorded for Konya. Both are daily
+inventory feeds and both are off by default.
+To give one of these feeds more time, raise `PARKIO_MUNICIPAL_<SOURCE>_MAX_RESPONSE_TIME` together
+with `PARKIO_MUNICIPAL_<SOURCE>_READ_TIMEOUT`; the overlay maps both for every feed.
+`scripts/preflight-hosted-beta.sh` applies the same rules to the env file before a deploy (#654,
+#661). It reads the values as docker compose does and as Spring Boot binds them, and an unset key
+takes the overlay's default. It refuses every value that would stop parking-service at startup:
+- a timeout Spring cannot bind;
+- a connect or read timeout under 1ms, or of 2^31 ms or more;
+- connect + read that is not less than `max-response-time`;
+- a `max-response-time` above 2^63-1 ns (about 292 years), which overflows the client's nanosecond
+  deadline;
+- a `max-response-size` Spring cannot bind, or one of 0 bytes or less, which `BoundedFeedResponses`
+  refuses when each client is built. A size is a whole number of bytes, or one with `B`, `KB`, `MB`,
+  `GB` or `TB` in upper case. Spaces inside it are ignored, so `16 MB` is 16MB, and Spring cannot
+  bind a size above 2^63-1 bytes.
+
+A `$` in a value is refused too, because the preflight does not expand it.
+
+How long one İZUM run can take with the defaults (three attempts: `max-retries` 2, with 0.1s and
+0.2s backoff; DNS and TLS handshake time come on top):
+
+| The feed | Each attempt ends | The run takes |
+|----------|-------------------|---------------|
+| never sends a first byte | at the read timeout, at most 2s + 27s = 29s after the request | about 3 × 29s + 0.3s ≈ 87s |
+| sends the headers and part of the body, then stalls | at the read timeout of the stalled read, up to 30s + 27s = 57s after the request | up to 3 × 57s + 0.3s ≈ 171s |
+| keeps dripping the body past `max-response-time` | on the time bound (not retried), when the read that is waiting at 30s gets its next byte: 30s to 30s + 27s = 57s after the request | 30-57s, one attempt |
+| drips its status line or headers | not bounded (see header drip above) | not bounded |
+
+Runs of one source never overlap: the 120s fixed delay counts from the end of the previous run, and
+the run lease skips a concurrent sync.
+
+**Scheduler threads (#615).** The municipal feed syncs (İZUM, İSPARK, ANPARK, Konya, Kayseri) run on
+their own scheduler, which has a `municipal-sync-` thread for each source. A slow or stalled feed
+delays only that source's next run. It does not delay the other feeds, or the jobs on the default `scheduling-1`
+thread: `ParkingOutboxRelay`, which publishes parking spot and session events and erasure
+acknowledgements every second, the spot-expiry and moderation-timeout jobs, the stale-run watchdog
+and the retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
+publishing back by about 87s, or 171s for a stall mid-body.
 
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  
 Freshness thresholds live on the seeded source row (aging 300s, stale 900s), not Compose.
+
+## Konya enablement (PROVIDER-KONYA-01R)
+
+Konya stays off while the production egress gets a Cloudflare challenge from
+`acikveri.konya.bel.tr` ([municipal-open-data-egress.md](municipal-open-data-egress.md)). No
+first-byte time is on record for it: its 20s read timeout (#637) rests on Kayseri's ~35 ms and on the
+egress policy. Before setting `PARKIO_MUNICIPAL_KONYA_ENABLED` or
+`PARKIO_MUNICIPAL_KONYA_SCHEDULER_ENABLED` to true:
+
+1. Confirm, from the production host and from the `parking-service` container, that the official
+   CKAN API returns normal JSON and not a challenge, with no evasion
+   (`scripts/probe-municipal-egress.sh`, `HOSTED_BETA_EGRESS_REACHABLE=YES`).
+2. Measure the first-byte time of the requests parking-service makes, from its own egress. Run this
+   on the production host, from the repo root; it takes about five minutes:
+
+   ```bash
+   for i in 1 2 3 4 5; do
+     for offset in 0 100; do
+       ./scripts/parkio-prod-compose.sh exec -T parking-service curl -sS -o /dev/null --http1.1 \
+         --connect-timeout 5 --max-time 40 -A 'ParkioParkingService/1.0 (+https://parkio.dev)' \
+         -H 'Accept: application/json' \
+         -w "offset=$offset http=%{http_code} connect=%{time_connect}s first_byte=%{time_starttransfer}s total=%{time_total}s\n" \
+         "https://acikveri.konya.bel.tr/api/3/action/datastore_search?resource_id=707d3cb9-1264-49dc-98a0-b9863766ab39&limit=100&offset=$offset"
+     done
+     sleep 60
+   done
+   ```
+
+   The client asks for pages of 100 records. The 2026-08-12 probe counted 135 rows (108 valid and
+   27 with copied coordinates, PROVIDER-KONYA-01), so the loop measures the first two pages.
+   `first_byte` counts from the start of the request, so it includes the connect and TLS time.
+   `--max-time 40` lets a first byte that comes after the client's timeouts show up instead of being
+   cut off. `--http1.1` and `Accept: application/json` make curl send the request `KonyaParkingClient`
+   sends: its `HttpURLConnection` speaks HTTP/1.1, and a challenge or a slow first byte can depend on
+   either. This is the client's own request, not a header change to get past bot protection. Every
+   run must end with `http=200`, and the slowest `first_byte` must stay clearly inside 5s connect +
+   20s read. Record the values in municipal-open-data-egress.md.
+3. If the slowest first byte comes close to 20s, raise `PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT` above it
+   together with `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME`, as #523 set İZUM's 27s just above its
+   slowest first byte (24.9s). Then run `scripts/preflight-hosted-beta.sh` on the env file: it refuses
+   a pair that would stop parking-service at startup.
+4. Then enable the feed and the scheduler, and check that the first sync completes.
+
+## İSPARK egress through a VPS (#523, owner option b)
+
+`api.ibb.gov.tr` refuses the production host in the
+[known access windows](#alert-meanings). With `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` set,
+parking-service sends İSPARK requests, and no other source's, through an HTTP CONNECT proxy on a
+Turkish VPS. Option b (owner, 2026-12-04) is the one exception to the no-relay rule in
+[municipal-open-data-egress.md](municipal-open-data-egress.md). If İBB allowlists the production host
+(option a), skip this section. If İBB objects to the VPS, roll back.
+
+- TLS runs between parking-service and `api.ibb.gov.tr`; the VPS sees only the host name and
+  encrypted bytes. Certificate and hostname checks, timeouts and response bounds are unchanged.
+- There are no proxy credentials. The VPS admits the production host by its address.
+- A failing proxy is a failed run: the last known facilities stay, occupancy goes stale, and there is
+  no fallback to a direct connection. The VPS is then needed all day, not only in the windows.
+- `error_category`: `connect_timeout` or `connection_refused` when the VPS is unreachable,
+  `read_timeout` when the proxy does not answer, and `unknown` when the proxy refuses the tunnel or
+  cannot reach İBB. Only `connect_timeout` is held back inside a window; the others page critical.
+
+**1. Probe first.** On the new VPS, before installing anything else, copy
+`scripts/probe-ispark-access-windows.sh` there and run:
+
+```bash
+nohup bash probe-ispark-access-windows.sh > ispark-probe.log 2>&1 &
+```
+
+It ends after one whole evening and one whole night window, at most 32 hours later. Continue only if
+`tail -n 3 ispark-probe.log` shows `result=PASS` for `evening` (about 24 samples) and `night` (about
+96 or more), and production's İSPARK runs failed in the same windows. If production did not fail, the
+block was not active and the probe proves nothing. On `FAIL`, cancel the VPS.
+
+**2. Set up the proxy (Ubuntu or Debian).** Use the VPS for nothing else. `<PRODUCTION_IP>` is the
+production host's static outbound IPv4 address and `<ADMIN_IP>` is where you use SSH from. Keep both
+out of the repository.
+
+```bash
+sudo apt-get update && sudo apt-get install -y squid ufw
+sudo ufw default deny incoming
+sudo ufw allow from <ADMIN_IP> to any port 22 proto tcp
+sudo ufw allow from <PRODUCTION_IP> to any port 3128 proto tcp
+sudo ufw enable
+```
+
+Replace the whole of `/etc/squid/squid.conf` with:
+
+```text
+http_port 3128
+acl production src <PRODUCTION_IP>/32
+acl tunnel method CONNECT
+acl ibb_host dstdomain -n api.ibb.gov.tr
+acl ibb_port port 443
+http_access allow production tunnel ibb_host ibb_port
+http_access deny all
+cache deny all
+# Shorter than İSPARK's 10s read timeout, so a blocked VPS is reported by the proxy.
+connect_timeout 4 seconds
+forward_timeout 8 seconds
+```
+
+Then run `sudo squid -k parse && sudo systemctl restart squid`.
+
+**3. Check the proxy.** On the production host, from the repo root, with the VPS address:
+
+```bash
+for url in https://api.ibb.gov.tr/ispark/Park https://example.com/ http://api.ibb.gov.tr/; do
+  ./scripts/parkio-prod-compose.sh exec -T parking-service curl -sS -o /dev/null --max-time 15 \
+    -x http://<VPS_IP>:3128 -w "$url connect=%{http_connect} http=%{http_code}\n" "$url" || true
+done
+```
+
+The first line must show `connect=200 http=200`, the second `connect=403` and the third `http=403`.
+From any other machine, `curl -m 10 -x http://<VPS_IP>:3128 https://api.ibb.gov.tr/` must time out.
+
+**4. Enable.** This needs a release that contains the setting. In the production env file set
+`PARKIO_MUNICIPAL_ISPARK_PROXY_HOST=<VPS_IP>` (no scheme), then run
+`./scripts/parkio-prod-compose.sh up -d --no-build --no-deps parking-service`. The next İSPARK run
+must succeed and appear in `/var/log/squid/access.log` on the VPS.
+
+**5. Check one evening and one night window.** İSPARK runs keep ending with `status=SUCCESS` every 2
+minutes, no İSPARK warning arrives, and the app shows İSPARK occupancy as live.
+
+**Rollback.** Empty `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` and recreate parking-service with the same
+command. İSPARK connects directly again and the windows return. Then stop Squid or cancel the VPS.
+
+**Removing the alert hold (#827).** Keep it until every window has stayed healthy for 7 days in a row.
+Then remove these together in one PR: the `parkio:municipal_source:ispark_known_access_window` rule,
+the `unless on(source_key)` clause in both İSPARK critical alerts and their descriptions, its promtool
+cases, and the "İSPARK known access windows" entry below.
 
 ## Manual sync (hosted-beta / staging)
 
@@ -56,11 +298,20 @@ Freshness thresholds live on the seeded source row (aging 300s, stale 900s), not
    field ownership from `primary_source_key`. Successful re-ingest also withdraws same-source
    stale selections (DATA-WP-14).
 
+**A manual sync can return 504 and still succeed (#615).** The endpoint runs the whole fetch and
+ingest on the request thread, and the gateway gives every `/api/v1/parking/**` request 30s
+(`PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT`). The İZUM feed's first byte alone can take 25s, and a
+run of timed-out attempts takes about 87s (see the table above). The gateway then answers 504 while
+parking-service finishes the run and records it. Judge a manual sync by its run record
+(`municipal_source_sync_runs`: `status`, `completed_at`, `error_category`), not by the HTTP status.
+Do not resend after a 504: while the first run is still `RUNNING`, a second request returns
+`status=SKIPPED` with `errorCategory=concurrent_run`. Scheduled runs do not pass the gateway.
+
 ## Scheduler
 
 Enable only after soak:
 `parkio.municipal.izum.scheduler-enabled=true`  
-Cadence: `fixed-delay-ms` default **120000** (2 minutes). Job is gated by municipal.enabled + izum.enabled + izum.scheduler-enabled. Unique RUNNING lock prevents overlap.
+Cadence: `fixed-delay-ms` default **120000** (2 minutes). Job is gated by municipal.enabled + izum.enabled + izum.scheduler-enabled. Unique RUNNING lock prevents overlap. The job runs on the municipal sync scheduler, not on the shared `scheduling-1` thread (see "Scheduler threads" above).
 
 ## Source health / SLA (DATA-WP-06 + DATA-WP-16 + DATA-WP-17)
 
@@ -207,6 +458,19 @@ nothing that is published. They are made visible instead:
   - **Check:** the `municipal_sync_feed_unchanged_threshold` log line, then the source's own API
     response. Public freshness and counts are not affected, so a legitimately static feed (for example
     overnight) needs no action; a frozen upstream cache is for the source owner.
+- **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
+  host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
+  fail with `connect_timeout` and stale occupancy is shown as stale.
+  - **Held back:** `MunicipalIsparkConsecutiveFailuresCritical` and
+    `MunicipalIsparkSecondsSinceSuccessCritical`, only while `parkio:municipal_source:ispark_known_access_window`
+    exists: inside a window, the last success at most 5 minutes before it opened, and no İSPARK run
+    failed with another `error_category` in the last 15 minutes. The İSPARK warnings and
+    `MunicipalIsparkRecovered` still fire.
+  - **Still pages critical:** an outage that began before the window, any other failure category, and
+    an outage still failing 5 minutes after the window closes.
+  - **Check:** a warning inside a window needs no action. Remove the hold once İBB allowlists the host
+    or İSPARK uses an allowed egress (see "İSPARK egress through a VPS"); if the window hours change, change the rule and its promtool
+    tests together.
 
 Disabled sources must not page. Scheduler kill switch remains `izum.scheduler-enabled=false` (and/or `izum.enabled=false`).
 
@@ -396,6 +660,9 @@ Attribution on OSM-derived facilities: © OpenStreetMap contributors (ODbL). Leg
 ```bash
 export PARKIO_OSM_REAL_IZMIR_VALIDATION=true
 export PARKIO_OSM_REAL_IZMIR_GEOJSON=/path/to/izmir-parking-parkio.geojson
+# Optional, absolute path: where the reduced GeoJSON and data-wp-02a-controlled-import-report.json go.
+# Default: services/parking-service/build/osm-real-izmir-import-validation (never next to the input).
+# export PARKIO_OSM_REAL_IZMIR_REPORT_DIR=/path/to/report-dir
 ./gradlew :services:parking-service:integrationTest \
   --tests com.parkio.parking.infrastructure.osm.OsmRealIzmirImportValidationIT
 ```

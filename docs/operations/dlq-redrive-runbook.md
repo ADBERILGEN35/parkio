@@ -22,6 +22,12 @@ This runbook is for operators with shell access to the Parkio host. Recovery too
   ordering (U12)" in [event-contracts.md](../architecture/event-contracts.md):
   - a version-less (pre-U12) event can overwrite a newer value;
   - after a restore, an event produced after the backup can put user-service ahead of gamification.
+- **Notifications switch** (`NotificationsSwitchChanged` in `parkio.dlt.notification`, or in
+  user-service's dead-lettered outbox rows): once the cause is fixed, you can send the user's
+  current switch instead of the old event, with
+  `scripts/notifications-switch-resync.sh queue --auth-user-id <uuid>`. Its event is newer than the
+  old one, so notification-service applies it. See "Notifications switch (#721)" in
+  [disaster-recovery-runbook.md](disaster-recovery-runbook.md).
 
 ## Outbox Inspection
 

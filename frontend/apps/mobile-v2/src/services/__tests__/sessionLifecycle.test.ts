@@ -1,0 +1,245 @@
+/**
+ * #672: session lifecycle through the real api-client interceptors and refresh handler. Only the
+ * HTTP adapter is replaced, by a fake gateway.
+ * - AUTH-06: only a definite 401 from the refresh endpoint signs the user out; a transient refresh
+ *   failure keeps the session (memory and SecureStore), and the next call refreshes again.
+ * - AUTH-19: a cold start whose restore fails transiently is pending, not signed out, and a retry
+ *   restores it.
+ */
+
+import { NetworkError, RateLimitError, ServerError, UnauthorizedError } from '@parkio/api-client';
+import { useAuthStore } from '@/state/authStore';
+import {
+  gatewayErrorBody,
+  installFakeGateway,
+  type GatewayReply,
+  type GatewayRoute,
+} from '@/test/fakeGateway';
+import { usersApi } from '../api';
+import { bootstrapSession, retrySessionRestore } from '../auth';
+import {
+  __resetSecureStoreCoordinatorForTests,
+  __setSecureStoreBackendForTests,
+  type SecureStoreBackend,
+} from '../secureStore';
+import { tokenStorage } from '../tokenStorage';
+
+class MemoryBackend implements SecureStoreBackend {
+  map = new Map<string, string>();
+  async getItemAsync(key: string) {
+    return this.map.get(key) ?? null;
+  }
+  async setItemAsync(key: string, value: string) {
+    this.map.set(key, value);
+  }
+  async deleteItemAsync(key: string) {
+    this.map.delete(key);
+  }
+}
+
+const SESSION_KEY = 'parkio.session.v1';
+
+const user = {
+  id: 'user-a',
+  email: 'a@parkio.dev',
+  roles: ['USER'],
+  status: 'ACTIVE',
+  emailVerified: true,
+} as never;
+
+const profile = { id: 'user-a', displayName: 'Ayşe', email: 'a@parkio.dev' };
+
+/** A request that never got a response: what axios reports when the device is offline. */
+function offline(): never {
+  throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' });
+}
+
+const rotated: GatewayReply = {
+  status: 200,
+  data: { accessToken: 'access-new', refreshToken: 'refresh-new', user },
+};
+
+/** Answers each refresh with the next reply in turn. */
+function refreshAnswering(...replies: (() => GatewayReply)[]): GatewayRoute {
+  let call = 0;
+  return () => {
+    const reply = replies[Math.min(call, replies.length - 1)];
+    call += 1;
+    return reply();
+  };
+}
+
+const profileRoute: GatewayRoute = ({ authorization }) =>
+  authorization === 'Bearer access-new'
+    ? { status: 200, data: profile }
+    : { status: 401, data: gatewayErrorBody('INVALID_TOKEN') };
+
+describe('session lifecycle through the real api client (#672)', () => {
+  let backend: MemoryBackend;
+  let uninstall: () => void = () => undefined;
+
+  function gateway(routes: Record<string, GatewayRoute>) {
+    const installed = installFakeGateway(routes);
+    uninstall = installed.uninstall;
+    return installed.seen;
+  }
+
+  beforeEach(async () => {
+    backend = new MemoryBackend();
+    __setSecureStoreBackendForTests(backend);
+    __resetSecureStoreCoordinatorForTests();
+    useAuthStore.setState({ status: 'anonymous', user: null, sessionEpoch: 0 });
+    await tokenStorage.persistSession({
+      accessToken: 'access-old',
+      refreshToken: 'refresh-live',
+      userId: 'user-a',
+    });
+  });
+
+  afterEach(() => {
+    uninstall();
+    __setSecureStoreBackendForTests(null);
+    __resetSecureStoreCoordinatorForTests();
+  });
+
+  function expectSessionKept() {
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(tokenStorage.getAccessToken()).toBe('access-old');
+    expect(tokenStorage.getRefreshToken()).toBe('refresh-live');
+    expect(backend.map.has(SESSION_KEY)).toBe(true);
+  }
+
+  function expectSignedOut() {
+    expect(useAuthStore.getState().status).toBe('anonymous');
+    expect(tokenStorage.getAccessToken()).toBeNull();
+    expect(tokenStorage.getRefreshToken()).toBeNull();
+    expect(backend.map.has(SESSION_KEY)).toBe(false);
+  }
+
+  describe('a refresh after a 401 mid-session (AUTH-06)', () => {
+    beforeEach(() => {
+      useAuthStore.getState().setSession(user);
+    });
+
+    it.each([
+      ['a 5xx', () => ({ status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') }), ServerError],
+      ['a 429', () => ({ status: 429, data: gatewayErrorBody('RATE_LIMITED') }), RateLimitError],
+      ['an offline network', offline, NetworkError],
+    ])('keeps the session when it fails with %s, and the next call refreshes again', async (_label, failure, errorType) => {
+      const seen = gateway({
+        'GET /users/me': profileRoute,
+        'POST /auth/refresh-token': refreshAnswering(failure, () => rotated),
+      });
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(errorType);
+      expectSessionKept();
+
+      await expect(usersApi.getMyProfile()).resolves.toEqual(profile);
+      expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(2);
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    // From the review of #697: the server has already rotated the token it was sent, so keeping
+    // it would replay a spent token on the next refresh, trip reuse detection and revoke every
+    // session of the user. The session ends here instead, without a second refresh.
+    it('ends the session, without replaying the spent token, when a refresh returns no rotated tokens', async () => {
+      const seen = gateway({
+        'GET /users/me': profileRoute,
+        'POST /auth/refresh-token': () => ({ status: 200, data: { accessToken: 'access-new', user } }),
+      });
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+      await Promise.resolve();
+      expectSignedOut();
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+      expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(1);
+    });
+
+    it('signs out on a definite 401 from the refresh endpoint', async () => {
+      gateway({
+        'GET /users/me': profileRoute,
+        'POST /auth/refresh-token': () => ({
+          status: 401,
+          data: gatewayErrorBody('INVALID_REFRESH_TOKEN'),
+        }),
+      });
+
+      await expect(usersApi.getMyProfile()).rejects.toBeInstanceOf(UnauthorizedError);
+      // The SecureStore delete is not awaited by the 401 path.
+      await Promise.resolve();
+      expectSignedOut();
+    });
+  });
+
+  describe('a cold start (AUTH-19)', () => {
+    beforeEach(() => {
+      useAuthStore.setState({ status: 'bootstrapping', user: null });
+    });
+
+    it('is pending, not signed out, when the restore fails transiently, and a retry restores it', async () => {
+      gateway({ 'POST /auth/refresh-token': refreshAnswering(offline, () => rotated) });
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('restorePending');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-live');
+      expect(backend.map.has(SESSION_KEY)).toBe(true);
+
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(useAuthStore.getState().user).toEqual(user);
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+    });
+
+    it('stays pending while the retries keep failing', async () => {
+      gateway({
+        'POST /auth/refresh-token': () => ({ status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') }),
+      });
+
+      await bootstrapSession();
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('restorePending');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-live');
+      expect(backend.map.has(SESSION_KEY)).toBe(true);
+    });
+
+    it('signs out when a retry gets a definite 401', async () => {
+      gateway({
+        'POST /auth/refresh-token': refreshAnswering(offline, () => ({
+          status: 401,
+          data: gatewayErrorBody('INVALID_REFRESH_TOKEN'),
+        })),
+      });
+
+      await bootstrapSession();
+      await retrySessionRestore();
+      await Promise.resolve();
+
+      expectSignedOut();
+    });
+
+    it('collapses overlapping retries into one refresh', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': refreshAnswering(offline, () => rotated) });
+      await bootstrapSession();
+
+      await Promise.all([retrySessionRestore(), retrySessionRestore()]);
+
+      expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(2);
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    it('does nothing once the session is no longer pending', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': () => rotated });
+      await bootstrapSession();
+      expect(useAuthStore.getState().status).toBe('authenticated');
+
+      await retrySessionRestore();
+
+      expect(seen).toHaveLength(1);
+    });
+  });
+});

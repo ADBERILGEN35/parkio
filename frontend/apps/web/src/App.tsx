@@ -16,7 +16,10 @@ function AppContent({ runtime }: { runtime: WebAppRuntime }) {
       <AuthBootstrap />
       <LocaleBootstrap />
       <OfflineBanner />
-      <RouterProvider router={runtime.router} />
+      {/* Router updates without React transitions, as under React Router 6. With React Router 7's
+          default, `startTransition`, a navigation between two lazy routes keeps the page left behind
+          on screen while the next chunk loads, instead of showing that route's fallback. */}
+      <RouterProvider router={runtime.router} useTransitions={false} />
       <AppToaster />
     </>
   );

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.infrastructure.vision.CircuitBreakingVisionProviderClient;
+import com.parkio.aivalidation.infrastructure.vision.ClaudeVisionClient;
 import com.parkio.aivalidation.infrastructure.vision.GeminiVisionClient;
 import com.parkio.aivalidation.infrastructure.vision.MediaContentFetcher;
 import com.parkio.aivalidation.infrastructure.vision.MediaContentHttpClient;
@@ -17,17 +18,19 @@ import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.web.client.RestClient;
 
 /**
- * Wires the real vision classifier when {@code parkio.ai.vision.provider=gemini}.
+ * Wires the real vision classifier when {@code parkio.ai.vision.provider} is
+ * {@code gemini} or {@code claude}. Each provider has its own circuit breaker instance
+ * ({@code geminiVision} / {@code claudeVision}).
  */
 @Configuration
-@ConditionalOnProperty(name = "parkio.ai.vision.provider", havingValue = "gemini")
+@Conditional(RealVisionProviderCondition.class)
 public class VisionClassifierConfig {
 
     private static final Logger log = LoggerFactory.getLogger(VisionClassifierConfig.class);
@@ -37,9 +40,16 @@ public class VisionClassifierConfig {
                                                      ObjectMapper objectMapper,
                                                      VisionProperties visionProperties,
                                                      CircuitBreakerRegistry circuitBreakerRegistry) {
-        GeminiVisionClient client =
-                new GeminiVisionClient(restClientBuilder, objectMapper, visionProperties);
-        CircuitBreaker breaker = circuitBreakerRegistry.circuitBreaker("geminiVision");
+        VisionProviderClient client;
+        String breakerName;
+        if ("claude".equalsIgnoreCase(visionProperties.getProvider())) {
+            client = new ClaudeVisionClient(objectMapper, visionProperties);
+            breakerName = "claudeVision";
+        } else {
+            client = new GeminiVisionClient(restClientBuilder, objectMapper, visionProperties);
+            breakerName = "geminiVision";
+        }
+        CircuitBreaker breaker = circuitBreakerRegistry.circuitBreaker(breakerName);
         log.info("AI vision provider enabled: provider={} model={} circuitBreaker={}",
                 client.providerId(), client.modelId(), breaker.getState());
         return new CircuitBreakingVisionProviderClient(client, breaker);

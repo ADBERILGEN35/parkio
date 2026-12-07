@@ -58,7 +58,8 @@ public final class UserPersistenceMapper {
                 e.getSmartReturnTodayStatus() == null ? SmartReturnTodayStatus.UNKNOWN : e.getSmartReturnTodayStatus(),
                 e.getTodayExpectedReturnAt(), e.getTodayReturnCheckClaimedAt(),
                 e.getTodayReturnCheckClaimExpiresAt(), e.getTodayReturnCheckCompletedAt(),
-                e.getTodayNotificationSentAt(), e.getVersion());
+                e.getTodayNotificationSentAt(), e.getSmartReturnTodayDate(), e.getSmartReturnAnsweredDate(),
+                e.getVersion());
     }
 
     public static UserPreferenceEntity toEntity(UserPreference p) {
@@ -67,7 +68,8 @@ public final class UserPersistenceMapper {
                 p.homeLabel(), p.defaultReturnTime(), p.reminderLeadMinutes(),
                 p.lastSmartReturnPromptDate(), p.smartReturnTodayStatus(), p.todayExpectedReturnAt(),
                 p.todayReturnCheckClaimedAt(), p.todayReturnCheckClaimExpiresAt(),
-                p.todayReturnCheckCompletedAt(), p.todayNotificationSentAt(), p.version());
+                p.todayReturnCheckCompletedAt(), p.todayNotificationSentAt(), p.smartReturnTodayDate(),
+                p.smartReturnAnsweredDate(), p.version());
     }
 
     public static UserVehicleProfile toDomain(UserVehicleProfileEntity e) {

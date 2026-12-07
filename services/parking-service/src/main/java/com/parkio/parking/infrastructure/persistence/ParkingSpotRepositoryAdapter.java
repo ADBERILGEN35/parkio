@@ -2,12 +2,15 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.ParkingSpotStatus;
+import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.infrastructure.persistence.mapper.ParkingPersistenceMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link ParkingSpotRepository} port to Spring Data JPA + PostGIS. */
@@ -38,15 +41,36 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
-    public List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize) {
+    public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
+        // Ids only: one row the domain cannot load must not fail the whole selection.
         return jpa.findExpiredCandidates(now, batchSize).stream()
-                .map(ParkingPersistenceMapper::toDomain)
+                .map(ParkingSpotEntity::getId)
                 .toList();
     }
 
     @Override
-    public List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize) {
-        return jpa.findModerationTimeoutCandidates(now, batchSize).stream()
+    public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
+        return jpa.lockExpiredCandidate(id, now).map(ParkingPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<UUID> findModerationTimeoutCandidateIds(
+            Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize) {
+        // Ids only: one row the domain cannot load must not fail the whole selection.
+        return jpa.findModerationTimeoutCandidates(now, unpublishableCreatedAtOrBefore, batchSize).stream()
+                .map(ParkingSpotEntity::getId)
+                .toList();
+    }
+
+    @Override
+    public Optional<ParkingSpot> claimPendingModeration(UUID id) {
+        return jpa.lockPendingModeration(id).map(ParkingPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit) {
+        return jpa.findByStatusAndMediaIdIsNotNullAndCreatedAtAfterOrderByCreatedAtAscIdAsc(
+                        ParkingSpotStatus.PENDING_REVIEW, createdAfter, PageRequest.of(0, limit)).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
     }

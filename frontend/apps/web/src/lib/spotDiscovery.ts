@@ -7,6 +7,18 @@
  * share one implementation — there is no forked business logic. This module
  * re-exports them unchanged to keep existing web import paths stable.
  */
+import { formatDistance as formatDistanceInLocale } from '@parkio/geo';
+import { normalizeLocale, type ParkioLocale } from '@parkio/types';
+import i18n from 'i18next';
+
+/**
+ * A distance in the active language: "1,4 km" in Turkish, "1.4 km" in English (#680).
+ * Pass `locale` to format for another language.
+ */
+export function formatDistance(meters: number, locale?: ParkioLocale): string {
+  return formatDistanceInLocale(meters, locale ?? normalizeLocale(i18n.language));
+}
+
 export {
   type SpotWithDistance,
   type SpotSort,
@@ -15,8 +27,8 @@ export {
   EMPTY_FILTERS,
   hasActiveFilters,
   haversineMeters,
-  formatDistance,
   withDistance,
+  withoutExpiredSpots,
   filterSpots,
   sortSpots,
   availableSorts,

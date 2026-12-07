@@ -192,6 +192,21 @@ describe('RegisterPage', () => {
     expect(registerCalls).toBe(0);
   });
 
+  it('says that the Terms and the Privacy Policy it links to are in English (#811)', async () => {
+    await withLocale('tr');
+    renderRegister();
+
+    const terms = await screen.findByRole('link', { name: 'Kullanım Koşulları' });
+    const privacy = screen.getByRole('link', { name: 'Gizlilik Politikası' });
+    expect(terms).toHaveAttribute('href', 'https://parkio.dev/terms/');
+    expect(privacy).toHaveAttribute('href', 'https://parkio.dev/privacy/');
+    expect(terms).toHaveAttribute('hreflang', 'en');
+    expect(privacy).toHaveAttribute('hreflang', 'en');
+    expect(
+      screen.getByText('Kullanım Koşulları ve Gizlilik Politikası şu anda yalnızca İngilizce olarak sunuluyor.'),
+    ).toBeInTheDocument();
+  });
+
   it('sends only email and password to the register endpoint', async () => {
     let body: Record<string, unknown> | null = null;
     server.use(
@@ -230,11 +245,12 @@ describe('RegisterPage', () => {
       displayName: 'New Driver',
       phoneNumber: '5551234567',
     });
-    // Phone stays in memory only — never in sessionStorage (CodeQL sensitive storage).
-    expect(JSON.parse(sessionStorage.getItem('parkio.pendingProfile')!)).toEqual({
+    // Phone stays in memory only — never in browser storage (CodeQL sensitive storage).
+    expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
       ownerUserId: newcomer.id,
       displayName: 'New Driver',
       needsPhoneReentry: true,
+      savedAt: expect.any(Number),
     });
     expect(runtime.authStore.getState().provisioning).toBe(false);
   });
@@ -250,7 +266,8 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  it('shows the backend error message with traceId on failure', async () => {
+  // #674: the shared catalogue's message for the code, never the backend's English text.
+  it('shows the catalogue message for the error code with traceId on failure', async () => {
     server.use(
       http.post(`${API_BASE}/auth/register`, () =>
         HttpResponse.json(
@@ -262,7 +279,8 @@ describe('RegisterPage', () => {
 
     const { runtime } = await fillAndSubmit({ email: 'taken@parkio.dev' });
 
-    expect(await screen.findByText('Email already registered')).toBeInTheDocument();
+    expect(await screen.findByText('This email address is already registered.')).toBeInTheDocument();
+    expect(screen.queryByText('Email already registered')).not.toBeInTheDocument();
     expect(screen.getByText('Trace: trace-reg-1')).toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });

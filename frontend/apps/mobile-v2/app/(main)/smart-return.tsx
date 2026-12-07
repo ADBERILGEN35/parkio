@@ -3,6 +3,7 @@ import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -15,10 +16,11 @@ import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
 import { useT } from '@/i18n/LocaleProvider';
-import { formatClock, parseTimeOfDay } from '@/lib/time';
+import { parseTimeOfDay } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -59,6 +61,7 @@ export default function SmartReturnScreen() {
   }
 
   const data = settings.data;
+  const settingsState = queryScreenState(settings);
   const hh = Math.floor(returnMinutes / 60) % 24;
   const mm = returnMinutes % 60;
   const timeLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -94,16 +97,20 @@ export default function SmartReturnScreen() {
     save({ defaultReturnTime: `${timeLabel}:00` });
   };
 
-  const todayActive =
-    data?.todayStatus === 'LEFT_BY_CAR' || data?.todayStatus === 'RETURN_CHECK_IN_PROGRESS';
-
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader
         title={t('smartReturn.title')}
         trailing={<Chip label={t('smartReturn.beta')} size="sm" />}
       />
-      {settings.isLoading || !data ? (
+      {settingsState === 'offline' || settingsState === 'error' ? (
+        <QueryFailureState
+          state={settingsState}
+          error={settings.error}
+          title={t('smartReturn.loadError')}
+          onRetry={() => void settings.refetch()}
+        />
+      ) : settingsState === 'loading' || !data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />
           <Skeleton height={140} radius={16} />
@@ -130,30 +137,8 @@ export default function SmartReturnScreen() {
             </View>
           </Card>
 
-          {/* Today card */}
-          {todayActive && data.todayExpectedReturnAt && (
-            <Card tone={3} shadow={false} style={styles.rowCard}>
-              <View style={styles.rowBetween}>
-                <View style={styles.rowLabels}>
-                  <AppText variant="titleMd" tabular>
-                    {t('smartReturn.today.title', { time: formatClock(data.todayExpectedReturnAt) })}
-                  </AppText>
-                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                    {data.todayStatus === 'RETURN_CHECK_IN_PROGRESS'
-                      ? t('smartReturn.today.checking')
-                      : t('smartReturn.today.lead', { m: data.reminderLeadMinutes })}
-                  </AppText>
-                </View>
-                <Button
-                  label={t('smartReturn.today.cancel')}
-                  variant="ghost"
-                  size="sm"
-                  block={false}
-                  onPress={() => mutations.cancelToday.mutate()}
-                />
-              </View>
-            </Card>
-          )}
+          {/* Today: plan, change, "not by car" or cancel (#682). The SMART_RETURN_PROMPT push opens here. */}
+          {data.enabled && data.homeLatitude != null ? <SmartReturnTodayCard settings={data} /> : null}
 
           {/* Home location */}
           <Card style={styles.sectionCard}>

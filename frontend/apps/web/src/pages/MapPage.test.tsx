@@ -1,12 +1,13 @@
 import type { GeocodeResult, PublicSpot, SmartReturnSettings } from '@parkio/types';
-import { fireEvent, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { parkingKeys } from '@/data/keys';
+import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
+import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
@@ -15,6 +16,7 @@ import {
   renderWithProviders as renderWithBaseProviders,
   resetAuth,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { MapPage } from './MapPage';
 
@@ -60,6 +62,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription,
     selectionSummary,
     fanOutMunicipalMarkers,
+    onViewCenterChange,
   }: {
     center: { lat: number; lng: number };
     onPickCenter: (lat: number, lng: number) => void;
@@ -75,6 +78,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
+    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
     return (
@@ -88,6 +92,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
         stub-pick-center
+      </button>
+      {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
+      <button type="button" onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}>
+        stub-pan-to-ankara
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -126,6 +134,46 @@ function stubGeolocation(value: Partial<Geolocation> | undefined) {
 }
 
 const originalGeolocation = navigator.geolocation;
+
+/** A `window.matchMedia` whose desktop query can be flipped, as when a tablet rotates. */
+function stubDesktopQuery(initial: boolean) {
+  let desktop = initial;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      media: query,
+      get matches() {
+        return query === DESKTOP_QUERY && desktop;
+      },
+      onchange: null,
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (query === DESKTOP_QUERY) listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(listener);
+      },
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  });
+  return {
+    set(next: boolean) {
+      desktop = next;
+      listeners.forEach((listener) => listener({ matches: next, media: DESKTOP_QUERY } as MediaQueryListEvent));
+    },
+    restore() {
+      if (previous) {
+        Object.defineProperty(window, 'matchMedia', previous);
+      } else {
+        delete (window as { matchMedia?: unknown }).matchMedia;
+      }
+    },
+  };
+}
 
 function restoreGeolocation() {
   stubGeolocation(originalGeolocation);
@@ -203,7 +251,8 @@ const spot: PublicSpot = {
   legalStatus: 'LEGAL',
   violationReasons: [],
   status: 'ACTIVE',
-  expiresAt: '2026-06-11T12:00:00Z',
+  // Still listed at TEST_NOW: the map drops spots past expiresAt (#669).
+  expiresAt: '2999-01-01T00:00:00Z',
   createdAt: '2026-06-11T09:00:00Z',
   updatedAt: '2026-06-11T09:00:00Z',
 };
@@ -290,7 +339,7 @@ describe('MapPage', () => {
 
   it('opens Smart Return map view from the current user saved home area without geolocation', async () => {
     let geolocationCalled = false;
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     stubGeolocation({
       getCurrentPosition: () => {
         geolocationCalled = true;
@@ -312,6 +361,102 @@ describe('MapPage', () => {
     expect(nearbyUrl?.searchParams.get('lat')).toBe('38.4237');
     expect(nearbyUrl?.searchParams.get('lng')).toBe('27.1428');
     expect(geolocationCalled).toBe(false);
+  });
+
+  // #717: after midnight, the first refetch brings user-service's rolled-over today state. The map
+  // reads only the home area, so it must not jump back to it.
+  it('keeps a moved Smart Return map in place when a refetch changes only the today state', async () => {
+    let served: SmartReturnSettings = { ...smartReturnSettings, todayDate: '2026-06-28' };
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(served)),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+    );
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+
+    served = {
+      ...smartReturnSettings,
+      todayStatus: 'UNKNOWN',
+      todayExpectedReturnAt: null,
+      todayDate: null,
+    };
+    await act(async () => {
+      await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+      // React Query batches observer updates on a timer; let the page render the new payload.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(runtime.queryClient.getQueryData<SmartReturnSettings>(meKeys.smartReturn())?.todayStatus).toBe(
+      'UNKNOWN',
+    );
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+  });
+
+  // #738: only a change of the home area moves the Smart Return map home.
+  describe('Smart Return map home centring (#738)', () => {
+    function serveSmartReturn(settings: () => SmartReturnSettings) {
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(settings())),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+    }
+
+    async function openAndMoveTheMap() {
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      const user = userEvent.setup();
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    }
+
+    it('keeps a moved map in place across the desktop breakpoint', async () => {
+      const desktop = stubDesktopQuery(false);
+      try {
+        serveSmartReturn(() => smartReturnSettings);
+        await openAndMoveTheMap();
+
+        // Rotating a tablet across the desktop breakpoint.
+        await act(async () => {
+          desktop.set(true);
+        });
+
+        expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      } finally {
+        desktop.restore();
+      }
+    });
+
+    it('keeps a moved map in place across a language change', async () => {
+      serveSmartReturn(() => smartReturnSettings);
+      await openAndMoveTheMap();
+
+      await act(async () => {
+        await withLocale('tr');
+      });
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('moves the map to the new home when a refetch changes the home area', async () => {
+      let served: SmartReturnSettings = smartReturnSettings;
+      serveSmartReturn(() => served);
+      await openAndMoveTheMap();
+
+      served = { ...smartReturnSettings, homeLatitude: 38.45, homeLongitude: 27.2 };
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+        // React Query batches observer updates on a timer; let the page render the new payload.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.45,27.2');
+    });
   });
 
   it('shows a friendly message and keeps manual search when geolocation is denied', async () => {
@@ -427,6 +572,80 @@ describe('MapPage', () => {
     expect(screen.getByText('Vali Konağı Caddesi')).toBeInTheDocument();
   });
 
+  it('lists suggestions near the map first and drops a repeated one (#811)', async () => {
+    let requestedLimit: string | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requestedLimit = new URL(request.url).searchParams.get('limit');
+        return HttpResponse.json({
+          results: [
+            geocodeResult({ id: 'sivas', primary: 'Konak', secondary: 'Yıldızeli, Sivas', lat: 39.86, lng: 36.6 }),
+            geocodeResult({ id: 'way-1' }),
+            geocodeResult({ id: 'izmir', primary: 'Konak', secondary: 'İzmir', lat: 38.4189, lng: 27.1287 }),
+            // The same pier again, as another provider object a few metres away.
+            geocodeResult({ id: 'node-2', lat: 38.4202, lng: 27.1402 }),
+          ],
+        });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre) before any search.
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Yıldızeli, Sivas');
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['Konak PierKonak, İzmir', 'Konakİzmir', 'KonakYıldızeli, Sivas']);
+    // More candidates than it lists, so places near the map can make the list.
+    expect(requestedLimit).toBe('10');
+  });
+
+  it('sends the map centre so the geocoder prefers places near it (#811)', async () => {
+    let requested: URLSearchParams | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requested = new URL(request.url).searchParams;
+        return HttpResponse.json({ results: [geocodeResult()] });
+      }),
+    );
+
+    // The map opens over İzmir (the default centre, 38.4237, 27.1428).
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Search location'), 'Konak');
+    await screen.findByText('Konak Pier');
+
+    // Rounded to about 10 km: the server needs no finer location to prefer the area.
+    expect(requested!.get('lat')).toBe('38.4');
+    expect(requested!.get('lng')).toBe('27.1');
+  });
+
+  it('prefers the area the user panned the map to (#811)', async () => {
+    let requested: URLSearchParams | null = null;
+    server.use(
+      http.get(GEOCODING_URL, ({ request }) => {
+        requested = new URL(request.url).searchParams;
+        return HttpResponse.json({ results: [geocodeResult()] });
+      }),
+    );
+
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    // The map opens over İzmir; the user pans it to Ankara without moving the search centre.
+    await user.click(await screen.findByRole('button', { name: 'stub-pan-to-ankara' }));
+
+    await user.type(screen.getByLabelText('Search location'), 'Kızılay');
+    await screen.findByText('Konak Pier');
+
+    expect(requested!.get('lat')).toBe('39.9');
+    expect(requested!.get('lng')).toBe('32.9');
+    // Panning looks around; it does not move the parking search.
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+  });
+
   it('shows "No places found" when the typeahead returns nothing', async () => {
     server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: [] })));
 
@@ -450,7 +669,7 @@ describe('MapPage', () => {
   });
 
   it('selecting a suggestion runs the parking nearby search at its coordinates', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
@@ -473,7 +692,7 @@ describe('MapPage', () => {
   });
 
   it('supports keyboard navigation (ArrowDown + Enter selects a suggestion)', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
@@ -537,7 +756,7 @@ describe('MapPage', () => {
   });
 
   it('runs geocode-on-submit when Enter is pressed with no suggestion highlighted', async () => {
-    let nearbyUrl: URL | null = null;
+    let nearbyUrl: URL | undefined;
     server.use(
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: [geocodeResult()] })),
       http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
@@ -1335,6 +1554,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
       displayName: 'IZUM Lot',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
       availableSpaces: 5,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       facilityType: 'OFF_STREET',
       latitude: 38.42,
       longitude: 27.14,
@@ -1387,6 +1608,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
       id: 'fac-available',
       displayName: 'Available Lot',
       availableSpaces: 4,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       latitude: 38.42,
       longitude: 27.14,
     });
@@ -1394,6 +1617,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
       id: 'fac-hidden',
       displayName: 'Unavailable Lot',
       availableSpaces: 0,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       latitude: 38.421,
       longitude: 27.141,
     });
@@ -1546,6 +1771,8 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
       displayName: 'IZUM Visible',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
       availableSpaces: 5,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       facilityType: 'OFF_STREET',
       latitude: 38.42,
       longitude: 27.14,
@@ -1708,6 +1935,8 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
       displayName: 'URL Visible',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
       availableSpaces: 5,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       facilityType: 'OFF_STREET',
       latitude: 38.42,
       longitude: 27.14,
@@ -1764,6 +1993,8 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
       displayName: 'History Match',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
       availableSpaces: 2,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       facilityType: 'ON_STREET',
       latitude: 38.42,
       longitude: 27.14,
@@ -1773,6 +2004,8 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
       displayName: 'History Hidden',
       sourceLabel: 'OpenStreetMap contributors / Geofabrik GmbH',
       availableSpaces: 0,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
       facilityType: 'OFF_STREET',
       latitude: 38.421,
       longitude: 27.141,
@@ -2002,6 +2235,8 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
       latitude: 38.42,
       longitude: 27.14,
       availableSpaces: 2,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
     });
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
@@ -2133,6 +2368,8 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
       latitude: 38.4237,
       longitude: 27.1428,
       availableSpaces: 4,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
     });
     server.use(
       http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
@@ -2229,5 +2466,167 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
     expect(screen.queryByTestId('map-layer-visibility-controls')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-filters')).not.toBeInTheDocument();
+  });
+});
+
+describe('MapPage keeps discovery results current (#669)', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+    );
+    // Frozen clock that the test advances; real time still flows so msw and user-event settle.
+    // The file-level beforeEach mocked Date only, so reset it before installing fake timers.
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(TEST_NOW);
+  });
+
+  async function searchAt(user: ReturnType<typeof userEvent.setup>) {
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.5');
+    await user.type(screen.getByLabelText('Longitude'), '29.5');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+  }
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it('refetches nearby spots on an interval, ticks the countdown and drops an expired spot', async () => {
+    // The server never returns an expired spot, so the client drops one only while refreshes fail.
+    const expiring: PublicSpot = {
+      ...spot,
+      addressText: 'Expiring Lane',
+      createdAt: new Date(TEST_NOW.getTime() - 60_000).toISOString(),
+      updatedAt: new Date(TEST_NOW.getTime() - 60_000).toISOString(),
+      expiresAt: new Date(TEST_NOW.getTime() + 5 * 60_000 + 30_000).toISOString(),
+    };
+    let spotRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => {
+        spotRequests += 1;
+        return spotRequests === 1
+          ? HttpResponse.json([expiring])
+          : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+
+    expect(await screen.findByText('Expiring Lane')).toBeInTheDocument();
+    expect(screen.getByText(/5m left/)).toBeInTheDocument();
+    const requestsAfterSearch = spotRequests;
+
+    await advance(30_000);
+    await waitFor(() => expect(spotRequests).toBeGreaterThan(requestsAfterSearch));
+
+    await advance(90_000);
+    expect(screen.getByText(/3m left/)).toBeInTheDocument();
+
+    // Refreshes keep failing; the cached spot still leaves once its expiresAt passes.
+    await advance(4 * 60_000);
+    await waitFor(() => expect(screen.queryByText('Expiring Lane')).not.toBeInTheDocument());
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
+  });
+
+  it('keeps cached municipal results when a refetch fails, says so, and stops calling them live', async () => {
+    const observedAt = new Date(TEST_NOW.getTime() - 60_000).toISOString();
+    const facility = makeMunicipalFacility({
+      id: 'fac-aging',
+      displayName: 'Aging Municipal Lot',
+      latitude: 41.5,
+      longitude: 29.5,
+      availableSpaces: 45,
+      capacityTotal: 100,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      availabilitySource: 'istanbul-ispark-parks',
+      contributingSourceKeys: ['istanbul-ispark-parks'],
+      sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    let facilityRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => {
+        facilityRequests += 1;
+        return facilityRequests === 1
+          ? HttpResponse.json([facility])
+          : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Aging Municipal Lot', '1');
+    await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live occupancy · 1m ago',
+    );
+
+    await advance(30_000);
+    // Selecting the marker collapsed the sheet, so its content is aria-hidden and inert. The phone
+    // notice sits above the sheet: role queries, which skip aria-hidden subtrees, still find it.
+    expect(screen.getByRole('complementary', { name: 'Search results' })).toHaveAttribute(
+      'data-state',
+      'collapsed',
+    );
+    const overlay = await screen.findByTestId('map-refresh-failed-overlay');
+    expect(overlay).toHaveTextContent(
+      "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
+    );
+    expect(within(overlay).getByRole('button', { name: 'Try again' })).toBeVisible();
+    // One notice on phones: the list inside the sheet does not repeat it.
+    expect(screen.queryByTestId('municipal-refresh-failed')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-facility-list')).toHaveTextContent('Aging Municipal Lot');
+    expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1');
+
+    const requestsBeforeRetry = facilityRequests;
+    await user.click(within(overlay).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(facilityRequests).toBeGreaterThan(requestsBeforeRetry));
+
+    await advance(14 * 60_000);
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live data temporarily out of date · 15m ago',
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).not.toHaveTextContent('45 open');
+  });
+  it('does not poll municipal facilities while the municipal layer is hidden', async () => {
+    let facilityRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => {
+        facilityRequests += 1;
+        return HttpResponse.json([makeMunicipalFacility({ id: 'fac-hidden', displayName: 'Hidden Lot' })]);
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Hidden Lot', '1');
+
+    await user.click(screen.getByTestId('map-layer-municipal'));
+    expect(screen.getByTestId('map-layer-municipal')).toHaveAttribute('aria-pressed', 'false');
+    const requestsWhenHidden = facilityRequests;
+
+    await advance(2 * 60_000);
+    expect(facilityRequests).toBe(requestsWhenHidden);
   });
 });

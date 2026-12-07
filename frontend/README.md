@@ -397,17 +397,27 @@ Troubleshooting:
 
 | Area | Files | Focus |
 |------|-------|-------|
-| `packages/api-client` | `src/*.test.ts` | Authorization/`X-Correlation-Id` interceptors, 401 → single shared refresh → retry → hard logout, refresh-exempt auth paths, `toParkioError` mapping (401/403/`ACCOUNT_NOT_ACTIVE`/429/503/unknown), `Idempotency-Key` on create/verify/claim/upload |
+| `packages/api-client` | `src/*.test.ts` | Authorization/`X-Correlation-Id` interceptors, 401 → single shared refresh → retry → hard logout, refresh-exempt auth paths, no refresh or resend for `401 INVALID_CREDENTIALS`, `toParkioError` mapping (401/403/`ACCOUNT_NOT_ACTIVE`/429/503/unknown), `Idempotency-Key` on create/verify/claim/upload |
 | `packages/validation` | `src/*.test.ts` | login/register, nearby-search boundaries (lat ±90, lng ±180, radius ≤ 50 000, limit 1–50), media type/size limits, create-spot vehicle/violation rules, profile/preferences/vehicle constraints |
 | `apps/web` | `src/**/*.test.tsx` | Login success (session + redirect) and 401 (friendly message + traceId), manifest-driven `RoutePolicyBoundary` lifecycle/role policy, route title/focus management, Sonner toast helpers/dedupe, jest-axe checks for login/register/map shell, PWA manifest/service-worker cache policy, offline banner, 404 CTA routing, notifications list/empty/mark-as-read cache update, spot detail 404 / 409 `ALREADY_VERIFIED` / claim success, upload validation/media-reuse/create, profile stats + section-tab switching + vehicle empty/current + profile/preferences save + logout, gamification "Your Impact" header + level hero + recent activity/benefits + activity empty state + roadmap current-level highlight, leaderboard podium + public-profile enrichment/fallback + your-standing highlight + not-in-top-N + show-more + empty, moderation case queue/detail-assign/appeal-resolve controls, analytics overview KPIs + daily empty state + own-id-only 403 message, register extended-form validation (display name / password match / terms) + sends only email+password + captured name/phone PATCHed after provisioning + profile-save failure is non-fatal, register success → preparing → /map and register → preparing (not suspended), post-register provisioning grace (retry on `ACCOUNT_NOT_ACTIVE`, timeout → retry/sign-out) + store guard (suspended only outside the grace window), my-spots empty/list, reports list + appeal form, AppNav mobile menu toggle + role-gated links |
 | `apps/web` (E2E) | `e2e/smoke.spec.ts`, `e2e/wp03-routing.spec.ts` | Frontend-controlled Playwright coverage for critical product flows and the canonical WP-03 runtime/router/policy composition. The focused WP-03 Chromium suite is the required CI routing gate; no backend or seeded account is used. |
 
 Notes:
 
-- Test files (`src/**/*.test.*`, `apps/web/src/test/`) are **excluded from `tsc`**
-  (`typecheck`/`build`) so those commands stay green even before the test
-  dependencies are installed; Vitest transpiles tests itself. Editors still
-  type-check them once dependencies are present.
+- Vitest and Playwright strip types without checking them, so `typecheck`
+  checks the tests too:
+  - In `apps/web`, `typecheck` (`tsc -b --noEmit`) builds every referenced
+    config. `tsconfig.test.json` covers the unit tests (`src/**/*.test.*`),
+    `apps/web/src/test/` and `vitest.config.ts`, and `tsconfig.e2e.json` the
+    Playwright specs, suites and configs. `build` checks only
+    `tsconfig.app.json` and `tsconfig.node.json`, so it stays green even before
+    the test dependencies are installed.
+  - In `packages/api-client`, `packages/validation`, `packages/geo` and
+    `packages/product-analytics`, `typecheck` runs `tsc --noEmit` twice: on
+    `tsconfig.json`, which covers the source only, and on `tsconfig.test.json`,
+    which adds the unit tests (`src/**/*.test.ts`) with the same compiler
+    options. `api-client`'s `build` runs its `typecheck`, so it checks the tests
+    too; the other packages' `build` checks the source only.
 - Tests are behavior-focused: MSW fakes the gateway contract; backend business
   rules are not re-implemented in tests.
 
@@ -485,7 +495,17 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   instead of redirecting, so a session being restored from the cookie does not
   flash `/login`. **public-immediate** initial routes (login, register, legal,
   and other public auth surfaces) settle without that protected-entry refresh;
-  they do not require every app start to call refresh.
+  they do not require every app start to call refresh. **public-restore** initial
+  routes (public Explore and the not-found page, which offer sign-in or the way
+  into the app) restore the same way, through the same coordinator, but render at
+  once and never redirect (#811). While that restore runs they offer neither
+  sign-in nor the app (`usePublicAuthState`); if it finds no session, or waits for
+  the server after a transient failure, they offer sign-in. Unlike a protected
+  entry, which retries a transient failure until the server answers, a
+  public-restore entry retries three times (after 2, 4 and 8 s) and then settles
+  signed out, so open anonymous tabs do not spend the shared per-IP auth budget
+  during an outage. A sign-in gate opened during the restore closes when the
+  session comes back.
 - Logout calls `POST /auth/logout` with the HttpOnly refresh cookie, then **always**
   clears local auth state — even if the backend call fails — and lands on `/login`.
 - **Multi-tab:** single-flight refresh is **per-tab** (it cannot stop a second tab
@@ -550,6 +570,13 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   token is delivered only as a replacement HttpOnly cookie.
 - 401s from `/auth/login`, `/auth/register`, `/auth/refresh-token` and `/auth/logout`
   never trigger a refresh (invalid credentials / invalid refresh token — retrying would loop).
+- A `401 INVALID_CREDENTIALS` never triggers a refresh or a resend, on any path. It is
+  auth-service's answer to a failed password check behind an accepted access token (a
+  wrong current password on change-password, a wrong password on account deletion, or
+  an attempt the login throttle refused). Resending would check the same password again
+  and count it twice on the throttle budget shared with login (#557). The gateway's
+  token 401s (`MISSING_TOKEN`, `INVALID_TOKEN`, `TOKEN_REVOKED`) still refresh and retry
+  once.
 
 ### Hard logout conditions
 
@@ -607,17 +634,22 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 
-- The extra fields are **never** sent to `/auth/register`. After registration succeeds they
-  are stashed in `sessionStorage` (`auth/pendingProfile.ts`) through the
-  `/check-email` and post-verification login handoff.
+- The extra fields are **never** sent to `/auth/register`. After registration succeeds, the
+  display name is kept in `localStorage`, bound to the `user.id` the registration returned
+  (`auth/pendingProfile.ts`). The sign-in after verification can therefore happen in another tab,
+  where the email link usually opens. The phone stays in the registering tab's memory only;
+  another tab, or a reload, asks the owner to add it again from Profile.
+- The record expires 24 hours after registration, the verification link's default lifetime. Every
+  page load drops an expired record, so it does not stay on a browser where nobody signs in again.
 - Once provisioning completes, `AccountPreparingPage` shows **"Saving your profile details…"**
   and persists them via `PATCH /users/me` (`displayName`, `phoneNumber`).
 - A failed profile save is **non-fatal**: the pending data is cleared and a soft
   *"Your account is ready, but we couldn't save some profile details…"* notice is shown with a
   **Continue to Parkio** button — the account still works and details can be edited later from
   Profile.
-- Pending profile data is cleared on success, on the failure path, and on any
-  `clearSession()` (sign-out / session reset).
+- Pending profile data is cleared on success, on the failure path, and when a session ends
+  (sign-out, or a session reset). Another account's sign-in on this browser discards it. An
+  anonymous tab whose bootstrap finds no session leaves it for its owner.
 - **Phone is captured only — it is NOT SMS-verified.** The helper copy ("We'll use this later
   for account recovery and verification") does not imply verification. SMS verification is
   future backend/provider work. The **Continue with Google** button is disabled and labelled
@@ -671,7 +703,9 @@ sends. To improve onboarding, the register form additionally collects **Full nam
   network/401/403/404/409/422/429/5xx states get consistent wording, code, and
   `traceId` display.
 - Unknown routes render a real 404 page. Anonymous users get a login CTA;
-  authenticated users get a map CTA. Do not silently redirect unknown paths.
+  authenticated users get a map CTA. A direct load restores the session first
+  (`public-restore`, #811); while that runs the page shows neither CTA. Do not
+  silently redirect unknown paths.
 
 ## PWA and offline behavior
 
@@ -724,7 +758,7 @@ presentation and section layout are new.
 | Impact summary (always visible) | `GET /users/me`, `GET /users/me/stats`, auth store | initials avatar, display name (falls back to email prefix), city, status, roles + four stat metrics |
 | Profile & Account | `GET /users/me`, `PATCH /users/me`, auth store | editable `displayName` (2–50), `phoneNumber` (≤32), `city` (≤100); read-only email/status/roles; `authUserId` technical detail; sign out |
 | Vehicle | `GET /users/me/vehicle`, `PUT /users/me/vehicle` | `vehicleType` (MOTORCYCLE/SMALL_CAR/SEDAN/SUV/VAN/TRUCK) selection cards + `plate` (≤16, private); "None" + empty plate clears the vehicle (PUT replaces wholesale) |
-| Notifications | `GET /users/me/preferences`, `PATCH /users/me/preferences` | `preferredRadiusMeters` (100–50000) via slider + number, `notificationsEnabled` toggle |
+| Notifications | `GET /users/me/preferences`, `PATCH /users/me/preferences` | `preferredRadiusMeters` (100–50000) via slider + number, `notificationsEnabled` toggle: off stops every push, Smart Return included (user-service publishes each change; notification-service gates every push on it) |
 | Trust & Progress | `GET /users/me/stats` | read-only points/level/trust score/trust band + link to `/gamification` |
 
 `GET /users/{userId}/public-profile` is also available as `usersApi.getPublicProfile`
@@ -777,8 +811,9 @@ without changing backend contracts.
 Mutation UX follows three rules:
 
 - If the mutation response is the full DTO used by an existing query, write it with
-  `queryClient.setQueryData` (notifications mark-read, profile/preferences/vehicle updates,
-  and spot detail/nearby rows after verify or claim).
+  `queryClient.setQueryData` (notifications mark-read — the list; the unread count, an
+  aggregate, is fetched again — profile/preferences/vehicle updates, and spot detail/nearby
+  rows after verify or claim).
 - If related cached data may contain owner-only or aggregate fields not returned by the
   mutation, update only the safe overlapping shape and keep invalidation for source-of-truth
   refresh (for example `/my-spots` after spot verify/claim).
@@ -811,7 +846,10 @@ Behavior notes:
 - Parking enums used in the UI (`ParkingStatus`, `SpotVehicleType`, `LegalStatus`,
   `ParkingContext`) mirror parking-service values exactly. Note the parking
   `SpotVehicleType` (incl. `HATCHBACK`, `ANY`) is a **different enum** from the
-  user-service vehicle profile `VehicleType`.
+  user-service vehicle profile `VehicleType`. The one mapping between them is
+  `SPOT_VEHICLE_TYPES_FOR_VEHICLE` / `spotFitsVehicle` in `@parkio/types`
+  (`packages/types/src/vehicle-fit.ts`), documented in
+  [`docs/ai-context/02-domain-rules.md`](../docs/ai-context/02-domain-rules.md#vehicle-types-vehicle-fit).
 
 ## Map integration
 
@@ -874,7 +912,9 @@ product surface:
 - **Trust freshness limitation:** freshness (fresh 0–10 min / recent 10–30 /
   aging 30–60 / stale 1 h+) is derived from the record's **`updatedAt`** — the
   backend does not expose a `lastVerifiedAt` yet. Aging/stale markers are dimmed
-  on the map.
+  on the map. A spot still in review (`PENDING_VALIDATION`/`PENDING_REVIEW`, seen
+  only by its owner) gets no freshness badge: its card and detail page say when it
+  was submitted (`createdAt`), so an old spot never looks new (#808).
 - **Markers** use premium status-aware React controls via the central
   `getSpotStatusVisual()` mapping. The selected marker gets `aria-pressed`, a
   subtle pulse/glow, and stronger focus/hover treatment. Aging/stale markers are
@@ -1053,7 +1093,8 @@ file name and file size, plus inline validation. Replacing the file clears the k
 Media upload (mirrors media-service config), checked client-side before upload and enforced
 by the backend:
 
-- JPEG, PNG or WebP only (`image/jpeg`, `image/png`, `image/webp`)
+- JPEG or PNG only (`image/jpeg`, `image/png`); WebP is refused before upload because
+  media-service cannot decode it (the mobile apps re-encode every source photo to JPEG)
 - max **10MB**
 
 Create-spot fields: `mediaId` (UUID, from step 1), `latitude` (−90..90), `longitude`
@@ -1160,7 +1201,9 @@ the presentation is the "Beta" treatment.
 | Action | Endpoint | Notes |
 |--------|----------|-------|
 | List | `GET /notifications/me` | returns the most recent **50** notifications — the backend has **no pagination params** |
+| Unread count | `GET /notifications/me/unread-count` | `{count}`: every unread notification (status other than `READ`), not capped at 50 |
 | Mark read | `PATCH /notifications/{notificationId}/read` | idempotent; returns the updated notification |
+| Mark all read | `PATCH /notifications/me/read-all` | `{markedRead}`: every unread notification, the ones older than the list's 50 included; idempotent |
 
 Design:
 
@@ -1175,12 +1218,18 @@ Design:
 
 Behavior preserved:
 
-- Mark-as-read invalidates only the `['notifications']` query; the list and the nav badge
-  refresh from the same cache entry.
-- **Unread badge in the nav**: there is no unread-count endpoint, so the badge derives the
-  count from the cached `['notifications']` list (`select`), sharing one fetch with the
-  page. **No polling/websocket** — the count refreshes on navigation/reload and after
-  mark-as-read. **No pagination, no push** (push delivery is a backend placeholder).
+- Mark-as-read updates the `['notifications']` list from the PATCH response, without
+  fetching the list again, and fetches the nav badge's count again.
+- **Mark all as read** (page header): one `PATCH /notifications/me/read-all`, which marks
+  every unread notification, the ones older than the list's 50 included, then fetches the
+  list and the count again. It shows while the count is above 0, even when every
+  notification in the list is read.
+- **Unread badge in the nav**: it reads `GET /notifications/me/unread-count`
+  (`['notifications', 'unread-count']`), which counts every unread notification, so it is
+  right past the 50 the list holds. Above 99 the pill reads "99+", as on mobile; screen
+  readers get the exact count. **No polling/websocket** — the count refreshes on reload,
+  on window focus once stale, when the notifications page opens, and after mark-as-read
+  or mark all as read. **No pagination, no push** (push delivery is a backend placeholder).
 
 ## Gamification — Your Impact
 
@@ -1224,12 +1273,11 @@ backend default limit 20, max 100). The **Top Contributors** P1 pass renders:
 
 - A **podium** for the top 3 ranks (gold/silver/bronze medal discs, 1st centred/largest) and a
   **ranking table** for ranks 4+.
-- **Public-profile enrichment** — each visible row is enriched with
-  `GET /users/{userId}/public-profile` (query key `['public-profile', userId]`, cached 5 min via
-  `useQueries`). When a `displayName` is present it is shown; otherwise the row falls back to a
-  shortened user id. `trustBand` (when present) renders as a `SoftBadge`. Profile fetches that
-  fail are tolerated per-row — the page keeps rendering with the id fallback.
-- An **initials avatar** derived from the resolved label (no avatar images — the backend exposes
+- **Anonymous rows** — the leaderboard is anonymous on web and mobile (owner decision,
+  2026-11-30). Every row, the caller's included, is labelled *"Sürücü ABCD"* / *"Driver ABCD"*:
+  the first four hex digits of its user id, upper-cased, as on mobile-v2. No public profile is
+  requested, so no display name or trust band is shown; the caller's own row is marked *"(siz)"*.
+- An **initials avatar** derived from that label (no avatar images — the backend exposes
   none).
 - A **"Your standing"** card (rank / points / level) when the caller's `['progress']` `userId`
   matches a visible row (the leaderboard response has no "is me" flag); their row is also
@@ -1261,6 +1309,7 @@ own section below):
 |--------|----------|-------|
 | Report a target | `POST /moderation/reports` | `{ targetType, targetId, reason, description? }` |
 | List my reports | `GET /moderation/reports/me` | Query key `['reports']` |
+| List the decisions about me | `GET /moderation/cases/me` | Query key `['reports', 'cases-about-me']`; `appealable` says whether an appeal is still possible |
 | Appeal a case | `POST /moderation/appeals` | `{ caseId, note? }` |
 
 ### Report flow
@@ -1283,19 +1332,26 @@ status field**; "serious" reasons (`ILLEGAL_OR_RISKY`, `FAKE_PHOTO`,
 report then carries a `caseId` — the UI shows "Case opened: <id>" vs "Recorded".
 Spot targets link back to `/spots/:spotId`.
 
-### Appeal limitations
+### Appeals
 
 The backend accepts an appeal only for a **RESOLVED case whose target is the
-appealing user** (`targetType = USER`, `targetId = you`). Two consequences:
+appealing user** (`targetType = USER`, `targetId = you`) and that decided against
+them, once per case. So:
 
 - The `caseId` on your own reports cannot be appealed by you — that case targets the
-  *reported* spot/user, not you (`404 CASE_NOT_FOUND`).
-- There is **no user-facing endpoint to list cases against your own account**, so the
-  appeal form on `/reports` takes a manually entered case id (e.g. from a warning
-  notification). This is a documented backend gap, not worked around client-side.
+  *reported* spot/user, not you (`404 CASE_NOT_FOUND`). A rejected spot's case targets
+  the spot, so it cannot be appealed either.
+- A decision in your favour (`RESTORE_USER`) cannot be appealed (`409 CASE_NOT_APPEALABLE`).
+- `GET /moderation/cases/me` lists the decisions about you, newest first and at most 50,
+  with `appealable` and `appealStatus`. `/reports` shows them as "Decisions about you": a
+  decision you can still appeal opens the appeal form with its case filled in; an
+  appealed one shows the appeal's status instead.
+- A decision notification (`moderationCaseResolved` for an appealable decision) carries
+  `metadata.caseId`; its "View the decision" action opens `/reports?caseId=…`.
 
 Expected errors: `404 CASE_NOT_FOUND`, `409 CASE_NOT_RESOLVED`,
-`409 DUPLICATE_APPEAL` — all mapped to friendly messages with `code`/`traceId`.
+`409 CASE_NOT_APPEALABLE`, `409 DUPLICATE_APPEAL` — all mapped to friendly messages with
+`code`/`traceId`.
 
 ## Moderator dashboard (Beta)
 
@@ -1306,12 +1362,15 @@ replacement-navigation compatibility alias. Endpoints (all via gateway):
 
 | Action | Endpoint | Notes |
 |--------|----------|-------|
-| List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`) is the only supported filter |
-| Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]` |
+| List cases | `GET /moderation/cases?status=` | Key `['moderation','cases',status\|'all']`; `status` (`OPEN`/`IN_REVIEW`/`RESOLVED`/`REJECTED`/`EXPIRED`) is the only supported filter |
+| Case detail | `GET /moderation/cases/{caseId}` | Key `['moderation','case',caseId]`; an `EXPIRED` case (#814) carries `expiryReason` |
+| Own spot? (#808) | `GET /parking/my-spots/{spotId}` | Key `['moderation','own-spot',spotId]`, for a case about a spot: 200 means the moderator submitted it, so the resolve form is closed; 404 or any other answer leaves it open (moderation-service still refuses) |
 | Assign case | `POST /moderation/cases/{caseId}/assign` | No body — assigns to the caller, status → `IN_REVIEW` |
-| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_FILLED`, `MARK_RISKY`, `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER`, `RESTORE_USER` (others → `RESOLVED`) |
+| Resolve case | `POST /moderation/cases/{caseId}/resolve` | `{ action, note? }` — `ModerationAction`: `APPROVE` (dismisses, status → `REJECTED`), `REJECT`, `MARK_RISKY` (others → `RESOLVED`). `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` are ADMIN-only (403 `FORBIDDEN` for a moderator); `MARK_FILLED` is refused for every role (409). The form offers `moderationActionsFor(roles)` only |
 | List appeals | `GET /moderation/appeals` | Key `['moderation','appeals']`; recent appeals in **every** status — no filter params |
-| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals |
+| Resolve appeal | `POST /moderation/appeals/{appealId}/resolve` | `{ accepted, note? }`; only `OPEN` appeals; ADMIN-only (403 `FORBIDDEN` for a moderator), so the form is shown to admins only |
+| Spot review queue | `GET /parking/review-queue` | Key `['moderation','spot-review-queue']`, refetched every 30 s. Spots in `PENDING_REVIEW` with a photo that can still be published, oldest first, at most 100; each carries `createdAt` (submission), `publishableUntil` and `submittedByYou` (whether the reading moderator submitted it), and no owner id |
+| Decide a waiting spot | `POST /moderation/spot-reviews/{spotId}/decision` | `{ decision, note? }` — `APPROVE` publishes, `REJECT` rejects; `note` (max 1000 chars) stays internal. Recorded on the spot's open case, or on one `AI_UNCERTAIN` review case per spot; a spot that already has a decision → 409 `INVALID_CASE_STATE`; a spot the moderator submitted → 403 `OWN_SPOT_DECISION`; the submitter check cannot run → 503 `PARKING_UNAVAILABLE` |
 
 Beta design (DS V2): a **queue-first master/detail** layout — the case queue (with a
 status filter, `SoftBadge`s for severity + status, and unassigned/assigned hints) sits
@@ -1320,7 +1379,7 @@ on the left; selecting a case opens a detail panel on the right with a structure
 reason, severity, status, report count, assigned moderator, opened/updated). The panel
 hosts the **Assign to me** action and the **resolve form** (action + optional note);
 the **appeals** section below lists recent appeals with inline accept/reject + note
-forms on `OPEN` ones. Severity/status use tone-mapped `SoftBadge`s, and
+forms on `OPEN` ones for admins (moderators read the queue). Severity/status use tone-mapped `SoftBadge`s, and
 `EmptyState`/`LoadingState`/`FriendlyApiErrorMessage` cover the no-cases, no-appeals,
 loading and error states. A `CaseResponse` carries `targetType`, `targetId`, `reason`,
 `severity`, `status`, `assignedModeratorId`, `reportCount`, resolution fields and
@@ -1328,10 +1387,41 @@ loading and error states. A `CaseResponse` carries `targetType`, `targetId`, `re
 is shown). Role guard, query keys, assign/resolve/appeal-resolve behaviour and
 invalidation of the affected `['moderation', …]` keys are unchanged.
 
-Expected errors: `403 FORBIDDEN`, `404 CASE_NOT_FOUND`/`APPEAL_NOT_FOUND`,
-`409 INVALID_CASE_STATE` (case already closed), `409 INVALID_APPEAL_STATE`
+**Spots waiting for review** (#808) sits above the case queue. Each spot shows its
+photo (a signed URL from `GET /parking/spots/{id}/media-access-url`, which moderators
+may read while the spot is pending), address or coordinates, when it was submitted,
+the time left to publish it, its description and its context/legal/vehicle/violation
+badges, plus an optional internal note with **Publish** and **Reject**. Once
+`publishableUntil` has passed both buttons are disabled: the expiry job marks the spot
+`REVIEW_FAILED`. Each row has its own clock: it moves every 30 s, every second in the
+last two minutes and once more at `publishableUntil`, and a click checks the time again
+before it sends anything. In the last minute the row says "less than a minute left"
+instead of `formatRemaining`'s "expired". The confirmation promises no publication,
+because parking-service checks the window when the approval arrives: it is a warning
+when the returned case's `resolvedAt` is at or after `publishableUntil`. A second click
+while a decision is in flight sends nothing, and a failed background refresh keeps the
+last list (and any typed note) with a notice. A decided spot leaves the list at once (parking-service applies the
+decision asynchronously) and `['moderation','cases', …]` is invalidated, because the
+decision is recorded on a case. `AI_UNCERTAIN` is a case-only reason: cases opened
+from this queue carry it, and the report form never offers it. A spot the moderator
+submitted (`submittedByYou`) keeps its row, but its note and both buttons are disabled and
+a line linked by `aria-describedby` says why: moderation-service refuses a decision about
+one's own spot (403 `OWN_SPOT_DECISION`). That error and 503 `PARKING_UNAVAILABLE` show the
+shared catalogue message, on the queue and when resolving a case about a spot. The case
+detail closes its resolve form the same way, with its own line, when the spot a case is about
+is among the moderator's own spots.
+
+Expected errors: `403 FORBIDDEN`, `403 OWN_SPOT_DECISION` (a spot the moderator
+submitted), `503 PARKING_UNAVAILABLE` (the submitter check could not run),
+`404 CASE_NOT_FOUND`/`APPEAL_NOT_FOUND`,
+`409 INVALID_CASE_STATE` (case already closed, or the waiting spot already has a
+decision), `409 CASE_EXPIRED` (the spot's review ended in parking-service before a decision,
+#814; the shared catalogue message, and the case detail refetches to show the case closed),
+`409 INVALID_APPEAL_STATE`
 (appeal already resolved) — mapped to friendly messages with `code`/`traceId`. Closed
-(`RESOLVED`/`REJECTED`) cases hide the assign/resolve controls and show the resolution.
+(`RESOLVED`/`REJECTED`/`EXPIRED`, `isClosedModerationStatus`) cases hide the assign/resolve
+controls and show the resolution; an `EXPIRED` one says it closed without a decision and why
+(`expiryReason`, e.g. too old to publish).
 
 Limitations (backend): **no evidence/media comparison** — `CaseResponse` exposes no
 report photos, media diffs or evidence attachments, so the detail panel renders only

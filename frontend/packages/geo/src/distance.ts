@@ -1,3 +1,4 @@
+import type { ParkioLocale } from '@parkio/types';
 import type { LatLng } from './latlng';
 
 const EARTH_RADIUS_M = 6_371_000;
@@ -13,11 +14,15 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Human distance: `120 m`, `1.4 km`, `12 km`. */
-export function formatDistance(meters: number): string {
+/**
+ * Human distance: `120 m`, `1,4 km` / `1.4 km`, `12 km`. Turkish takes the decimal comma
+ * (#680), as mobile's `formatDistance` does, so both apps write a distance the same way.
+ */
+export function formatDistance(meters: number, locale: ParkioLocale): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
   const km = meters / 1000;
-  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+  const value = km < 10 ? km.toFixed(1) : String(Math.round(km));
+  return `${locale === 'tr' ? value.replace('.', ',') : value} km`;
 }
 
 /**

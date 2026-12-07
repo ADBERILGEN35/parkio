@@ -1,5 +1,6 @@
 import { isUnreadNotification, type AppNotification } from '@parkio/types';
 import {
+  Button,
   EmptyState,
   Icon,
   NotificationSkeleton,
@@ -14,8 +15,13 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
 import { notificationsKeys } from '@/data/keys';
+import {
+  myNotificationsQueryOptions,
+  unreadNotificationCountQueryOptions,
+} from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
+import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
 import { useAuthStore } from '@/auth/store';
 
 /**
@@ -42,12 +48,24 @@ function matchesFilter(notification: AppNotification, filter: NotificationFilter
 }
 
 export function NotificationsPage() {
-  const { notificationsApi } = useParkioSdk();
+  const sdk = useParkioSdk();
   const { t } = useTranslation('parking');
-  const query = useQuery({
-    queryKey: notificationsKeys.all,
-    queryFn: notificationsApi.getMyNotifications,
+  const queryClient = useQueryClient();
+  const query = useQuery(myNotificationsQueryOptions(sdk));
+  // The nav badge's count, fetched again whenever the page opens, so the badge agrees with the list
+  // it shows. It also covers notifications older than the list's 50.
+  const unreadCount = useQuery({
+    ...unreadNotificationCountQueryOptions(sdk),
+    refetchOnMount: 'always',
   });
+  const markAllRead = useMutation({
+    mutationFn: () => sdk.notificationsApi.markAllRead(),
+    // The list and the count both changed: fetch them again before the button settles.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
+  });
+  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  const canMarkAllRead =
+    (unreadCount.data ?? 0) > 0 || (query.data?.some(isUnreadNotification) ?? false);
 
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-md py-lg text-on-background md:px-xl">
@@ -60,7 +78,23 @@ export function NotificationsPage() {
             {t('notifications.description')}
           </p>
         </div>
+        {canMarkAllRead ? (
+          <Button
+            variant="outline"
+            onClick={() => markAllRead.mutate()}
+            disabled={markAllRead.isPending}
+          >
+            <Icon name="done_all" className="text-[18px] leading-none" />
+            {markAllRead.isPending ? t('notifications.marking') : t('notifications.markAllRead')}
+          </Button>
+        ) : null}
       </header>
+
+      {markAllRead.isError ? (
+        <Surface level="card" className="mb-md p-lg">
+          <FriendlyApiErrorMessage error={markAllRead.error} />
+        </Surface>
+      ) : null}
 
       {query.isPending ? (
         <NotificationSkeleton />
@@ -198,15 +232,19 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
       queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
+      // The badge's count comes from the server, which now counts one fewer.
+      void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
       showSuccess(t('notifications.markReadSuccess'));
     },
     onError: () => showError(t('notifications.markReadError')),
   });
 
   const smartReturnAction = smartReturnNotificationAction(notification, navigate, roles, t);
-  const action = smartReturnAction || unread ? (
+  const decisionAction = decisionNotificationAction(notification, navigate, t);
+  const action = smartReturnAction || decisionAction || unread ? (
     <div className="flex flex-wrap gap-sm">
       {smartReturnAction}
+      {decisionAction}
       {unread ? (
         <MarkReadButton onClick={() => markRead.mutate()} pending={markRead.isPending} />
       ) : null}
@@ -219,6 +257,32 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
       action={action}
       error={markRead.isError ? <FriendlyApiErrorMessage error={markRead.error} /> : null}
     />
+  );
+}
+
+/** A moderation case id, as the notification metadata carries it (#667). */
+const CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A decision about the user opens "My reports" on that case, where its appeal starts. */
+function decisionNotificationAction(
+  notification: AppNotification,
+  navigate: (to: string) => void,
+  t: (key: string) => string,
+): ReactNode {
+  const caseId = notification.metadata?.caseId;
+  if (!caseId || !CASE_ID.test(caseId)) {
+    return null;
+  }
+  return (
+    <Button
+      variant="outline"
+      onClick={() =>
+        navigate(`${buildRoutePath(ROUTE_IDS.REPORTS)}?caseId=${encodeURIComponent(caseId)}`)
+      }
+    >
+      <Icon name="balance" className="text-[18px] leading-none" />
+      {t('notifications.viewDecision')}
+    </Button>
   );
 }
 

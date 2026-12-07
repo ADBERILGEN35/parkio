@@ -471,6 +471,9 @@ class AccountErasureAckOutboxPostgresIT {
                 INSERT INTO user_violations (id, user_id, case_id, reason, severity, action)
                 VALUES (?, ?, ?, 'SPAM_BEHAVIOR', 'HIGH', 'SUSPEND_USER')
                 """, UUID.randomUUID(), user, userCase);
+        // #841: the owner of another of the user's spots, as ParkingSpotCreated recorded it.
+        jdbc.update("INSERT INTO spot_owners (parking_spot_id, owner_user_id, created_at) VALUES (?, ?, now())",
+                UUID.randomUUID(), user);
     }
 
     private void insertCase(UUID id, String targetType, UUID targetId, UUID owner, UUID moderator) {
@@ -503,6 +506,7 @@ class AccountErasureAckOutboxPostgresIT {
         counts.put("moderation_cases.assigned_moderator_id", count("SELECT COUNT(*) FROM moderation_cases WHERE assigned_moderator_id = ?", user));
         counts.put("appeals.appeal_user_id", count("SELECT COUNT(*) FROM appeals WHERE appeal_user_id = ?", user));
         counts.put("user_violations.user_id", count("SELECT COUNT(*) FROM user_violations WHERE user_id = ?", user));
+        counts.put("spot_owners.owner_user_id", count("SELECT COUNT(*) FROM spot_owners WHERE owner_user_id = ?", user));
         return counts;
     }
 

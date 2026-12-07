@@ -44,16 +44,18 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA) |
 | `GET /reports/me` | The caller's own reports |
+| `GET /cases/me` | The newest 50 RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
 | `POST /appeals` | Appeal a resolved case that targeted the caller |
 
 ### Moderator (`MODERATOR` or `ADMIN`)
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /cases` (optional `?status=`) | List recent cases, or filter by status |
-| `GET /cases/{caseId}` | A single case |
-| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`) |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_FILLED`/`MARK_RISKY`) |
+| `GET /cases` (optional `?status=`) | List recent cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`) |
+| `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
+| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); a case about a spot the moderator submitted is refused (`403 OWN_SPOT_DECISION`); a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
+| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot |
 | `GET /appeals` | Read the appeal queue |
 
 ### Admin only (`ADMIN`)
@@ -75,11 +77,50 @@ the application service (defense in depth, fail closed).
   feed the one still-open case (no duplicate cases). Non-serious reports are recorded
   only (threshold-based opening is backlog).
 - A report is **unique** per `(reporter, target, reason)` → duplicates return `409`.
-- Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user;
-  unrelated cases return `404` (no information leak), un-resolved cases `409`, and a
-  duplicate appeal `409`.
+- Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user and
+  decided against them (`ModerationCase.isAppealableBy`); unrelated cases return `404` (no
+  information leak), un-resolved cases `409`, a decision in the user's favour
+  (`RESTORE_USER`) `409 CASE_NOT_APPEALABLE`, and a duplicate appeal `409`. The same rule
+  sets `appealable` in `GET /cases/me` and in the `ModerationCaseResolved` event.
 - `resolve` with `APPROVE` dismisses the case (`REJECTED` status); any other action
   upholds it (`RESOLVED`). Decisions and user violations are **append-only / auditable**.
+- `AI_UNCERTAIN` is a case-only reason, for the spot review queue: a report that uses it
+  is refused (`403`).
+- A spot review decision records what the moderator decided, not its effect. parking-service
+  applies it only to a spot still in `PENDING_REVIEW`, and an approval that reaches it at or
+  after the spot's `max-publishable-age` fails the spot (`REVIEW_FAILED`) instead of publishing it.
+- The one-decision-per-spot check is not atomic: two decisions made at the same moment can
+  both be recorded. parking-service applies them in the order they arrive and ignores a
+  queue decision once the spot has left `PENDING_REVIEW`.
+- A moderator never decides on a spot they submitted (owner decision, #808): approving it
+  would publish the spot and earn its owner the upload reward. A queue decision, or the
+  resolution of a case about a spot, by the moderator who submitted the spot is refused with
+  `403 OWN_SPOT_DECISION` before anything is recorded or sent; another moderator decides it.
+  A case opened from a community rejection or verification already names the spot's owner;
+  for any other spot case and for every queue decision, moderation-service asks
+  parking-service (`GET /internal/parking/spots/{spotId}/submitter-check`, which answers yes
+  or no and never the owner id). When parking-service cannot answer, the decision is refused
+  with `503 PARKING_UNAVAILABLE` rather than recorded unchecked (fail closed); a spot
+  parking-service does not know is nobody's. parking-service also ignores a decision whose
+  `moderatorUserId` submitted the spot, as a backstop.
+- A spot whose review ended in parking-service (`ParkingSpotReviewFailed`, #814) is never
+  published, and parking-service ignores any decision about it. Its open case closes as
+  `EXPIRED` with parking-service's reason (`expiryReason`), without a decision. Every later
+  decision on the spot, approve or reject, from the case list or the queue, is refused with
+  `409 CASE_EXPIRED` (owner decision): abuse or illegal content in the photo goes to a separate
+  case about the user. No new case opens on the spot; a serious report about it is recorded
+  without one. A photo's case that reaches the spot later closes there too.
+- Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
+  `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
+  an AI result, a community signal, a report or a decision about the spot never interleave on
+  different listener threads: the one that commits second sees the first, and no case is left
+  open on a spot that takes no decision.
+- Spots that failed before moderation-service consumed the event are sent again once by
+  parking-service (`ReviewFailureReemissionRunner`, see the spot moderation runbook), and their
+  cases close through the same handler. `SpotReviewFailureExpiryJob` is a safety net: it closes,
+  as `EXPIRED`, the open case of any spot with a recorded failure that is still open. Each spot is
+  closed in its own transaction under its lock; one it cannot close is logged with its exception,
+  counted in `parkio_moderation_review_failure_expiry_failed_total` and tried again next pass.
 
 ## Events (outbox)
 
@@ -87,9 +128,48 @@ Each state change appends to the transactional `outbox_events` table (published
 atomically with the change; a Kafka relay is backlog). Emitted events:
 `ModerationCaseOpenedEvent`, `ModerationCaseResolvedEvent`,
 `ParkingSpotRejectedByModeratorEvent` (PARKING_SPOT case resolved with
-`REJECT`/`MARK_RISKY`), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
+`REJECT`/`MARK_RISKY`), `ParkingSpotApprovedByModeratorEvent` (PARKING_SPOT case
+resolved with `APPROVE`; both carry `fromReviewQueue`, `true` for a spot review queue
+decision), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
 `AppealCreatedEvent`, `AppealResolvedEvent`. Accepting an appeal against a
 `SUSPEND_USER` case emits `UserRestoredEvent`.
+
+## Rollback
+
+From the release that ships the spot review queue (#808), `moderation_cases.reason` can hold
+`AI_UNCERTAIN`. An earlier image does not know that value and cannot load those cases, so its
+case list fails. That release adds no migration, so the schema check does not catch this: no
+earlier moderation-service image is an acceptable rollback for it. Recover with a forward fix.
+
+The same release asks parking-service's submitter check before every review-queue decision
+and before every decision on a spot case that does not carry the owner's id. A
+parking-service image without that endpoint answers `404` without `SPOT_NOT_FOUND`, so those
+decisions are refused with `503 PARKING_UNAVAILABLE` until parking-service runs a release that
+has it: deploy parking-service with or before moderation-service, and do not roll
+parking-service back alone past that release.
+
+#821 adds `media_spot_links` (V16) and moves a media case to its spot by updating the case's
+`target_type` / `target_id`. An earlier image ignores the table (Flyway ignores applied
+migrations it does not know) and loads moved cases as ordinary spot cases, so it is an
+acceptable rollback; after it, an upload's result opens a separate `MEDIA` case again.
+Pairs from before #821, or from such a rollback, are counted and closed with the spot moderation
+runbook's steps ("Photos with two cases from before #821").
+
+#814 adds `spot_review_failures` and `moderation_cases.expiry_reason` (V17) and stores
+`EXPIRED` cases. An earlier image ignores the table and the nullable column, but it does not
+know the `EXPIRED` status and cannot load those cases, so its case list fails once one exists.
+As with `AI_UNCERTAIN`, the schema check does not catch it: no earlier image is an acceptable
+rollback for this release. Recover with a forward fix. Its V18 (`spot_moderation_locks`) holds
+only spot ids and is ignored by an earlier image.
+
+#841 adds V19 (data only: closes the spot cases earlier erasures left open) and V20
+(`spot_owners`), both of which the #814 release reads or ignores, so it is an acceptable
+rollback. An instance of an earlier image, during a rollback or a rolling deploy, acknowledges
+`ParkingSpotCreated` without keeping the owner and runs erasures that leave their owners' spots
+open; the spot moderation runbook ("Rollback", "Rolling deploy of V20") has the check and the
+replay for afterwards. An earlier image handles parking-service's `OWNER_ERASED` re-emission as
+an ordinary review failure (clock-stamped, linked photo cases left open), so run that re-emission
+only once every moderation-service instance runs this release.
 
 ## Event handling (inbox)
 
@@ -102,15 +182,48 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 - Legacy `ParkingSpotRejected` → opens the same case for already-published records
 - `MediaRejected` → opens a `MEDIA` case for `IMAGE_SAFETY` (→ `FAKE_PHOTO`) or
   `PARKING_RELEVANCE` (→ `NOT_A_PARKING_SPOT`); other media rejections are ignored
-- `AiValidationCompleted`: a not-a-parking-spot verdict opens a `PARKING_SPOT`
-  case (`NOT_A_PARKING_SPOT`)
+- `AiValidationCompleted`: a meaningful verdict (see `event-contracts.md`) opens one case per
+  photo, on the spot (#821). ai-validation reports a spot photo for the upload (no spot id)
+  and for the spot; the result that names the spot links the media to it
+  (`media_spot_links`) and moves a case the upload's result opened on the media to the spot.
+  Only a media object no result linked to a spot gets a `MEDIA` case.
+- `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
+  one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
+  moves to the spot and expires with it. No event is emitted. Events from before the release
+  that consumes it were acknowledged without effect; parking-service re-emits those failures
+  once (spot moderation runbook), and a repeat is ignored like any redelivery. With reason
+  `OWNER_ERASED` (#841, parking-service's one-off re-emission for the spots the erasure sentinel
+  owns) it closes the spot as the owner's erasure would have (`SpotOwners`: spot recorded as
+  ended, its open cases and its linked photos' cases `EXPIRED` at their own last change, no
+  clock), which reaches the spots created before V20 that the erasure could not find.
+- `ParkingSpotCreated` (#841) → keeps the spot's owner in `spot_owners` (spot id, owner id, the
+  event's `occurredAt`; the first row of a spot kept). Used **only** by account erasure, to find
+  the owner's spots and close their moderation (purpose limitation, PRIV-001): it never fills a
+  case's `owner_user_id` (whom a moderator rejection penalises), opens no case and names nobody in
+  an event. The erasure deletes the owner's rows. An event whose owner was already erased writes
+  no row and closes the spot's moderation the same way (spot moderation runbook, "An erased
+  owner's spots").
 
-Handlers open a case only if no active one already exists for the target.
+Handlers open a case only if no active one already exists for the target, and never on a spot
+whose review ended.
 
 ## Backlog (not yet implemented)
 
 - Threshold-based case opening for accumulated non-serious reports.
-- Spot-owner appeals (moderation does not currently resolve a spot → owner mapping).
+- Spot-owner appeals. moderation-service has no spot → owner mapping it may use for them: a case
+  names the owner only when a community rejection or verification opened it, and `spot_owners`
+  (#841) is kept for account erasure only (PRIV-001). Appeals need their own owner source and
+  their own privacy review.
+
+## Configuration
+
+| Property | Env var | Default | Purpose |
+|---|---|---|---|
+| `parkio.parking.client.base-url` | `PARKIO_PARKING_SERVICE_URI` | `http://localhost:8083` | parking-service, asked whether a moderator submitted a spot (#808); Compose sets `http://parking-service:8083` |
+| `parkio.parking.client.connect-timeout` / `read-timeout` | – | `2s` / `3s` | Bounds of that call; past them the decision is refused (`503 PARKING_UNAVAILABLE`) |
+| `parkio.moderation.review-failure-expiry.enabled` | `PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED` | `true` | Runs `SpotReviewFailureExpiryJob`, which closes the open cases of spots whose review failed (#814) |
+| `parkio.moderation.review-failure-expiry.fixed-delay-ms` | `PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS` | `900000` | Pause between its passes (first pass a minute after start) |
+| `parkio.moderation.review-failure-expiry.batch-size` | `PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE` | `200` | Spots closed per pass at most; the rest wait for the next pass |
 
 ## Run locally
 

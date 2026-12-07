@@ -170,14 +170,6 @@ class AiValidationApplicationServiceTest {
         assertThat(inbox.txDepthDuringClaim.get()).isGreaterThan(0);
     }
 
-    @Test
-    void revalidateInfrastructureFailurePersistsNewResult() {
-        UUID mediaId = UUID.randomUUID();
-        AiValidationResult saved = service.revalidateInfrastructureFailure(mediaId);
-        assertThat(results.byId).containsKey(saved.id());
-        assertThat(outbox.events).hasSize(1);
-    }
-
     // --- fakes -------------------------------------------------------------
 
     private static final class FakeResultRepository implements AiValidationResultRepository {
@@ -203,17 +195,6 @@ class AiValidationApplicationServiceTest {
         public List<AiValidationResult> findByParkingSpotId(UUID parkingSpotId) {
             return byId.values().stream()
                     .filter(r -> r.parkingSpotId().map(parkingSpotId::equals).orElse(false))
-                    .toList();
-        }
-
-        @Override
-        public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-                AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return byId.values().stream()
-                    .filter(r -> r.status() == status)
-                    .filter(r -> !r.createdAt().isBefore(oldestInclusive)
-                            && r.createdAt().isBefore(newestExclusive))
-                    .limit(limit)
                     .toList();
         }
     }

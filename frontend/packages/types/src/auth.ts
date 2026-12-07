@@ -1,8 +1,14 @@
+/**
+ * Mirrors auth-service `AuthUserStatus`. `frontend/scripts/contracts/enum-labels.mjs` checks that
+ * this list and the enum name the same constants, each with an admin label (#809).
+ */
 export const AUTH_USER_STATUSES = [
   'PENDING_VERIFICATION',
   'ACTIVE',
   'SUSPENDED',
   'BANNED',
+  'ERASURE_IN_PROGRESS',
+  'ERASED',
 ] as const;
 
 export type AuthUserStatus = (typeof AUTH_USER_STATUSES)[number];
@@ -91,4 +97,14 @@ export const REGISTRATION_MODES = ['CLOSED', 'INVITE', 'OPEN'] as const;
 export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
 export interface RegistrationModeResponse {
   mode: RegistrationMode;
+}
+
+/**
+ * Mirrors auth-service `AuthUserStatus#isErasureLocked`: an account being deleted or deleted, which
+ * refuses suspend, reactivate, resend verification and role grants.
+ */
+export const ERASURE_LOCKED_USER_STATUSES: readonly AuthUserStatus[] = ['ERASURE_IN_PROGRESS', 'ERASED'];
+
+export function isErasureLockedUserStatus(status: AuthUserStatus): boolean {
+  return ERASURE_LOCKED_USER_STATUSES.includes(status);
 }

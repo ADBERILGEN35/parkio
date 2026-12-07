@@ -50,6 +50,9 @@ start any application.
 Pinned application images on the hosted-beta production file set
 ([docker/compose.production.files](../../docker/compose.production.files)).
 Current and prior digests below are copied from the pin files; they are not invented.
+The current digests are the 3e2a5ec45fa3 release pins (#824); each prior digest is the rollback named in
+that service's pin record, the previous pin from the 3de537c352c4 release (#819). The pin records of
+moderation-service and parking-service name no rollback image (#823), so their prior cells say none.
 **Acceptable rollback** means an immutable prior digest that operations may treat as a recovery
 target without a separate schema-compatibility proof. When no prior registry digest exists, or
 the pin file labels the prior image unusable, the cell is **none / forward fix**.
@@ -61,19 +64,19 @@ compatibility with the live databases is proven first (F-INV-3 above).
 
 | Service | Pin file | Current digest | Prior digest recorded in pin comments | Acceptable rollback | Schema / notes |
 |---------|----------|----------------|---------------------------------------|---------------------|----------------|
-| gateway-service | [gmp-release-pins](../../docker/docker-compose.gmp-release-pins.yml) | ghcr.io/adberilgen35/parkio/gateway-service@sha256:ff21f4a6dbcd6baba9b2a69527a2d6006016c4d00e5390e1bce01b94e86cf026 | ghcr.io/adberilgen35/parkio/gateway-service@sha256:866a7fe09ccc5fd2148db893fc8abb013a2c2e8ac9567f85a4eb6c7c11f9bb48 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Release order: gateway before web/auth. |
-| media-service | same | ghcr.io/adberilgen35/parkio/media-service@sha256:db3065e39a7086e6c740980de0ad2b3c0abda14676e3398d65d43e720e9b7c72 | ghcr.io/adberilgen35/parkio/media-service@sha256:62f49d04087fb7aa475db0a42c7f8d1e7d1511f84e6b496a58c5beda58f864ec | **none / forward fix** | Same. After auth in release order. |
-| parking-service | same | ghcr.io/adberilgen35/parkio/parking-service@sha256:3888df0564910477d376a7d8ed8f6c4991e02e66a643f67ca8f2de5a067f96a9 | ghcr.io/adberilgen35/parkio/parking-service@sha256:85da26542fe6729b72183a3593df42f4f51482ffeb7a0e930a48b64e3b027fb2 | **none / forward fix** | Same. After auth in release order. |
-| user-service | [app-release-pins](../../docker/docker-compose.app-release-pins.yml) | ghcr.io/adberilgen35/parkio/user-service@sha256:0f9d34a68f33f41e45404c404e7e5aa0ca48e0f895b3e86bd63be0a8ae1aec21 | none (host builds never published) | **none / forward fix** | Six-app pins replaced unpublished host builds. |
-| gamification-service | same | ghcr.io/adberilgen35/parkio/gamification-service@sha256:47e2425ff43d964de15e99a0218dae3f0fa7874525cd91e61ef0a23b03473753 | none | **none / forward fix** | Same. |
-| notification-service | same | ghcr.io/adberilgen35/parkio/notification-service@sha256:ff822479048094fa688ae2f7ea27024cf57b9dd17af1562ed73c015a0c0e8942 | none | **none / forward fix** | Same. |
-| moderation-service | same | ghcr.io/adberilgen35/parkio/moderation-service@sha256:e2b0ff6471f0098aab3f70495e53bd84459980bcc08c8bfc344098c2531d2e38 | none | **none / forward fix** | Same. |
-| ai-validation-service | same | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:8a2b091f5bbc25f5f3e7721ff97521713bfc281d6c1f65c0551f94e67a53e640 | none | **none / forward fix** | Same. |
-| analytics-service | same | ghcr.io/adberilgen35/parkio/analytics-service@sha256:ec01d727c0a06c6f4c7af3644ead17a1b79df022241e7c55be992e272a714d3a | none | **none / forward fix** | Same. |
-| auth-service | [auth-release-pin](../../docker/docker-compose.auth-release-pin.yml) | ghcr.io/adberilgen35/parkio/auth-service@sha256:2091de2e7efed0b6814a312bf5d74690274d778e6438491eb3884d9d710f3616 | ghcr.io/adberilgen35/parkio/auth-service@sha256:a4410a45634b73246e13c3054dc3b1d0c8069baa7c0738258ecf9774ca72514e | **none / forward fix** | Prior live digest exists; not accepted without schema proof. Needs PARKIO_LOGIN_THROTTLE_HMAC_KEY. |
-| web | [web-release-pin](../../docker/docker-compose.web-release-pin.yml) | ghcr.io/adberilgen35/parkio/web@sha256:08811c39cd5a0a483415b136d1f6bcfd7120e97a94b71ec77d20b63ac15cdea6 | ghcr.io/adberilgen35/parkio/web@sha256:4625a72e5dd3afd4cc6b2d2a62d8cdb999725942ed6471591d33b96cbd42b6a6 (blank map) | **none / forward fix** (prior **unusable**) | Previous live pin is explicitly a blank-map image. Do not pin 8d9bfca4 (CI synthetic MapTiler key) or pre-#324 digests named in the pin file. |
+| gateway-service | [gmp-release-pins](../../docker/docker-compose.gmp-release-pins.yml) | ghcr.io/adberilgen35/parkio/gateway-service@sha256:ab188cbc20119fd669f519359683be7aba358bf273ccd81739b818ce366ba3b6 | ghcr.io/adberilgen35/parkio/gateway-service@sha256:3eda0b13ac5e36ffb62c12d488bcb8a05c45da48dd0ef509e652ae77b514635d | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Release order: gateway before web/auth. |
+| media-service | same | ghcr.io/adberilgen35/parkio/media-service@sha256:a0a01adee466ac5303a3e091d3fe1ea877c56574be1d1dcca47e988ce6808e52 | ghcr.io/adberilgen35/parkio/media-service@sha256:c53e917f4b4f2ca9851558f48369cea2cc1abb11039db4e57655b73488e5b792 | **none / forward fix** | Same. After auth in release order. |
+| parking-service | same | ghcr.io/adberilgen35/parkio/parking-service@sha256:9759027c3e975457973810066758c1e58ded74fe00566bc165ce65a6334771bd | none (the previous pin is not a recovery target) | **none / forward fix** | No prior image is a recovery target on its own: moderation-service asks this image's internal submitter check before every review-queue decision and every decision on a spot case that does not carry the owner's id (#823), and an earlier image makes those decisions fail closed (503). After auth in release order, and with or before moderation-service. |
+| user-service | [app-release-pins](../../docker/docker-compose.app-release-pins.yml) | ghcr.io/adberilgen35/parkio/user-service@sha256:28f0a4c9804824345733cc7452052971c39916b753c3416a36d90cac9c0c201f | ghcr.io/adberilgen35/parkio/user-service@sha256:2ff8eb0ddc28edfae5c7688574ba59df5216bab042f1eccbbe892262a4669354 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
+| gamification-service | same | ghcr.io/adberilgen35/parkio/gamification-service@sha256:a82640bd256b1a4543d5a6de6f4ef34f8515c21638e29d95c44dbcffc5d0f4c8 | ghcr.io/adberilgen35/parkio/gamification-service@sha256:7dc62a8443a4aa4b804eebd3c51fb5bb062d4f7630b7be75820e79d8f7a6c0da | **none / forward fix** | Same. |
+| notification-service | same | ghcr.io/adberilgen35/parkio/notification-service@sha256:52a246196d0dd7d54dbf967655981bf1ebb16c2e32a25f44e68689873ee34ae9 | ghcr.io/adberilgen35/parkio/notification-service@sha256:9da3c2acadb26d4d5a2ccc624c8183537af9f858bf7af6e92fdaec8f3e8aff25 | **none / forward fix** | Same. |
+| moderation-service | same | ghcr.io/adberilgen35/parkio/moderation-service@sha256:94fc37a83f5134bc85fc745dd2596dcc8e9965328b0a157ed76d8b681b16bca8 | none (the previous pin is not a recovery target) | **none / forward fix** | No prior image is a recovery target: earlier images cannot load `AI_UNCERTAIN` moderation cases (#823), and no migration flags it. Deploy with or after parking-service. |
+| ai-validation-service | same | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:4a446bbfdca4a8588b1d7b6ff68c02de3038eba43d1d4043d0db94cc75a638ab | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:2f34ba642099a7eb03d5036879d39dfa2cf4926482f5cd7a9e71f2719fd51e97 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
+| analytics-service | same | ghcr.io/adberilgen35/parkio/analytics-service@sha256:b24b280a842caef89b834270b922e604adb45fe5a9e56d3e04fa6536140ce974 | ghcr.io/adberilgen35/parkio/analytics-service@sha256:5a01f379b9b0e7d70b42077fb16fbe610d874b87f81cdc55981dfd6dd8e07370 | **none / forward fix** | Same. |
+| auth-service | [auth-release-pin](../../docker/docker-compose.auth-release-pin.yml) | ghcr.io/adberilgen35/parkio/auth-service@sha256:f588bce0449726b7d8afb9a17c360301fa407790024729d6bc86373d2ea3179f | ghcr.io/adberilgen35/parkio/auth-service@sha256:c652c7df51371b11864a70fdc548cad36c9141a419cb512da79aad805f42ef5e | **none / forward fix** | Prior live digest exists; not accepted without schema proof. Needs PARKIO_LOGIN_THROTTLE_HMAC_KEY. |
+| web | [web-release-pin](../../docker/docker-compose.web-release-pin.yml) | ghcr.io/adberilgen35/parkio/web@sha256:3362691b6ff22500a55b5a9050848e017fd6c7cd34fa7be69e625693c5c5c43d | ghcr.io/adberilgen35/parkio/web@sha256:eae61e0dbb3c6a2afcf672fb5a602bdc17388b65c15e968f0d501c501f749b7c | **none / forward fix** | Prior live digest exists; no owner-approved rollback target is recorded. Do not pin 8d9bfca4 (CI synthetic MapTiler key) or a digest that predates #324, such as aacf9dc9. |
 
-When pin digests change, update this table to match the pin files. Keep **Acceptable rollback** as **none / forward fix** unless an owner-approved, schema-proven immutable target is recorded.
+When pin digests change, update this table, and the release named above it, to match the pin files. Keep **Acceptable rollback** as **none / forward fix** unless an owner-approved, schema-proven immutable target is recorded.
 
 ## RPO / RTO
 
@@ -238,6 +241,47 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
   reset, or a consumer whose committed offset is older than those events and reads them normally.
   This is the only supported way. It is a precondition, not a consistency guarantee, and no
   procedure exists to reconcile or reset user-service's projection versions.
+
+**Notifications switch (#721): re-queue it when notification-service's copy lags.**
+- **What lags.** notification-service gates every push on its own copy of each user's
+  notifications switch, built from the `NotificationsSwitchChanged` events user-service queues in
+  its outbox (#666); the change with the latest `occurredAt` wins. The copy can lag the switch
+  after a restore of either database, after an event left in the dead-letter topic, after a
+  rollback of user-service alone, or when more than 7 days pass between the two deploys (the topic
+  keeps 7 days).
+- **Re-queue.** `scripts/notifications-switch-resync.sh` queues one event with the current switch,
+  for every user or for one user (`--auth-user-id <uuid>`), in user-service's own outbox, with one
+  `outbox_recovery_audit` row (`SWITCH_RESYNC`) each. It reads and writes only user-service's
+  database. The relay publishes the events as usual; each carries the time the run started, so
+  notification-service applies it as the latest change, and its inbox drops duplicates. Erased
+  users are left out. `preview` runs each batch and rolls it back:
+
+  ```bash
+  PARKIO_ENV_FILE=docker/.env scripts/notifications-switch-resync.sh preview --all-users
+  PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
+    --all-users --reason "<incident or ticket>" --yes
+  ```
+
+- **Batches and drain time.** `--all-users` commits one transaction per 500 users
+  (`--batch-size`, at most 5000) and pauses 5s between batches (`--pause-seconds`). The relay
+  publishes at most about 100 events a second, oldest first, so a batch of 500 takes about 5s to
+  go out. The other events user-service queues meanwhile, erasure acknowledgements among them,
+  then wait about one batch instead of the whole run. 10k users take about 100s to queue, in 20
+  batches, and at least as long to publish. A shorter pause or a larger batch makes those events
+  wait longer. If a run stops part way, the batches it printed are committed; running it again queues
+  every user again, which is harmless.
+- **What it sets.** notification-service ends up with user-service's switch as it is when the
+  command runs, also where user-service is the older side. After a restore of user-service alone,
+  users who turned pushes off after the backup start getting pushes again, until they switch off
+  again or the command runs again from a newer user-service state. Weigh that before running it
+  after such a restore. On production, pass `--target production`; the command refuses it without
+  `PARKIO_CONFIRM_PRODUCTION=I_UNDERSTAND`.
+- **Changes while it runs.** The command takes the event time first, waits 5s for switch changes
+  already in flight to commit, and only then reads the switch. A change user-service timestamped
+  before the event time is part of the value queued only if it committed within that wait. If a
+  switch change took longer to commit, for example while user-service or its database was slow,
+  run the command again for that user (`--auth-user-id`). A change timestamped after the event time
+  has its own, newer event, which wins.
 
 ### Full stack restore (same or new VPS) — BLOCKED for data
 

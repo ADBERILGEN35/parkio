@@ -42,6 +42,17 @@ export function enumLabel(
 }
 
 /**
+ * Second line under a vehicle option that names its counterpart in the other
+ * vocabulary (`common.vehicleOptions`, #811): the profile's "Small car" is the share
+ * form's "Hatchback". Undefined for options that need no second line.
+ */
+export function vehicleFitCaption(value: string, t: EnumTranslate): string | undefined {
+  const key = `vehicleOptions.${value}`;
+  const translated = t(key, { ns: 'common', defaultValue: '' });
+  return translated && translated !== key ? translated : undefined;
+}
+
+/**
  * Compact relative age for a past instant.
  * Uses `Intl.RelativeTimeFormat` for minute/hour/day units and i18n for "just now".
  */

@@ -26,6 +26,9 @@ public class NotificationPreferenceEntity {
     @Column(name = "in_app_enabled", nullable = false)
     private boolean inAppEnabled;
 
+    @Column(name = "notifications_switch_changed_at")
+    private Instant notificationsSwitchChangedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -41,11 +44,13 @@ public class NotificationPreferenceEntity {
     }
 
     public NotificationPreferenceEntity(UUID userId, boolean pushEnabled, boolean emailEnabled,
-                                        boolean inAppEnabled, Instant createdAt, Instant updatedAt, Long version) {
+                                        boolean inAppEnabled, Instant notificationsSwitchChangedAt,
+                                        Instant createdAt, Instant updatedAt, Long version) {
         this.userId = userId;
         this.pushEnabled = pushEnabled;
         this.emailEnabled = emailEnabled;
         this.inAppEnabled = inAppEnabled;
+        this.notificationsSwitchChangedAt = notificationsSwitchChangedAt;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.version = version;
@@ -65,6 +70,10 @@ public class NotificationPreferenceEntity {
 
     public boolean isInAppEnabled() {
         return inAppEnabled;
+    }
+
+    public Instant getNotificationsSwitchChangedAt() {
+        return notificationsSwitchChangedAt;
     }
 
     public Instant getCreatedAt() {

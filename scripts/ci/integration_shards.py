@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Backend integration shards: split the Testcontainers run across runners and prove none was left out.
+
+On pull requests, `.github/workflows/backend-integration.yml` runs the integration tests in three
+shards, each on its own runner and each still with `--max-workers=1` (#411, N-19). The one run that
+may save the Gradle dependency cache (a run on api that is not a pull request) runs every task in
+one job, as before the split, so the entry it saves holds every module's classpaths (#608, #638).
+
+The full set is what `./gradlew integrationTest` schedules, read from its dry run in each shard.
+The named shards list their tasks. The `rest` shard takes every other task, so a new module lands
+in it without a change here.
+
+  integration_shards.py plan --event EVENT --ref REF
+      Prints `shards=<JSON list>` for $GITHUB_OUTPUT: the matrix of this run.
+  integration_shards.py select --shard NAME --dry-run LOG --record DIR
+      Writes this shard's tasks to DIR/tasks.txt and its plan to DIR/plan.json, and sets the step
+      output reuse-check=true in the one shard that runs the modules
+      check-integration-test-not-reused.sh checks.
+  integration_shards.py record --gradle-log LOG --record DIR
+      Adds the integrationTest tasks the run executed to DIR/plan.json. Fails unless the run
+      executed exactly this shard's tasks.
+  integration_shards.py verify --shards JSON --records DIR
+      Fails unless every shard of the matrix left its record, the shards together executed every
+      task of the full set exactly once, and one shard ran the reuse check and passed it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+TASK = "integrationTest"
+FULL = "all"
+REST = "rest"
+NAMED: dict[str, tuple[str, ...]] = {
+    # Parking is the longest module (about 5.5 min in run 47525221072); user (1.1 min) evens it out.
+    "parking-user": (":services:parking-service:integrationTest", ":services:user-service:integrationTest"),
+    "auth-media-ai": (":services:auth-service:integrationTest", ":services:media-service:integrationTest",
+                      ":services:ai-validation-service:integrationTest"),
+}
+SHARDS = (*NAMED, REST)
+# check-integration-test-not-reused.sh checks one module of each integrationTest definition, after a
+# real run of it. The shard that ran all three runs the check once (the workflow's reuse-check step).
+REUSE_CHECK_MODULES = (":services:analytics-service", ":platform:parkio-platform", ":tools:dlt-redrive")
+REUSE_MARKER = "reuse-check"
+
+DRY_RUN_LINE = re.compile(r"^(?:> Task )?(:\S+:" + TASK + r") SKIPPED\s*$")
+TASK_LINE = re.compile(r"^> Task (:\S+:" + TASK + r")(?: (\S.*?))?\s*$")
+
+
+class ShardError(Exception):
+    pass
+
+
+def plan(event: str, ref: str) -> list[str]:
+    """The matrix: one full run where the dependency cache may be saved, the shards everywhere else."""
+    if event != "pull_request" and ref == "refs/heads/api":
+        return [FULL]
+    return list(SHARDS)
+
+
+def scheduled(dry_run_log: str) -> list[str]:
+    """The integrationTest tasks a successful `./gradlew --dry-run integrationTest` scheduled."""
+    lines = dry_run_log.splitlines()
+    if not any(line.startswith("BUILD SUCCESSFUL") for line in lines):
+        raise ShardError("the dry run did not end with BUILD SUCCESSFUL")
+    tasks = sorted({match.group(1) for line in lines if (match := DRY_RUN_LINE.match(line))})
+    if not tasks:
+        raise ShardError(f"the dry run scheduled no {TASK} task")
+    return tasks
+
+
+def select(shard: str, full: list[str]) -> list[str]:
+    if shard == FULL:
+        return list(full)
+    if shard == REST:
+        named = {task for tasks in NAMED.values() for task in tasks}
+        rest = [task for task in full if task not in named]
+        if not rest:
+            raise ShardError(f"shard {REST} has no task: the named shards take all of them")
+        return rest
+    if shard not in NAMED:
+        raise ShardError(f"unknown shard {shard!r}; the shards are {', '.join((*SHARDS, FULL))}")
+    missing = [task for task in NAMED[shard] if task not in full]
+    if missing:
+        raise ShardError(f"shard {shard} names {', '.join(missing)}, which `./gradlew {TASK}` does not schedule")
+    return sorted(NAMED[shard])
+
+
+def runs_reuse_check(selected: list[str]) -> bool:
+    return all(f"{module}:{TASK}" in selected for module in REUSE_CHECK_MODULES)
+
+
+def executed(gradle_log: str) -> dict[str, str]:
+    """{task: outcome} of each integrationTest task in a `--console=plain` log; "" means it executed.
+
+    Gradle prints a task's header again when it fails, so the last header of a task wins."""
+    outcomes: dict[str, str] = {}
+    for line in gradle_log.splitlines():
+        match = TASK_LINE.match(line)
+        if match:
+            outcomes[match.group(1)] = match.group(2) or ""
+    return outcomes
+
+
+def ran_problems(selected: list[str], ran: dict[str, str]) -> list[str]:
+    problems = [f"{task} did not run" for task in selected if task not in ran]
+    problems += [f"{task} ended {outcome}, it did not execute" for task, outcome in sorted(ran.items())
+                 if task in selected and outcome]
+    problems += [f"{task} ran, but it is not in this shard" for task in sorted(ran) if task not in selected]
+    return problems
+
+
+def verify(shards: list[str], records: dict[str, dict], markers: set[str]) -> list[str]:
+    """records: shard -> its plan.json; markers: the shards whose reuse check passed."""
+    problems = [f"shard {shard} left no record" for shard in shards if shard not in records]
+    problems += [f"a record from shard {shard}, which this run's matrix does not have" for shard in sorted(records)
+                 if shard not in shards]
+    present = [shard for shard in shards if shard in records]
+    if not present:
+        return problems or ["the matrix has no shard"]
+    full = records[present[0]]["all"]
+    owner: dict[str, str] = {}
+    for shard in present:
+        record = records[shard]
+        if record.get("shard") != shard:
+            problems.append(f"the record of shard {shard} names shard {record.get('shard')!r}")
+        if record["all"] != full:
+            problems.append(f"shard {shard} saw another full set than shard {present[0]}")
+        if "ran" not in record:
+            problems.append(f"shard {shard} recorded its plan but not its run")
+        else:
+            problems += [f"shard {shard}: {problem}" for problem in ran_problems(record["selected"], record["ran"])]
+        for task in record["selected"]:
+            if task in owner:
+                problems.append(f"{task} ran in shard {owner[task]} and in shard {shard}")
+            owner.setdefault(task, shard)
+    problems += [f"{task} ran in no shard" for task in full if task not in owner]
+    problems += [f"{task} ran, but `./gradlew {TASK}` does not schedule it" for task in sorted(owner) if task not in full]
+    checkers = [shard for shard in present if records[shard].get("reuse_check")]
+    if len(checkers) != 1:
+        problems.append(f"the reuse check must run in exactly one shard; it is planned in {len(checkers)}"
+                        f" ({', '.join(checkers) or 'none'})")
+    problems += [f"shard {shard} planned the reuse check but left no proof that it passed"
+                 for shard in checkers if shard not in markers]
+    return problems
+
+
+# --- Command line -------------------------------------------------------------------------------
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, value: dict) -> None:
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def command_plan(args) -> int:
+    print("shards=" + json.dumps(plan(args.event, args.ref), separators=(",", ":")))
+    return 0
+
+
+def command_select(args) -> int:
+    record = Path(args.record)
+    full = scheduled(Path(args.dry_run).read_text(encoding="utf-8"))
+    selected = select(args.shard, full)
+    reuse = runs_reuse_check(selected)
+    record.mkdir(parents=True, exist_ok=True)
+    write_json(record / "plan.json", {"shard": args.shard, "all": full, "selected": selected, "reuse_check": reuse})
+    (record / "tasks.txt").write_text("".join(task + "\n" for task in selected), encoding="utf-8")
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write(f"reuse-check={'true' if reuse else 'false'}\n")
+    print(f"Shard {args.shard}: {len(selected)} of {len(full)} {TASK} tasks"
+          + ("; it runs the reuse check." if reuse else "."))
+    for task in selected:
+        print(f"  {task}")
+    return 0
+
+
+def command_record(args) -> int:
+    path = Path(args.record) / "plan.json"
+    record = read_json(path)
+    ran = executed(Path(args.gradle_log).read_text(encoding="utf-8"))
+    problems = ran_problems(record["selected"], ran)
+    if problems:
+        raise ShardError("; ".join(problems))
+    record["ran"] = ran
+    write_json(path, record)
+    print(f"Shard {record['shard']} executed its {len(record['selected'])} {TASK} tasks.")
+    return 0
+
+
+def command_verify(args) -> int:
+    shards = json.loads(args.shards)
+    if not isinstance(shards, list) or not all(isinstance(shard, str) for shard in shards):
+        raise ShardError(f"--shards must be a JSON list of names, not {args.shards!r}")
+    root = Path(args.records)
+    records, markers = {}, set()
+    for directory in sorted(root.glob("integration-shard-*")) if root.is_dir() else []:
+        shard = directory.name[len("integration-shard-"):]
+        if (directory / "plan.json").is_file():
+            records[shard] = read_json(directory / "plan.json")
+        if (directory / REUSE_MARKER).is_file():
+            markers.add(shard)
+    problems = verify(shards, records, markers)
+    if problems:
+        raise ShardError("the shards did not run every integration test task once:\n  " + "\n  ".join(problems))
+    full = records[shards[0]]["all"]
+    sizes = ", ".join(f"{shard} {len(records[shard]['selected'])}" for shard in shards)
+    checker = next(shard for shard in shards if records[shard].get("reuse_check"))
+    print(f"Integration shard coverage: all {len(full)} {TASK} tasks ran, each in exactly one of "
+          f"{len(shards)} shard(s) ({sizes}); the reuse check passed in {checker}.")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--event", required=True)
+    p.add_argument("--ref", required=True)
+    p.set_defaults(func=command_plan)
+    p = sub.add_parser("select")
+    p.add_argument("--shard", required=True)
+    p.add_argument("--dry-run", required=True)
+    p.add_argument("--record", required=True)
+    p.set_defaults(func=command_select)
+    p = sub.add_parser("record")
+    p.add_argument("--gradle-log", required=True)
+    p.add_argument("--record", required=True)
+    p.set_defaults(func=command_record)
+    p = sub.add_parser("verify")
+    p.add_argument("--shards", required=True)
+    p.add_argument("--records", required=True)
+    p.set_defaults(func=command_verify)
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except ShardError as error:
+        print(f"::error::{error}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

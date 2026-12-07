@@ -55,10 +55,11 @@ Internal endpoints (all guarded only by the shared secret unless noted):
 | `POST /internal/erasure/replay` | auth | operators (restore runbooks) | republish erasure requests | – |
 | `GET /internal/users/{id}/status` | user | gateway (`UserStatusClient`) | read account status | – |
 | `GET /internal/users/{id}/preferred-locale` | user | notification (`UserLocaleClient`) | read locale | – |
-| `POST /internal/users/smart-return/due-prompts`, `…/due-return-checks`, `…/{id}/notification-sent`, `…/{id}/return-check-completed` | user | notification (`SmartReturnUserClient`) | list due users, record sends | – |
+| `POST /internal/users/smart-return/due-prompts`, `…/due-return-checks`, `…/{id}/return-check-completed` | user | notification (`SmartReturnUserClient`) | list due users, record completed checks | – |
 | `POST /internal/media/{id}/access-url` | media | parking (`MediaServiceClient`) | signed URL for **any** media | – |
 | `GET /internal/media/{id}/status` | media | parking (`MediaReadinessClient`) | read status | – |
 | `GET /internal/media/{id}/metadata`, `GET /internal/media/{id}/content` | media | ai-validation (`MediaContentHttpClient`) | raw bytes of **any** media | – |
+| `GET /internal/parking/spots/{id}/submitter-check` | parking | moderation (`ParkingSpotSubmitterClient`, #808) | whether the user in `X-User-Id` submitted the spot: yes or no, never the owner id | – |
 | `POST /internal/notifications/smart-return/trigger-*` | notification | none (test hooks) | run the scheduler | only exists with `parkio.smart-return.scheduler.test-hooks.enabled=true` |
 
 Public API paths called service-to-service with a user identity header:
@@ -338,12 +339,13 @@ when the owner asks for them.
 - Downstream guard: `services/*/src/main/java/.../infrastructure/web/GatewayAuthFilter.java`.
 - Internal controllers: auth `InternalAuthController`, `InternalRegistrationInviteController`,
   `InternalAdminBootstrapController`, `InternalErasureController`; user
-  `InternalUserController`; media `InternalMediaController`; notification
-  `InternalSmartReturnController`.
+  `InternalUserController`; media `InternalMediaController`; parking
+  `InternalParkingController`; notification `InternalSmartReturnController`.
 - Clients (the `AuthErasureAckClient`s of media and notification were removed by U05);
   notification `UserLocaleClient`,
   `SmartReturnUserClient`, `SmartReturnParkingClient`; parking `MediaServiceClient`,
-  `MediaReadinessClient`, `UserFavouritesClient`; ai-validation `MediaContentHttpClient`.
+  `MediaReadinessClient`, `UserFavouritesClient`; ai-validation `MediaContentHttpClient`;
+  moderation `ParkingSpotSubmitterClient`.
 - Kafka: `docker/docker-compose.yml` (`kafka` service), `docker/docker-compose.hosted-beta.yml`,
   each service's `KafkaTopicsConfig`, auth `ErasureAckKafkaConsumer`,
   [`kafka-transport.md`](kafka-transport.md), [`event-contracts.md`](event-contracts.md),

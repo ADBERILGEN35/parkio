@@ -37,7 +37,7 @@ describe('MOBILE-V2-PHYSICAL-UX-FIX-02', () => {
 
   it('F/G: community supporting copy keys; null stays absent', () => {
     expect(tr['publicExplore.summary.communitySupport']).toBe(
-      '{count} topluluk park noktası da mevcut',
+      '{count} topluluk park yeri de mevcut',
     );
     expect(en['publicExplore.summary.communitySupport']).toBe(
       '{count} community-reported parking spots are also available',

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
@@ -48,7 +49,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.filter.ratelimit.RateLimiter;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
@@ -194,20 +195,41 @@ class AuthenticatedDownstreamFailureHttpIT {
                 .containsEntry(GatewayHeaders.GATEWAY_AUTH, internalSecret);
     }
 
+    /**
+     * A service's own error passes through as the service wrote it. That includes a 429: the
+     * gateway rewrites only its rate limiter's bodiless denial (RateLimitedResponseGlobalFilter,
+     * #733), never a downstream's 429 (#754). The body gains no gateway text and no traceId.
+     */
     @ParameterizedTest(name = "downstream {0} {1} passes through")
-    @CsvSource({"403, BADGE_NOT_OWNED", "404, BADGE_NOT_FOUND", "500, INTERNAL_ERROR", "503, SERVICE_UNAVAILABLE"})
+    @CsvSource({"403, BADGE_NOT_OWNED", "404, BADGE_NOT_FOUND", "429, RATE_LIMITED", "500, INTERNAL_ERROR",
+            "503, SERVICE_UNAVAILABLE"})
     void downstreamErrorResponsesPassThroughUnchanged(int status, String code) {
         get("/api/v1/gamification/respond/" + status + "/" + code, token(userId, 0, RoleName.USER))
                 .expectStatus().isEqualTo(status)
                 .expectBody()
                 .jsonPath("$.code").isEqualTo(code)
-                .jsonPath("$.message").isEqualTo("Downstream business response.");
+                .jsonPath("$.message").isEqualTo("Downstream business response.")
+                .jsonPath("$.traceId").doesNotExist();
+
+        assertThat(downstreamCalls).hasValue(1);
+    }
+
+    /**
+     * #754: a downstream's own 429 without a body passes through as it came, too: still without a
+     * body, and without the Content-Type that the gateway's error writer would add.
+     */
+    @Test
+    void aDownstream429WithoutABodyPassesThroughWithoutOne() {
+        get("/api/v1/gamification/respond-empty/429", token(userId, 0, RoleName.USER))
+                .expectStatus().isEqualTo(429)
+                .expectHeader().doesNotExist(HttpHeaders.CONTENT_TYPE)
+                .expectBody().isEmpty();
 
         assertThat(downstreamCalls).hasValue(1);
     }
 
     @Test
-    void refusedDownstreamConnectionSurfacesAsServerErrorNotInvalidToken() {
+    void refusedDownstreamConnectionSurfacesAsServerErrorNotInvalidToken() throws Exception {
         String token = token(userId, 0, RoleName.USER);
 
         String body = get("/api/v1/notifications", token)
@@ -219,7 +241,7 @@ class AuthenticatedDownstreamFailureHttpIT {
     }
 
     @Test
-    void downstreamResponseTimeoutSurfacesAsGatewayTimeoutNotInvalidToken() {
+    void downstreamResponseTimeoutSurfacesAsGatewayTimeoutNotInvalidToken() throws Exception {
         String token = token(userId, 0, RoleName.USER);
 
         String body = get("/api/v1/gamification/slow", token)
@@ -285,15 +307,20 @@ class AuthenticatedDownstreamFailureHttpIT {
         assertThat(downstreamCalls).hasValue(0);
     }
 
-    private void assertNoAuthenticationErrorOrLeak(String body, String token) {
+    private void assertNoAuthenticationErrorOrLeak(String body, String token) throws Exception {
         assertThat(body).isNotBlank()
                 .doesNotContain("INVALID_TOKEN")
                 .doesNotContain(token)
                 .doesNotContain(internalSecret)
                 .doesNotContain("127.0.0.1")
                 .doesNotContain("Exception")
-                .doesNotContain("\"trace\"")
-                .doesNotContain("\"message\"");
+                .doesNotContain("\"trace\"");
+        // #722: the gateway answers these itself with an ApiError. Its message is a fixed text,
+        // never the exception's, and its traceId is the request's correlation id.
+        JsonNode error = new ObjectMapper().readTree(body);
+        assertThat(error.path("code").asText()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(error.path("message").asText()).isEqualTo("Service is temporarily unavailable. Please try again.");
+        assertThat(error.path("traceId").asText()).isEqualTo(CORRELATION_ID);
     }
 
     private WebTestClient.ResponseSpec get(String path, String token) {
@@ -375,6 +402,10 @@ class AuthenticatedDownstreamFailureHttpIT {
                 Thread.currentThread().interrupt();
             }
             respond(exchange, 200, "{}");
+        } else if (path.startsWith("/api/v1/gamification/respond-empty/")) {
+            // /respond-empty/{status}: an error the service itself answers, with no body and no Content-Type.
+            exchange.sendResponseHeaders(Integer.parseInt(segments[5]), -1);
+            exchange.close();
         } else if (path.startsWith("/api/v1/gamification/respond/")) {
             // /respond/{status}/{code}: an error the service itself answers (business outcome).
             respond(exchange, Integer.parseInt(segments[5]),

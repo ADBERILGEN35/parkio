@@ -4,9 +4,23 @@ import com.parkio.parking.externalsource.MunicipalSourceOperatingMode;
 import java.time.Duration;
 import org.springframework.util.unit.DataSize;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.Errors;
+import org.springframework.validation.Validator;
 
+/**
+ * Municipal source settings. The class is also its own {@link Validator}: Spring Boot runs
+ * {@link #validate} when it binds the properties, so a value that breaks a rule there refuses startup.
+ */
 @ConfigurationProperties(prefix = "parkio.municipal")
-public class MunicipalSourceProperties {
+public class MunicipalSourceProperties implements Validator {
+    /** The shortest timeout that {@code SimpleClientHttpRequestFactory} does not turn into none. */
+    private static final Duration SHORTEST_TIMEOUT = Duration.ofMillis(1);
+    /**
+     * The shortest timeout that {@code SimpleClientHttpRequestFactory} cannot hold (#661). It narrows
+     * {@code toMillis()} to an int, so 2^31 ms (about 24.9 days) and more wrap around.
+     */
+    private static final Duration INT_MILLIS_LIMIT = Duration.ofMillis(1L << 31);
+
     /**
      * CL-F22: 0 is the only way to disable the unchanged-feed alert. A negative value fails the binding,
      * so the service refuses to start, and the error names the full property. An empty value keeps the
@@ -18,6 +32,117 @@ public class MunicipalSourceProperties {
                     property + " must be 0 (alert disabled) or a positive duration, was " + value);
         }
         return value;
+    }
+
+    /**
+     * Spring Boot validates every object that it binds under {@code parkio.municipal} with this root
+     * object. The rules below apply to every source that is fetched over HTTP: İZUM, İSPARK, ANPARK,
+     * Konya and Kayseri (#637). The other sources have no HTTP client and so no timeout to check: the
+     * OSM import reads a local file, İZELMAN imports CSV files from an operator directory
+     * ({@link IzelmanProperties} set that directory and a size cap, and no HTTP settings), and the fake
+     * test provider fetches nothing.
+     */
+    @Override
+    public boolean supports(Class<?> type) {
+        return HttpFeed.class.isAssignableFrom(type);
+    }
+
+    /**
+     * #615, #637, #661: the rules for the timeouts of every HTTP feed. Each error is reported on the
+     * timeout it concerns, so the startup failure names that property, its value and its origin, such as
+     * the environment variable.
+     * <ul>
+     *   <li>The connect and read timeouts must be at least 1 ms. {@code SimpleClientHttpRequestFactory}
+     *       hands whole milliseconds to {@code HttpURLConnection}, which treats 0 as no timeout, and it
+     *       skips a negative value, which leaves none. {@code max-response-time} is checked only between
+     *       reads, so it does not end a read that waits forever.</li>
+     *   <li>They must also be less than 2^31 ms, about 24.9 days. The factory narrows the milliseconds to
+     *       an int, so a longer timeout wraps around, to a negative value that sets no timeout or to a much
+     *       shorter one.</li>
+     *   <li>The body is read only until {@code max-response-time} after the request starts, so a connect
+     *       plus a full read timeout must end before that bound. Otherwise a first byte that arrives
+     *       within the read timeout still fails, on the time bound and without a retry, and the run is
+     *       classified {@code unknown} instead of {@code read_timeout}.</li>
+     * </ul>
+     * The rules apply whether or not the source is enabled, so a bad value fails the deploy that sets it,
+     * not a later one that enables the source. Every feed's defaults pass, so only overridden values can
+     * fail.
+     */
+    @Override
+    public void validate(Object target, Errors errors) {
+        HttpFeed feed = (HttpFeed) target;
+        String source = feed.sourceName();
+        Duration connect = feed.getConnectTimeout();
+        Duration read = feed.getReadTimeout();
+        Duration max = feed.getMaxResponseTime();
+        if (connect != null && connect.compareTo(SHORTEST_TIMEOUT) < 0) {
+            errors.rejectValue("connectTimeout", "noTimeout", String.format(
+                    "%s connect-timeout (%s) must be at least 1ms. The HTTP client counts whole "
+                            + "milliseconds and treats 0 or less as no timeout, which leaves the wait for a "
+                            + "connection to the operating system.",
+                    source, print(connect)));
+        }
+        if (read != null && read.compareTo(SHORTEST_TIMEOUT) < 0) {
+            errors.rejectValue("readTimeout", "noTimeout", String.format(
+                    "%s read-timeout (%s) must be at least 1ms. The HTTP client counts whole "
+                            + "milliseconds and treats 0 or less as no timeout, and max-response-time is "
+                            + "checked only between reads, so a feed that stops sending could hold the %s "
+                            + "sync until the connection drops or the service restarts.",
+                    source, print(read), source));
+        }
+        boolean connectHeld = rejectBeyondIntMillis(errors, "connectTimeout", "connect-timeout", source, connect);
+        boolean readHeld = rejectBeyondIntMillis(errors, "readTimeout", "read-timeout", source, read);
+        // A timeout beyond the int limit is refused already, and the sum could overflow a Duration.
+        if (connect == null || read == null || max == null || !connectHeld || !readHeld) {
+            return;
+        }
+        if (connect.plus(read).compareTo(max) >= 0) {
+            errors.rejectValue("readTimeout", "notInsideMaxResponseTime", String.format(
+                    "%s connect-timeout (%s) + read-timeout (%s) must be less than max-response-time (%s), "
+                            + "because the body is read only until max-response-time after the request "
+                            + "starts. Raise PARKIO_MUNICIPAL_%s_MAX_RESPONSE_TIME together with "
+                            + "PARKIO_MUNICIPAL_%s_READ_TIMEOUT.",
+                    source, print(connect), print(read), print(max), source, source));
+        }
+    }
+
+    /** Rejects a timeout of 2^31 ms or more, and returns whether the timeout passes that rule. */
+    private static boolean rejectBeyondIntMillis(
+            Errors errors, String field, String name, String source, Duration timeout) {
+        if (timeout == null || timeout.compareTo(INT_MILLIS_LIMIT) < 0) {
+            return true;
+        }
+        errors.rejectValue(field, "beyondIntMillis", String.format(
+                "%s %s (%s) must be less than 2147483648ms (2^31 ms, about 24.9 days). The HTTP client "
+                        + "holds the timeout as an int of milliseconds, so a longer one wraps around, to a "
+                        + "negative value that sets no timeout or to a much shorter one.",
+                source, name, print(timeout)));
+        return false;
+    }
+
+    /**
+     * A municipal source that is fetched over HTTP. Its client reads the feed through
+     * {@code BoundedFeedResponses} with these settings, which {@link #validate} checks at startup.
+     */
+    public interface HttpFeed {
+        /**
+         * The source as its environment variables name it: {@code KONYA} in
+         * {@code PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT}. Not a getter, so it is not bound as a property.
+         */
+        String sourceName();
+
+        Duration getConnectTimeout();
+
+        Duration getReadTimeout();
+
+        Duration getMaxResponseTime();
+    }
+
+    private static String print(Duration duration) {
+        if (duration.getNano() == 0) {
+            return duration.getSeconds() + "s";
+        }
+        return duration.getNano() % 1_000_000 == 0 ? duration.toMillis() + "ms" : duration.toString();
     }
 
     private boolean enabled;
@@ -298,12 +423,22 @@ public class MunicipalSourceProperties {
         }
     }
 
-    public static class Izum {
+    public static class Izum implements HttpFeed {
         private boolean enabled;
         private String baseUrl = "https://openapi.izmir.bel.tr";
         private String path = "/api/ibb/izum/otoparklar";
+        /**
+         * At least 1 ms, as the HTTP client treats 0 or less as no timeout (#615), and less than 2^31 ms,
+         * which it cannot hold in its int of milliseconds (#661).
+         */
         private Duration connectTimeout = Duration.ofSeconds(2);
-        private Duration readTimeout = Duration.ofSeconds(5);
+        /**
+         * Socket read timeout, which also bounds the wait for the first byte (#523: up to 24.9 s on
+         * 2026-11-23). Connect plus read timeout must stay inside {@code maxResponseTime}, and each must
+         * be at least 1 ms and less than 2^31 ms; startup refuses values that break this (#615, #661, see
+         * {@link MunicipalSourceProperties#validate}).
+         */
+        private Duration readTimeout = Duration.ofSeconds(27);
         private int maxRetries = 2;
         /** Response body bound (CL-F23); exceeding it fails the fetch without a retry. */
         private DataSize maxResponseSize = DataSize.ofMegabytes(16);
@@ -323,6 +458,8 @@ public class MunicipalSourceProperties {
         /** Explicit SLA mode; never inferred from schedulerEnabled alone. */
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
+        @Override
+        public String sourceName() { return "IZUM"; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }
@@ -366,10 +503,16 @@ public class MunicipalSourceProperties {
      * İstanbul / İSPARK live inventory + occupancy feed (PROVIDER-ISTANBUL-01).
      * Defaults off; independently controllable from İZUM.
      */
-    public static class Ispark {
+    public static class Ispark implements HttpFeed {
         private boolean enabled;
         private String baseUrl = "https://api.ibb.gov.tr";
         private String path = "/ispark/Park";
+        /**
+         * Optional HTTP CONNECT proxy for this source only (#523). Empty means a direct connection.
+         * There are no proxy credentials: the proxy admits the production host by its address.
+         */
+        private String proxyHost = "";
+        private int proxyPort = 3128;
         private Duration connectTimeout = Duration.ofSeconds(2);
         private Duration readTimeout = Duration.ofSeconds(10);
         private int maxRetries = 1;
@@ -390,6 +533,8 @@ public class MunicipalSourceProperties {
         private String userAgent = "ParkioParkingService/1.0 (+https://parkio.dev)";
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
+        @Override
+        public String sourceName() { return "ISPARK"; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }
@@ -402,6 +547,10 @@ public class MunicipalSourceProperties {
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public String getPath() { return path; }
         public void setPath(String path) { this.path = path; }
+        public String getProxyHost() { return proxyHost; }
+        public void setProxyHost(String proxyHost) { this.proxyHost = proxyHost == null ? "" : proxyHost.strip(); }
+        public int getProxyPort() { return proxyPort; }
+        public void setProxyPort(int proxyPort) { this.proxyPort = proxyPort; }
         public Duration getConnectTimeout() { return connectTimeout; }
         public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }
         public Duration getReadTimeout() { return readTimeout; }
@@ -433,7 +582,7 @@ public class MunicipalSourceProperties {
      * Ankara / ANPARK facility inventory feed (PROVIDER-ANKARA-01).
      * Inventory only — no live occupancy. Defaults off; LEGAL REVIEW REQUIRED for production.
      */
-    public static class Anpark {
+    public static class Anpark implements HttpFeed {
         private boolean enabled;
         private String baseUrl = "https://www.anpark.com.tr";
         private String path = "/wp-json/anpark/v1/parks";
@@ -452,6 +601,8 @@ public class MunicipalSourceProperties {
         private String userAgent = "ParkioParkingService/1.0 (+https://parkio.dev)";
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
+        @Override
+        public String sourceName() { return "ANPARK"; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }
@@ -490,7 +641,7 @@ public class MunicipalSourceProperties {
      * Konya / Otopark Bilgileri CKAN inventory feed (PROVIDER-KONYA-01).
      * Inventory only — no live occupancy. Defaults off.
      */
-    public static class Konya {
+    public static class Konya implements HttpFeed {
         private boolean enabled;
         private String baseUrl = "https://acikveri.konya.bel.tr";
         private String path = "/api/3/action/datastore_search";
@@ -499,7 +650,12 @@ public class MunicipalSourceProperties {
         private int maxPages = 10;
         private int maxRecords = 500;
         private Duration connectTimeout = Duration.ofSeconds(5);
-        private Duration readTimeout = Duration.ofSeconds(30);
+        /**
+         * Also the wait for the first byte. Connect plus read timeout (25s) must end inside
+         * {@code maxResponseTime}; startup refuses values that do not (#637, see
+         * {@link MunicipalSourceProperties#validate}).
+         */
+        private Duration readTimeout = Duration.ofSeconds(20);
         private int maxRetries = 1;
         /** Response body bound (CL-F23); exceeding it fails the fetch without a retry. */
         private DataSize maxResponseSize = DataSize.ofMegabytes(16);
@@ -513,6 +669,8 @@ public class MunicipalSourceProperties {
         private String userAgent = "ParkioParkingService/1.0 (+https://parkio.dev)";
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
+        @Override
+        public String sourceName() { return "KONYA"; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }
@@ -559,13 +717,18 @@ public class MunicipalSourceProperties {
      * Kayseri / Otoparklar GeoJSON inventory feed (PROVIDER-KAYSERI-01).
      * Inventory only — no live occupancy. Defaults off.
      */
-    public static class Kayseri {
+    public static class Kayseri implements HttpFeed {
         private boolean enabled;
         private String baseUrl = "https://acikveri.kayseri.bel.tr";
         private String path = "/uploads/data/2024/10/7/otoparklar-456371.geojson";
         private int maxRecords = 100;
         private Duration connectTimeout = Duration.ofSeconds(5);
-        private Duration readTimeout = Duration.ofSeconds(30);
+        /**
+         * Also the wait for the first byte. Connect plus read timeout (25s) must end inside
+         * {@code maxResponseTime}; startup refuses values that do not (#637, see
+         * {@link MunicipalSourceProperties#validate}).
+         */
+        private Duration readTimeout = Duration.ofSeconds(20);
         private int maxRetries = 1;
         /** Response body bound (CL-F23); exceeding it fails the fetch without a retry. */
         private DataSize maxResponseSize = DataSize.ofMegabytes(16);
@@ -579,6 +742,8 @@ public class MunicipalSourceProperties {
         private String userAgent = "ParkioParkingService/1.0 (+https://parkio.dev)";
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
+        @Override
+        public String sourceName() { return "KAYSERI"; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }

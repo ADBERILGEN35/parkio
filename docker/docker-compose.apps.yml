@@ -37,12 +37,19 @@ x-logging: &default-logging
 # READINESS (not liveness): a service counts as healthy for its dependents only once
 # Flyway has migrated, the datasource pool is up and Kafka admin has connected — so
 # `depends_on: condition: service_healthy` gates the startup graph on real readiness.
-# Failures during start_period do not count, which absorbs JVM + migration warmup.
+# Failures during start_period do not count, which absorbs JVM + migration warmup. A
+# container that is still not ready turns unhealthy about start_period + 60s after it
+# starts (five failed probes 15s apart), and the `up` of its dependents fails then. A fast
+# start is not delayed: the first passing probe marks it healthy. 180s because, on a cold
+# start of the whole stack (all ten JVMs at once on a 4-vCPU CI runner), auth-service
+# logged Spring "Started" 83-125s after its container started (one run: not by 127s) and
+# parking-service up to 136s (#617), past the ~123s that start_period 60s allowed. A
+# service that never becomes ready still fails, after ~4 min.
 x-app-healthcheck: &app-healthcheck
   interval: 15s
   timeout: 5s
   retries: 5
-  start_period: 60s
+  start_period: 180s
 
 x-app-common: &app-common
   restart: unless-stopped
@@ -383,11 +390,20 @@ services:
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       PARKIO_SMART_RETURN_SCHEDULER_ENABLED: ${PARKIO_SMART_RETURN_SCHEDULER_ENABLED:-false}
       PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED: ${PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED:-false}
+      # The Smart Return morning prompt's schedule and bounds (#732). The defaults match application.yml,
+      # which also refuses values out of bounds; validate-compose-integration.sh checks they still match.
+      PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE: ${PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE:-100}
+      PARKIO_SMART_RETURN_MORNING_PROMPT_CRON: "${PARKIO_SMART_RETURN_MORNING_PROMPT_CRON:-0 */5 8-10 * * *}"
+      PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:-10}
+      PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET: ${PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET:-60s}
       PARKIO_USER_SERVICE_URI: http://user-service:8082
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
       PARKIO_PUSH_DELIVERY_ENABLED: ${PARKIO_PUSH_DELIVERY_ENABLED:-true}
       PARKIO_PUSH_DELIVERY_PROVIDER: ${PARKIO_PUSH_DELIVERY_PROVIDER:-noop}
       PARKIO_EXPO_ACCESS_TOKEN: ${PARKIO_EXPO_ACCESS_TOKEN:-}
+      # Bounds of one Expo send (#595); the defaults match application.yml. Connect must stay shorter than read.
+      PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:-2s}
+      PARKIO_EXPO_PUSH_READ_TIMEOUT: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:-5s}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8086/actuator/health/readiness"]
@@ -407,6 +423,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
+      # Asked before moderation-service records a review-queue decision, or a decision on a spot
+      # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
+      # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
+      PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]
@@ -429,12 +449,18 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
       # Real vision classification. Default stays `heuristic` (fail-closed placeholder);
-      # set PARKIO_AI_VISION_PROVIDER=gemini plus the API key to analyse actual image
-      # bytes. Image content is fetched via media-service's internal endpoint (below),
-      # never via a public URL. The key is a secret: .env only, never committed.
+      # set PARKIO_AI_VISION_PROVIDER=gemini or claude plus that provider's API key to
+      # analyse actual image bytes (claude sends the photo rendition to Anthropic, US).
+      # Image content is fetched via media-service's internal endpoint (below), never via
+      # a public URL. Keys are secrets: .env only, never committed. The Claude defaults
+      # below must equal application.yml's (ClaudeVisionDefaultsTest).
       PARKIO_AI_VISION_PROVIDER: ${PARKIO_AI_VISION_PROVIDER:-heuristic}
       PARKIO_AI_VISION_GEMINI_API_KEY: ${PARKIO_AI_VISION_GEMINI_API_KEY:-}
       PARKIO_AI_VISION_GEMINI_MODEL: ${PARKIO_AI_VISION_GEMINI_MODEL:-gemini-2.5-flash-lite}
+      PARKIO_AI_VISION_CLAUDE_API_KEY: ${PARKIO_AI_VISION_CLAUDE_API_KEY:-}
+      PARKIO_AI_VISION_CLAUDE_MODEL: ${PARKIO_AI_VISION_CLAUDE_MODEL:-claude-haiku-5-5}
+      PARKIO_AI_VISION_CLAUDE_EFFORT: ${PARKIO_AI_VISION_CLAUDE_EFFORT:-low}
+      PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}
       PARKIO_MEDIA_SERVICE_URI: http://media-service:8084
     healthcheck:
       <<: *app-healthcheck

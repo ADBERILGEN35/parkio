@@ -11,6 +11,7 @@ import {
   type LatLng,
 } from '@parkio/geo';
 import type { GeocodeResult, MunicipalFacility } from '@parkio/types';
+import { useNowTick } from '@/components/spots/FreshnessRing';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
@@ -22,6 +23,7 @@ import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
 import {
+  municipalAccessLabels,
   toMapMunicipalMarkers,
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
@@ -35,6 +37,8 @@ import {
 } from '@/features/public-explore/fitDiscoveryFrame';
 import { PublicExploreContributeCta } from '@/features/public-explore/PublicExploreContributeCta';
 import { PublicExploreSummary } from '@/features/public-explore/PublicExploreSummary';
+import { PublicExploreUnavailable } from '@/features/public-explore/PublicExploreUnavailable';
+import { isPublicExploreOffError } from '@/features/public-explore/publicExploreAvailability';
 import { PublicMapSearchOverlay } from '@/features/public-explore/PublicMapSearchOverlay';
 import { toRenderablePublicFacilities } from '@/features/public-explore/renderablePublicFacilities';
 import { toMunicipalFacilityFromPublicExplore } from '@/features/public-explore/toMunicipalFacilityFromPublicExplore';
@@ -52,6 +56,8 @@ export function PublicExploreScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const location = useLocation();
+  // Screen clock (#669): ages cached live occupancy on the markers and the sheet.
+  const nowMs = useNowTick(30_000);
   const mapRef = useRef<MapSurfaceHandle>(null);
   const framedRevisionRef = useRef<string | null>(null);
 
@@ -83,13 +89,27 @@ export function PublicExploreScreen() {
     }
   }
 
-  const exploreQuery = useQuery(
-    publicExploreQueryOptions({
+  // Once the server says it does not offer Explore, that holds for this visit (#679): a late GPS
+  // fix moves the origin, and a new request could only fail again, showing the map in between.
+  const [serverOff, setServerOff] = useState(false);
+  const exploreQuery = useQuery({
+    ...publicExploreQueryOptions({
       lat: discoveryOrigin.lat,
       lng: discoveryOrigin.lng,
       radiusMeters: PUBLIC_EXPLORE_RADIUS_METERS,
       limit: PUBLIC_EXPLORE_LIMIT,
     }),
+    enabled: !serverOff,
+  });
+  const serverOffNow = exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error);
+  if (serverOffNow && !serverOff) {
+    setServerOff(true);
+  }
+
+  // Cached occupancy ages from the device time the snapshot arrived (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: exploreQuery.dataUpdatedAt }),
+    [nowMs, exploreQuery.dataUpdatedAt],
   );
 
   const envelope = exploreQuery.data;
@@ -117,8 +137,10 @@ export function PublicExploreScreen() {
         static: t('map.municipal.occupancy.static'),
         invalid: t('map.municipal.occupancy.invalid'),
       },
+      accessLabels: municipalAccessLabels(t),
+      clock: freshnessClock,
     }),
-    [t],
+    [freshnessClock, t],
   );
 
   const markers = useMemo(
@@ -273,6 +295,11 @@ export function PublicExploreScreen() {
   const summaryOrigin =
     selectedDestination == null && userLocation != null ? 'user-location' : 'area';
 
+  // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
+  if (serverOff || serverOffNow) {
+    return <PublicExploreUnavailable />;
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <MapSurface
@@ -371,6 +398,7 @@ export function PublicExploreScreen() {
       <MunicipalFacilitySheet
         facility={selectedFacility}
         distanceMeters={selectedDistance}
+        freshnessClock={freshnessClock}
         onClose={clearSelection}
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}

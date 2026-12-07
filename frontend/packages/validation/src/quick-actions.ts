@@ -1,5 +1,6 @@
 import type {
   AssistantDestinationOrigin,
+  CreateFavouriteDestinationRequest,
   Destination,
   DestinationSearchItem,
   DestinationSearchSource,
@@ -10,6 +11,7 @@ import type {
   RecentDestination,
   SavedPlace,
   SavedPlaceKind,
+  UpsertSavedPlaceRequest,
 } from '@parkio/types';
 
 const DESTINATION_ORIGINS: readonly AssistantDestinationOrigin[] = [
@@ -78,6 +80,28 @@ function defaultSavedLabel(kind: SavedPlaceKind): string {
   if (kind === 'HOME') return 'Home';
   if (kind === 'WORK') return 'Work';
   return 'Saved';
+}
+
+/**
+ * A destination the user picked, as the body that saves it as home or work, or as a favourite
+ * destination (#684): the same place fields the recent-destination confirmation sends.
+ */
+export function savedPlaceBodyFromDestination(
+  destination: Destination,
+): UpsertSavedPlaceRequest & CreateFavouriteDestinationRequest {
+  return {
+    label: destination.label,
+    latitude: destination.latitude,
+    longitude: destination.longitude,
+    source: destination.source,
+    placeIdentity: destination.placeIdentity
+      ? {
+          provider: destination.placeIdentity.provider,
+          providerPlaceId: destination.placeIdentity.providerPlaceId,
+        }
+      : null,
+    subtitle: destination.subtitle ?? null,
+  };
 }
 
 /** Wrap a Destination for the existing confirmDestination(search item) path. */

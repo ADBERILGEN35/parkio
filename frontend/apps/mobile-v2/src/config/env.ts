@@ -32,6 +32,7 @@ const rawSchema = z.object({
   EXPO_PUBLIC_SMART_RETURN_ENABLED: z.enum(['true', 'false']).optional(),
   EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED: optionalTrueFalseFlag,
   EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED: optionalTrueFalseFlag,
+  EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: optionalTrueFalseFlag,
 });
 
 export interface MobileConfig {
@@ -51,6 +52,11 @@ export interface MobileConfig {
      * Explicit opt-in only; independent of municipalDiscovery.
      */
     smartParkingAssistant: boolean;
+    /**
+     * Anonymous public Explore (#679), as web's `VITE_PUBLIC_EXPLORE_ENABLED`. Explicit opt-in
+     * only: off, the Explore route says it is unavailable and makes no request.
+     */
+    publicExplore: boolean;
   };
 }
 
@@ -61,6 +67,7 @@ export function createMobileConfig(env: Record<string, string | undefined>): Mob
     EXPO_PUBLIC_SMART_RETURN_ENABLED: env.EXPO_PUBLIC_SMART_RETURN_ENABLED,
     EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED: env.EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED,
     EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED: env.EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED,
+    EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: env.EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED,
   });
 
   const appEnv: AppEnvironment = raw.EXPO_PUBLIC_APP_ENV ?? 'development';
@@ -85,6 +92,7 @@ export function createMobileConfig(env: Record<string, string | undefined>): Mob
       // Explicit opt-in only. Missing / malformed / "false" → disabled.
       municipalDiscovery: raw.EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED === 'true',
       smartParkingAssistant: raw.EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED === 'true',
+      publicExplore: raw.EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED === 'true',
     },
   };
 }
@@ -99,4 +107,5 @@ export const appConfig = createMobileConfig({
   EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED: process.env.EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED,
   EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED:
     process.env.EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED,
+  EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: process.env.EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED,
 });

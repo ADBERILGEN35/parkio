@@ -1,3 +1,4 @@
+import type { AuthRoleName } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -22,7 +23,7 @@ vi.mock('@/pages/PublicExplorePage', () => ({
   PublicExplorePage: () => <div>Public explore page stub</div>,
 }));
 
-function renderAt(path: string, roles?: string[]) {
+function renderAt(path: string, roles?: AuthRoleName[]) {
   const runtime = createTestAppRuntimeWithAppRouter(undefined, [path]);
   if (roles) signInAs(runtime, roles);
   render(
@@ -30,7 +31,7 @@ function renderAt(path: string, roles?: string[]) {
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
         <QueryClientProvider client={runtime.queryClient}>
-          <RouterProvider router={runtime.router} />
+          <RouterProvider router={runtime.router} useTransitions={false} />
         </QueryClientProvider>
       </AppRuntimeProvider>
     </I18nextProvider>,
@@ -48,8 +49,10 @@ describe('default route (/)', () => {
   });
 
   it('sends authenticated users to the map product home', async () => {
-    // The AppShell's unread badge polls notifications as soon as /map renders.
-    server.use(http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])));
+    // The AppShell's unread badge reads the unread count as soon as /map renders.
+    server.use(
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 0 })),
+    );
     const router = renderAt('/', ['USER']);
 
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();

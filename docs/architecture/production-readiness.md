@@ -284,8 +284,9 @@ endpoint/public-endpoint for SigV4-signed GET URLs.
 - **Image normalization before storage (implemented).** After a clean malware scan, uploads are decoded,
   checked against configured width/height/pixel limits, and re-encoded to server-generated JPEG bytes.
   The stored checksum, content type, object extension, and signed URL metadata all describe the
-  normalized bytes; original upload bytes and EXIF/GPS/device metadata are not stored. WebP input
-  requires a runtime ImageIO WebP reader and otherwise fails closed.
+  normalized bytes; original upload bytes and EXIF/GPS/device metadata are not stored. Only JPEG and
+  PNG are accepted: the runtime has no ImageIO WebP reader, so WebP is refused up front
+  (`415 UNSUPPORTED_MEDIA_TYPE`, before the scan) and the clients do not offer it.
   **Known limitation:** this is malware scanning, **not** illegal/abusive-content (CSAM) detection —
   for public production add a **managed AV / content-safety provider** and/or human moderation.
 - **AI validation findings.** Treat advisory validation output as moderation data:
@@ -445,13 +446,16 @@ works across auth-service instances and so that an attacker who knows an e-mail
 cannot lock its owner out: 5 failures from one client delay that client 30 seconds,
 10 failures 5 minutes, 20 failures 1 hour, while other clients of the same account
 are unaffected. Once 50 failures from any clients accumulate within an hour, the
-account's clients that are not known for it (no successful login or completed reset
-from them in 30 days) wait 10 seconds per further failure, 60 seconds from 100
-failures and 5 minutes from 200; known clients are not delayed (policy v2). The
+account's clients that are not known for it wait 10 seconds per further failure,
+60 seconds from 100 failures and 5 minutes from 200; known clients are not delayed
+(policy v2). A client stays known for the account for 14 days (`KNOWN_CLIENT_TTL`)
+after its most recent successful authentication of any of four kinds, each of which
+restarts the 14 days: a successful login, a change-password with the right current
+password, a completed password reset (for the client that reset) and a successful
+refresh-token rotation. Admission and failures never make a client known. The
 client is the gateway-resolved IP (`X-Parkio-Client-Ip`, IPv6 by /64), trusted only
-on gateway-authenticated requests. A successful login clears that client's counter
-and makes it known; a password reset clears every client's counter and makes the
-resetting client known. Client responses for
+on gateway-authenticated requests. A successful login or change-password clears that
+client's counter; a completed reset clears every client's counter. Client responses for
 wrong password, unknown email and a throttled attempt stay the same generic
 `INVALID_CREDENTIALS` shape; logs and the `login_lockouts` counter (now counting
 throttled attempts) distinguish them internally.
@@ -908,11 +912,103 @@ parking-search/notification decision is persisted. Expired in-progress claims ca
 retried, while completed checks and sent notifications remain single-day idempotency
 guards.
 
+A completion applies only to its own claim (#787). Each claimed check carries its claim's
+instant (`claimedAt`, as stored, to the microsecond), and the scheduler sends it back with
+the completion. user-service applies the completion only while that claim is still the
+plan's current claim. Otherwise it ignores the completion and changes nothing:
+- After an edit or a new answer, the changed plan gets its own check when it is due.
+- After a newer claim, a completion for the older claim is ignored, and the plan keeps the
+  newer claim's check.
+
+A superseded check may already have sent its notification: only its completion is ignored.
+An expired claim stays current until the plan is claimed again, so a slow check's completion
+still applies. A completion without `claimedAt`, from an older notification-service, applies
+as before.
+
 The V1 scheduler uses the configured `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (default:
-`Europe/Istanbul`) for the morning prompt. Per-user timezone support is intentionally a
+`Europe/Istanbul`) for the morning prompt. user-service reads the same variable to date
+each answer and plan, so set it to the same value for both services:
+- `smart_return_today_date` is the day of a plan's return, or the day of another answer. A
+  plan's return check runs only on or before that day.
+- `smart_return_answered_date` is the day an answer was given (#770). Moving the return time
+  of a plan still on its way back keeps it; any other return time is a new answer (#780). A
+  row without it counts for `smart_return_today_date`.
+- Whether a user has answered for a day follows `UserPreference.answersFor`, in both the
+  morning-prompt claim and the "today" state the apps read. See "Once a day" below.
+
+A "left by car" return may be at most 7 days ahead (#780). The apps also compare
+`todayDate` with the device's local day. Per-user timezone support is intentionally a
 future enhancement. Production follow-up: add field-level encryption for exact home
 coordinates before broad public launch if the deployment does not already provide
 equivalent database encryption controls.
+
+#### Smart Return morning prompt (#732)
+
+notification-service's `SmartReturnScheduler` sends each Smart Return user one morning prompt a
+day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDULER_ZONE`:
+- **Batches.** Each run claims due users from user-service in batches until a batch comes back
+  short. It claims no more after `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
+  users with the defaults), or once it has run for `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`
+  (60s). The next run goes on with the rest. The bounds exist because a run holds
+  notification-service's default scheduler thread, which the outbox relay, the retention cleanup
+  and the return checks share.
+- **The batch in progress.** A run always finishes the batch it claimed, so a run can last up to
+  the budget plus one batch. A slow user-service stretches a batch: each prompt's locale lookup can
+  wait out its 2s read timeout, so a batch of 100 can take about 200s.
+- **Once a day.** user-service marks each user it hands out for the day, in the claim's
+  transaction, so a later run, a retried one or a second replica never prompts a user twice on a
+  day. It also skips a user who has already answered for that day (#757, #770), so the push does
+  not ask what is already answered. That is either an answer given that day in the app or on web
+  ("left by car", "not by car" or a cancel), whatever the return time, or a plan still on its way
+  back that returns that day or later. Moving the return time of a plan still on its way back is
+  not a new answer (#780). A plan's return day opens once its return check completes, so a trip
+  back after midnight is asked about again that morning. The apps' in-app prompt follows the same
+  rule through the "today" state that user-service returns. A tap on the return notification
+  opens mobile's map on the return outcome, parking near home, before that prompt. The outcome
+  ends when the visitor closes it or leaves the map, when the app goes to the background, or when
+  the local day changes (#780).
+- **Late users.** A user who becomes eligible during the window is prompted at the next run.
+- **Lost prompts.** user-service commits the day mark before it answers, so these users get no
+  prompt that day, and none of them gets a duplicate:
+  - a user whose prompt fails. It counts in `parkio_smart_return_scheduler_failures_total`; the
+    run prompts the rest of the batch, then claims no more, and the next run goes on;
+  - the rest of the batch in progress when notification-service stops during a run, for example
+    on a restart or a deploy between 08:00 and 10:55;
+  - a whole batch whose claim response is lost after user-service committed it.
+
+  While notification-service's database is down, each run marks one batch whose prompts all fail.
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.smart-return.scheduler.morning-prompt-cron` | `PARKIO_SMART_RETURN_MORNING_PROMPT_CRON` | `0 */5 8-10 * * *` | When the morning prompt runs |
+| `parkio.smart-return.scheduler.batch-size` | `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` | `100` | Users per claim, for the prompt and the return checks; 1 to 500 |
+| `parkio.smart-return.scheduler.morning-prompt-max-batches` | `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` | `10` | Claims per morning run; 1 to 100 |
+| `parkio.smart-return.scheduler.morning-prompt-run-budget` | `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET` | `60s` | Time after which a run claims no more; above 0 and at most 5m |
+
+notification-service refuses to start with a value out of these bounds. `docker/docker-compose.apps.yml`
+maps the four variables from the host `.env` into the container, with the same defaults;
+`scripts/slack_biz/deploy/civo/validate-compose-integration.sh` fails if the two drift apart.
+
+`parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped with users
+possibly left, by `reason`: `batches` at the batch bound, `time` at the time budget. A capped run
+that the schedule follows the same day logs at INFO, since the next run goes on with the rest. A run
+with no run left that day logs a WARN when it stops before a batch comes back short, at a bound
+(#756) or on a failure (#769): the users it leaves get no prompt today. That run also counts in
+`parkio_smart_return_morning_prompt_last_runs_stopped_early_total`, by `reason` (`batches`, `time`
+or `failure`), and the `SmartReturnMorningPromptUsersLeft` alert fires for the next 24 hours. After
+a bound, raise the batch size or the bound, or set a longer budget; after a failure, fix its cause.
+A last run whose first claim fails saw no user (#779). It counts as `failure` only if users that an
+earlier run left due that day are still due, as far as notification-service knows: that run stopped
+with a full batch, and no later batch came back short. Otherwise it counts as `first_claim`, which
+the alert leaves out: possibly no one was due. notification-service keeps this in memory, and each
+replica knows only its own runs. So after a restart, for example a redeploy at 10:52 after a capped
+10:50 run, a failed first claim at 10:55 counts as `first_claim`, and neither alert fires.
+`parkio_smart_return_morning_prompt_runs_failed_total` counts the runs with a failure, once per run,
+and `SmartReturnMorningPromptFailuresRepeated` fires when two runs fail within 2 days. Neither alert
+fires for a capped run earlier in the window; the [alert response
+runbook](../operations/alert-response-runbook.md#smartreturnmorningpromptusersleft) covers both. A
+run also stops, and counts a failure, when a claim hands out a user it has already seen; it never
+prompts that user twice.
 
 #### Smart Return real-stack smoke procedure
 

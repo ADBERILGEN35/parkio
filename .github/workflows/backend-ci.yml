@@ -37,7 +37,29 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+
+      # This job's own Gradle dependency cache (#608). setup-java's `cache: gradle` key names no job,
+      # so all its workflows shared one entry. The SBOM job (supply-chain.yml) saved that entry without
+      # the test classpaths, and setup-java never saves again on a hit. This job therefore downloaded its
+      # test dependencies on every run, and Maven Central answered some of those downloads with 429 or
+      # 403. After a build change, restore-keys start from the latest entry, so only new artifacts are
+      # downloaded. The local build cache (build-cache-1) stays out: no task output, and so no test
+      # result, carries over from one run to the next.
+      # Every run restores; only api saves (the step after the build, #638). actions/cache saved on pull
+      # requests too, and each pull request that changed a build file added about 1 GB to the
+      # repository's 10 GB cache budget. The service image builds read this entry as well, read-only
+      # (scripts/ci/gradle_ro_dep_cache.py).
+      - name: Restore Gradle dependencies
+        id: gradle-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-deps-backend-ci-${{ runner.os }}-
 
       # Supply-chain: fail the build if the committed Gradle wrapper jar is not an
       # unmodified official Gradle distribution (cheap, runs on every PR).
@@ -53,6 +75,50 @@ jobs:
       # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green build that ran no tests fails there.
       - name: Unit test evidence
         run: python3 scripts/ci/junit_summary.py --label "Unit test" --task test
+
+      # Only api itself (its pushes and dispatches) saves, after a green build, and only when the exact
+      # key missed: pull requests restore api's entry and never write one.
+      # master saves no gradle-deps-* entry, by design: its pushes and PRs into master download the graph.
+      - name: Save Gradle dependencies
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/api' && steps.gradle-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
+
+      # #681: compare the OpenAPI document parking-service serves, which the build above wrote
+      # (OpenApiDocumentExportTest), with the contract manifest the web and mobile clients rely on.
+      # Drift on either side fails this check. The CI gate also requires the comparator's summary line
+      # (.github/ci-gate-policy.json). The comparator uses only Node built-ins, so nothing is installed.
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Parking OpenAPI contract comparison
+        run: >-
+          node frontend/scripts/contracts/openapi-comparison.mjs
+          services/parking-service/build/openapi/parking-service.json
+          frontend/contracts/sprint-2.3/parking-openapi-manifest.json
+
+      # #674: each code the services and the gateway emit needs a Turkish and an English message in the
+      # shared error catalogue (frontend/packages/types/src/api-error-catalogue.json) that both apps show,
+      # and the catalogue maps no other code. Frontend CI skips backend-only changes, so a new code must
+      # fail here. The check reads the sources with Node built-ins (the Node set up above), and the CI
+      # gate requires its summary line (.github/ci-gate-policy.json).
+      - name: Error catalogue coverage
+        run: node frontend/scripts/contracts/error-catalogue.mjs
+
+      # #809: each constant of a backend enum the web shows by name (AnalyticsMetricType,
+      # AuthUserStatus) needs a Turkish and an English label in the web locales, and its TypeScript
+      # mirror must list it. A missing label showed "Bilinmiyor" or a raw `status.ERASED` in the admin
+      # console. Like the error catalogue, it must fail on a backend-only change, and the CI gate
+      # requires its summary line (.github/ci-gate-policy.json).
+      - name: Enum label coverage
+        run: node frontend/scripts/contracts/enum-labels.mjs
 
       - name: Upload test reports on failure
         if: failure()

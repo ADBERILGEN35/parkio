@@ -607,6 +607,471 @@ else
   fail "PARKIO_PUSH_DELIVERY_PROVIDER" "'$PUSH_PROVIDER' is not the supported hosted-beta provider" "set PARKIO_PUSH_DELIVERY_PROVIDER=expo (or acknowledge with PARKIO_PREFLIGHT_ALLOW_PROVIDER_OVERRIDE=1)"
 fi
 
+# duration_ms VALUE -> VALUE in milliseconds for '<digits>ms' or '<digits>s'; fails for any other form.
+duration_ms() {
+  case "$1" in
+    *ms) dm_num="${1%ms}"; dm_unit=1 ;;
+    *s) dm_num="${1%s}"; dm_unit=1000 ;;
+    *) return 1 ;;
+  esac
+  case "$dm_num" in
+    ""|*[!0-9]*) return 1 ;;
+  esac
+  # Past nine digits the value is far above any limit; keep the arithmetic in range.
+  if [ "${#dm_num}" -gt 9 ]; then
+    echo 999999999999
+    return 0
+  fi
+  echo $(( $(echo "$dm_num" | sed 's/^0*\([0-9]\)/\1/') * dm_unit ))
+}
+
+# Expo send bounds (#595), optional: notification-service refuses to start unless
+# 0 < connect <= 30s, 0 < read <= 60s and connect < read (the read timeout also runs
+# while connecting). Unset values take the defaults, 2s and 5s.
+if [ "$DEPLOYMENT_PROFILE" != "invite-production" ] && [ "$PUSH_PROVIDER" = "expo" ]; then
+  EXPO_BOUNDS_OK=1
+  EXPO_CONNECT_MS=2000
+  EXPO_READ_MS=5000
+  EXPO_CONNECT_RAW=$(env_get PARKIO_EXPO_PUSH_CONNECT_TIMEOUT)
+  if [ -n "$EXPO_CONNECT_RAW" ]; then
+    if EXPO_CONNECT_MS=$(duration_ms "$EXPO_CONNECT_RAW") \
+      && [ "$EXPO_CONNECT_MS" -gt 0 ] && [ "$EXPO_CONNECT_MS" -le 30000 ]; then
+      ok
+    else
+      fail "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT" "'$EXPO_CONNECT_RAW' is not a bounded connect timeout" "use <n>ms or <n>s, greater than 0 and at most 30s (default 2s)"
+      EXPO_BOUNDS_OK=0
+    fi
+  fi
+  EXPO_READ_RAW=$(env_get PARKIO_EXPO_PUSH_READ_TIMEOUT)
+  if [ -n "$EXPO_READ_RAW" ]; then
+    if EXPO_READ_MS=$(duration_ms "$EXPO_READ_RAW") \
+      && [ "$EXPO_READ_MS" -gt 0 ] && [ "$EXPO_READ_MS" -le 60000 ]; then
+      ok
+    else
+      fail "PARKIO_EXPO_PUSH_READ_TIMEOUT" "'$EXPO_READ_RAW' is not a bounded read timeout" "use <n>ms or <n>s, greater than 0 and at most 60s (default 5s)"
+      EXPO_BOUNDS_OK=0
+    fi
+  fi
+  if [ "$EXPO_BOUNDS_OK" -eq 1 ]; then
+    if [ "$EXPO_CONNECT_MS" -lt "$EXPO_READ_MS" ]; then
+      ok
+    else
+      fail "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT" "${EXPO_CONNECT_MS}ms is not shorter than PARKIO_EXPO_PUSH_READ_TIMEOUT (${EXPO_READ_MS}ms)" "keep the connect timeout below the read timeout, which also runs while connecting"
+    fi
+  fi
+fi
+
+# Municipal feed timings and sizes (#615, #637, #654, #661). parking-service refuses to start, whether
+# or not a feed is enabled, unless each HTTP feed's connect-timeout and read-timeout are at least 1ms and
+# less than 2^31 ms, and connect-timeout + read-timeout is less than max-response-time
+# (MunicipalSourceProperties#validate). BoundedFeedResponses stops it as well when each client is built:
+# for a max-response-time above 2^63-1 ns, which overflows its nanosecond deadline, and for a
+# max-response-size of 0 bytes or less. A value Spring cannot bind stops it too. The production Compose
+# overlay (docker-compose.azure-hosted-beta.yml) passes these keys with the defaults given below. The
+# invite-production Compose files pass none of them, so parking-service keeps its application.yml values.
+
+# >>> spring-duration (scripts/test-preflight-hosted-beta.sh extracts this block)
+# spring_duration_ns VALUE prints VALUE in nanoseconds, read as parking-service binds a Duration:
+# Spring Boot 4.1's DurationStyle, with no @DurationUnit. Two forms are accepted:
+#   - simple: an optional sign, digits, and an optional unit ns, us, ms, s, m, h or d in any case.
+#     No unit means ms.
+#   - ISO-8601: anything else that starts with an optional sign and P goes to
+#     java.time.Duration.parse, e.g. PT20S, pt0,5s or PT1M-30S.
+# Returns 0 with the value printed, or prints nothing and returns:
+#   1 when Spring rejects VALUE (no form matches, or a long overflows as Java checks it);
+#   2 when VALUE is longer than 2^63-1 ns (about 292 years);
+#   3 when VALUE is negative.
+SD_MAX=9223372036854775807
+SD_LOWER=abcdefghijklmnopqrstuvwxyz
+SD_UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+
+# sd_le A B: A <= B, for decimal digit strings without leading zeros; B has at most 19 digits.
+sd_le() {
+  if [ "${#1}" -ne "${#2}" ]; then [ "${#1}" -lt "${#2}" ]; return; fi
+  if [ "${#1}" -le 18 ]; then [ "$1" -le "$2" ]; return; fi
+  sd_lea=${1%?}; sd_leb=${2%?}
+  [ "$sd_lea" -lt "$sd_leb" ] && return 0
+  [ "$sd_lea" -eq "$sd_leb" ] && [ "${1#"$sd_lea"}" -le "${2#"$sd_leb"}" ]
+}
+
+# sd_long TEXT: SD_LONG = Long.parseLong(TEXT) for [+-]?[0-9]+; returns 1 when that fails.
+sd_long() {
+  sd_lt=$1; sd_ln=0
+  case $sd_lt in -*) sd_ln=1; sd_lt=${sd_lt#?} ;; +*) sd_lt=${sd_lt#?} ;; esac
+  case $sd_lt in ''|*[!0123456789]*) return 1 ;; esac
+  sd_lt=${sd_lt#"${sd_lt%%[!0]*}"}
+  [ -n "$sd_lt" ] || sd_lt=0
+  if [ "$sd_ln" -eq 1 ] && [ "$sd_lt" = 9223372036854775808 ]; then
+    SD_LONG=$(( -SD_MAX - 1 ))
+    return 0
+  fi
+  sd_le "$sd_lt" "$SD_MAX" || return 1
+  if [ "$sd_ln" -eq 1 ]; then SD_LONG=$(( -sd_lt )); else SD_LONG=$sd_lt; fi
+}
+
+# The arithmetic below reads values through variable names: dash reads a variable's value with its
+# sign, but a literal -9223372036854775808 is the negation of an out-of-range number.
+
+# sd_mul V K LIMIT: SD_MUL = Math.multiplyExact(V, K), where LIMIT = Long.MAX_VALUE / K bounds |V|.
+sd_mul() {
+  sd_mv=$1; sd_mk=$2
+  if [ "$sd_mv" -gt "$3" ] || [ "$sd_mv" -lt "-$3" ]; then return 1; fi
+  SD_MUL=$(( sd_mv * sd_mk ))
+}
+
+# sd_add A B: SD_ADD = Math.addExact(A, B).
+sd_add() {
+  sd_aa=$1; sd_ab=$2
+  if [ "$sd_ab" -gt 0 ] && [ "$sd_aa" -gt $(( SD_MAX - sd_ab )) ]; then return 1; fi
+  if [ "$sd_ab" -lt 0 ] && [ "$sd_aa" -lt $(( -SD_MAX - 1 - sd_ab )) ]; then return 1; fi
+  SD_ADD=$(( sd_aa + sd_ab ))
+}
+
+# sd_print SECONDS NANOS: print a Duration, 0 <= NANOS < 10^9, in nanoseconds (see the return codes).
+sd_print() {
+  sd_ps=$1; sd_pn=$2
+  if [ "$sd_ps" -lt 0 ]; then return 3; fi
+  if [ "$sd_ps" -gt 9223372036 ] || { [ "$sd_ps" -eq 9223372036 ] && [ "$sd_pn" -gt 854775807 ]; }; then return 2; fi
+  echo $(( sd_ps * 1000000000 + sd_pn ))
+}
+
+spring_duration_ns() {
+  case $1 in
+    [+-][pP]*|[pP]*) sd_iso "$1" ;;
+    *) sd_simple "$1" ;;
+  esac
+}
+
+# SIMPLE: ^([+-]?\d+)([a-zA-Z]{0,2})$, then Duration.of(Long.parseLong(group 1), unit).
+sd_simple() {
+  sd_v=$1; sd_sign=
+  case $sd_v in [+-]*) sd_sign=${sd_v%"${sd_v#?}"}; sd_v=${sd_v#?} ;; esac
+  sd_num=${sd_v%%[!0123456789]*}
+  sd_unit=${sd_v#"$sd_num"}
+  [ -n "$sd_num" ] || return 1
+  sd_long "$sd_sign$sd_num" || return 1
+  sd_n=$SD_LONG
+  # m, h and d become seconds first, with Java's overflow check (the limit is Long.MAX_VALUE / factor);
+  # sd_ns_per is then the nanoseconds per unit that remains.
+  case $sd_unit in
+    [nN][sS]) sd_ns_per=1 ;;
+    [uU][sS]) sd_ns_per=1000 ;;
+    ''|[mM][sS]) sd_ns_per=1000000 ;;
+    [sS]) sd_ns_per=1000000000 ;;
+    [mM]) sd_mul "$sd_n" 60 153722867280912930 || return 1; sd_n=$SD_MUL; sd_ns_per=1000000000 ;;
+    [hH]) sd_mul "$sd_n" 3600 2562047788015215 || return 1; sd_n=$SD_MUL; sd_ns_per=1000000000 ;;
+    [dD]) sd_mul "$sd_n" 86400 106751991167300 || return 1; sd_n=$SD_MUL; sd_ns_per=1000000000 ;;
+    *) return 1 ;;
+  esac
+  if [ "$sd_n" -lt 0 ]; then return 3; fi
+  if [ "$sd_n" -gt $(( SD_MAX / sd_ns_per )) ]; then return 2; fi
+  echo $(( sd_n * sd_ns_per ))
+}
+
+# sd_isint TEXT: TEXT matches [-+]?[0-9]+.
+sd_isint() {
+  sd_it=$1
+  case $sd_it in [+-]*) sd_it=${sd_it#?} ;; esac
+  case $sd_it in ''|*[!0123456789]*) return 1 ;; esac
+  return 0
+}
+
+# sd_part TEXT K LIMIT: SD_PART = Math.multiplyExact(Long.parseLong(TEXT), K), 0 for an absent part.
+sd_part() {
+  if [ -z "$1" ]; then SD_PART=0; return 0; fi
+  sd_long "$1" || return 1
+  if [ "$2" -eq 1 ]; then SD_PART=$SD_LONG; return 0; fi
+  sd_mul "$SD_LONG" "$2" "$3" || return 1
+  SD_PART=$SD_MUL
+}
+
+# ISO-8601: java.time.Duration.parse, case-insensitive:
+#   ([-+]?)P(?:([-+]?[0-9]+)D)?(T(?:([-+]?[0-9]+)H)?(?:([-+]?[0-9]+)M)?(?:([-+]?[0-9]+)(?:[.,]([0-9]{0,9}))?S)?)?
+# with at least one part, and at least one time part after a T.
+sd_iso() {
+  # JDK quirk: an empty time section is refused only after an upper-case T (P5DT), not after t (P5Dt).
+  sd_tcase=${1#*[Tt]}
+  sd_tcase=${1%"$sd_tcase"}
+  sd_tcase=${sd_tcase#"${sd_tcase%?}"}
+  sd_v=$(printf '%s' "$1" | tr "$SD_LOWER" "$SD_UPPER")
+  sd_negate=0
+  case $sd_v in -*) sd_negate=1; sd_v=${sd_v#?} ;; +*) sd_v=${sd_v#?} ;; esac
+  case $sd_v in P*) sd_v=${sd_v#P} ;; *) return 1 ;; esac
+  sd_d=; sd_h=; sd_m=; sd_s=; sd_f=; sd_t=
+  case $sd_v in *T*) sd_t=${sd_v#*T}; sd_v=${sd_v%%T*}; sd_hast=1 ;; *) sd_hast=0 ;; esac
+  case $sd_v in
+    '') ;;
+    *D) sd_d=${sd_v%D}; sd_isint "$sd_d" || return 1 ;;
+    *) return 1 ;;
+  esac
+  if [ "$sd_hast" -eq 1 ]; then
+    case $sd_t in *H*) sd_h=${sd_t%%H*}; sd_t=${sd_t#*H}; sd_isint "$sd_h" || return 1 ;; esac
+    case $sd_t in *M*) sd_m=${sd_t%%M*}; sd_t=${sd_t#*M}; sd_isint "$sd_m" || return 1 ;; esac
+    case $sd_t in
+      '') ;;
+      *S)
+        sd_s=${sd_t%S}
+        case $sd_s in
+          *[.,]*) sd_f=${sd_s#*[.,]}; sd_s=${sd_s%%[.,]*}
+                  case $sd_f in *[!0123456789]*) return 1 ;; esac
+                  [ "${#sd_f}" -le 9 ] || return 1 ;;
+        esac
+        sd_isint "$sd_s" || return 1 ;;
+      *) return 1 ;;
+    esac
+    [ -n "$sd_h$sd_m$sd_s" ] || [ "$sd_tcase" = t ] || return 1
+  fi
+  [ -n "$sd_d$sd_h$sd_m$sd_s" ] || return 1
+  sd_part "$sd_d" 86400 106751991167300 || return 1; sd_pd=$SD_PART
+  sd_part "$sd_h" 3600 2562047788015215 || return 1; sd_ph=$SD_PART
+  sd_part "$sd_m" 60 153722867280912930 || return 1; sd_pm=$SD_PART
+  sd_part "$sd_s" 1 0 || return 1; sd_ps=$SD_PART
+  sd_add "$sd_pm" "$sd_ps" || return 1
+  sd_add "$sd_ph" "$SD_ADD" || return 1
+  sd_add "$sd_pd" "$SD_ADD" || return 1
+  sd_secs=$SD_ADD
+  sd_nanos=0
+  if [ -n "$sd_f" ]; then
+    sd_f=${sd_f}000000000
+    sd_f=${sd_f%"${sd_f#?????????}"}
+    sd_f=${sd_f#"${sd_f%%[!0]*}"}
+    sd_nanos=${sd_f:-0}
+    case $sd_s in -*) sd_nanos=$(( -sd_nanos )) ;; esac
+  fi
+  # Duration.ofSeconds(seconds, nanos), then negated() for a leading '-'.
+  if [ "$sd_nanos" -lt 0 ]; then
+    sd_add "$sd_secs" -1 || return 1
+    sd_secs=$SD_ADD
+    sd_nanos=$(( sd_nanos + 1000000000 ))
+  fi
+  if [ "$sd_negate" -eq 1 ]; then
+    if [ "$sd_nanos" -eq 0 ]; then
+      [ "$sd_secs" -ne $(( -SD_MAX - 1 )) ] || return 1
+      sd_secs=$(( -sd_secs ))
+    else
+      sd_secs=$(( -(sd_secs + 1) ))
+      sd_nanos=$(( 1000000000 - sd_nanos ))
+    fi
+  fi
+  sd_print "$sd_secs" "$sd_nanos"
+}
+# <<< spring-duration
+
+# >>> spring-data-size (scripts/test-preflight-hosted-beta.sh extracts this block)
+# spring_data_size_bytes VALUE prints VALUE in bytes, read as parking-service binds a DataSize: Spring
+# Framework's DataSize.parse, with no @DataSizeUnit. It first removes every character that Java's
+# Character.isWhitespace accepts, anywhere in VALUE. What remains must be an optional sign, digits, and
+# an optional unit B, KB, MB, GB or TB in upper case; no unit means bytes. Returns 0 with the value
+# printed, which can be 0 or negative, or 1 with nothing printed when Spring rejects VALUE: no match,
+# another unit, or a long overflow. Uses sd_long and SD_MAX from the spring-duration block.
+# Character.isWhitespace beyond ASCII, as UTF-8: U+1680, U+2000-U+2006, U+2008-U+200A, U+2028, U+2029,
+# U+205F and U+3000. The no-break spaces U+00A0, U+2007 and U+202F are not whitespace to Java.
+SD_JAVA_BLANKS=$(printf '\341\232\200 \342\200\200 \342\200\201 \342\200\202 \342\200\203 \342\200\204 \342\200\205 \342\200\206 \342\200\210 \342\200\211 \342\200\212 \342\200\250 \342\200\251 \342\201\237 \343\200\200')
+
+spring_data_size_bytes() {
+  ds_v=$(printf '%s' "$1" | tr -d '\011\012\013\014\015\034\035\036\037 ')
+  for ds_blank in $SD_JAVA_BLANKS; do
+    while :; do
+      case $ds_v in
+        *"$ds_blank"*) ds_v=${ds_v%%"$ds_blank"*}${ds_v#*"$ds_blank"} ;;
+        *) break ;;
+      esac
+    done
+  done
+  ds_sign=
+  case $ds_v in [+-]*) ds_sign=${ds_v%"${ds_v#?}"}; ds_v=${ds_v#?} ;; esac
+  ds_num=${ds_v%%[!0123456789]*}
+  ds_unit=${ds_v#"$ds_num"}
+  [ -n "$ds_num" ] || return 1
+  # Bytes per unit, and Long.MAX_VALUE divided by that. Math.multiplyExact also allows -(limit + 1),
+  # whose product is Long.MIN_VALUE.
+  case $ds_unit in
+    ''|B) ds_per=1; ds_limit=$SD_MAX ;;
+    KB) ds_per=1024; ds_limit=9007199254740991 ;;
+    MB) ds_per=1048576; ds_limit=8796093022207 ;;
+    GB) ds_per=1073741824; ds_limit=8589934591 ;;
+    TB) ds_per=1099511627776; ds_limit=8388607 ;;
+    *) return 1 ;;
+  esac
+  sd_long "$ds_sign$ds_num" || return 1
+  ds_n=$SD_LONG
+  if [ "$ds_n" -gt "$ds_limit" ] || [ "$ds_n" -lt $(( -ds_limit - 1 )) ]; then
+    return 1
+  fi
+  echo $(( ds_n * ds_per ))
+}
+# <<< spring-data-size
+
+# Blanks as docker compose's env-file parser (compose-go dotenv) tells them apart: ENV_ISSPACE is its
+# isSpace (ASCII blanks, U+0085 and U+00A0), and ENV_UNICODE_BLANKS completes Go's unicode.IsSpace.
+ENV_ASCII_BLANKS=$(printf ' \t\v\f\r')
+ENV_NEL=$(printf '\302\205')
+ENV_NBSP=$(printf '\302\240')
+ENV_UNICODE_BLANKS=$(printf '\341\232\200 \342\200\200 \342\200\201 \342\200\202 \342\200\203 \342\200\204 \342\200\205 \342\200\206 \342\200\207 \342\200\210 \342\200\211 \342\200\212 \342\200\250 \342\200\251 \342\200\257 \342\201\237 \343\200\200')
+ENV_ISSPACE_ERE="([$ENV_ASCII_BLANKS]|$ENV_NEL|$ENV_NBSP)"
+ENV_UNICODE_SPACE_ERE="([$ENV_ASCII_BLANKS]|$ENV_NEL|$ENV_NBSP|$(printf '%s' "$ENV_UNICODE_BLANKS" | tr ' ' '|'))"
+# Go's regexp \s, without the newline, after `export`.
+ENV_EXPORT_BLANKS=$(printf ' \t\f\r')
+
+# compose_env_key_re KEY prints the extended regex that matches a line of the env file setting KEY, up to
+# and including the `=` or `:` after it, as compose_env_value below describes.
+compose_env_key_re() {
+  printf '%s' "^$ENV_UNICODE_SPACE_ERE*(export[$ENV_EXPORT_BLANKS]+$ENV_ISSPACE_ERE*)?$1$ENV_ISSPACE_ERE*[=:]"
+}
+
+# compose_env_sets KEY succeeds when a line of the env file sets KEY, whatever its value (empty included).
+compose_env_sets() {
+  LC_ALL=C grep -Eq "$(compose_env_key_re "$1")" "$ENV_FILE"
+}
+
+# compose_env_value KEY prints KEY's value as docker compose reads it from the env file, which env_get
+# does not quite do. The last line that sets KEY wins. Blanks (Go's unicode.IsSpace) may come before the
+# key, and an `export ` prefix. isSpace blanks may surround the `=` or `:` that follows the key. A
+# quoted value is what lies between its quotes. An unquoted value ends at " #" (a comment), and loses
+# its unicode.IsSpace blanks at the end. Prints nothing for an unset or empty KEY. Returns 4 for an
+# opening quote with no closing one: docker compose then cannot read the file.
+compose_env_value() {
+  cev_re=$(compose_env_key_re "$1")
+  cev_v=$(LC_ALL=C grep -E "$cev_re" "$ENV_FILE" | tail -n 1 | LC_ALL=C sed -E "s/$cev_re//")
+  while :; do
+    case $cev_v in
+      [$ENV_ASCII_BLANKS]*) cev_v=${cev_v#?} ;;
+      "$ENV_NEL"*) cev_v=${cev_v#"$ENV_NEL"} ;;
+      "$ENV_NBSP"*) cev_v=${cev_v#"$ENV_NBSP"} ;;
+      *) break ;;
+    esac
+  done
+  case $cev_v in
+    \"*|\'*)
+      cev_q=${cev_v%"${cev_v#?}"}
+      cev_v=${cev_v#?}
+      case $cev_v in *"$cev_q"*) ;; *) return 4 ;; esac
+      cev_v=${cev_v%%"$cev_q"*} ;;
+    *)
+      cev_v=${cev_v%%" #"*}
+      while :; do
+        case $cev_v in
+          *[$ENV_ASCII_BLANKS]) cev_v=${cev_v%?} ;;
+          *"$ENV_NEL") cev_v=${cev_v%"$ENV_NEL"} ;;
+          *"$ENV_NBSP") cev_v=${cev_v%"$ENV_NBSP"} ;;
+          *)
+            cev_trimmed=0
+            for cev_blank in $ENV_UNICODE_BLANKS; do
+              case $cev_v in *"$cev_blank") cev_v=${cev_v%"$cev_blank"}; cev_trimmed=1; break ;; esac
+            done
+            [ "$cev_trimmed" -eq 1 ] || break ;;
+        esac
+      done ;;
+  esac
+  printf '%s' "$cev_v"
+}
+
+# municipal_value KEY DEFAULT sets MV_RAW (the value in effect) and MV_SHOWN (that value as messages
+# show it). An unset or empty KEY takes DEFAULT, as the overlay's ${KEY:-DEFAULT} does. Reports an env
+# file docker compose cannot read and a value with $, and returns 1 for them.
+municipal_value() {
+  MV_RAW=$(compose_env_value "$1")
+  if [ "$?" -eq 4 ]; then
+    fail "$1" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote"
+    return 1
+  fi
+  if [ -z "$MV_RAW" ]; then
+    MV_RAW=$2
+    MV_SHOWN="$2, the default"
+  else
+    MV_SHOWN=$MV_RAW
+  fi
+  case $MV_RAW in
+    *'$'*)
+      fail "$1" "'$MV_RAW' uses \$, which docker compose or Spring would expand before parking-service reads it" "write the value out, such as 20s or 16MB"
+      return 1 ;;
+  esac
+  return 0
+}
+
+# municipal_timing KEY DEFAULT NAME SOURCE sets MT_SHOWN, and MT_NS and MT_RC: spring_duration_ns's
+# output and return code for the value in effect. Reports a value that Spring cannot bind, and returns 1
+# for it and for what municipal_value reports.
+municipal_timing() {
+  MT_NS=; MT_RC=1
+  municipal_value "$1" "$2" || return 1
+  MT_SHOWN=$MV_SHOWN
+  MT_NS=$(spring_duration_ns "$MV_RAW")
+  MT_RC=$?
+  if [ "$MT_RC" -eq 1 ]; then
+    fail "$1" "$4 $3 ('$MV_RAW') is not a duration parking-service accepts" "use a number with ns, us, ms, s, m, h or d (no unit means ms), or ISO-8601 such as PT20S"
+    return 1
+  fi
+  return 0
+}
+
+# municipal_feed_check SOURCE CONNECT READ MAX SIZE checks one feed. CONNECT, READ, MAX and SIZE are the
+# overlay's defaults for its unset keys.
+municipal_feed_check() {
+  mf_key=PARKIO_MUNICIPAL_$1
+  mf_ok=1
+  for mf_part in CONNECT_TIMEOUT READ_TIMEOUT; do
+    if [ "$mf_part" = CONNECT_TIMEOUT ]; then
+      mf_name=connect-timeout; mf_default=$2
+    else
+      mf_name=read-timeout; mf_default=$3
+    fi
+    if ! municipal_timing "${mf_key}_$mf_part" "$mf_default" "$mf_name" "$1"; then
+      mf_ok=0
+      continue
+    fi
+    if [ "$MT_RC" -eq 3 ] || { [ "$MT_RC" -eq 0 ] && [ "$MT_NS" -lt 1000000 ]; }; then
+      fail "${mf_key}_$mf_part" "$1 $mf_name ($MT_SHOWN) must be at least 1ms" "the HTTP client counts whole milliseconds and treats 0 or less as no timeout"
+      mf_ok=0
+      continue
+    fi
+    # 2147483648000000 ns is 2^31 ms. MT_RC 2 is longer still.
+    if [ "$MT_RC" -eq 2 ] || [ "$MT_NS" -ge 2147483648000000 ]; then
+      fail "${mf_key}_$mf_part" "$1 $mf_name ($MT_SHOWN) must be less than 2147483648ms (2^31 ms, about 24.9 days)" "the HTTP client holds the timeout as an int of milliseconds, so a longer one wraps around to no timeout or a much shorter one"
+      mf_ok=0
+      continue
+    fi
+    ok
+    if [ "$mf_part" = CONNECT_TIMEOUT ]; then
+      mf_c=$MT_NS; mf_c_shown=$MT_SHOWN
+    else
+      mf_r=$MT_NS; mf_r_shown=$MT_SHOWN
+    fi
+  done
+  if municipal_timing "${mf_key}_MAX_RESPONSE_TIME" "$4" max-response-time "$1"; then
+    if [ "$MT_RC" -eq 2 ]; then
+      fail "${mf_key}_MAX_RESPONSE_TIME" "$1 max-response-time ($MT_SHOWN) is longer than 2^63-1 nanoseconds (about 292 years)" "BoundedFeedResponses holds the deadline in nanoseconds: use a duration below 292 years"
+      mf_ok=0
+    fi
+  else
+    mf_ok=0
+  fi
+  if [ "$mf_ok" -eq 1 ]; then
+    # A negative max-response-time (MT_RC 3) is never above connect + read.
+    if [ "$MT_RC" -eq 0 ] && [ "$mf_r" -lt $(( MT_NS - mf_c )) ]; then
+      ok
+    else
+      fail "${mf_key}_READ_TIMEOUT" "$1 connect-timeout ($mf_c_shown) + read-timeout ($mf_r_shown) must be less than max-response-time ($MT_SHOWN)" "the body is read only until max-response-time after the request starts: raise ${mf_key}_MAX_RESPONSE_TIME together with ${mf_key}_READ_TIMEOUT"
+    fi
+  fi
+  municipal_value "${mf_key}_MAX_RESPONSE_SIZE" "$5" || return 0
+  if ! mf_bytes=$(spring_data_size_bytes "$MV_RAW"); then
+    fail "${mf_key}_MAX_RESPONSE_SIZE" "$1 max-response-size ('$MV_RAW') is not a size parking-service accepts" "use a whole number with B, KB, MB, GB or TB in upper case (no unit means bytes), such as 16MB"
+  elif [ "$mf_bytes" -le 0 ]; then
+    fail "${mf_key}_MAX_RESPONSE_SIZE" "$1 max-response-size ($MV_SHOWN) must be more than 0 bytes" "BoundedFeedResponses refuses a smaller bound when each feed client is built, which stops parking-service"
+  else
+    ok
+  fi
+}
+
+if [ "$DEPLOYMENT_PROFILE" != "invite-production" ]; then
+  municipal_feed_check IZUM 2s 27s 30s 16MB
+  municipal_feed_check ISPARK 2s 10s 30s 16MB
+  municipal_feed_check ANPARK 2s 10s 30s 16MB
+  municipal_feed_check KONYA 5s 20s 30s 16MB
+  municipal_feed_check KAYSERI 5s 20s 30s 16MB
+fi
+
 # AI vision: hosted beta should run the real provider so valid parking photos can
 # become ACTIVE. The heuristic placeholder fails closed (everything -> PENDING_REVIEW)
 # which is safe but routes every upload to manual review.
@@ -618,13 +1083,39 @@ if [ "$VISION_PROVIDER" = "gemini" ]; then
   else
     ok
   fi
+elif [ "$VISION_PROVIDER" = "claude" ]; then
+  # Photos go to Anthropic (US) for analysis; the key never leaves the server env.
+  VISION_KEY=$(env_get PARKIO_AI_VISION_CLAUDE_API_KEY)
+  if [ -z "$VISION_KEY" ] || is_placeholder "$VISION_KEY"; then
+    fail "PARKIO_AI_VISION_CLAUDE_API_KEY" "missing or placeholder while PARKIO_AI_VISION_PROVIDER=claude — ai-validation-service will refuse to start" "create a key in the Claude Console (platform.claude.com) and set it in the git-ignored .env"
+  else
+    ok
+  fi
 elif [ "$ALLOW_PROVIDER" = "1" ] && [ -n "$VISION_PROVIDER" ] && [ "$VISION_PROVIDER" != "heuristic" ]; then
   warn "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' (non-default) explicitly allowed — document the rationale in the deploy notes"
 elif [ "$VISION_PROVIDER" = "heuristic" ] || [ -z "$VISION_PROVIDER" ]; then
   warn "PARKIO_AI_VISION_PROVIDER" "'${VISION_PROVIDER:-<unset -> compose default 'heuristic'>}' — no real vision model: every upload fails closed into PENDING_REVIEW (never ACTIVE without manual review)"
 else
-  fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY), or heuristic for fail-closed manual review"
+  fail "PARKIO_AI_VISION_PROVIDER" "'$VISION_PROVIDER' is not a supported vision provider" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY), or heuristic for fail-closed manual review"
 fi
+
+# The photo re-check sweep (VisionRevalidationJob) and its settings were removed in #815. A line that still
+# sets one of them has no effect, whatever its value (true, false, empty, or interpolated with $), so it is
+# reported for deletion and blocks nothing. An unclosed quote still fails: docker compose then cannot read
+# the env file at all.
+VISION_REVALIDATION_LEFT=0
+for VISION_REVALIDATION_KEY in ENABLED FIXED_DELAY_MS MIN_AGE MAX_AGE BATCH_SIZE; do
+  VISION_REVALIDATION_KEY=PARKIO_AI_VISION_REVALIDATION_$VISION_REVALIDATION_KEY
+  compose_env_sets "$VISION_REVALIDATION_KEY" || continue
+  VISION_REVALIDATION_LEFT=1
+  compose_env_value "$VISION_REVALIDATION_KEY" >/dev/null
+  if [ "$?" -eq 4 ]; then
+    fail "$VISION_REVALIDATION_KEY" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote, or delete the line: the setting was removed in #815"
+  else
+    warn "$VISION_REVALIDATION_KEY" "removed in #815 with the photo re-check sweep, so this line has no effect whatever its value: delete it from the env file"
+  fi
+done
+[ "$VISION_REVALIDATION_LEFT" -eq 1 ] || ok
 
 # --------------------------------------------------------------------------- #
 category "Deployment safety"

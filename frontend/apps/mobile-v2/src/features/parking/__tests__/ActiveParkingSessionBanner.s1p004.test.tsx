@@ -132,7 +132,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     fireEvent.press(screen.getByText('Ayrıldım'));
 
     await waitFor(() => {
-      expect(screen.getByText('Park oturumunu bitir?')).toBeTruthy();
+      expect(screen.getByText('Park oturumu bitirilsin mi?')).toBeTruthy();
     });
     fireEvent.press(screen.getByText('Evet, ayrıldım'));
 
@@ -165,7 +165,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     fireEvent.press(screen.getByText('İptal'));
 
     await waitFor(() => {
-      expect(screen.getByText('Park oturumunu iptal et?')).toBeTruthy();
+      expect(screen.getByText('Park oturumu iptal edilsin mi?')).toBeTruthy();
     });
     fireEvent.press(screen.getByText('İptal et'));
 
@@ -189,7 +189,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     fireEvent.press(screen.getByText('Ayrıldım'));
 
     await waitFor(() => {
-      expect(screen.getByText('Park oturumunu bitir?')).toBeTruthy();
+      expect(screen.getByText('Park oturumu bitirilsin mi?')).toBeTruthy();
     });
     fireEvent.press(screen.getByText('Evet, ayrıldım'));
 

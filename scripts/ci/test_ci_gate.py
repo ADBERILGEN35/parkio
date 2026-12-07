@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +12,54 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
+import integration_shards  # noqa: E402
+
+# Runs the given unittest suites in one process and records every repository file the process reads:
+# each file opened for reading (an audit hook sees open(), Path.read_text/read_bytes and os.open), and
+# the source of each imported module (an import may read only its cached bytecode). Writes
+# {"reads": [repository paths], "tests": {suite: tests run}} as JSON to the file it is given.
+SUITE_READ_RECORDER = r"""
+import importlib.util, io, json, os, sys, unittest
+
+root, out, suites = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3:]
+reads = set()
+
+
+def record(event, args):
+    if event != "open" or not args or not isinstance(args[0], (str, bytes, os.PathLike)):
+        return
+    mode = args[1] if len(args) > 1 else None
+    flags = args[2] if len(args) > 2 else 0
+    if isinstance(mode, str) and set(mode) & set("wax+"):
+        return
+    if mode is None and isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR):
+        return
+    name = os.fsdecode(args[0])
+    if not os.path.isabs(name):
+        return  # the suites name repository files by absolute path; a bare name is relative to a dir_fd
+    path = os.path.realpath(name)
+    if path.startswith(root + os.sep) and os.path.isfile(path) and "__pycache__" not in path.split(os.sep):
+        reads.add(os.path.relpath(path, root).replace(os.sep, "/"))
+
+
+sys.addaudithook(record)
+tests = {}
+for index, suite in enumerate(suites):
+    spec = importlib.util.spec_from_file_location(f"source_guard_suite_{index}", os.path.join(root, suite))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    result = unittest.TextTestRunner(stream=io.StringIO()).run(unittest.defaultTestLoader.loadTestsFromModule(module))
+    tests[suite] = result.testsRun
+for module in list(sys.modules.values()):
+    source = getattr(module, "__file__", None)
+    if source:
+        path = os.path.realpath(source)
+        if path.startswith(root + os.sep):
+            reads.add(os.path.relpath(path, root).replace(os.sep, "/"))
+with open(out, "w", encoding="utf-8") as handle:
+    json.dump({"reads": sorted(reads), "tests": tests}, handle)
+"""
 
 WORKFLOWS = {
     "backend-ci.yml": {
@@ -179,6 +229,18 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count("Tests:       2 skipped, 560 passed, 562 total", pattern["jest tests"]), 560)
         self.assertEqual(ci_gate.evidence_count(
             "Unit test evidence: 2898 tests in 12 modules (0 failures, 0 errors, 4 skipped)", pattern["unit tests"]), 2898)
+        # The summary line of frontend/scripts/contracts/openapi-comparison.mjs (#681).
+        self.assertEqual(ci_gate.evidence_count(
+            "OpenAPI contract comparison passed: parking-service (10 operations, 6 schemas)",
+            pattern["parking OpenAPI operations compared"]), 10)
+        # The summary line of frontend/scripts/contracts/error-catalogue.mjs (#674).
+        self.assertEqual(ci_gate.evidence_count(
+            "Error catalogue coverage passed: 124 codes, each with a tr and an en message.",
+            pattern["error catalogue codes"]), 124)
+        # The summary line of frontend/scripts/contracts/enum-labels.mjs (#809).
+        self.assertEqual(ci_gate.evidence_count(
+            "Enum label coverage passed: 19 constants in 2 enums, each with a tr and an en label.",
+            pattern["labelled enum constants"]), 19)
 
     def test_evidence_ignores_ansi_colour_codes(self):
         self.assertEqual(ci_gate.evidence_count("\x1b[2m Tests \x1b[22m \x1b[1m\x1b[32m928 passed\x1b[39m", r"Tests\s+(\d+) passed"), 928)
@@ -276,6 +338,244 @@ class Policy(unittest.TestCase):
             for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
                 for pattern in trigger.get(key) or []:
                     ci_gate.glob_regex(pattern.lstrip("!"))  # raises on unsupported syntax
+
+
+class BackendIntegrationShards(unittest.TestCase):
+    """The repository's Backend integration matrix (CI merge throughput S2): the gate judges each shard
+    on its own, with its own test evidence, and allows only the out-of-scope skip of the whole job."""
+
+    JOB = "Integration tests (Testcontainers, ${{ matrix.shard }})"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflows = ci_gate.load_workflows()
+        cls.policy = json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))
+
+    def expected(self):
+        required = ci_gate.required_checks(self.workflows, self.policy, "api", ["services/auth-service/src/main/A.java"])[0]
+        (expected,) = [e for e in required["backend-integration.yml"] if e.job.startswith("Integration tests")]
+        return expected
+
+    def judge(self, jobs: list[dict], logs: dict[int, str]):
+        return ci_gate.judge({"backend-integration.yml": [self.expected()]}, {"backend-integration.yml": run(1)},
+                             {1: jobs}, lambda job_id: logs.get(job_id, ""))
+
+    def test_the_policy_names_the_matrix_job(self):
+        expected = self.expected()
+        self.assertEqual(expected.job, self.JOB)
+        self.assertIsNotNone(expected.skip_reason)
+        self.assertEqual([(rule["pattern"], rule["min"]) for rule in expected.evidence],
+                         [("Integration test evidence: (\\d+) tests", 1)])
+
+    def test_the_job_pattern_matches_each_shard_and_the_skipped_job(self):
+        pattern = self.expected().pattern
+        for shard in (*integration_shards.SHARDS, integration_shards.FULL, "${{ matrix.shard }}"):
+            self.assertTrue(pattern.match(f"Integration tests (Testcontainers, {shard})"), shard)
+        self.assertFalse(pattern.match("Integration tests (Testcontainers)"))
+
+    def test_every_shard_needs_its_own_test_evidence(self):
+        jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
+                for i, shard in enumerate(integration_shards.SHARDS)]
+        line = "Integration test evidence: {} tests in 2 modules (0 failures, 0 errors, 0 skipped)"
+        failures, report = self.judge(jobs, {10: line.format(120), 11: line.format(260), 12: line.format(310)})
+        self.assertEqual(failures, [])
+        self.assertEqual(len(report), 3)
+        # Another shard's tests do not stand in for a shard that ran none.
+        failures, _ = self.judge(jobs, {10: line.format(120), 11: line.format(0), 12: line.format(310)})
+        self.assertEqual(len(failures), 1)
+        self.assertIn("(Testcontainers, auth-media-ai): integration tests 0, below 1", failures[0])
+
+    def test_an_out_of_scope_skip_is_allowed_and_a_failed_shard_is_not(self):
+        failures, report = self.judge([job(1, self.JOB, "skipped")], {})
+        self.assertEqual(failures, [])
+        self.assertIn("skipped (path scope", report[0])
+        failures, _ = self.judge([job(2, "Integration tests (Testcontainers, rest)", "failure")], {})
+        self.assertEqual(failures, ["backend-integration.yml / Integration tests (Testcontainers, rest): failure"])
+
+
+class RestoreDrillSourceGuards(unittest.TestCase):
+    """#609, on the repository's own workflows: the drill's source-scanning helper suites run on a change
+    to any file they read, in a light workflow that the gate requires from its filter. The full Docker
+    drill keeps its narrow filter. #640: the filter is checked against what the suites actually read,
+    and each suite has its own test minimum."""
+
+    GUARDS = "restore-drill-01-source-guards.yml"
+    DRILL = "restore-drill-01-procedure.yml"
+    JOB = "Source-scanning helper tests (no Docker)"
+    SUITES = ("scripts/test-recovery-evidence-contract.py", "scripts/test-recovery-persist-protocol.py")
+    PREFLIGHT = "scripts/test-restore-safe-preflight.sh"
+    _recorded = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflows = ci_gate.load_workflows()
+        cls.policy = json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))
+
+    def required(self, path, base="api"):
+        return ci_gate.required_checks(self.workflows, self.policy, base, [path])[0]
+
+    def guard_job(self):
+        (expected,) = self.required("services/user-service/src/main/resources/application.yml")[self.GUARDS]
+        return expected
+
+    def recorded(self):
+        """The repository files the two suites read, and the tests each one ran (one run per class)."""
+        if RestoreDrillSourceGuards._recorded is None:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "recorded.json"
+                subprocess.run([sys.executable, "-c", SUITE_READ_RECORDER, str(ci_gate.ROOT), str(out), *self.SUITES],
+                               cwd=ci_gate.ROOT, check=True, capture_output=True, text=True, timeout=600)
+                RestoreDrillSourceGuards._recorded = json.loads(out.read_text(encoding="utf-8"))
+        return RestoreDrillSourceGuards._recorded
+
+    def suite_labels(self):
+        """{suite: label} from the guard job's `suite "<label>" <suite>` lines."""
+        script = "\n".join(step.get("run", "") for step in self.workflows[self.GUARDS]["jobs"]["source-guards"]["steps"])
+        return {suite: label for label, suite in re.findall(r'^\s*suite "([^"]+)" (\S+)$', script, re.M)}
+
+    def evidence_log(self, counts):
+        labels = self.suite_labels()
+        return "".join(f"2026-11-25T10:00:01.0000000Z {labels[suite]} suite evidence: {count} tests\n"
+                       for suite, count in counts.items())
+
+    def test_a_change_to_a_source_the_suites_read_requires_the_guards_and_not_the_drill(self):
+        for path in (
+            # recovery_persist_protocol.py reads the auth application.yml and the auth main Java tree.
+            "services/auth-service/src/main/resources/application.yml",
+            "services/auth-service/src/main/java/com/parkio/auth/application/durable/CheckpointWatermark.java",
+            # Its fixture-key scan reads every services/*/src/main tree, docker/ and .github/.
+            "services/user-service/src/main/resources/application.yml",
+            "services/gateway-service/src/main/java/com/parkio/gateway/GatewayServiceApplication.java",
+            "docker/docker-compose.apps.yml",
+            "docker/caddy/Caddyfile",
+            ".github/workflows/frontend-ci.yml",
+            ".github/ci-gate-policy.json",
+        ):
+            for base in ("api", "master"):
+                with self.subTest(path=path, base=base):
+                    required = self.required(path, base)
+                    self.assertIn(self.GUARDS, required)
+                    self.assertNotIn(self.DRILL, required)
+
+    def test_the_drill_keeps_its_own_paths_and_the_guards_run_with_it(self):
+        for path in (
+            "services/auth-service/src/main/java/com/parkio/auth/application/AccountErasureApplicationService.java",
+            "services/parking-service/src/main/resources/db/migration/V10__create_idempotency_records.sql",
+            "services/auth-service/src/test/resources/durable-erasure-evidence/v2/producer.json",
+            "docker/docker-compose.yml",
+            "scripts/lib/recovery_evidence_contract.py",
+            "scripts/lib/recovery_persist_protocol.py",
+            "scripts/test-recovery-evidence-contract.py",
+        ):
+            with self.subTest(path=path):
+                required = self.required(path)
+                self.assertIn(self.DRILL, required)
+                self.assertIn(self.GUARDS, required)
+
+    def test_a_change_the_suites_do_not_read_requires_neither(self):
+        for path in (
+            "frontend/apps/web/src/main.tsx",
+            "docs/operations/ci-gate.md",
+            "services/auth-service/src/test/java/com/parkio/auth/AuthServiceApplicationTests.java",
+            "services/auth-service/build.gradle.kts",
+            "scripts/smoke-hosted-beta.sh",
+        ):
+            with self.subTest(path=path):
+                required = self.required(path)
+                self.assertNotIn(self.GUARDS, required)
+                self.assertNotIn(self.DRILL, required)
+
+    def test_the_gate_requires_the_guard_job_without_a_skip(self):
+        expected = self.guard_job()
+        self.assertEqual(expected.job, self.JOB)
+        self.assertIsNone(expected.skip_reason)
+        self.assertFalse(expected.advisory)
+        runs = {self.GUARDS: run(9)}
+        failures, _ = ci_gate.judge({self.GUARDS: [expected]}, runs, {9: [job(91, self.JOB, "skipped")]}, lambda _: "")
+        self.assertEqual(failures, [f"{self.GUARDS} / {self.JOB}: skipped, and the policy allows no skip for it"])
+
+    def test_each_suite_has_its_own_minimum_at_its_test_count(self):
+        # One rule per suite, reading only that suite's evidence line, with the suite's current test count as
+        # its floor: a suite that loses a test fails the gate, and one that gains a test must raise its floor.
+        rules = self.guard_job().evidence
+        labels = self.suite_labels()
+        tests = self.recorded()["tests"]
+        self.assertEqual(sorted(labels), sorted(self.SUITES))
+        self.assertEqual(len(rules), len(self.SUITES))
+        for suite in self.SUITES:
+            with self.subTest(suite=suite):
+                self.assertGreater(tests[suite], 0)
+                line = self.evidence_log({suite: tests[suite]})
+                (rule,) = [rule for rule in rules if ci_gate.evidence_count(line, rule["pattern"])]
+                self.assertEqual(ci_gate.evidence_count(line, rule["pattern"]), tests[suite])
+                self.assertEqual(rule["min"], tests[suite])
+
+    def test_a_suite_that_runs_too_few_tests_fails_the_gate_on_its_own(self):
+        expected = self.guard_job()
+        floors = {}
+        for suite in self.SUITES:
+            line = self.evidence_log({suite: 1})
+            floors[suite] = next(rule["min"] for rule in expected.evidence if ci_gate.evidence_count(line, rule["pattern"]))
+        runs, jobs = {self.GUARDS: run(9)}, {9: [job(91, self.JOB)]}
+
+        def judged(counts):
+            return ci_gate.judge({self.GUARDS: [expected]}, runs, jobs, lambda _: self.evidence_log(counts))[0]
+
+        self.assertEqual(judged(floors), [])
+        for short in self.SUITES:
+            with self.subTest(short=short):
+                # The other suite runs far more than the old summed minimum (66) needed.
+                counts = {suite: floors[suite] - 1 if suite == short else floors[suite] + 100 for suite in self.SUITES}
+                failures = judged(counts)
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f" {floors[short] - 1}, below {floors[short]} ", failures[0])
+                # A suite that printed no evidence line counts 0.
+                missing = {suite: floors[suite] + 100 for suite in self.SUITES if suite != short}
+                self.assertEqual(len(judged(missing)), 1)
+
+    def test_every_file_the_suites_read_is_in_the_guard_filter(self):
+        # #640: the filter must list every file the suites open, not only what a comment says they read.
+        reads = self.recorded()["reads"]
+        for known in ("services/auth-service/src/main/resources/application.yml",
+                      "services/auth-service/src/main/java/com/parkio/auth/application/AccountErasureApplicationService.java",
+                      "services/auth-service/src/test/resources/durable-erasure-evidence/v2/producer.json",
+                      "services/gateway-service/src/main/resources/application.yml",
+                      "scripts/lib/restore-erasure-ledger.py",
+                      "scripts/lib/recovery_persist_protocol.py",
+                      "docker/docker-compose.yml",
+                      f".github/workflows/{self.GUARDS}"):
+            self.assertTrue(known in reads, known)  # the recording sees the reads the suites are known to make
+        patterns = ci_gate.pull_request_trigger(self.workflows[self.GUARDS])["paths"]
+        missed = [path for path in reads if not ci_gate.filter_matches(path, patterns)]
+        self.assertEqual(missed, [], f"the suites read files that {self.GUARDS}'s pull_request paths do not list")
+
+    def test_every_file_the_preflight_suite_names_runs_it(self):
+        # #640: test-restore-safe-preflight.sh greps the WP-06.2B script, which no workflow running it listed.
+        runners = sorted(name for name, workflow in self.workflows.items()
+                         if any(self.PREFLIGHT in step.get("run", "")
+                                for job_ in workflow.get("jobs", {}).values() for step in job_.get("steps", [])))
+        self.assertEqual(runners, ["observability-validation.yml", self.DRILL])
+        named = sorted(set(re.findall(r"\$\{ROOT\}/([A-Za-z0-9_./-]+)",
+                                      (ci_gate.ROOT / self.PREFLIGHT).read_text(encoding="utf-8"))))
+        self.assertIn("scripts/staging/run-wp062b-restored-stack-verification.sh", named)
+        for path in named:
+            probe = f"{path}/x" if (ci_gate.ROOT / path).is_dir() else path
+            with self.subTest(path=path):
+                self.assertIn(self.DRILL, self.required(probe))
+        required = self.required("scripts/staging/run-wp062b-restored-stack-verification.sh")
+        for workflow in runners:
+            self.assertIn(workflow, required)
+
+    def test_the_guard_job_runs_the_suites_that_read_sources_as_the_drill_does(self):
+        def scripts(workflow, job_id):
+            return "\n".join(step.get("run", "") for step in self.workflows[workflow]["jobs"][job_id]["steps"])
+
+        guards, drill = scripts(self.GUARDS, "source-guards"), scripts(self.DRILL, "procedure")
+        self.assertIn('python3 "$2" 2>&1 | tee', guards)  # the guard job's `suite` runs each suite
+        for suite in self.SUITES:
+            with self.subTest(suite=suite):
+                self.assertIn(suite, self.suite_labels())
+                self.assertIn(f"python3 {suite}\n", drill)
 
 
 if __name__ == "__main__":

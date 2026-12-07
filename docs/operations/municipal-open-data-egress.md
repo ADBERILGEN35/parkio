@@ -41,7 +41,8 @@ Do **not**:
 - raise connect timeouts to hide unreachable hosts
 - rotate User-Agent / headers to evade bot protection
 - disable TLS verification
-- use residential/proxy/VPN relays
+- use residential/proxy/VPN relays (one exception, İSPARK only: option b of #523, chosen by the owner on 2026-12-04;
+  see [the runbook](municipal-parking-source-runbook.md))
 - hardcode unofficial mirrors
 
 ## Hosted-beta topology (unchanged)
@@ -133,7 +134,9 @@ Suggested content for a human operator to send:
 
 Konya is **not** unblocked by a Kayseri allowlist. Resume PROVIDER-KONYA-01R
 only if the official CKAN host returns normal (non-challenge) JSON from
-hosted-beta without evasion.
+hosted-beta without evasion. Then follow the
+[Konya enablement steps](municipal-parking-source-runbook.md#konya-enablement-provider-konya-01r),
+which measure the feed's first-byte time from the production egress before it is enabled.
 
 ## Rollback
 

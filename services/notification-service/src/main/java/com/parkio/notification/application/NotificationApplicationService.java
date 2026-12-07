@@ -4,6 +4,7 @@ import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
+import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -14,6 +15,7 @@ import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
+import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationOwnerFence;
 import com.parkio.notification.application.port.InboxEventRepository;
@@ -62,6 +64,7 @@ public class NotificationApplicationService {
 
     private final NotificationRepository notifications;
     private final DeviceTokenRepository deviceTokens;
+    private final DeviceTokenHandover tokenHandover;
     private final NotificationPreferenceRepository preferences;
     private final InboxEventRepository inbox;
     private final OutboxEventAppender outbox;
@@ -72,6 +75,7 @@ public class NotificationApplicationService {
 
     public NotificationApplicationService(NotificationRepository notifications,
                                           DeviceTokenRepository deviceTokens,
+                                          DeviceTokenHandover tokenHandover,
                                           NotificationPreferenceRepository preferences,
                                           InboxEventRepository inbox,
                                           OutboxEventAppender outbox,
@@ -81,6 +85,7 @@ public class NotificationApplicationService {
                                           Clock clock) {
         this.notifications = notifications;
         this.deviceTokens = deviceTokens;
+        this.tokenHandover = tokenHandover;
         this.preferences = preferences;
         this.inbox = inbox;
         this.outbox = outbox;
@@ -208,15 +213,23 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/reports"));
     }
 
-    /** Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op. */
+    /**
+     * Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op.
+     * A decision the user can appeal carries its {@code caseId}, so the apps can open the appeal
+     * for that case. moderation-service decides that ({@code appealable}), with the rule its
+     * appeal endpoint applies; a dismissal or a decision in the user's favour carries none.
+     */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
             return;
         }
         if (ModerationCaseResolvedEvent.TARGET_TYPE_USER.equals(event.targetType()) && event.targetId() != null) {
+            Map<String, String> metadata = event.caseId() != null && Boolean.TRUE.equals(event.appealable())
+                    ? Map.of("deeplink", "/reports", "caseId", event.caseId().toString())
+                    : Map.of("deeplink", "/reports");
             createInAppNotification(event.targetId(), NotificationType.SYSTEM,
                     Map.of("messageKey", "moderationCaseResolved"),
-                    Map.of("deeplink", "/reports"));
+                    metadata);
         }
     }
 
@@ -225,6 +238,24 @@ public class NotificationApplicationService {
     @Transactional(readOnly = true)
     public List<Notification> getMyNotifications(UUID userId, int limit) {
         return notifications.findRecentByUserId(userId, limit);
+    }
+
+    /**
+     * How many of the user's notifications are unread: every status but READ. It counts all of them, while
+     * {@link #getMyNotifications} returns only the most recent, so the apps' badges do not stop at that limit.
+     */
+    @Transactional(readOnly = true)
+    public long countMyUnread(UUID userId) {
+        return notifications.countUnreadByUserId(userId);
+    }
+
+    /**
+     * Marks every unread notification of the user read, in one statement: all of them, while
+     * {@link #getMyNotifications} lists only the most recent, so "mark all read" brings the unread count to zero.
+     * Returns how many it marked. Idempotent: once all are read, a second call marks none.
+     */
+    public int markAllMyNotificationsRead(UUID userId) {
+        return notifications.markAllReadByUserId(userId, clock.instant());
     }
 
     /** Marks the caller's own notification read; another user's id is treated as not found. */
@@ -236,12 +267,18 @@ public class NotificationApplicationService {
         return notifications.save(notification);
     }
 
-    /** Registers a device token, re-activating an existing (user, token) instead of duplicating. */
+    /**
+     * Registers a device token, re-activating an existing (user, token) instead of duplicating.
+     * The token is handed over: every other user's active row for it is deactivated in the same
+     * transaction, so the account that used this device before stops receiving its pushes here.
+     * The erasure fence runs first, so an erased user can neither register nor take a token over.
+     */
     public DeviceToken registerDeviceToken(RegisterDeviceTokenCommand command) {
         if (!ownerFence.admitWrite(command.userId())) {
             throw new NotificationException(NotificationErrorCode.DEVICE_TOKEN_NOT_FOUND);
         }
         Instant now = clock.instant();
+        tokenHandover.deactivateForOtherUsers(command.token(), command.userId(), now);
         return deviceTokens.findByUserIdAndToken(command.userId(), command.token())
                 .map(existing -> {
                     existing.reactivate(now);
@@ -260,21 +297,63 @@ public class NotificationApplicationService {
         deviceTokens.save(token);
     }
 
+    /**
+     * The user's channel preferences. {@code pushEnabled} is the notifications switch as user-service
+     * last reported it ({@link #handleNotificationsSwitchChanged}, #666).
+     */
     @Transactional(readOnly = true)
     public NotificationPreference getMyPreferences(UUID userId) {
         return preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, clock.instant()));
     }
 
+    /**
+     * Updates the email/in-app channel preferences. Push on/off is the notifications switch in
+     * user preferences ({@code PATCH /api/v1/users/me/preferences}), its one source (#666), so a
+     * {@code pushEnabled} here is refused instead of creating a second on/off that could disagree.
+     */
     public NotificationPreference updateMyPreferences(UUID userId, UpdatePreferencesCommand command) {
+        if (command.pushEnabled() != null) {
+            throw new NotificationException(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH,
+                    "Push notifications follow notificationsEnabled in PATCH /api/v1/users/me/preferences.");
+        }
         if (!ownerFence.admitWrite(userId)) {
             throw new NotificationException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
         }
         Instant now = clock.instant();
         NotificationPreference preference = preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, now));
-        preference.update(command.pushEnabled(), command.emailEnabled(), command.inAppEnabled(), now);
+        preference.update(null, command.emailEnabled(), command.inAppEnabled(), now);
         return preferences.save(preference);
+    }
+
+    /**
+     * Applies the user's notifications switch, which user-service owns and publishes, to the push
+     * preference: the one value that gates push delivery (#666), both when a push is enqueued and
+     * when the worker sends it. Events arrive in order per user (the topic is keyed by the authUserId),
+     * and the latest {@code occurredAt} wins over a late or replayed one. The inbox makes a redelivery
+     * a no-op, and an erased user's preferences are not recreated.
+     */
+    public void handleNotificationsSwitchChanged(NotificationsSwitchChangedEvent event) {
+        if (event.eventId() == null || event.authUserId() == null || event.notificationsEnabled() == null
+                || event.occurredAt() == null) {
+            // Retried, then dead-lettered: a contract break must not read as "off" or "on".
+            throw new IllegalArgumentException(NotificationsSwitchChangedEvent.TYPE
+                    + " needs eventId, authUserId, notificationsEnabled and occurredAt");
+        }
+        if (!claimEvent(event.eventId(), NotificationsSwitchChangedEvent.TYPE)) {
+            return;
+        }
+        UUID userId = event.authUserId();
+        if (!ownerFence.admitWrite(userId)) {
+            return;
+        }
+        Instant now = clock.instant();
+        NotificationPreference preference = preferences.findByUserId(userId)
+                .orElseGet(() -> NotificationPreference.createDefault(userId, now));
+        if (preference.applyNotificationsSwitch(event.notificationsEnabled(), event.occurredAt(), now)) {
+            preferences.save(preference);
+        }
     }
 
     public Notification createSmartReturnPrompt(UUID userId) {

@@ -1,5 +1,29 @@
 {
   "title": "Moderation",
+  "spotReviews": {
+    "title": "Spots waiting for review",
+    "description": "The AI check could not decide on these spots, so no one else can see them yet. Publish or reject each one while it can still be published; every decision is recorded.",
+    "emptyTitle": "No spots waiting",
+    "emptyDescription": "Spots the AI could not decide on show up here while they can still be published.",
+    "refreshFailed": "Could not refresh the list. It shows the spots as they were last loaded.",
+    "submitted": "Submitted {{when}} · {{time}}",
+    "windowOpen": "Can be published until {{time}} · {{remaining}}",
+    "lessThanAMinute": "less than a minute left",
+    "windowClosed": "Too late to publish: it will be marked as review failed.",
+    "ownSpot": "You shared this spot, so you cannot decide on it. Another moderator decides.",
+    "manualLocation": "Location set by hand",
+    "photoAlt": "Photo of the spot waiting for review",
+    "photoLoading": "Loading photo…",
+    "photoUnavailable": "Photo unavailable",
+    "noteLabel": "Internal note (optional)",
+    "noteHint": "Kept with the decision. The spot owner does not see it.",
+    "approve": "Publish",
+    "reject": "Reject",
+    "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
+    "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
+    "rejected": "Rejection recorded.",
+    "alreadyDecided": "This spot already has a decision."
+  },
   "cases": {
     "title": "Cases",
     "filterByStatus": "Filter by status",
@@ -26,7 +50,10 @@
     "updated": "Updated",
     "resolution": "Resolution: {{action}}",
     "resolutionAt": "{{action}} · {{when}}",
+    "expired": "Closed without a decision · {{when}}. The spot's review ended before a moderator decided ({{reason}}), so the spot will not be published and a decision would change nothing.",
+    "expiredOwnerErased": "Closed without a decision · {{when}}. The spot owner's account was deleted, so Parkio took the spot down and a decision would change nothing.",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
+    "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
     "assignToMe": "Assign to me",
     "assigning": "Assigning…",
     "assignSuccess": "Case assigned to you.",
@@ -43,7 +70,7 @@
   "appeals": {
     "title": "Appeals",
     "emptyTitle": "No appeals yet",
-    "footerNote": "Recent appeals in every status — the backend has no status filter for appeals.",
+    "footerNote": "Recent appeals in every status are shown; appeals cannot be filtered by status.",
     "caseLabel": "Case:",
     "appellantLabel": "Appellant:",
     "accept": "Accept",
@@ -54,19 +81,28 @@
     "resolveSuccess": "Appeal resolved.",
     "resolveError": "Could not resolve appeal.",
     "resolved": "Resolved",
-    "resolvedAt": "Resolved {{when}}"
+    "resolvedAt": "Resolved {{when}}",
+    "adminOnly": "Only an admin can resolve an appeal."
   },
   "errors": {
     "forbidden": "Moderator or admin role required.",
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
-    "caseAlreadyClosed": "This case is already resolved or dismissed."
+    "caseAlreadyClosed": "This case is already resolved or dismissed.",
+    "adminRequired": "This action needs the admin role."
   },
   "status": {
     "OPEN": "Open",
     "IN_REVIEW": "In review",
     "RESOLVED": "Resolved",
-    "REJECTED": "Rejected"
+    "REJECTED": "Rejected",
+    "EXPIRED": "Expired"
+  },
+  "expiryReason": {
+    "STALE_BEFORE_PUBLICATION": "it was too old to publish",
+    "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
+    "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
+    "OWNER_ERASED": "its owner's account was deleted"
   },
   "severity": {
     "LOW": "Low",
@@ -86,15 +122,16 @@
     "WRONG_LOCATION": "Wrong location",
     "NOT_A_PARKING_SPOT": "Not a parking spot",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
-    "WRONG_VEHICLE_SIZE": "Wrong vehicle size",
+    "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit",
     "PRIVATE_PROPERTY": "Private property",
-    "SPAM_BEHAVIOR": "Spam behavior",
-    "ABUSE_REPORT": "Abuse report"
+    "SPAM_BEHAVIOR": "Spam",
+    "ABUSE_REPORT": "Abuse or harassment",
+    "AI_UNCERTAIN": "AI could not decide"
   },
   "targetType": {
     "PARKING_SPOT": "Parking spot",
     "USER": "User",
-    "MEDIA": "Media"
+    "MEDIA": "Photo"
   },
   "action": {
     "APPROVE": "Approve",

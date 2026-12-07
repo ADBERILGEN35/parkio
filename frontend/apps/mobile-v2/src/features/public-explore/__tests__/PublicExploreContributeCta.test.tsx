@@ -7,7 +7,7 @@ describe('PublicExploreContributeCta', () => {
     const { queryByText } = renderWithProviders(
       <PublicExploreContributeCta visible={false} onPress={jest.fn()} />,
     );
-    expect(queryByText('Park yeri bildir')).toBeNull();
+    expect(queryByText('Park yeri paylaş')).toBeNull();
   });
 
   it('shows CTA and support copy and invokes AuthGate handler', () => {
@@ -15,9 +15,9 @@ describe('PublicExploreContributeCta', () => {
     const { getByText } = renderWithProviders(
       <PublicExploreContributeCta visible onPress={onPress} />,
     );
-    expect(getByText('Park yeri bildir')).toBeTruthy();
+    expect(getByText('Park yeri paylaş')).toBeTruthy();
     expect(getByText('Topluluğa katkıda bulun')).toBeTruthy();
-    fireEvent.press(getByText('Park yeri bildir'));
+    fireEvent.press(getByText('Park yeri paylaş'));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

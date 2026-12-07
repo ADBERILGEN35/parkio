@@ -3,6 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { UserPreference } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -14,6 +15,7 @@ import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { useAccessPolicy } from '@/features/map/hooks';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
+import { formatRadius } from '@/lib/time';
 import { usersApi } from '@/services/api';
 import {
   getProductAnalyticsConsent,
@@ -23,10 +25,6 @@ import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
 const RADIUS_OPTIONS = [300, 600, 1200, 1800, 2500];
-
-function formatRadius(meters: number): string {
-  return meters >= 1000 ? `${(meters / 1000).toFixed(1).replace(/\.0$/, '')} km` : `${meters} m`;
-}
 
 export default function PreferencesScreen() {
   const theme = useTheme();
@@ -41,6 +39,7 @@ export default function PreferencesScreen() {
   );
 
   const prefs = useQuery(myPreferencesQueryOptions());
+  const prefsState = queryScreenState(prefs);
   const policy = useAccessPolicy();
 
   const update = useMutation({
@@ -62,7 +61,14 @@ export default function PreferencesScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.prefs.title')} />
-      {prefs.isLoading || !prefs.data ? (
+      {prefsState === 'offline' || prefsState === 'error' ? (
+        <QueryFailureState
+          state={prefsState}
+          error={prefs.error}
+          title={t('profile.prefs.loadError')}
+          onRetry={() => void prefs.refetch()}
+        />
+      ) : prefsState === 'loading' || !prefs.data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />
           <Skeleton height={110} radius={16} />
@@ -105,13 +111,13 @@ export default function PreferencesScreen() {
           <Card style={styles.card}>
             <AppText variant="titleMd">{t('profile.prefs.radius')}</AppText>
             <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-              {t('profile.prefs.radiusHint', { max: formatRadius(maxRadius) })}
+              {t('profile.prefs.radiusHint', { max: formatRadius(maxRadius, locale) })}
             </AppText>
             <View style={styles.chips}>
               {RADIUS_OPTIONS.map((radius) => (
                 <Chip
                   key={radius}
-                  label={formatRadius(radius)}
+                  label={formatRadius(radius, locale)}
                   selected={prefs.data.preferredRadiusMeters === radius}
                   disabled={radius > maxRadius}
                   onPress={() => update.mutate({ preferredRadiusMeters: radius })}

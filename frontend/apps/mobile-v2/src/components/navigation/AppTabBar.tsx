@@ -3,6 +3,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { PressableScale } from '@/components/ui/PressableScale';
+import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
+import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { shadows } from '@/theme/tokens';
@@ -48,6 +50,8 @@ export function AppTabBar({ state, navigation, onSharePress }: AppTabBarProps) {
   const t = useT();
   const insets = useSafeAreaInsets();
   const { colors } = theme;
+  // Notifications open from Profile, so its tab carries the unread count (#686).
+  const unread = useUnreadNotificationCount();
 
   const routes = state.routes.filter((route) => route.name in TAB_META);
   const leftRoutes = routes.slice(0, 2);
@@ -62,13 +66,17 @@ export function AppTabBar({ state, navigation, onSharePress }: AppTabBarProps) {
         ? colors.primaryFixedDim
         : colors.primary
       : colors.onSurfaceVariant;
+    const badgeCount = route.name === 'profile' ? unread : undefined;
+    const label = badgeCount
+      ? `${t(meta.labelKey)}, ${t('notifications.unreadCount', { count: badgeCount })}`
+      : t(meta.labelKey);
 
     return (
       <PressableScale
         key={route.key}
         scaleTo={0.92}
         accessibilityRole="tab"
-        accessibilityLabel={t(meta.labelKey)}
+        accessibilityLabel={label}
         accessibilityState={{ selected: focused }}
         onPress={() => {
           const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
@@ -78,7 +86,13 @@ export function AppTabBar({ state, navigation, onSharePress }: AppTabBarProps) {
         }}
         style={styles.tab}
       >
-        <MaterialCommunityIcons name={focused ? meta.activeIcon : meta.icon} size={23} color={color} />
+        <View>
+          <MaterialCommunityIcons name={focused ? meta.activeIcon : meta.icon} size={23} color={color} />
+          <UnreadCountBadge
+            count={badgeCount}
+            style={[styles.iconBadge, { borderColor: colors.surface }]}
+          />
+        </View>
         <AppText variant="labelSm" color={color} numberOfLines={1}>
           {t(meta.labelKey)}
         </AppText>
@@ -130,6 +144,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     paddingVertical: 4,
+  },
+  iconBadge: {
+    position: 'absolute',
+    top: -5,
+    left: 14,
+    borderWidth: 1.5,
   },
   shareSlot: {
     flex: 1,

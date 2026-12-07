@@ -7,16 +7,17 @@ import type {
   VehicleProfile,
 } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { ProfilePage } from './ProfilePage';
 
@@ -126,31 +127,9 @@ const enabledSmartReturn: SmartReturnSettings = {
   homeLabel: 'Konak',
 };
 
-/**
- * Production rejects return times that are not strictly later than now on the
- * local calendar day (`todayAt` + `Date.now()`). A hard-coded `23:30` therefore
- * fails for any run at or after 23:30 local time. Prefer a time ~2h ahead, or
- * `23:59` when that would cross midnight.
- */
-function laterTodayReturnTime(): string {
-  const now = new Date();
-  const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-  if (
-    later.getFullYear() !== now.getFullYear() ||
-    later.getMonth() !== now.getMonth() ||
-    later.getDate() !== now.getDate()
-  ) {
-    const endOfDay = new Date(now);
-    endOfDay.setHours(23, 59, 0, 0);
-    if (endOfDay.getTime() <= now.getTime()) {
-      throw new Error('Cannot choose a later-today Smart Return time after 23:59 local.');
-    }
-    return '23:59';
-  }
-  return `${String(later.getHours()).padStart(2, '0')}:${String(later.getMinutes()).padStart(2, '0')}`;
-}
-
-function renderProfile(props: { smartReturnEnabled?: boolean; initialEntries?: string[] } = {}) {
+function renderProfile(
+  props: { smartReturnEnabled?: boolean; savedPlacesEnabled?: boolean; initialEntries?: string[] } = {},
+) {
   return renderWithProviders(
     <Routes>
       <Route path="/profile" element={<ProfilePage {...props} />} />
@@ -164,6 +143,35 @@ describe('ProfilePage', () => {
   beforeEach(() => {
     runtime = createTestAppRuntime();
     signInAs(runtime, ['USER']);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // #666: the switch writes user-service's notificationsEnabled, which notification-service
+  // reads before every push (the one on/off source for push).
+  it('saves the notifications switch as notificationsEnabled in the user preferences', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ initialEntries: ['/profile?section=notifications'] });
+    const user = userEvent.setup();
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Notifications enabled' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+
+    await waitFor(() =>
+      expect(saved).toContainEqual(expect.objectContaining({ notificationsEnabled: false })),
+    );
   });
 
   it('renders the impact stats from the backend', async () => {
@@ -206,6 +214,14 @@ describe('ProfilePage', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     expect(await screen.findByText('Private by design')).toBeInTheDocument();
+    // The description says what the feature does: a parking check near home before the user
+    // returns, not a reminder to leave a spot for neighbours (#811).
+    expect(
+      screen.getByText(
+        'Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/neighbo/i)).not.toBeInTheDocument();
   });
 
   it('shows the vehicle empty state when no vehicle is configured', async () => {
@@ -226,6 +242,46 @@ describe('ProfilePage', () => {
     await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
 
     expect(await screen.findByText('34ABC123')).toBeInTheDocument();
+  });
+
+  // #811: the profile's vehicle types and the share form's sizes are two lists. An option keeps its
+  // short name and shows its counterpart in the other list on a second line; a truck driver is told,
+  // also through the screen reader, which spots fit.
+  it('names the share form size each vehicle matches, and tells a truck driver which spots fit (#811)', async () => {
+    useProfileHandlers({ vehicleType: 'SMALL_CAR', plate: null });
+    renderProfile();
+    const user = userEvent.setup();
+    const truckNote = 'Only spots marked “All vehicles” fit a truck.';
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+
+    const smallCar = await screen.findByRole('radio', { name: /^Small car/ });
+    expect(smallCar).toBeChecked();
+    expect(within(smallCar.closest('label')!).getByText('Hatchback')).toBeInTheDocument();
+    expect(screen.queryByText(truckNote)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Truck' }));
+
+    const note = screen.getByText(truckNote);
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Truck' })).toHaveAccessibleDescription(truckNote);
+  });
+
+  it('shows the matching names and the truck note in Turkish too (#811)', async () => {
+    await withLocale('tr');
+    useProfileHandlers({ vehicleType: 'TRUCK', plate: null });
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Araç' }));
+
+    expect(await screen.findByRole('radio', { name: 'Kamyonet' })).toBeChecked();
+    const smallCar = screen.getByRole('radio', { name: /^Küçük araç/ });
+    expect(smallCar).not.toBeChecked();
+    expect(within(smallCar.closest('label')!).getByText('Hatchback')).toBeInTheDocument();
+    expect(
+      screen.getByText('Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar.'),
+    ).toBeInTheDocument();
   });
 
   it('shows a saved confirmation after a successful profile update', async () => {
@@ -288,10 +344,32 @@ describe('ProfilePage', () => {
     useProfileHandlers();
     renderProfile({ initialEntries: ['/profile?section=parking-history'] });
 
-    expect(await screen.findByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Parking History' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Parking history' })).toBeInTheDocument();
     expect(screen.getByText('No parking history yet')).toBeInTheDocument();
     expect(screen.queryByText('Are you driving today?')).not.toBeInTheDocument();
+  });
+
+  // #684: saved places belong to the Smart Parking Assistant.
+  it('lists Saved places only with the assistant, and opens it via section query', async () => {
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/places/saved`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/favourites/destinations`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/favourites/parking`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/recents/destinations`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API_BASE}/places/recents/parking`, () => HttpResponse.json({ items: [] })),
+    );
+    const view = renderProfile({ savedPlacesEnabled: true, initialEntries: ['/profile?section=saved-places'] });
+
+    expect(await screen.findByRole('tab', { name: 'Saved places' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Saved places' })).toBeInTheDocument();
+    expect(await screen.findAllByText('Not set yet')).toHaveLength(2);
+
+    view.unmount();
+    renderProfile({ savedPlacesEnabled: false });
+    await screen.findByLabelText('Display name');
+    expect(screen.queryByRole('tab', { name: 'Saved places' })).not.toBeInTheDocument();
   });
 
   it('keeps Smart Return section available alongside Parking History', async () => {
@@ -300,24 +378,26 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     expect(screen.getByRole('tab', { name: 'Smart Return' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Parking History' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Parking History' }));
+    expect(screen.getByRole('tab', { name: 'Parking history' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Parking history' }));
     expect(await screen.findByText('No parking history yet')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
   });
 
   it('driving today opens the return time flow and saving updates the current plan', async () => {
+    // The plan must be later today, so pin the wall clock to a morning (#717). Only Date is faked.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
     useProfileHandlers(emptyVehicle, enabledSmartReturn);
     renderProfile();
     const user = userEvent.setup();
-    const returnTime = laterTodayReturnTime();
 
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
     expect(screen.getByLabelText('Expected return time')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Expected return time'));
-    await user.type(screen.getByLabelText('Expected return time'), returnTime);
+    await user.type(screen.getByLabelText('Expected return time'), '09:00');
     await user.click(screen.getByRole('button', { name: "Save today's plan" }));
 
     expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
@@ -504,5 +584,156 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(body).toEqual({ currentPassword: 'OldStrong123', newPassword: 'FreshStrong123' });
+  });
+
+  // #680: a radius drops a zero decimal ("2 km", not "2,0 km"), and Turkish takes the decimal comma.
+  it.each([
+    [1960, '2 km'],
+    [1500, '1,5 km'],
+    [800, '800 m'],
+  ])('writes a %i m search radius as "%s" in Turkish', async (meters, label) => {
+    await withLocale('tr');
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredRadiusMeters: meters, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
+  describe('Smart Return across the local day boundary (#717)', () => {
+    // The plan of the 29th, as fetched that evening. Device-local times throughout.
+    const plan29th: SmartReturnSettings = {
+      ...enabledSmartReturn,
+      lastPromptDate: '2026-11-29',
+      todayStatus: 'LEFT_BY_CAR',
+      todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+      todayDate: '2026-11-29',
+    };
+
+    // Only Date is faked: timers, user-event and MSW keep real time.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    it("opened from the notification the next morning, asks about today instead of yesterday's plan", async () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 8, 0, 0));
+      // Settings cached before midnight still hold the plan of the 29th.
+      useProfileHandlers(emptyVehicle, plan29th);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('Are you driving today?')).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+    });
+
+    it('rolls an open card over to the new day at local midnight', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 23, 59, 59));
+      useProfileHandlers(emptyVehicle, plan29th);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+
+      // The card's midnight timer is real and due in about a second.
+      vi.setSystemTime(new Date(2026, 10, 30, 0, 0, 1));
+
+      expect(
+        await screen.findByText('Are you driving today?', undefined, { timeout: 3_000 }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Smart Return with the time as user-service writes it (#675)', () => {
+    // user-service serializes LocalTime as ISO "HH:mm:ss".
+    const serverSettings: SmartReturnSettings = { ...enabledSmartReturn, defaultReturnTime: '18:30:00' };
+
+    // Today's plan must be later than now, so pin the wall clock to a morning: 18:30 is then always
+    // ahead, whenever CI runs. Only Date is faked; timers, user-event and MSW keep real time.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function captureSettingsSaves() {
+      const saves: Array<Partial<SmartReturnSettings>> = [];
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+          const body = (await request.json()) as Partial<SmartReturnSettings>;
+          saves.push(body);
+          return HttpResponse.json({ ...serverSettings, ...body, defaultReturnTime: `${body.defaultReturnTime}:00` });
+        }),
+      );
+      return saves;
+    }
+
+    it('loads "18:30:00" and saves the settings without retyping the time', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureSettingsSaves();
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      expect(screen.getByLabelText('When do you usually head home?')).toHaveValue('18:30');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(saves).toEqual([expect.objectContaining({ enabled: true, defaultReturnTime: '18:30' })]),
+      );
+      expect(screen.queryByText('Use HH:mm time')).not.toBeInTheDocument();
+      expect(screen.queryByText('We could not save your settings. Please try again.')).not.toBeInTheDocument();
+    });
+
+    it('edits the loaded time and saves the new one', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureSettingsSaves();
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      await user.clear(screen.getByLabelText('When do you usually head home?'));
+      await user.type(screen.getByLabelText('When do you usually head home?'), '19:15');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() => expect(saves).toEqual([expect.objectContaining({ defaultReturnTime: '19:15' })]));
+    });
+
+    it("starts today's plan from the loaded time and saves it", async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
+      expect(screen.getByLabelText('Expected return time')).toHaveValue('18:30');
+      await user.click(screen.getByRole('button', { name: "Save today's plan" }));
+
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+    });
+
+    it('shows the form messages in Turkish', async () => {
+      await withLocale('tr');
+      useProfileHandlers(emptyVehicle, { ...smartReturn, defaultReturnTime: '18:30:00' });
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Akıllı Dönüş' }));
+      await user.click(await screen.findByRole('button', { name: /Akıllı Dönüş'ü etkinleştir/ }));
+      await user.clear(screen.getByLabelText(/^Genelde eve ne zaman dönersiniz\?/));
+      await user.click(screen.getByRole('button', { name: "Akıllı Dönüş'ü aç" }));
+
+      expect(await screen.findByText("Akıllı Dönüş'ü açmadan önce kayıtlı bir ev alanı seçin")).toBeInTheDocument();
+      expect(screen.getByText('Saati SS:dd biçiminde girin (ör. 18:30)')).toBeInTheDocument();
+      expect(screen.queryByText(/Use HH:mm time|Choose a saved home area/)).not.toBeInTheDocument();
+    });
   });
 });

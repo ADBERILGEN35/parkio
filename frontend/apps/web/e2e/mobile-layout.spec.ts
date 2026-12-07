@@ -51,6 +51,7 @@ async function installMocks(page: Page) {
         },
       ]);
     }
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 1 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }
@@ -131,7 +132,6 @@ async function installMocks(page: Page) {
         city: 'Izmir',
         trustBand: 'TRUSTED',
         currentLevel: 1,
-        status: 'ACTIVE',
         memberSince: '2026-01-01T00:00:00Z',
       });
     }

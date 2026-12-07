@@ -311,7 +311,9 @@ describe('ParkingSession API — deleteParkingSession', () => {
     let url = '';
     let bodyText: string | null = null;
     let idem: string | null = 'sentinel';
-    let contentType: string | null = null;
+    // A property, not a `let`: TypeScript does not see the handler's assignment and would narrow a
+    // `let contentType` to its initial null below.
+    const seen: { contentType: string | null } = { contentType: null };
 
     server.use(
       http.delete(`${BASE}/parking/sessions/:sessionId`, async ({ request, params }) => {
@@ -319,7 +321,7 @@ describe('ParkingSession API — deleteParkingSession', () => {
         url = request.url;
         bodyText = await request.text();
         idem = request.headers.get(IDEMPOTENCY_HEADER);
-        contentType = request.headers.get('content-type');
+        seen.contentType = request.headers.get('content-type');
         expect(params.sessionId).toBe(SESSION_ID);
         return new HttpResponse(null, { status: 204 });
       }),
@@ -332,9 +334,11 @@ describe('ParkingSession API — deleteParkingSession', () => {
     expect(bodyText).toBe('');
     expect(idem).toBeNull();
     expect(url).not.toContain('userId');
-    expect(contentType === null || !contentType.includes('application/json') || bodyText === '').toBe(
-      true,
-    );
+    expect(
+      seen.contentType === null ||
+        !seen.contentType.includes('application/json') ||
+        bodyText === '',
+    ).toBe(true);
   });
 
   it('treats opaque 204 as success without JSON parsing', async () => {

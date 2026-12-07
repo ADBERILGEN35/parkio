@@ -65,6 +65,28 @@ class NotificationDeliveryServiceTest {
                 });
     }
 
+    /**
+     * #666: the notifications switch, applied from user-service's event, is read from this
+     * service's own table. Off stops the push even with an active token; on again restores it.
+     */
+    @Test
+    void notificationsSwitchOffStopsThePushAndOnRestoresIt() {
+        UUID user = UUID.randomUUID();
+        deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
+        NotificationPreference preference = NotificationPreference.createDefault(user, NOW);
+        preference.applyNotificationsSwitch(false, NOW, NOW);
+        preferences.save(preference);
+
+        assertThat(service.enqueuePushDelivery(notificationFor(user))).isEmpty();
+        assertThat(attempts.byId).isEmpty();
+
+        preference.applyNotificationsSwitch(true, NOW.plusSeconds(60), NOW.plusSeconds(60));
+        preferences.save(preference);
+
+        assertThat(service.enqueuePushDelivery(notificationFor(user))).singleElement()
+                .satisfies(a -> assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING));
+    }
+
     @Test
     void noPreferenceAndNoTokenCreatesNothing() {
         // Privacy-safe default: without an explicit preference or a registered device

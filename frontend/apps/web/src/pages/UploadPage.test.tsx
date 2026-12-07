@@ -1,7 +1,7 @@
-import type { GeocodeResult, Spot } from '@parkio/types';
+import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
 import type { MediaApi, ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import {
   renderWithProviders,
   resetAuth,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { UploadPage } from './UploadPage';
 
@@ -82,6 +83,17 @@ const createdSpot: Spot = {
   updatedAt: '2026-06-11T09:00:00Z',
 };
 
+/** The photo's upload, as the media service answers it; the web flow claims no region. */
+function uploadedMedia(): UploadMediaResponse {
+  return {
+    mediaId: createdSpot.mediaId,
+    status: 'READY',
+    contentType: 'image/jpeg',
+    fileSize: 1024,
+    claimedRegion: null,
+  };
+}
+
 function renderUpload({ strict = false }: { strict?: boolean } = {}) {
   return renderWithProviders(
     <Routes>
@@ -124,7 +136,7 @@ async function completeLocationStep(user: User) {
 async function completeDetailsStep(user: User) {
   await user.click(screen.getByText('Sedan'));
   await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
-  await user.click(screen.getByText('Legal'));
+  await user.click(screen.getByText('Looks legal'));
   await clickNext(user);
 }
 
@@ -168,8 +180,36 @@ describe('UploadPage', () => {
 
     await user.upload(screen.getByLabelText('Spot photo'), imageFile('doc.pdf', 'application/pdf'));
 
+    expect(await screen.findByText('Only JPEG and PNG images are allowed')).toBeInTheDocument();
+  });
+
+  it('offers only JPEG and PNG and refuses a WebP photo before any upload request', async () => {
+    renderUpload();
+    // applyAccept: false bypasses the input's accept filter, as a drag-and-drop would.
+    const user = userEvent.setup({ applyAccept: false });
+
+    expect(screen.getByLabelText('Spot photo')).toHaveAttribute('accept', 'image/jpeg,image/png');
+    await user.upload(screen.getByLabelText('Spot photo'), imageFile('photo.webp', 'image/webp'));
+
+    expect(await screen.findByText('Only JPEG and PNG images are allowed')).toBeInTheDocument();
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('shows the WebP refusal in Turkish too', async () => {
+    // The shared test setup switches back to English after each test.
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup({ applyAccept: false });
+
+    await user.upload(
+      screen.getByLabelText('Park yeri fotoğrafı'),
+      imageFile('photo.webp', 'image/webp'),
+    );
+
     expect(
-      await screen.findByText('Only JPEG, PNG and WebP images are allowed'),
+      await screen.findByText('Yalnızca JPEG ve PNG görselleri yüklenebilir'),
     ).toBeInTheDocument();
   });
 
@@ -215,6 +255,41 @@ describe('UploadPage', () => {
 
     expect(await screen.findByText('Select at least one vehicle type')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+  });
+
+  // #811: the suitable sizes name the profile vehicle they serve on a second line, so a sharer can
+  // match the two lists: a hatchback is the profile's small car, and only "All vehicles" takes a
+  // truck. The option names stay short so the two-column grid fits a phone.
+  it('names the profile vehicle each suitable size serves (#811)', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+
+    const hatchback = screen.getByRole('checkbox', { name: /^Hatchback/ });
+    expect(within(hatchback.closest('label')!).getByText('Small car')).toBeInTheDocument();
+    const any = screen.getByRole('checkbox', { name: /^All vehicles/ });
+    expect(within(any.closest('label')!).getByText('Trucks included')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeInTheDocument();
+  });
+
+  it('names the matching profile vehicles in Turkish too (#811)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText('Enlem'), '41.01');
+    await user.type(screen.getByLabelText('Boylam'), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    const hatchback = screen.getByRole('checkbox', { name: /^Hatchback/ });
+    expect(within(hatchback.closest('label')!).getByText('Küçük araç')).toBeInTheDocument();
+    const any = screen.getByRole('checkbox', { name: /^Tüm araçlar/ });
+    expect(within(any.closest('label')!).getByText('Kamyonet dahil')).toBeInTheDocument();
   });
 
   // CodeQL #5/#6 (js/xss-through-dom, the two preview <img> elements): the only thing that
@@ -265,12 +340,7 @@ describe('UploadPage', () => {
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot)
       .mockRejectedValueOnce(new Error('Create failed'))
       .mockResolvedValueOnce(createdSpot);
@@ -293,12 +363,7 @@ describe('UploadPage', () => {
   });
 
   it('clears the kept mediaId when the file is replaced, forcing a re-upload', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     // Create always fails so the uploaded media would otherwise be reused.
     vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(new Error('Create failed'));
 
@@ -328,12 +393,7 @@ describe('UploadPage', () => {
   });
 
   it('redirects to the new spot after a successful create', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-          mediaId: createdSpot.mediaId,
-          status: 'READY',
-          contentType: 'image/jpeg',
-          fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
 
     renderUpload();
@@ -460,12 +520,7 @@ describe('UploadPage', () => {
   });
 
   it('does not warn on successful submit redirect', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-      mediaId: createdSpot.mediaId,
-      status: 'READY',
-      contentType: 'image/jpeg',
-      fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
 
     renderUpload();
@@ -478,12 +533,7 @@ describe('UploadPage', () => {
   });
 
   it('keeps the guard active after a failed submit', async () => {
-    vi.mocked(mediaApi.uploadMedia).mockResolvedValue({
-      mediaId: createdSpot.mediaId,
-      status: 'READY',
-      contentType: 'image/jpeg',
-      fileSize: 1024,
-    });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(new Error('Create failed'));
 
     const { router } = renderUpload();
@@ -494,5 +544,149 @@ describe('UploadPage', () => {
 
     await router.navigate('/map');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  describe('one idempotency key per draft (#676 SHARE-02)', () => {
+    /**
+     * A fake create endpoint that replays by Idempotency-Key, like parking-service. The first
+     * create commits but its response is lost, so the browser sees a network error.
+     */
+    function lostFirstResponse() {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          const spot: Spot = { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}${committed.size + 1}` };
+          committed.set(key, spot);
+          return keys.length === 1 ? HttpResponse.error() : HttpResponse.json(spot, { status: 201 });
+        }),
+      );
+      return { committed, keys };
+    }
+
+    beforeEach(() => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    });
+
+    it('a retry after a lost response reuses the key, so no duplicate spot is created', async () => {
+      const { committed, keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
+    it('reverting an edit after a lost response reuses the first key, so no second spot is created', async () => {
+      const committed = new Map<string, Spot>();
+      const keys: string[] = [];
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, async ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          const body = (await request.json()) as { description?: string };
+          keys.push(key);
+          const replay = committed.get(key);
+          if (replay) {
+            return HttpResponse.json(replay, { status: 201 });
+          }
+          if (keys.length === 1) {
+            // The first create commits, but its response is lost.
+            committed.set(key, createdSpot);
+            return HttpResponse.error();
+          }
+          if (body.description) {
+            // The edited create fails before it commits.
+            return HttpResponse.json(
+              { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 't', timestamp: '2026-11-30T09:00:00Z' },
+              { status: 503 },
+            );
+          }
+          committed.set(key, { ...createdSpot, id: `${SPOT_ID.slice(0, -1)}9` });
+          return HttpResponse.json(committed.get(key), { status: 201 });
+        }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findAllByText(/Your photo was uploaded successfully/);
+      await clickBack(user);
+      await user.clear(screen.getByLabelText('Description (optional)'));
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(3);
+      expect(keys[1]).not.toBe(keys[0]);
+      expect(keys[2]).toBe(keys[0]);
+      expect(committed.size).toBe(1);
+    });
+
+    it('an edit after a failed create starts a new key', async () => {
+      const { keys } = lostFirstResponse();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+      await clickBack(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+  });
+
+  it('shows the create-spot validation messages in Turkish (#676 SHARE-14)', async () => {
+    await withLocale('tr');
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Park yeri fotoğrafı'), imageFile());
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('Enlem gerekli')).toBeInTheDocument();
+    expect(screen.getByText('Boylam gerekli')).toBeInTheDocument();
+
+    // The field's error renders inside its label, so match the label by its start.
+    await user.click(screen.getByText('Gelişmiş koordinatlar'));
+    await user.type(screen.getByLabelText(/^Enlem/), '91');
+    await user.type(screen.getByLabelText(/^Boylam/), '29.02');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(await screen.findByText('Enlem -90 ile 90 arasında olmalı')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Enlem/));
+    await user.type(screen.getByLabelText(/^Enlem/), '41.01');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText('En az bir araç türü seçin')).toBeInTheDocument();
+    expect(screen.getByText('Park bağlamını seçin')).toBeInTheDocument();
+    expect(screen.getByText('Yasal durumu seçin')).toBeInTheDocument();
+    expect(screen.queryByText(/is required|Select at least/)).not.toBeInTheDocument();
   });
 });

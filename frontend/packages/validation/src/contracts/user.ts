@@ -105,6 +105,7 @@ export const smartReturnSettingsResponseSchema = z
     todayExpectedReturnAt: instantSchema.nullable(),
     todayReturnCheckCompletedAt: instantSchema.nullable(),
     todayNotificationSentAt: instantSchema.nullable(),
+    todayDate: localDateSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<SmartReturnSettings>;
 
@@ -131,7 +132,6 @@ export const publicProfileResponseSchema = z
     city: z.string().nullable(),
     trustBand: trustBandSchema,
     currentLevel: integerSchema,
-    status: userStatusSchema,
     memberSince: instantSchema,
   })
   .strip() satisfies z.ZodType<PublicProfile>;

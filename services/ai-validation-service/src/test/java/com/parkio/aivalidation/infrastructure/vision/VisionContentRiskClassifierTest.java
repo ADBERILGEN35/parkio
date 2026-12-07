@@ -469,17 +469,5 @@ class VisionContentRiskClassifierTest {
                     .filter(r -> r.parkingSpotId().map(parkingSpotId::equals).orElse(false))
                     .toList();
         }
-
-        @Override
-        public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-                com.parkio.aivalidation.domain.AiValidationStatus status,
-                Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return stored.stream()
-                    .filter(r -> r.status() == status)
-                    .filter(r -> !r.createdAt().isBefore(oldestInclusive)
-                            && r.createdAt().isBefore(newestExclusive))
-                    .limit(limit)
-                    .toList();
-        }
     }
 }

@@ -9,6 +9,20 @@ public enum ModerationErrorCode {
     DUPLICATE_REPORT,
     DUPLICATE_APPEAL,
     CASE_NOT_RESOLVED,
+    /** The decision is not one against the user (e.g. {@code RESTORE_USER}), so it cannot be appealed. */
+    CASE_NOT_APPEALABLE,
     INVALID_CASE_STATE,
-    INVALID_APPEAL_STATE
+    INVALID_APPEAL_STATE,
+    /** A moderator tried to decide on a spot they submitted (#808); the decision is refused. */
+    OWN_SPOT_DECISION,
+    /**
+     * parking-service could not say whether the moderator submitted the spot, so the decision is
+     * refused rather than recorded without that check; the moderator can try again.
+     */
+    PARKING_UNAVAILABLE,
+    /**
+     * The spot's review ended in parking-service before a moderator decided (#814): its case is
+     * {@code EXPIRED} and the decision is refused, because parking-service would ignore it.
+     */
+    CASE_EXPIRED
 }

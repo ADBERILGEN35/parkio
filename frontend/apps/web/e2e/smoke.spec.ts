@@ -130,6 +130,7 @@ async function installMockApi(page: Page) {
     }
     if (method === 'GET' && path === '/auth/me') return json(currentUser ?? user);
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }
@@ -143,6 +144,10 @@ async function installMockApi(page: Page) {
     }
     if (method === 'POST' && path === '/parking/spots') return json(createdSpot, 201);
     if (method === 'GET' && path === `/parking/spots/${SPOT_ID}`) return json(publicSpot);
+    // The case detail asks whether the moderator submitted the spot (#808): not theirs.
+    if (method === 'GET' && path === `/parking/my-spots/${SPOT_ID}`) {
+      return json({ code: 'SPOT_NOT_FOUND', message: 'Spot not found.' }, 404);
+    }
     if (method === 'GET' && path === '/parking/sessions/active') {
       return claimed ? json(claimedSession) : route.fulfill({ status: 204 });
     }
@@ -181,6 +186,7 @@ async function installMockApi(page: Page) {
       return json({ ...openCase, status: 'RESOLVED', resolutionAction: 'APPROVE' });
     }
     if (method === 'GET' && path === '/moderation/appeals') return json([]);
+    if (method === 'GET' && path === '/parking/review-queue') return json([]);
 
     return json({ code: 'NOT_MOCKED', message: `Unmocked ${method} ${path}` }, 500);
   });
@@ -216,7 +222,7 @@ async function fillCreateSpotWizard(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
   await page.getByLabel('Parking context').selectOption('STREET_PARKING');
-  await page.getByText('Legal', { exact: true }).click();
+  await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 

@@ -1,6 +1,7 @@
 import {
   formatCountdown,
   formatDistance,
+  formatRadius,
   formatShortDuration,
   parseTimeOfDay,
   remainingFraction,
@@ -61,6 +62,18 @@ describe('formatDistance', () => {
     expect(formatDistance(1200, 'tr')).toBe('1,2 km');
     expect(formatDistance(1200, 'en')).toBe('1.2 km');
     expect(formatDistance(12_400, 'en')).toBe('12 km');
+  });
+});
+
+// #680: radii (search range, level roadmap, municipal filter) wrote "1.5 km" in Turkish too.
+describe('formatRadius', () => {
+  it('drops a zero decimal and uses the locale decimal separator', () => {
+    expect(formatRadius(300, 'tr')).toBe('300 m');
+    expect(formatRadius(1000, 'tr')).toBe('1 km');
+    expect(formatRadius(1500, 'tr')).toBe('1,5 km');
+    expect(formatRadius(2500, 'tr')).toBe('2,5 km');
+    expect(formatRadius(1500, 'en')).toBe('1.5 km');
+    expect(formatRadius(1000, 'en')).toBe('1 km');
   });
 });
 

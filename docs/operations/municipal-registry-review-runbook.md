@@ -61,6 +61,14 @@ Affects only nearby listing; detail lookup for suppressed IDs remains available.
 Kill-switch `false` restores legacy nearby immediately. Zero suppressions is valid;
 do not lower thresholds. Independent of provenance and linking flags.
 
+**Accepted duplicate (#810).** An İZUM facility and its OSM counterpart that lie farther
+apart than `duplicate-radius-meters` (100 m) are listed twice, by design: false merges are
+worse than duplicates. Known case: "Konak Katlı Otoparkı", seen in the 2026-12-02 live test
+at 222 m (İZUM) and 338 m (OSM) from the same point, so the two records are at least 116 m
+apart. To list such a pair once, an ADMIN links it through the reviewed registry flow below
+(candidate generation accepts up to 250 m) and accepts the İZUM record as canonical. Raising
+`duplicate-radius-meters` instead would loosen the rule for every pair.
+
 **DATA-WP-12A** (leave-on hosted-beta gate) is separate and not started by DATA-WP-12.
 
 ## Provenance ingest writes (DATA-WP-10)

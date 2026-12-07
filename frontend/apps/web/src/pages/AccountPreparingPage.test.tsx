@@ -15,6 +15,7 @@ import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { createWebAppRuntime } from '@/app/runtime';
 import {
   clearPendingProfile,
+  pendingProfileStorageContainsPhoneForTests,
   resetPendingProfileMemoryForTests,
   setPendingProfile,
 } from '@/auth/pendingProfile';
@@ -96,7 +97,7 @@ function renderPreparing() {
     <I18nextProvider i18n={i18n}>
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
-        <RouterProvider router={runtime.router} />
+        <RouterProvider router={runtime.router} useTransitions={false} />
       </AppRuntimeProvider>
     </I18nextProvider>,
   );
@@ -240,14 +241,16 @@ describe('AccountPreparingPage', () => {
     ]);
   });
 
-  it('PATCHes in-memory phone without ever persisting it to sessionStorage', async () => {
+  it('PATCHes in-memory phone without ever persisting it to browser storage', async () => {
     let patchBody: Record<string, unknown> | null = null;
     setPendingProfile({ displayName: 'New Driver', phoneNumber: '5551234567' }, meUser.id);
-    expect(JSON.parse(sessionStorage.getItem('parkio.pendingProfile')!)).toEqual({
+    expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
       ownerUserId: meUser.id,
       displayName: 'New Driver',
       needsPhoneReentry: true,
+      savedAt: expect.any(Number),
     });
+    expect(pendingProfileStorageContainsPhoneForTests()).toBe(false);
 
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
@@ -264,6 +267,7 @@ describe('AccountPreparingPage', () => {
       displayName: 'New Driver',
       phoneNumber: '5551234567',
     });
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
@@ -292,7 +296,7 @@ describe('AccountPreparingPage', () => {
     expect(patchBody).toEqual({
       displayName: 'New Driver',
     });
-    expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('provisioning');
     expect(navigationTransitions).toEqual([]);
 

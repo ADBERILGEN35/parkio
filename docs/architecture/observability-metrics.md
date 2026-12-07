@@ -78,6 +78,28 @@ are recorded once per published row / per poll in the relay (no extra query).
 | `parkio.notification.delivery.worker.success.count` | counter | Sends handed off by this worker instance since start. |
 | `parkio.notification.delivery.worker.failure.count` | counter | Failed sends (retried or terminal) by this worker instance. |
 
+### Smart Return morning prompt (notification-service)
+
+Micrometer component: `SmartReturnScheduler` (#732, #756, #769). Never tagged by user. A run claims
+due users in batches until a batch comes back short; see the "Smart Return morning prompt" part of
+[production-readiness.md](./production-readiness.md).
+
+| Metric (Prometheus) | Type | Meaning |
+|---|---|---|
+| `parkio_smart_return_morning_prompts_sent_total` | counter | Morning prompts created. |
+| `parkio_smart_return_morning_prompt_runs_capped_total{reason}` | counter | Runs that stopped at their batch bound (`batches`) or time budget (`time`) with users possibly left. A later run that day goes on. |
+| `parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason}` | counter | The day's last runs that stopped at a bound (`batches`, `time`) or on a failure (`failure`) with users possibly left; those users get no prompt that day. `first_claim` (#779): the first claim failed, and as far as notification-service knows no users were still due: no earlier run that day stopped with a full batch, or a later batch came back short. Possibly no one was due. |
+| `parkio_smart_return_morning_prompt_runs_failed_total` | counter | Runs with a failure (a failed claim or prompt, or a user handed out twice), once per run. |
+| `parkio_smart_return_scheduler_failures_total` | counter | Each morning-prompt failure, and each failed return-check run. |
+
+Alerts (`docker/prometheus/alerts.yml` group `parkio-smart-return`):
+
+- `SmartReturnMorningPromptUsersLeft`: a day's last run stopped early, in the last 24h. A run earlier
+  in the window that stops early does not fire it, and neither does reason `first_claim`.
+- `SmartReturnMorningPromptFailuresRepeated`: at least two runs with a failure within 2 days.
+
+Ops: [alert-response-runbook.md](../operations/alert-response-runbook.md#smartreturnmorningpromptusersleft).
+
 ### Parking (parking-service)
 
 | Metric | Type | Meaning |
@@ -87,6 +109,10 @@ are recorded once per published row / per poll in the relay (no extra query).
 | `parkio.parking.suspicious.count` | gauge | Spots currently `SUSPICIOUS`. |
 | `parkio.parking.expired.count` | gauge | Spots in the terminal `EXPIRED` state. |
 | `parkio.parking.expiry.job.expired.count` | counter | Spots transitioned to `EXPIRED` by the expiry job since start. |
+| `parkio.parking.expiry.job.skipped.count` | counter | Elapsed spots the expiry job could not load or update. Each runs in its own transaction, so it stays as it was (logged at WARN with its id) while the rest of the batch goes on (#816). Candidates are picked earliest expiry first, so a spot that always fails is counted on every run and takes a batch slot each time; a full batch (100) of them stops expiry. Starts at 0. |
+| `parkio.parking.moderation.overdue.count` | gauge | Spots still `PENDING_VALIDATION` / `PENDING_REVIEW` more than 5m past `max-publishable-age`, which the moderation timeout job should already have failed. Counted from the database at most once a minute, so it rises when the job stops (`ParkioSpotReviewOverdue`, #807). |
+| `parkio.parking.moderation.timeout.job.skipped.count` | counter | Spots the moderation timeout job could not load or update. Each runs in its own transaction, so it stays pending (logged at WARN with its id) while the rest of the batch goes on; the overdue gauge keeps counting it. Starts at 0. |
+| `parkio.parking.moderation.failed.count` | counter | Spots moved to `REVIEW_FAILED`, tagged `reason` and `path`: `timeout_job` (the moderation timeout job) or `late_verdict` (a verdict after `max-publishable-age`). Every pair starts at 0. `ParkioSpotReviewExpired` watches `STALE_BEFORE_PUBLICATION` from `timeout_job`. |
 
 ### Municipal parking sources (parking-service)
 
@@ -528,6 +554,11 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
 | `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
+| `AiVisionCircuitBreakerOpen` | critical | `resilience4j_circuitbreaker_state{name=~"geminiVision\|claudeVision",state="closed"} == 0` and provider errors in 15m | the vision provider breaker stays open or half-open for 10m while calls fail: every photo goes to review ([ai-vision-validation.md](./ai-vision-validation.md#observability)) |
+| `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
+| `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations, one `FAIL_CLOSED` in the last 6h, and the provider exported in the last 1h | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
+| `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
+| `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing
 

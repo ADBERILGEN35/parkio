@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { NotFoundError, isParkioApiError } from '@parkio/api-client';
+import { municipalObservationAgeMs } from '@parkio/geo';
 import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -19,10 +20,14 @@ import {
   parseFacilityRouteId,
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatDistance, formatShortDuration } from '@/lib/time';
+import { formatDistance } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
@@ -77,13 +82,20 @@ export function MunicipalFacilityDetailScreen() {
     router.replace('/(main)/(tabs)/map');
   }, [router]);
 
+  // The screen clock, anchored on when the detail arrived, ages a cached live answer (#669).
+  const freshnessClock = useMemo(
+    () => ({ nowMs: now, receivedAtMs: detailQuery.dataUpdatedAt }),
+    [now, detailQuery.dataUpdatedAt],
+  );
+
   const fields = useMemo(() => {
     if (!detailQuery.data) return null;
     return buildMunicipalFacilityDetailFields(detailQuery.data, {
       unnamedLabel: t('map.municipal.unnamed'),
       distanceMeters,
+      clock: freshnessClock,
     });
-  }, [detailQuery.data, distanceMeters, t]);
+  }, [detailQuery.data, distanceMeters, freshnessClock, t]);
 
   if (authStatus === 'anonymous') {
     return <Redirect href="/(public)/explore" />;
@@ -105,29 +117,38 @@ export function MunicipalFacilityDetailScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
+  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
+  // raw server message (#683). An id the client refused is a not-found link.
+  const loadState = discoveryLoadState(detailQuery);
   const isNotFound =
     facilityId.length === 0 ||
     detailQuery.error instanceof NotFoundError ||
-    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404);
+    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404) ||
+    loadState === 'invalid_link';
 
-  const showLoading = facilityId.length > 0 && detailQuery.isPending && !detailQuery.data;
+  const showLoading = facilityId.length > 0 && loadState === 'loading';
   const showError =
     facilityId.length > 0 &&
-    detailQuery.isError &&
     !detailQuery.data &&
-    !isNotFound;
+    !isNotFound &&
+    (detailQuery.isError || loadState === 'offline');
   const showNotFound = isNotFound && !showLoading;
+  const errorBody =
+    loadState === 'offline' || loadState === 'rate_limited'
+      ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
+      : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
 
   const occupancyLabel = fields
     ? occupancyStatusLabel(fields.occupancyKind, t)
     : t('map.municipal.occupancy.static');
 
+  const readingAgeMs = detailQuery.data
+    ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
+    : null;
   const updatedLabel =
-    fields?.lastUpdatedAt && fields.showLiveMetrics
-      ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-      : fields?.lastUpdatedAt && fields.occupancyKind === 'stale_live'
-        ? formatUpdatedAgo(fields.lastUpdatedAt, now, locale, t)
-        : null;
+    readingAgeMs != null && fields && (fields.showLiveMetrics || fields.occupancyKind === 'stale_live')
+      ? formatMunicipalUpdatedAgo(readingAgeMs, locale, t)
+      : null;
 
   const a11yOccupancySummary = fields
     ? [
@@ -178,7 +199,7 @@ export function MunicipalFacilityDetailScreen() {
       ) : showError ? (
         <EmptyState
           title={t('map.municipal.detail.error')}
-          body={describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody')}
+          body={errorBody}
           ctaLabel={t('common.retry')}
           onCtaPress={() => void detailQuery.refetch()}
         />
@@ -199,6 +220,7 @@ export function MunicipalFacilityDetailScreen() {
                 bg={occupancyBadgeColors(fields.occupancyKind, colors).bg}
                 size="sm"
               />
+              <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
               {fields.facilityTypeKey ? (
                 <Badge
                   label={t(
@@ -309,6 +331,7 @@ export function MunicipalFacilityDetailScreen() {
                   accessibilityHint={t('map.municipal.openInMapsHint')}
                 />
               ) : null}
+              <FavouriteParkingToggle facilityId={facilityId} />
             </Card>
           ) : null}
 
@@ -352,23 +375,6 @@ export function MunicipalFacilityDetailScreen() {
       ) : null}
     </SafeAreaView>
   );
-}
-
-function formatUpdatedAgo(
-  iso: string,
-  now: number,
-  locale: 'tr' | 'en',
-  t: ReturnType<typeof useT>,
-): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return '';
-  const elapsed = Math.max(0, now - then);
-  if (elapsed < 60_000) {
-    return t('map.municipal.detail.updatedJustNow');
-  }
-  return t('map.municipal.detail.updatedAgo', {
-    time: formatShortDuration(elapsed, locale),
-  });
 }
 
 function occupancyStatusLabel(

@@ -9,6 +9,7 @@ import com.google.api.client.http.GenericUrl;
 import com.google.api.client.http.HttpRequest;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.durable.GcsAcceptanceLedger.Caps;
 import com.parkio.auth.infrastructure.durable.GcsAcceptanceProvider.Identity;
 import com.parkio.auth.infrastructure.durable.GcsAcceptanceProvider.ProbeOutcome;
@@ -33,19 +34,26 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * What the real Cloud Storage client sends for the merged adapter's transport and for the
  * harness's probes, recorded by a local HTTP endpoint before any paid run: discovery asks for
- * Object Retention and Versioning, uploads carry the retention, a throttled upload is resent by the
- * adapter and not by the client, reads and deletes address one generation, retention changes patch
+ * Object Retention and Versioning, uploads carry the retention, the store's conditional uploads
+ * carry {@code ifGenerationMatch}, a throttled upload (conditional or not) is resent by the adapter
+ * and never by the client, any other failed upload is not resent at all, the stop gate counts every
+ * 429 (one the client resends itself included) while the adapter sees each throttled upload, reads
+ * and deletes address one generation, retention changes patch
  * the live object under {@code ifGenerationMatch} or address one generation with the JSON API's
  * {@code generation} parameter, a refusal keeps the provider's status and reason, the stop gate
  * refuses requests before they are sent, and only keyless credentials are accepted. Local
@@ -64,12 +72,15 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
 
     private final List<Recorded> requests = new CopyOnWriteArrayList<>();
     private final Queue<Integer> uploadStatuses = new ConcurrentLinkedQueue<>();
+    private final Queue<Integer> mediaStatuses = new ConcurrentLinkedQueue<>();
     private HttpServer server;
     private GcsAcceptanceLedger ledger;
     private LiveGcsAcceptanceProvider provider;
     private volatile boolean versioning = true;
     private volatile int deleteStatus = 204;
     private volatile int patchStatus = 200;
+    /** While set, the endpoint answers no list page until it is counted down (#616). */
+    private volatile CountDownLatch listStall;
 
     @BeforeEach
     void start() throws IOException {
@@ -83,7 +94,33 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
 
     @AfterEach
     void stop() {
+        CountDownLatch stall = listStall;
+        if (stall != null) {
+            stall.countDown();
+        }
         server.stop(0);
+    }
+
+    /**
+     * #616 F1 with the real client: a list page the provider never answers ends the listing at the
+     * adapter's deadline, not after the client's read timeout (20 s) and its retries (50 s).
+     */
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aListPageTheProviderNeverAnswersEndsTheListingAtTheAdaptersDeadline() {
+        listStall = new CountDownLatch(1);
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.READER, BUCKET),
+                new GcsObjectRetentionBucket.ListBounds(1_000, Duration.ofMillis(500)));
+
+        long started = System.nanoTime();
+        assertThatThrownBy(() -> bucket.keys(NAME))
+                .isInstanceOf(AuthException.class)
+                .hasMessage("durable store list " + NAME
+                        + " failed: deadline PT0.5S passed while page 1 was in flight");
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+        assertThat(requests).isNotEmpty()
+                .allSatisfy(request -> assertThat(request.path()).isEqualTo("/storage/v1/b/" + BUCKET + "/o"));
     }
 
     @Test
@@ -107,9 +144,9 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
         GcsObjectRetentionTransport transport = provider.transport(Identity.WRITER, BUCKET);
 
         long locked = transport.createGeneration(NAME, "{\"a\":1}".getBytes(StandardCharsets.UTF_8),
-                EvidenceRetentionMode.COMPLIANCE, UNTIL);
+                EvidenceRetentionMode.COMPLIANCE, UNTIL, OptionalLong.empty());
         transport.createGeneration(NAME, "{\"a\":2}".getBytes(StandardCharsets.UTF_8),
-                EvidenceRetentionMode.GOVERNANCE, UNTIL);
+                EvidenceRetentionMode.GOVERNANCE, UNTIL, OptionalLong.empty());
 
         assertThat(locked).isEqualTo(1761123456000001L);
         Recorded upload = requests.get(0);
@@ -119,6 +156,44 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
         assertThat(upload.body()).contains("\"retention\"").contains("\"mode\":\"Locked\"")
                 .contains("2026-10-22T11:00:00").contains(NAME);
         assertThat(requests.get(1).body()).contains("\"mode\":\"Unlocked\"");
+    }
+
+    @Test
+    void conditionalUploadsCarryTheirGenerationPreconditionAndARefusedOneWritesNothing() {
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.WRITER, BUCKET));
+
+        Optional<DurableEvidenceBucket.Written> created = bucket.putIfAbsent(NAME,
+                "{\"a\":1}".getBytes(StandardCharsets.UTF_8), EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC));
+        Optional<DurableEvidenceBucket.Written> replaced = bucket.putIfCurrent(NAME,
+                "{\"a\":2}".getBytes(StandardCharsets.UTF_8), "1761123456000001", EvidenceRetentionMode.GOVERNANCE,
+                UNTIL.atZone(ZoneOffset.UTC));
+        uploadStatuses.add(412);
+        Optional<DurableEvidenceBucket.Written> refused = bucket.putIfAbsent(NAME,
+                "{\"a\":3}".getBytes(StandardCharsets.UTF_8), EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC));
+
+        assertThat(requests.get(0).query()).containsEntry("ifGenerationMatch", "0");
+        assertThat(requests.get(1).query()).containsEntry("ifGenerationMatch", "1761123456000001");
+        assertThat(created).map(DurableEvidenceBucket.Written::versionId).contains("1761123456000001");
+        assertThat(replaced).map(DurableEvidenceBucket.Written::matchToken).contains("1761123456000002");
+        // A failed precondition is final: neither the client nor the adapter sends it again.
+        assertThat(refused).isEmpty();
+        assertThat(requests).hasSize(3);
+        assertThat(ledger.throttledHttpResponses()).isZero();
+    }
+
+    @Test
+    void theLiveGenerationIsReadByNameAndThenAddressedByItsGeneration() {
+        GcsObjectRetentionTransport transport = provider.transport(Identity.READER, BUCKET);
+
+        GcsObjectRetentionTransport.GenerationBytes live = transport.liveGeneration(NAME).orElseThrow();
+
+        assertThat(live.generation()).isEqualTo(5L);
+        assertThat(new String(live.bytes(), StandardCharsets.UTF_8)).isEqualTo("generation-5");
+        assertThat(requests).hasSize(2);
+        assertThat(requests.get(0).method()).isEqualTo("GET");
+        assertThat(requests.get(0).path()).isEqualTo("/storage/v1/b/" + BUCKET + "/o/" + NAME);
+        assertThat(requests.get(0).query()).doesNotContainKey("generation").doesNotContainKey("alt");
+        assertThat(requests.get(1).query()).containsEntry("generation", "5").containsEntry("alt", "media");
     }
 
     @Test
@@ -194,19 +269,120 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
     }
 
     @Test
-    void aThrottledUploadIsResentByTheAdapterAndNeverByTheClient() {
+    void aThrottledConditionalUploadIsResentByTheAdapterAndNeverByTheClient() {
         uploadStatuses.add(429);
         List<Duration> pauses = new ArrayList<>();
         GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.WRITER, BUCKET),
                 pauses::add);
 
-        String generation = bucket.put(NAME, "{\"a\":1}".getBytes(StandardCharsets.UTF_8),
-                EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC));
+        Optional<DurableEvidenceBucket.Written> created = bucket.putIfAbsent(NAME,
+                "{\"a\":1}".getBytes(StandardCharsets.UTF_8), EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC));
 
-        assertThat(requests).hasSize(2)
-                .allMatch(request -> request.method().equals("POST") && request.path().startsWith("/upload/"));
+        assertThat(requests).hasSize(2).allMatch(request -> request.method().equals("POST")
+                && request.path().startsWith("/upload/") && "0".equals(request.query().get("ifGenerationMatch")));
         assertThat(pauses).containsExactly(Duration.ofMillis(1_100));
-        assertThat(generation).isEqualTo("1761123456000002");
+        assertThat(created).map(DurableEvidenceBucket.Written::versionId).contains("1761123456000002");
+        assertThat(ledger.throttledHttpInserts()).isEqualTo(1);
+    }
+
+    @Test
+    void aThrottledCompareAndSwapIsResentByTheAdapterAndNeverByTheClient() {
+        uploadStatuses.add(429);
+        List<Duration> pauses = new ArrayList<>();
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.WRITER, BUCKET),
+                pauses::add);
+
+        Optional<DurableEvidenceBucket.Written> replaced = bucket.putIfCurrent(NAME,
+                "{\"a\":2}".getBytes(StandardCharsets.UTF_8), "1761123456000001", EvidenceRetentionMode.COMPLIANCE,
+                UNTIL.atZone(ZoneOffset.UTC));
+
+        assertThat(requests).hasSize(2).allMatch(request ->
+                "1761123456000001".equals(request.query().get("ifGenerationMatch")));
+        assertThat(pauses).containsExactly(Duration.ofMillis(1_100));
+        assertThat(replaced).isPresent();
+        assertThat(ledger.throttledHttpInserts()).isEqualTo(1);
+    }
+
+    @Test
+    void aConditionalUploadThrottledEveryTimeIsSentFiveTimesInAllAndFails() {
+        for (int i = 0; i < GcsObjectRetentionBucket.RATE_LIMIT_PAUSES.size() + 1; i++) {
+            uploadStatuses.add(429);
+        }
+        List<Duration> pauses = new ArrayList<>();
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.WRITER, BUCKET),
+                pauses::add);
+
+        assertThatThrownBy(() -> bucket.putIfAbsent(NAME, "{\"a\":1}".getBytes(StandardCharsets.UTF_8),
+                EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC)))
+                .isInstanceOf(AuthException.class)
+                .hasMessage("durable store put " + NAME + " failed: StorageException");
+        // The adapter's four pauses (16.5 s in all) are the only waits: five sends, none from the client.
+        assertThat(requests).hasSize(GcsObjectRetentionBucket.RATE_LIMIT_PAUSES.size() + 1);
+        assertThat(pauses).isEqualTo(GcsObjectRetentionBucket.RATE_LIMIT_PAUSES);
+        assertThat(ledger.throttledHttpInserts()).isEqualTo(GcsObjectRetentionBucket.RATE_LIMIT_PAUSES.size() + 1);
+    }
+
+    @Test
+    void theGateAndTheAdapterCountTheSameThrottledInsertsSoTheClientResentNone() {
+        uploadStatuses.add(429);
+        uploadStatuses.add(429);
+        List<Duration> pauses = new ArrayList<>();
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(new InstrumentedGcsTransport(
+                provider.transport(Identity.WRITER, BUCKET), Identity.WRITER, ledger, provider), pauses::add);
+
+        Optional<DurableEvidenceBucket.Written> created = bucket.putIfAbsent(NAME,
+                "{\"a\":1}".getBytes(StandardCharsets.UTF_8), EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC));
+
+        assertThat(created).isPresent();
+        assertThat(requests).hasSize(3);
+        assertThat(pauses).hasSize(2);
+        // The two counts the acceptance cases compare (clientAbsorbedRetries = gate - adapter = 0).
+        assertThat(ledger.throttledHttpInserts()).isEqualTo(2);
+        assertThat(ledger.outcomes("objects.insert", "429")).isEqualTo(2);
+    }
+
+    @Test
+    void aRunCanBindOnlyTheLedgerTheGateWasBuiltWith() {
+        provider.reportResponsesTo(ledger);
+
+        assertThatThrownBy(() -> provider.reportResponsesTo(new GcsAcceptanceLedger(Clock.systemUTC(), Caps.APPROVED)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aReadTheClientResendsItselfIsCountedAtTheGateThoughTheAdapterNeverSeesIt() {
+        mediaStatuses.add(429);
+        GcsObjectRetentionTransport transport = new InstrumentedGcsTransport(
+                provider.transport(Identity.READER, BUCKET), Identity.READER, ledger, provider);
+
+        byte[] bytes = transport.readGeneration(NAME, 5);
+
+        assertThat(new String(bytes, StandardCharsets.UTF_8)).isEqualTo("generation-5");
+        // Reads keep the client's retries; only the gate sees the 429 it waited out.
+        assertThat(requests).hasSize(2).allMatch(request -> "media".equals(request.query().get("alt")));
+        assertThat(ledger.throttledHttpResponses()).isEqualTo(1);
+        assertThat(ledger.throttledHttpInserts()).isZero();
+        assertThat(ledger.outcomes("objects.get.media", "429")).isZero();
+        assertThat(ledger.outcomes("objects.get.media", "ok")).isEqualTo(1);
+    }
+
+    @Test
+    void anotherFailedConditionalUploadIsNotResentAtAll() {
+        uploadStatuses.add(503);
+        uploadStatuses.add(503);
+        List<Duration> pauses = new ArrayList<>();
+        GcsObjectRetentionBucket bucket = new GcsObjectRetentionBucket(provider.transport(Identity.WRITER, BUCKET),
+                pauses::add);
+
+        assertThatThrownBy(() -> bucket.putIfAbsent(NAME, "{\"a\":1}".getBytes(StandardCharsets.UTF_8),
+                EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC)))
+                .isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> bucket.putIfCurrent(NAME, "{\"a\":2}".getBytes(StandardCharsets.UTF_8),
+                "1761123456000001", EvidenceRetentionMode.COMPLIANCE, UNTIL.atZone(ZoneOffset.UTC)))
+                .isInstanceOf(AuthException.class);
+
+        assertThat(requests).hasSize(2);
+        assertThat(pauses).isEmpty();
     }
 
     @Test
@@ -371,9 +547,22 @@ class LiveGcsAcceptanceProviderRequestShapeTest {
             long generation = 1761123456000000L + requests.stream().filter(r -> r.method().equals("POST")).count();
             respond(exchange, 200, object(generation));
         } else if (method.equals("GET") && path.equals("/storage/v1/b/" + BUCKET + "/o")) {
+            CountDownLatch stall = listStall;
+            if (stall != null) {
+                try {
+                    stall.await(60, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             respond(exchange, 200, "{\"kind\":\"storage#objects\",\"items\":[" + object(5) + "," + object(3)
                     + "],\"nextPageToken\":\"tok-2\"}");
         } else if (method.equals("GET") && "media".equals(query.get("alt"))) {
+            Integer status = mediaStatuses.poll();
+            if (status != null) {
+                respond(exchange, status, error(status));
+                return;
+            }
             exchange.getResponseHeaders().add("Content-Type", "application/octet-stream");
             byte[] media = ("generation-" + query.get("generation")).getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, media.length);

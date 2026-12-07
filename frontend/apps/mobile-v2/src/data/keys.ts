@@ -88,10 +88,13 @@ export const parkingKeys = {
 
 export const notificationsKeys = {
   all: ['notifications'] as const,
+  /** The unread count. Under `all`, so invalidating or clearing notifications covers it too. */
+  unreadCount: () => [...notificationsKeys.all, 'unread-count'] as const,
 };
 
 export const reportsKeys = {
   all: ['reports'] as const,
+  casesAboutMe: () => [...reportsKeys.all, 'cases-about-me'] as const,
 };
 
 export const gamificationKeys = {
@@ -156,6 +159,8 @@ export const placesKeys = {
   favouritesRoot: () => [...placesKeys.all, 'favourites'] as const,
   favouriteDestinations: () => [...placesKeys.favouritesRoot(), 'destinations'] as const,
   favouriteParking: () => [...placesKeys.favouritesRoot(), 'parking'] as const,
+  favouriteParkingStatus: (targetId: string) =>
+    [...placesKeys.favouriteParking(), 'status', targetId] as const,
   recentsRoot: () => [...placesKeys.all, 'recents'] as const,
   recentDestinations: () => [...placesKeys.recentsRoot(), 'destinations'] as const,
   recentParking: () => [...placesKeys.recentsRoot(), 'parking'] as const,

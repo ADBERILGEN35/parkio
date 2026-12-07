@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
+import { RefreshFailedNotice } from './RefreshFailedNotice';
 import {
   hasActiveFilters,
   type SpotFilters,
@@ -36,6 +37,13 @@ export interface DiscoveryResultsProps {
    * inventory (WEB-MUNI-06). Hidden inventories must not set this.
    */
   siblingInventoryHasResults?: boolean;
+  /** Ticking clock for the cards' countdowns (#669); omitted → time of render. */
+  nowMs?: number;
+  /**
+   * Show the refresh-failed notice inside the list (#669). The phone map shows its own above
+   * the sheet instead, where a collapsed sheet cannot hide it.
+   */
+  showRefreshFailedNotice?: boolean;
 }
 
 /**
@@ -59,8 +67,21 @@ export function DiscoveryResults({
   selectionFromMap = false,
   userVehicleType = null,
   siblingInventoryHasResults = false,
+  nowMs,
+  showRefreshFailedNotice = true,
 }: DiscoveryResultsProps) {
   const { t } = useTranslation('map');
+  // A failed background refetch keeps the last results (TanStack keeps `data`): show them,
+  // and say they could not be refreshed, instead of replacing them with the error.
+  const refreshFailed = search.isError && search.data !== undefined;
+  const refreshFailedNotice = refreshFailed && showRefreshFailedNotice ? (
+    <RefreshFailedNotice
+      testId="discovery-refresh-failed"
+      message={t('discovery.refreshFailed')}
+      retryLabel={t('discovery.refreshRetry')}
+      onRetry={() => void search.refetch()}
+    />
+  ) : null;
 
   if (params === null) {
     return (
@@ -90,25 +111,28 @@ export function DiscoveryResults({
     );
   }
 
-  if (search.isError) {
+  if (search.isError && !refreshFailed) {
     return <FriendlyApiErrorMessage error={search.error} />;
   }
 
   if (totalCount === 0) {
     return (
-      <EmptyState
-        icon="location_off"
-        title={
-          siblingInventoryHasResults
-            ? t('discovery.emptyWithMunicipalTitle')
-            : t('discovery.emptyTitle')
-        }
-        description={
-          siblingInventoryHasResults
-            ? t('discovery.emptyWithMunicipalDescription')
-            : t('discovery.emptyDescription')
-        }
-      />
+      <>
+        {refreshFailedNotice}
+        <EmptyState
+          icon="location_off"
+          title={
+            siblingInventoryHasResults
+              ? t('discovery.emptyWithMunicipalTitle')
+              : t('discovery.emptyTitle')
+          }
+          description={
+            siblingInventoryHasResults
+              ? t('discovery.emptyWithMunicipalDescription')
+              : t('discovery.emptyDescription')
+          }
+        />
+      </>
     );
   }
 
@@ -124,6 +148,8 @@ export function DiscoveryResults({
         </h2>
         <SortControl sort={sort} onSortChange={onSortChange} options={sortOptions} />
       </div>
+
+      {refreshFailedNotice}
 
       <FilterBar
         filters={filters}
@@ -147,6 +173,7 @@ export function DiscoveryResults({
               selected={spot.id === selectedId}
               selectionFromMap={selectionFromMap}
               onSelect={() => onSelect(spot.id)}
+              nowMs={nowMs}
             />
           ))}
         </ul>
@@ -161,12 +188,14 @@ function SpotListItem({
   selected,
   selectionFromMap,
   onSelect,
+  nowMs,
 }: {
   spot: SpotWithDistance;
   userVehicleType: VehicleType | null;
   selected: boolean;
   selectionFromMap: boolean;
   onSelect: () => void;
+  nowMs: number | undefined;
 }) {
   const ref = useRef<HTMLLIElement>(null);
 
@@ -186,6 +215,7 @@ function SpotListItem({
         distanceMeters={spot.distanceMeters}
         selected={selected}
         onSelect={onSelect}
+        nowMs={nowMs}
       />
     </li>
   );

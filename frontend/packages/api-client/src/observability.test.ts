@@ -1,4 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { SdkOperationContext } from './core-contracts';
+import { createCorrelationId, createRequestId } from './correlation';
 import { NetworkError, serializeParkioError } from './sdk-errors';
 import type {
   LoggerPort,
@@ -8,12 +10,13 @@ import type {
   TracerPort,
 } from './observability';
 
-const context = {
-  requestId: 'request-1',
-  correlationId: 'correlation-1',
+// RequestId and CorrelationId are branded: only createRequestId and createCorrelationId make them.
+const context: SdkOperationContext = {
+  requestId: createRequestId(),
+  correlationId: createCorrelationId(),
   operation: 'parkingSession.start',
   attempt: 1,
-} as const;
+};
 
 describe('observability ports', () => {
   it('accepts structured, privacy-bounded log and metric events', () => {

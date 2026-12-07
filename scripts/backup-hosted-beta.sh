@@ -5,30 +5,84 @@
 # Usage:
 #   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh
 #   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --dry-run
+#   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --no-prune
+#
+# --no-prune keeps every local stamp even when this run succeeds: the prune of
+# stamps older than BACKUP_RETENTION_DAYS is skipped, logged, and recorded as
+# "localPrune": "skipped" in the manifest. Use it for the first run after an
+# offsite outage (docs/operations/backup-runbook.md#offsite-outage).
 #
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# The env file is sourced below as shell code under set -a. So the checkout this script runs from,
+# the env file and the per-run switches and options are parsed into private read-only names, and
+# become ROOT / ENV_FILE / NO_PRUNE / DRY_RUN / OPERATOR / ARTIFACT_DIR after it: a line there that
+# sets one of those is ignored with a WARN, and a line that assigns an arg_* name stops the run
+# (exit 1) before it writes anything.
+arg_root="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/backup-common.sh
-source "$ROOT/scripts/lib/backup-common.sh"
+source "${arg_root}/scripts/lib/backup-common.sh"
 
-ENV_FILE="${PARKIO_ENV_FILE:-}"
-OPERATOR="${PARKIO_BACKUP_OPERATOR:-${USER:-unknown}}"
-ARTIFACT_DIR="${PARKIO_BACKUP_ARTIFACT_DIR:-backup-artifacts}"
-DRY_RUN=0
+# --env-file, --operator and --artifact-dir default to PARKIO_ENV_FILE, PARKIO_BACKUP_OPERATOR and
+# PARKIO_BACKUP_ARTIFACT_DIR from the caller's environment, and then to no env file, $USER (else
+# "unknown") and backup-artifacts under the checkout.
+arg_env_file="${PARKIO_ENV_FILE:-}"
+arg_operator="${PARKIO_BACKUP_OPERATOR:-${USER:-unknown}}"
+arg_artifact_dir="${PARKIO_BACKUP_ARTIFACT_DIR:-backup-artifacts}"
+arg_dry_run=0
+arg_no_prune=0
+
+# A value option must not take the next option as its value ("--env-file --no-prune").
+option_value() {
+  case "${2-}" in
+    "" | -*)
+      echo "ERROR: $1 needs a value; got '${2-}'" >&2
+      exit 2
+      ;;
+  esac
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --env-file) ENV_FILE="${2:-}"; shift 2 ;;
-    --artifact-dir) ARTIFACT_DIR="${2:-}"; shift 2 ;;
-    --operator) OPERATOR="${2:-}"; shift 2 ;;
-    --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --env-file) option_value "$1" "${2-}"; arg_env_file="$2"; shift 2 ;;
+    --artifact-dir) option_value "$1" "${2-}"; arg_artifact_dir="$2"; shift 2 ;;
+    --operator) option_value "$1" "${2-}"; arg_operator="$2"; shift 2 ;;
+    --dry-run) arg_dry_run=1; shift ;;
+    --no-prune) arg_no_prune=1; shift ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
+readonly arg_root arg_env_file arg_operator arg_artifact_dir arg_dry_run arg_no_prune
 
-parkio_backup_load_env "${ENV_FILE}"
+parkio_backup_load_env "${arg_env_file}"
+if [ -n "${ROOT+set}" ]; then
+  echo "WARN: ignoring ROOT from the environment or env file; the steps run from this script's checkout." >&2
+fi
+if [ -n "${ENV_FILE+set}" ]; then
+  echo "WARN: ignoring ENV_FILE from the environment or env file;" \
+    "only --env-file or the caller's PARKIO_ENV_FILE counts." >&2
+fi
+if [ -n "${NO_PRUNE+set}" ]; then
+  echo "WARN: ignoring NO_PRUNE from the environment or env file; only --no-prune counts." >&2
+fi
+if [ -n "${DRY_RUN+set}" ]; then
+  echo "WARN: ignoring DRY_RUN from the environment or env file; only --dry-run counts." >&2
+fi
+if [ -n "${OPERATOR+set}" ]; then
+  echo "WARN: ignoring OPERATOR from the environment or env file;" \
+    "only --operator or the caller's PARKIO_BACKUP_OPERATOR counts." >&2
+fi
+if [ -n "${ARTIFACT_DIR+set}" ]; then
+  echo "WARN: ignoring ARTIFACT_DIR from the environment or env file;" \
+    "only --artifact-dir or the caller's PARKIO_BACKUP_ARTIFACT_DIR counts." >&2
+fi
+ROOT="${arg_root}"
+ENV_FILE="${arg_env_file}"
+NO_PRUNE="${arg_no_prune}"
+DRY_RUN="${arg_dry_run}"
+OPERATOR="${arg_operator}"
+ARTIFACT_DIR="${arg_artifact_dir}"
 parkio_backup_validate_deployment_profile
 if ! parkio_backup_preflight; then
   exit 2
@@ -44,6 +98,11 @@ case "${ARTIFACT_DIR}" in
 esac
 MANIFEST_PATH="${MANIFEST_DIR}/backup-${STAMP}.json"
 STAMP_EPOCH="$(date -u +%s)"
+# Derived from --no-prune only (set after the env file is loaded); the manifest records it.
+PARKIO_BACKUP_LOCAL_PRUNE=after-success
+if [ "${NO_PRUNE}" = 1 ]; then
+  PARKIO_BACKUP_LOCAL_PRUNE=skipped
+fi
 
 echo "=== Parkio hosted-beta backup ==="
 echo "destination=${DEST_DIR}"
@@ -51,6 +110,7 @@ echo "gitSha=${GIT_SHA}"
 echo "operator=${OPERATOR}"
 echo "deploymentProfile=${PARKIO_DEPLOYMENT_PROFILE}"
 echo "dryRun=${DRY_RUN}"
+echo "localPrune=${PARKIO_BACKUP_LOCAL_PRUNE}"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY-RUN: would run backup-databases.sh and backup-minio.sh into ${DEST_DIR}"
@@ -76,6 +136,8 @@ fi
 
 MINIO_OBJECTS=0
 MINIO_OK=1
+# backup-minio.sh sources the same env file, but like this script it takes --dry-run only from
+# its command line. This is a real run, so it gets no --dry-run and always mirrors.
 if ! MINIO_RAW="$("${ROOT}/scripts/backup-minio.sh" "${DEST_DIR}" ${ENV_FILE:+--env-file "$ENV_FILE"})"; then
   MINIO_OK=0
   MINIO_OBJECTS=0
@@ -153,7 +215,11 @@ parkio_backup_write_metrics "${PARKIO_DEPLOYMENT_PROFILE}" "${SUCCESS}" "$(date 
 
 if [ "${SUCCESS}" -eq 1 ]; then
   cp "${MANIFEST_PATH}" "${MANIFEST_DIR}/backup-current.json" 2>/dev/null || true
-  parkio_backup_prune_expired_stamps "${BACKUP_DIR}" "${BACKUP_RETENTION_DAYS:-14}"
+  if [ "${PARKIO_BACKUP_LOCAL_PRUNE}" = skipped ]; then
+    echo "Local prune skipped (--no-prune): stamps older than ${BACKUP_RETENTION_DAYS:-14} days in ${BACKUP_DIR} were kept."
+  else
+    parkio_backup_prune_expired_stamps "${BACKUP_DIR}" "${BACKUP_RETENTION_DAYS:-14}"
+  fi
 else
   echo "Backup completed with failures (dbFailed=${DB_FAILED}, minioOk=${MINIO_OK}, offsiteOk=${OFFSITE_OK})." >&2
   echo "Previous complete stamps were not pruned." >&2

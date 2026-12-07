@@ -333,6 +333,8 @@ WITH opened AS (
   VALUES (gen_random_uuid(), 'USER', '${uid}', 'SPAM', 'LOW', 'OPEN', '${uid}') RETURNING id)
 INSERT INTO user_violations (id, user_id, case_id, reason, severity, action)
 SELECT gen_random_uuid(), '${uid}', id, 'SPAM', 'LOW', 'WARNING' FROM opened;
+-- #841: the owner of a spot, as ParkingSpotCreated records it; erasure deletes the owner's rows.
+INSERT INTO spot_owners (parking_spot_id, owner_user_id, created_at) VALUES (gen_random_uuid(), '${uid}', now());
 SQL
   psql_primary ai-validation parkio_aivalidation <<SQL
 INSERT INTO ai_validation_results (id, media_id, requested_by_user_id, status, empty_space_confidence,
@@ -533,7 +535,8 @@ for user in a b c d; do
       gamification) sql="SELECT count(*) FROM trust_scores WHERE user_id = '${uid}'" ;;
       notification) sql="SELECT count(*) FROM notification_preferences WHERE user_id = '${uid}'" ;;
       moderation) sql="SELECT (SELECT count(*) FROM user_violations WHERE user_id = '${uid}')
-                     + (SELECT count(*) FROM moderation_cases WHERE target_id = '${uid}' OR owner_user_id = '${uid}')" ;;
+                     + (SELECT count(*) FROM moderation_cases WHERE target_id = '${uid}' OR owner_user_id = '${uid}')
+                     + (SELECT count(*) FROM spot_owners WHERE owner_user_id = '${uid}')" ;;
       ai-validation) sql="SELECT count(*) FROM ai_validation_results WHERE requested_by_user_id = '${uid}'" ;;
       analytics) sql="SELECT count(*) FROM analytics_events WHERE user_id = '${uid}'" ;;
     esac

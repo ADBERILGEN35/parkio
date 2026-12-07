@@ -15,13 +15,51 @@ public interface ParkingSpotRepository {
 
     List<ParkingSpot> findByOwnerUserId(UUID ownerUserId);
 
-    List<ParkingSpot> findExpiredCandidates(Instant now, int batchSize);
+    /**
+     * Ids of published spots ({@code ACTIVE}, {@code VERIFIED}, {@code SUSPICIOUS}) whose expiry
+     * is before {@code now}, earliest expiry first, at most {@code batchSize}, for the expiry job.
+     * Rows another transaction holds are skipped. Never returns pending or terminal spots. Only
+     * ids are returned, so a row that cannot be loaded as a spot does not fail the selection; the
+     * job claims each one with {@link #claimExpiredCandidate}.
+     */
+    List<UUID> findExpiredCandidateIds(Instant now, int batchSize);
 
     /**
-     * Spots still awaiting a moderation verdict whose deadline has elapsed, locked for the
-     * bounded-retry / terminal-failure job. Never returns published or terminal spots.
+     * Locks the spot for the current transaction if it is still published and past its expiry at
+     * {@code now}. Empty once it has left those states or while another transaction holds it
+     * ({@code SKIP LOCKED}).
      */
-    List<ParkingSpot> findModerationTimeoutCandidates(Instant now, int batchSize);
+    Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now);
+
+    /**
+     * Ids of spots still awaiting a moderation verdict whose deadline has elapsed
+     * ({@code moderationDeadlineAt <= now}) or that can no longer be published
+     * ({@code createdAt <= unpublishableCreatedAtOrBefore}, see
+     * {@code ModerationPolicy#unpublishableCreatedAtOrBefore}), oldest submission first, at
+     * most {@code batchSize}, for the bounded-retry / terminal-failure job. There is no lower
+     * age bound. Rows another transaction holds are skipped. Never returns published or
+     * terminal spots. Only ids are returned, so a row that cannot be loaded as a spot does
+     * not fail the selection; the job claims each one with {@link #claimPendingModeration}.
+     */
+    List<UUID> findModerationTimeoutCandidateIds(
+            Instant now, Instant unpublishableCreatedAtOrBefore, int batchSize);
+
+    /**
+     * Locks the spot for the current transaction if it is still awaiting a moderation verdict.
+     * Empty when the spot has left the pending states or another transaction holds it
+     * ({@code SKIP LOCKED}), so callers re-check the spot under the lock.
+     */
+    Optional<ParkingSpot> claimPendingModeration(UUID id);
+
+    /**
+     * Spots waiting for a human review decision ({@code PENDING_REVIEW}) that carry a photo
+     * and were submitted strictly after {@code createdAfter}, oldest submission first, at most
+     * {@code limit}: the moderation review queue (#808). Callers pass
+     * {@code ModerationPolicy#unpublishableCreatedAtOrBefore}, so spots no decision could
+     * publish any more never crowd out the ones that still can be. Read-only and lock-free;
+     * the decision reaches the spot later, through the moderation event path.
+     */
+    List<ParkingSpot> findAwaitingReview(Instant createdAfter, int limit);
 
     /**
      * Candidate spots within {@code radiusMeters} of the point, nearest first. The

@@ -1,12 +1,5 @@
-import {
-  AccountNotActiveError,
-  AccountNotVerifiedError,
-  RateLimitError,
-  UnauthorizedError,
-  UserStatusUnavailableError,
-  isParkioApiError,
-} from '@parkio/api-client';
-import type { ApiError } from '@parkio/types';
+import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import { isCataloguedErrorCode, type ApiError } from '@parkio/types';
 
 export interface FriendlyError {
   message: string;
@@ -17,73 +10,39 @@ export interface FriendlyError {
 /** i18next-compatible translator for auth API error mapping. */
 export type AuthErrorTranslate = (key: string, options?: Record<string, unknown>) => string;
 
-const EN_FALLBACKS = {
-  'errors:auth.accountSuspended': 'Your account is suspended.',
-  'errors:auth.accountNotVerified': 'Please verify your email before signing in.',
-  'errors:auth.invalidCredentials': 'Invalid email or password.',
-  'errors:auth.rateLimited': 'Too many attempts. Please wait a moment and try again.',
-  'errors:auth.serviceUnavailable': 'Service is temporarily unavailable. Please try again.',
-} as const;
-
-function resolveMessage(t: AuthErrorTranslate | undefined, key: keyof typeof EN_FALLBACKS): string {
-  if (t) return t(key);
-  return EN_FALLBACKS[key];
-}
-
 /**
  * Maps API errors from auth form submissions to user-friendly messages,
  * preserving traceId and validation fieldErrors for display.
  *
- * Pass `t` from useTranslation(['errors', ...]) so messages follow the active locale.
- * When `t` is omitted, English fallbacks are used (backward compatible).
+ * The message comes from the shared error catalogue (#674), which maps every code the services
+ * and the gateway emit; a backend's English `message` is never shown.
+ *
+ * `t` is required: pass the one from useTranslation([..., 'errors']) so the
+ * messages follow the active locale. An English-only fallback once made the
+ * change-password errors English in every locale (#643).
  */
 export function describeAuthError(
   error: unknown,
   fallback: string,
-  t?: AuthErrorTranslate,
+  t: AuthErrorTranslate,
 ): FriendlyError {
-  if (error instanceof AccountNotActiveError) {
-    return {
-      message: resolveMessage(t, 'errors:auth.accountSuspended'),
-      traceId: error.traceId || undefined,
-    };
+  if (!isParkioApiError(error)) {
+    return { message: fallback };
   }
-  if (error instanceof AccountNotVerifiedError) {
-    return {
-      message: resolveMessage(t, 'errors:auth.accountNotVerified'),
-      traceId: error.traceId || undefined,
-    };
+  const traceId = error.traceId || undefined;
+  // A catalogued code first, whatever the status, as in describeLocalizedApiError and mobile
+  // describeApiError: the catalogue's 5xx messages say what failed ("E-posta şu anda gönderilemiyor").
+  if (isCataloguedErrorCode(error.code)) {
+    return { message: t(`errors:code.${error.code}`), traceId, fieldErrors: error.fieldErrors };
   }
-  if (error instanceof UnauthorizedError) {
-    return {
-      message: resolveMessage(t, 'errors:auth.invalidCredentials'),
-      traceId: error.traceId || undefined,
-    };
+  // A 5xx without a catalogued code (a proxy's 502, say) gives the user nothing to act on.
+  if (error.status >= 500) {
+    return { message: t('errors:auth.serviceUnavailable'), traceId };
   }
+  // A 429 without a catalogued code, such as an empty one from another hop or an older gateway.
+  // The gateway's own rate limiter answers RATE_LIMITED on every route (#733), mapped above.
   if (error instanceof RateLimitError) {
-    return {
-      message: resolveMessage(t, 'errors:auth.rateLimited'),
-      traceId: error.traceId || undefined,
-    };
+    return { message: t('errors:auth.rateLimited'), traceId };
   }
-  if (error instanceof UserStatusUnavailableError) {
-    return {
-      message: resolveMessage(t, 'errors:auth.serviceUnavailable'),
-      traceId: error.traceId || undefined,
-    };
-  }
-  if (isParkioApiError(error)) {
-    if (error.status >= 500) {
-      return {
-        message: resolveMessage(t, 'errors:auth.serviceUnavailable'),
-        traceId: error.traceId || undefined,
-      };
-    }
-    return {
-      message: error.message,
-      traceId: error.traceId || undefined,
-      fieldErrors: error.fieldErrors,
-    };
-  }
-  return { message: fallback };
+  return { message: fallback, traceId, fieldErrors: error.fieldErrors };
 }

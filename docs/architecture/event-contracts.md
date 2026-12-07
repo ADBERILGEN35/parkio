@@ -157,6 +157,41 @@ configured so the contracts above hold and evolve safely:
 - **Compatibility:** append-only. `authUserId` is the stable platform-wide join key;
   `userProfileId` is user-service-internal and should not be used as a cross-service key.
 
+## NotificationsSwitchChangedEvent
+
+- **Producer:** `user-service`. It is written to the outbox in the same transaction as the
+  change of `notificationsEnabled` (`PATCH /api/v1/users/me/preferences`), and only when the
+  value changes. The relay is `UserOutboxRelay` → `parkio.user.profile`. The one-time migration
+  `V22__backfill_notifications_switch_off.sql` queued one off event for each user who had already
+  turned the switch off (erased users excepted). The operator command
+  `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
+  user, when the consumer's copy lags (#721). Its `occurredAt` is the time the run starts, so each
+  one is newer than the user's earlier events; see the disaster-recovery runbook.
+- **Consumers:** `notification-service` (`UserProfileKafkaConsumer`, group `parkio.notification`).
+  It writes the flag to `notification_preferences.push_enabled`, which gates every push, both when
+  a push is enqueued and when it is sent (#666). It dedupes by `eventId` through the inbox, and the
+  latest `occurredAt` wins. It recreates nothing for an erased user, and it dead-letters a payload
+  without the flag instead of reading it as off or on.
+- **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key, so one
+  user's changes stay in order), `eventType=NotificationsSwitchChanged`.
+- **Shared fixture:** `docs/architecture/event-fixtures/NotificationsSwitchChanged.json`. The
+  producer test (`NotificationsSwitchEventContractTest`, user-service) checks the outbox payload
+  against its field names and JSON types, and the consumer tests (`UserProfileKafkaConsumerTest`,
+  `NotificationsSwitchConsumerFlowTest`, notification-service) read it. A rename on either side
+  fails a build.
+
+### Payload schema
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `authUserId` | UUID (string) | yes | The platform-wide user id (partition key). |
+| `notificationsEnabled` | boolean | yes | The notifications switch after the change: `false` stops every push for the user. |
+| `occurredAt` | timestamp (UTC, microseconds) | yes | When the switch changed; the latest wins. |
+
+- **Version:** 1.
+- **Compatibility:** append-only.
+
 ---
 
 # Media
@@ -228,6 +263,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 - **Producer:** `parking-service`
 - **Expected consumers:** `gamification-service` (owner upload reward — wired);
+  `moderation-service` (spot owner for account erasure, #841 — wired);
   `notification-service`, `analytics-service` (planned).
 - **Envelope:** `eventType=ParkingSpotCreated`.
 
@@ -243,6 +279,18 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | Creation time. |
 
 - **Version:** 1. **Compatibility:** append-only.
+- **Consumer behavior — `moderation-service`** (`ParkingEventsKafkaConsumer`, group
+  `parkio.moderation`, #841): reads `eventId`, `parkingSpotId`, `ownerUserId` and `occurredAt`
+  only, and ignores the other fields. Inbox dedup by `eventId`. It keeps the spot's owner and
+  creation time (`spot_owners`; the first row of a spot is kept) so that the owner's account
+  erasure can find the spot: a case an AI result or a report opens about it carries no owner id.
+  If the owner is already erased (its tombstone), it writes no owner row and closes the spot's
+  moderation as the erasure would have (spot recorded as ended with `OWNER_ERASED`, open cases
+  `EXPIRED`), stamped with `occurredAt` or a time the case already had, never the clock. It never
+  copies `ownerUserId` onto a case, so the event cannot make anyone the target of a
+  `ParkingSpotRejectedByModerator` penalty. It publishes nothing. An event without
+  `parkingSpotId`, `ownerUserId` or `occurredAt` is logged and acknowledged. Do not re-emit this
+  event to backfill moderation-service: gamification would pay the upload reward again.
 
 ## ParkingSpotVerifiedEvent
 
@@ -462,6 +510,59 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 | `result` | string (enum) | yes | Verification result (`ILLEGAL_OR_RISKY`). |
 | `status` | string (enum) | yes | Resulting status (`REJECTED`). |
 | `occurredAt` | timestamp (UTC) | yes | Rejection time. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## ParkingSpotReviewFailedEvent
+
+- **Producer:** `parking-service`, when a spot moves to its terminal `REVIEW_FAILED` state: it
+  was still pending (AI gate or human review) at `max-publishable-age`, an approval arrived
+  after that age, or the bounded AI retries ran out. The spot is never published, and
+  parking-service ignores any later moderator decision about it.
+- **Consumers:** `moderation-service` (`ParkingEventsKafkaConsumer`, group `parkio.moderation`,
+  inbox dedupe; #814). The spot's open case closes as `EXPIRED` with `reason` as its
+  `expiryReason`, without a decision: no `ModerationDecision`, no `ModerationCaseResolved` and
+  no spot event. The photo's case still on its media (`mediaId`, #821) moves to the spot and
+  expires with it. moderation-service records the failure (`spot_review_failures`, first one
+  kept), then refuses any later decision on the spot, from a case or the review queue, with
+  `409 CASE_EXPIRED`, and opens no new case for it (late AI result, report). A case a moderator
+  already decided keeps its decision. No owner penalty: the failure is the platform's.
+  Events published before moderation-service consumed this type were acknowledged without
+  effect, so parking-service re-emits them once (opt-in `ReviewFailureReemissionRunner`, spot
+  moderation runbook): one event per spot now in `REVIEW_FAILED` whose owner was not erased,
+  carrying the failure recorded in the spot's status history, with a fixed `eventId` per spot
+  (a name-based UUID), so a repeat run appends nothing new and consumers dedupe it. A
+  moderation job closes, as a safety net, any case of a spot with a recorded failure that is
+  still open.
+- **Reason `OWNER_ERASED` (#841): the erased owners' spots.** Never emitted live: account erasure
+  ends an erased owner's open spots without an event (#816). The same runner, in its own mode
+  (`ERASED_OWNER_SPOTS`, opt-in, run once by an operator), emits one event per spot the erasure
+  sentinel owns, so moderation-service closes the cases its own erasure handling could not find
+  (spots created before it kept spot owners, V20). Such an event differs from the others:
+  `ownerUserId` is the sentinel (`00000000-0000-4000-8000-000000000001`), never the erased user;
+  the spot may be in any closed status (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`), so
+  `previousStatus` and `occurredAt` come from the status-history row that ended it (its
+  `OWNER_ERASED` row, or the row that closed it before its owner was erased), never from the
+  clock or the erasure; `mediaId` is absent (the erasure cleared it); `attempts` is the spot's
+  count; `eventId` is a name-based UUID per spot in a namespace of its own, distinct from the
+  #814 re-emission's. moderation-service handles it as the owner's erasure would have
+  (`SpotOwners`): the spot is recorded as ended with `OWNER_ERASED` (a failure already recorded
+  is kept), its open cases and the open cases of the photos linked to it (`media_spot_links`)
+  close as `EXPIRED` at their own last change, later decisions get `409 CASE_EXPIRED`; nothing it
+  writes takes the clock. Notification, analytics, gamification and ai-validation ignore the
+  event type, so nobody is notified, penalised or rewarded, the sentinel included.
+- **Envelope:** `eventType=ParkingSpotReviewFailed`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `parkingSpotId` | UUID (string) | yes | The failed spot (partition key). |
+| `ownerUserId` | UUID (string) | yes | Spot owner (the erasure sentinel for reason `OWNER_ERASED`). moderation-service does not use it. |
+| `mediaId` | UUID (string) | no | The spot's photo (media-service). Absent for reason `OWNER_ERASED`. |
+| `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`); for reason `OWNER_ERASED`, before the status-history row that ended the spot. |
+| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records); `OWNER_ERASED` only from the #841 re-emission. |
+| `attempts` | integer | yes | AI publication-gate attempts made. |
+| `occurredAt` | timestamp (UTC) | yes | When the spot failed; for reason `OWNER_ERASED`, when the spot's status history records its end. |
 
 - **Version:** 1. **Compatibility:** append-only.
 
@@ -703,10 +804,21 @@ moderation-service's local DTO mirrors this schema exactly (`status` as `String`
 | `status=WARNING` with a legal-risk `detectedRiskTypes` value **or** high `legalRiskScore` (≥ 50) | Opens an `ILLEGAL_OR_RISKY` case — `LOW`, or `MEDIUM` for an explicit legal-risk flag / `legalRiskScore` ≥ 75. |
 | `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT` | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case. |
 
-**`parkingSpotId` nullable behavior:** the target is chosen from which id is present —
-`parkingSpotId` present ⇒ `targetType=PARKING_SPOT` (target = the spot); `parkingSpotId`
-null (a standalone media validation) ⇒ `targetType=MEDIA` (target = `mediaId`). A case
-is opened only if no active case already exists for that target (idempotent), and
+**`parkingSpotId` nullable behavior (#821):** ai-validation publishes this event twice for a
+spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Both are keyed by
+`mediaId`, so they reach moderation in the order they were published, usually the upload's
+first. moderation-service gives the photo **one case, on the spot**:
+
+- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`; the first
+  link of a media object is kept) and targets `PARKING_SPOT`. If the upload's result already
+  opened a case on the media, that case moves to the spot (same case id, reports, assignment
+  and status); no new event is published for the move. If the spot already has an open case of
+  its own (from a report or a community verification), both stay open and a warning is logged.
+- A result with `parkingSpotId` null targets the linked spot when the media has one (for
+  example a revalidation that arrives after the spot's result), otherwise `targetType=MEDIA`
+  (target = `mediaId`): a standalone media validation.
+
+A case is opened only if no active case already exists for that target (idempotent), and
 consumption is deduplicated by `eventId` via the inbox.
 
 > `detectedRiskTypes` is the primary driver of moderation decisioning here; the legal-risk
@@ -738,18 +850,30 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The rejected spot (partition key). |
 | `ownerUserId` | UUID (string) | no | Spot owner (authUserId). Present when the case knows the owner (including `ParkingSpotVerified` illegal/risky signals); **null** for cases opened from a user report or an AI/media signal. Consumers apply owner-targeted side effects only when present. |
-| `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. |
+| `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. parking-service ignores (and acknowledges) a decision whose moderator submitted the spot: moderation-service refuses one before it is recorded, so this is a backstop (#808). |
 | `moderationCaseId` | UUID (string) | yes | The resolved moderation case. |
-| `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). |
+| `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). A decision from the spot review queue on a spot with no other open case has `AI_UNCERTAIN` (#808). |
 | `occurredAt` | timestamp (UTC) | yes | When the moderator rejected the spot. |
+| `fromReviewQueue` | boolean | no | `true` for a decision made in the spot review queue (#808). parking-service applies such a decision only to a spot in `PENDING_REVIEW`, and ignores it (acknowledged, no dead-letter) for a spot in any other state or one it does not know. `false` for a decision on a case. Events written before #808 do not carry it: absent counts as `false`. |
 
 - **Version:** 1. **Compatibility:** append-only. `ownerUserId` is optional by design;
-  consumers must tolerate its absence (skip owner-targeted side effects).
+  consumers must tolerate its absence (skip owner-targeted side effects). `fromReviewQueue`
+  is an additive, optional field (#808); every consumer ignores fields it does not know.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
 > the same relay and consumed by user/auth/gamification/notification per
 > `kafka-transport.md`; their payloads are documented in code (`domain.event`).
+> `ParkingSpotApprovedByModerator` (on `…action`) has the payload of the rejection above,
+> `fromReviewQueue` included. parking-service is the only consumer that acts on it: it
+> publishes the spot while `max-publishable-age` allows, and otherwise fails it as
+> `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`; the case keeps the moderator's decision, and
+> `ParkingSpotReviewFailed` then closes no case (#814). An approval by the spot's own submitter
+> publishes nothing (#808), so it never leads to the upload reward.
+> `ModerationCaseResolved` carries an additive, optional `appealable` (boolean): whether the
+> case's target user can appeal the decision (`ModerationCase.isAppealableBy`, the rule
+> `POST /appeals` applies). notification-service names the case in its decision
+> notification only when it is `true`; an absent field counts as `false`.
 
 ## UserSuspendedEvent / UserRestoredEvent
 

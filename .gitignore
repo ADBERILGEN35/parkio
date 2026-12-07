@@ -8,6 +8,10 @@
 out/
 bin/
 
+# Marketing packaging output: scripts/package-marketing-waitlist-bundles.sh writes its zips,
+# manifests and work folders here by default.
+/dist/marketing-bundles/
+
 # IDE - IntelliJ
 .idea/
 *.iml

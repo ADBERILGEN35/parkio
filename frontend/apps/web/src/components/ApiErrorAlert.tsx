@@ -1,5 +1,5 @@
 import { type ParkioApiError, isParkioApiError } from '@parkio/api-client';
-import { ErrorMessage } from '@parkio/ui';
+import { ErrorMessage } from './ErrorMessage';
 import { useTranslation } from 'react-i18next';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';
 
@@ -9,21 +9,6 @@ export interface ApiErrorAlertProps {
   error: unknown;
   mapper?: ApiErrorMapper;
   fallback?: string;
-}
-
-export function describeApiError(
-  error: unknown,
-  mapper?: ApiErrorMapper,
-  fallback = 'Something went wrong. Please try again.',
-) {
-  if (isParkioApiError(error)) {
-    return {
-      message: mapper?.(error) ?? fallback,
-      code: error.code,
-      traceId: error.traceId || undefined,
-    };
-  }
-  return { message: fallback };
 }
 
 export function ApiErrorAlert({ error, mapper, fallback }: ApiErrorAlertProps) {

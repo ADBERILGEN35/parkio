@@ -594,9 +594,20 @@ class IsolationPreflightTest(unittest.TestCase):
         self.assertNotIn(webhook, text)
 
     def test_named_outbound_secret_fails(self):
-        code, report, text = self.preflight({"PARKIO_AI_VISION_GEMINI_API_KEY": "live-value-123"})
-        self.assertEqual((code, statuses(report)["outbound-credentials"]), (1, "FAIL"))
-        self.assertNotIn("live-value-123", text)
+        for name in ("PARKIO_AI_VISION_GEMINI_API_KEY", "PARKIO_AI_VISION_CLAUDE_API_KEY"):
+            with self.subTest(name=name):
+                code, report, text = self.preflight({name: "live-value-123"})
+                self.assertEqual((code, statuses(report)["outbound-credentials"]), (1, "FAIL"))
+                self.assertIn(name, text)
+                self.assertNotIn("live-value-123", text)
+
+    def test_anthropic_key_shape_anywhere_fails_without_printing_it(self):
+        # Built at run time and low-entropy, so the file holds no key-shaped literal.
+        shaped = "sk-" + "ant-" + "x" * 24
+        code, report, text = self.preflight({"SOME_UNRELATED_VAR": shaped})
+        self.assertEqual((code, statuses(report)["credential-shapes"]), (1, "FAIL"))
+        self.assertIn("SOME_UNRELATED_VAR", text)
+        self.assertNotIn(shaped, text)
 
     def test_offsite_credentials_must_be_gone_before_restore(self):
         code, report, _ = self.preflight({"BACKUP_AZURE_SAS_TOKEN": "sv=2024&sig=abc"})

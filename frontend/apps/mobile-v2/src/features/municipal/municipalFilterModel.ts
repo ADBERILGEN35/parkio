@@ -1,4 +1,5 @@
 import { DEFAULT_NEARBY_RADIUS_M } from '@parkio/geo';
+import { formatRadius } from '@/lib/time';
 
 /**
  * Municipal discovery map filters (MOBILE-MUNI-V2-04).
@@ -113,10 +114,6 @@ export function resetMunicipalMapFilters(current: MunicipalMapFilters): Municipa
   };
 }
 
-export function formatMunicipalRadiusLabel(meters: number): string {
-  if (meters >= 1000) {
-    const km = meters / 1000;
-    return Number.isInteger(km) ? `${km} km` : `${km.toFixed(1).replace(/\.0$/, '')} km`;
-  }
-  return `${meters} m`;
+export function formatMunicipalRadiusLabel(meters: number, locale: 'tr' | 'en'): string {
+  return formatRadius(meters, locale);
 }

@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { useRequireAuth } from '@/components/auth/useRequireAuth';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
@@ -19,10 +20,13 @@ import {
 } from '@/components/map/mapConfig';
 import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
-import { GEOCODING_RESULT_LIMIT, type GeocodeResult } from '@/lib/geocoding';
+import { GEOCODING_FETCH_LIMIT, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
+import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
 const NearbySpotsMap = lazy(() =>
   import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
@@ -72,9 +76,14 @@ export function PublicExplorePage() {
   const { t } = useTranslation(['explore', 'navigation', 'map']);
   const navigate = useNavigate();
   const { requireAuth, authGate } = useRequireAuth();
+  const publicAuth = usePublicAuthState();
+  // Ages cached live occupancy on the markers and the preview (#669).
+  const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
+  // Place search prefers the area the user is looking at, wherever they panned the map (#811).
+  const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(mapCenter);
   /** API discovery / map framing origin (defaults to Konak; not user position). */
   const [discoveryOrigin, setDiscoveryOrigin] = useState<LatLng>(DEFAULT_MAP_CENTER);
   /** Real browser geolocation only — null until locate succeeds. */
@@ -114,8 +123,8 @@ export function PublicExplorePage() {
   const [searchInteractionActive, setSearchInteractionActive] = useState(false);
 
   const publicSearchFn = useCallback(
-    (query: string, signal: AbortSignal) =>
-      publicGeocodingApi.searchPlaces(query, GEOCODING_RESULT_LIMIT, signal),
+    (query: string, signal: AbortSignal, near?: LatLng | null) =>
+      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal, near),
     [publicGeocodingApi],
   );
 
@@ -140,6 +149,11 @@ export function PublicExplorePage() {
     staleTime: 30_000,
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
+
+  const freshnessClock = useMemo(
+    () => ({ nowMs, receivedAtMs: query.dataUpdatedAt }),
+    [nowMs, query.dataUpdatedAt],
+  );
 
   /** Only facilities with usable coordinates may count or render as green pins. */
   const municipalFacilities = useMemo(
@@ -312,12 +326,21 @@ export function PublicExplorePage() {
             {t('navigation:brand')}
           </Link>
           <div className="flex items-center gap-sm">
-            <Link
-              to="/login"
-              className="rounded-full px-md py-sm text-label-md font-semibold text-primary hover:bg-primary/10"
-            >
-              {t('explore:signIn')}
-            </Link>
+            {/* A signed-in tab can be here too: a direct load restores the session (#811), and a
+                restore can succeed after the waiting page sent the tab here (#739). It gets the way
+                into the app. While the load's restore runs, neither link shows. */}
+            {publicAuth === 'restoring' ? null : (
+              <Link
+                to={
+                  publicAuth === 'signed-in'
+                    ? getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)
+                    : '/login'
+                }
+                className="rounded-full px-md py-sm text-label-md font-semibold text-primary hover:bg-primary/10"
+              >
+                {publicAuth === 'signed-in' ? t('explore:goToMap') : t('explore:signIn')}
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -355,6 +378,7 @@ export function PublicExplorePage() {
                   searchFn={publicSearchFn}
                   debounceMs={PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS}
                   retry={false}
+                  near={visibleCenter}
                   showClear
                   clearLabel={t('explore:destinationSearchClear')}
                   onSelect={selectDestination}
@@ -551,6 +575,7 @@ export function PublicExplorePage() {
                 // When the style never loaded (CL-F20) the list fallback replaces the map; markers left on the
                 // dead map would still take keyboard focus behind that list (WCAG 2.4.11, Asana 1219147334320125).
                 municipalFacilities={mapUnavailable ? NO_MAP_FACILITIES : municipalFacilities}
+                municipalFreshnessClock={freshnessClock}
                 destinationMarker={destinationMarker}
                 discoveryFrame={{
                   anchor: discoveryOrigin,
@@ -574,6 +599,7 @@ export function PublicExplorePage() {
                 onStyleUnavailable={() => setMapUnavailable(true)}
                 fanOutMunicipalMarkers
                 topOverlayRef={topOverlayRef}
+                onViewCenterChange={onViewCenterChange}
               />
             </Suspense>
 
@@ -583,6 +609,7 @@ export function PublicExplorePage() {
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
                   parkHereEnabled={false}
+                  freshnessClock={freshnessClock}
                   onClose={() => setSelectedId(null)}
                   onViewDetails={() => {
                     // Roadside has no facility detail route — gate to authenticated /map.

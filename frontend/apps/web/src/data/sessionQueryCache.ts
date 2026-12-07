@@ -50,11 +50,17 @@ export const USER_SESSION_QUERY_ROOTS: readonly (readonly unknown[])[] = [
 /**
  * Cancels in-flight user queries then removes their cache entries so a late
  * response cannot repopulate sensitive data after logout or user switch.
+ *
+ * Both steps run synchronously, in the caller's tick (#673). Cancelling marks
+ * each in-flight fetch's result as discarded at once, so nothing needs to wait
+ * for it to settle. Removing a microtask later would also remove the queries
+ * the next identity's screens start right after the change, cancelling their
+ * fetches (e.g. the unread badge and the locale preference after sign-in).
  */
 export async function clearUserSessionQueries(queryClient: QueryClient): Promise<void> {
-  await Promise.all(
-    USER_SESSION_QUERY_ROOTS.map((queryKey) => queryClient.cancelQueries({ queryKey })),
-  );
+  for (const queryKey of USER_SESSION_QUERY_ROOTS) {
+    void queryClient.cancelQueries({ queryKey });
+  }
   for (const queryKey of USER_SESSION_QUERY_ROOTS) {
     queryClient.removeQueries({ queryKey });
   }

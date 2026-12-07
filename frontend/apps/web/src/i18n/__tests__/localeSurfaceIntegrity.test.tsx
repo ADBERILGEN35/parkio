@@ -112,7 +112,6 @@ function stubAuthenticatedSurfaces() {
         city: 'İzmir',
         trustBand: 'TRUSTED',
         currentLevel: 1,
-        status: 'ACTIVE',
         memberSince: '2026-01-01T00:00:00Z',
       }),
     ),
@@ -206,7 +205,7 @@ describe('locale surface integrity', () => {
     const { container } = renderWithProviders(<GamificationPage />, {
       initialEntries: ['/gamification'],
     });
-    expect(await screen.findByRole('heading', { name: 'Katkılarınız' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Katkılarım' })).toBeInTheDocument();
     expect((await screen.findAllByText('Mevcut seviye')).length).toBeGreaterThan(0);
     expect(await screen.findByText('Son etkinlikler')).toBeInTheDocument();
     expect(await screen.findByText('Mevcut avantajlarınız')).toBeInTheDocument();
@@ -222,7 +221,7 @@ describe('locale surface integrity', () => {
       initialEntries: ['/gamification'],
     });
     expect(await screen.findByRole('heading', { name: 'Your Impact' })).toBeInTheDocument();
-    expect(container.textContent).not.toContain('Katkılarınız');
+    expect(container.textContent).not.toContain('Katkılarım');
     expect(container.textContent).not.toContain('Seviye yol haritası');
   });
 

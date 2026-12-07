@@ -5,7 +5,9 @@ import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -35,21 +37,66 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
             @Param("batchSize") int batchSize);
 
     /**
-     * Spots whose moderation deadline elapsed while still pending, claimed in bounded
-     * lock-safe batches. Backed by {@code idx_parking_spots_moderation_deadline}.
-     * Uses {@code <= :now} to match {@code ParkingSpot#isModerationOverdue} ({@code now >= deadline}).
+     * Re-claims one candidate of {@link #findExpiredCandidates} inside the per-spot transaction of
+     * the expiry job. Empty once the spot has left the published states or is no longer past its
+     * expiry, or while another transaction holds the row.
+     */
+    @Query(value = """
+            SELECT * FROM parking_spots
+            WHERE id = :id
+              AND status IN ('ACTIVE', 'VERIFIED', 'SUSPICIOUS')
+              AND expires_at < :now
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<ParkingSpotEntity> lockExpiredCandidate(@Param("id") UUID id, @Param("now") Instant now);
+
+    /**
+     * Pending spots that are overdue or can no longer be published, claimed oldest first in
+     * bounded lock-safe batches. The pending-status predicate matches the partial index
+     * {@code idx_parking_spots_moderation_deadline}, so only pending rows are read.
+     *
+     * <p>Uses {@code moderation_deadline_at <= :now} to match
+     * {@code ParkingSpot#isModerationOverdue} ({@code now >= deadline}), and
+     * {@code created_at <= :unpublishableCreatedAtOrBefore} to match
+     * {@code ParkingSpot#isPastPublishableAge}. The age branch has no lower bound and does not
+     * depend on the stored deadline, so a row whose deadline an older release kept pushing
+     * forward is still claimed once it is too old to publish.
      */
     @Query(value = """
             SELECT * FROM parking_spots
             WHERE status IN ('PENDING_VALIDATION', 'PENDING_REVIEW')
-              AND moderation_deadline_at <= :now
-            ORDER BY moderation_deadline_at
+              AND (moderation_deadline_at <= :now
+                   OR created_at <= :unpublishableCreatedAtOrBefore)
+            ORDER BY created_at
             LIMIT :batchSize
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<ParkingSpotEntity> findModerationTimeoutCandidates(
             @Param("now") Instant now,
+            @Param("unpublishableCreatedAtOrBefore") Instant unpublishableCreatedAtOrBefore,
             @Param("batchSize") int batchSize);
+
+    /**
+     * Re-claims one candidate of {@link #findModerationTimeoutCandidates} inside the per-spot
+     * transaction of the moderation timeout job. Empty once the spot has left the pending
+     * states or while another transaction holds the row.
+     */
+    @Query(value = """
+            SELECT * FROM parking_spots
+            WHERE id = :id
+              AND status IN ('PENDING_VALIDATION', 'PENDING_REVIEW')
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<ParkingSpotEntity> lockPendingModeration(@Param("id") UUID id);
+
+    /**
+     * The moderation review queue (#808): spots in {@code status} that carry a photo and were
+     * submitted strictly after {@code createdAfter}, oldest submission first, bounded by
+     * {@code page}. A row without a photo cannot be reviewed and cannot be loaded as a spot
+     * either, so it is left out rather than failing the list.
+     */
+    List<ParkingSpotEntity> findByStatusAndMediaIdIsNotNullAndCreatedAtAfterOrderByCreatedAtAscIdAsc(
+            ParkingSpotStatus status, Instant createdAfter, Pageable page);
 
     /**
      * Invariant counter for {@code parkio.parking.expired_before_approved.count}: spots that
@@ -61,6 +108,14 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
     /** Oldest still-pending submission, for the moderation-backlog age gauge. */
     @Query("SELECT MIN(s.createdAt) FROM ParkingSpotEntity s WHERE s.status IN :statuses")
     Instant findOldestPendingCreatedAt(@Param("statuses") Collection<ParkingSpotStatus> statuses);
+
+    /**
+     * Spots in {@code statuses} submitted at or before {@code createdAtOrBefore}, for the
+     * {@code parkio.parking.moderation.overdue.count} gauge (a plain COUNT, cached by
+     * {@code ModerationLifecycleMetrics}).
+     */
+    long countByStatusInAndCreatedAtLessThanEqual(
+            Collection<ParkingSpotStatus> statuses, Instant createdAtOrBefore);
 
     /**
      * PostGIS radius search, nearest first. Pre-filters by visibility for index

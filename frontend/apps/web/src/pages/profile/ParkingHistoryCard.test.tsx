@@ -248,6 +248,32 @@ describe('ParkingHistoryCard', () => {
     expect(JSON.stringify(shareArg)).not.toContain(completed.id);
   });
 
+  it('shows the map link to copy by hand when it can neither share nor copy (#811)', async () => {
+    const copyByHand = vi.spyOn(toast, 'showErrorWithCopyableText').mockImplementation(() => undefined);
+    vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
+      ok: false,
+      reason: 'unavailable',
+      url: 'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
+    });
+    server.use(
+      http.get(historyUrl(), () =>
+        HttpResponse.json({ items: [completed], nextCursor: null }),
+      ),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+
+    await screen.findByText('Completed');
+    await user.click(screen.getByTestId('parking-history-share'));
+    await waitFor(() => {
+      expect(copyByHand).toHaveBeenCalledWith(
+        "Couldn't share or copy the parked location. Copy this map link yourself:",
+        'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
+      );
+    });
+    expect(toast.showError).not.toHaveBeenCalled();
+  });
+
   it('disables open/share for invalid coordinates', async () => {
     const coords = await import('@/components/map/parkedCarCoords');
     vi.spyOn(coords, 'isUsableParkedCoordinate').mockReturnValue(false);
@@ -302,7 +328,9 @@ describe('ParkingHistoryCard', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Completed');
-    const completedRow = screen.getByText('Completed').closest('[data-testid="parking-history-row"]')!;
+    const completedRow = screen
+      .getByText('Completed')
+      .closest<HTMLElement>('[data-testid="parking-history-row"]')!;
     await user.click(within(completedRow).getByTestId('parking-history-delete'));
     await user.click(screen.getByTestId('parking-history-confirm-delete'));
 

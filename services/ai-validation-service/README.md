@@ -42,13 +42,25 @@ All scores (`empty_space_confidence`, `legal_risk_score`, `image_quality_score`,
 `ai_confidence`, finding `score`, `fit_score`) are constrained to **0-100** (domain
 invariant + DB check); out-of-range values are rejected (`422`).
 
-## Placeholder validator (no real AI)
+## Validator and vision providers
 
-`DeterministicAiValidator` produces **deterministic, safe advisory scores derived from
-the media id** — **no real AI provider is called**. The same input always yields the
-same result. **Real model integration is backlog**: it would be introduced as an
-adapter behind a port in `infrastructure`, replacing the placeholder bean — the domain
-status rule and event contract stay unchanged.
+`DeterministicAiValidator` assembles the advisory result: base scores are seeded from
+the media id and adjusted by the `ContentRiskClassifier` port, so non-parking or
+uncertain photos fail closed (`WARNING` → parking `PENDING_REVIEW`). The classifier is
+selected by `PARKIO_AI_VISION_PROVIDER` (`parkio.ai.vision.provider`); the domain status
+rule and event contract are the same for every provider:
+
+| Provider | Classifier | Where photos go |
+|----------|------------|-----------------|
+| `heuristic` (default) | placeholder, always UNCERTAIN → manual review | nowhere (no provider call) |
+| `gemini` | Gemini vision, key `PARKIO_AI_VISION_GEMINI_API_KEY` | Google Gemini API |
+| `claude` | Claude Haiku 5.5 (`claude-haiku-5-5`) via the official Anthropic Java SDK, key `PARKIO_AI_VISION_CLAUDE_API_KEY` | **with provider=claude photos are sent to Anthropic (US) for analysis** |
+
+The service refuses to start when the selected real provider has no API key of its own.
+Provider failures (timeouts, 429/5xx, refusals, truncated or malformed output) fail
+closed, and an open circuit breaker (`geminiVision` / `claudeVision`) fails fast.
+Configuration, prompt and model pinning, failure handling and rollout:
+[`docs/architecture/ai-vision-validation.md`](../../docs/architecture/ai-vision-validation.md).
 
 ## API
 
@@ -64,7 +76,7 @@ user-facing photo/spot visibility stays in media-service and parking-service.
 | `GET /{validationId}` | **MODERATOR/ADMIN** — a single validation result (`404` if missing) |
 | `GET /media/{mediaId}` | **MODERATOR/ADMIN** — results for a media object (most recent first) |
 | `GET /parking/{parkingSpotId}` | **MODERATOR/ADMIN** — results for a parking spot (most recent first) |
-| `POST /manual` | **MODERATOR/ADMIN** — run a manual placeholder validation for a `mediaId` (optional `parkingSpotId`) |
+| `POST /manual` | **MODERATOR/ADMIN** — run a manual validation with the configured classifier for a `mediaId` (optional `parkingSpotId`) |
 
 ## Event handling (inbox)
 
@@ -81,8 +93,6 @@ Each completed validation appends an `AiValidationCompletedEvent` to the outbox
 
 ## Backlog (not yet implemented)
 
-- **Real AI/vision model integration** behind a port + infrastructure adapter
-  (the deterministic placeholder is for the foundation only).
 - Environment-tunable status thresholds (currently placeholder defaults in
   `AiValidationStatusPolicy`).
 - Duplicate-image correlation using the upload `checksum`.

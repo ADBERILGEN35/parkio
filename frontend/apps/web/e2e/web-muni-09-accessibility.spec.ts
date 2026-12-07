@@ -107,6 +107,7 @@ async function installMocks(page: Page) {
         : json({ code: 'UNAUTHORIZED', message: 'Unauthorized', traceId: 'trace-anon' }, 401);
     }
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }
@@ -162,7 +163,8 @@ async function installMocks(page: Page) {
           legalStatus: 'LEGAL',
           violationReasons: [],
           status: 'ACTIVE',
-          expiresAt: '2026-06-11T12:00:00Z',
+          // The map drops spots past expiresAt (#669); this one must stay listed.
+          expiresAt: '2999-01-01T00:00:00Z',
           createdAt: '2026-06-11T09:00:00Z',
           updatedAt: '2026-06-11T09:00:00Z',
         },

@@ -7,10 +7,12 @@ import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
 import com.parkio.notification.presentation.dto.DeviceTokenResponse;
+import com.parkio.notification.presentation.dto.MarkAllReadResponse;
 import com.parkio.notification.presentation.dto.NotificationResponse;
 import com.parkio.notification.presentation.dto.PreferencesRequest;
 import com.parkio.notification.presentation.dto.PreferencesResponse;
 import com.parkio.notification.presentation.dto.RegisterDeviceTokenRequest;
+import com.parkio.notification.presentation.dto.UnreadCountResponse;
 import com.parkio.notification.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -19,6 +21,7 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -63,12 +66,40 @@ public class NotificationController {
                 .toList();
     }
 
+    /** The unread count for the apps' badges: all of the caller's unread, where the list above stops at 50. */
+    @Operation(summary = "Count current user's unread notifications")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/me/unread-count")
+    public UnreadCountResponse getMyUnreadCount(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        return new UnreadCountResponse(notificationService.countMyUnread(requireUserId(userId)));
+    }
+
+    /** Marks every unread notification of the caller read, past the 50 the list returns. Idempotent. */
+    @Operation(summary = "Mark all of the current user's notifications as read")
+    @SecurityRequirement(name = "bearerAuth")
+    @PatchMapping("/me/read-all")
+    public MarkAllReadResponse markAllRead(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        return new MarkAllReadResponse(notificationService.markAllMyNotificationsRead(requireUserId(userId)));
+    }
+
+    /**
+     * Marks one notification read. Idempotent, also when it races (#753): if read-all, or another mark-read,
+     * commits between this call's read and its write, the write is refused as stale. The call then reads the row
+     * once more, in a new transaction, finds it READ, writes nothing and answers it.
+     */
     @Operation(summary = "Mark notification as read")
     @SecurityRequirement(name = "bearerAuth")
     @PatchMapping("/{notificationId}/read")
     public NotificationResponse markRead(@RequestHeader(value = USER_ID_HEADER, required = false) String userId,
                                          @PathVariable("notificationId") UUID notificationId) {
-        return NotificationResponse.from(notificationService.markRead(requireUserId(userId), notificationId));
+        UUID caller = requireUserId(userId);
+        try {
+            return NotificationResponse.from(notificationService.markRead(caller, notificationId));
+        } catch (OptimisticLockingFailureException stale) {
+            return NotificationResponse.from(notificationService.markRead(caller, notificationId));
+        }
     }
 
     @Operation(summary = "Register a push device token")

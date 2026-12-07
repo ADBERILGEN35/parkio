@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isParkioApiError } from '@parkio/api-client';
+import { RateLimitError, isParkioApiError } from '@parkio/api-client';
 import { needsActiveConfirmation } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -16,6 +16,7 @@ import {
   activeParkingSessionQueryOptions,
   parkingSessionLifecycleConfigQueryOptions,
 } from '@/data/query-options/parking';
+import { useToast } from '@/providers/ToastProvider';
 import { useAuthStore } from '@/state/authStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -40,6 +41,7 @@ export function ActiveParkingSessionBanner() {
   const t = useT();
   const { colors } = theme;
   const queryClient = useQueryClient();
+  const toast = useToast();
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const query = useActiveParkingSession();
   const lifecycleConfig = useQuery({
@@ -83,11 +85,14 @@ export function ActiveParkingSessionBanner() {
       ) {
         queryClient.setQueryData(parkingKeys.activeSession(), null);
         await queryClient.invalidateQueries({ queryKey: activeParkingSessionQueryOptions().queryKey });
+      } else {
+        // Any other failure left the session unconfirmed: say so instead of swallowing it (#677).
+        toast.show(t('parkingSession.stale.confirmError'), 'error');
       }
     } finally {
       setConfirmingActive(false);
     }
-  }, [confirmingActive, query.data, queryClient, terminal.busy]);
+  }, [confirmingActive, query.data, queryClient, t, terminal.busy, toast]);
 
   if (query.isPending) {
     return (
@@ -123,7 +128,10 @@ export function ActiveParkingSessionBanner() {
               {t('parkingSession.error')}
             </AppText>
             <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-              {t('common.error.network')}
+              {/* A 429 from the gateway is rate limiting, not a lost connection (#688). */}
+              {query.error instanceof RateLimitError
+                ? t('common.error.rateLimited')
+                : t('common.error.network')}
             </AppText>
           </View>
           <Button

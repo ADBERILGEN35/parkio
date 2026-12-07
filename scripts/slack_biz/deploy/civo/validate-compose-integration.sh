@@ -18,6 +18,9 @@
 #        - N-17 (infra_pin_moves.py): an infra service goes from a mutable tag
 #          to exactly its digest pin in docker/docker-compose.infra-release-pins.yml.
 #      Also accepted once (N-17): adding pull_policy: never when the base had none.
+#      Also accepted once (#617, app_healthcheck_moves.py): one of the ten app
+#      services goes from healthcheck start_period 1m0s to exactly 3m0s; only
+#      that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -123,6 +126,65 @@ PARKING_ALLOWED = {
     "PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES",
     "PARKIO_LOCATION_LOG_RETENTION",
 }
+# #637: parking-service refuses connect + read timeout >= max-response-time for every municipal feed.
+# The overlay maps the response bounds of İSPARK, ANPARK, Konya and Kayseri, and the Konya and Kayseri
+# read timeout dropped from 30s to 20s to end inside them. These keys leave the comparison; the check
+# below pins each one to exactly this default.
+PARKING_FEED_DEFAULTS = {
+    "PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_SIZE": "16MB",
+    "PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME": "30s",
+    "PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_SIZE": "16MB",
+    "PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_TIME": "30s",
+    "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT": "20s",
+    "PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE": "16MB",
+    "PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME": "30s",
+    "PARKIO_MUNICIPAL_KAYSERI_READ_TIMEOUT": "20s",
+    "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE": "16MB",
+    "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME": "30s",
+}
+PARKING_ALLOWED |= set(PARKING_FEED_DEFAULTS)
+# #523: the optional CONNECT proxy of the İSPARK source. The check below pins both keys to exactly these
+# defaults; an empty host means a direct connection, so no deploy turns the proxy on by default.
+PARKING_ISPARK_PROXY_DEFAULTS = {
+    "PARKIO_MUNICIPAL_ISPARK_PROXY_HOST": "",
+    "PARKIO_MUNICIPAL_ISPARK_PROXY_PORT": "3128",
+}
+PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
+# #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
+# #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
+SMART_RETURN_PROMPT_KEYS = (
+    "PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_CRON",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES",
+    "PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET",
+)
+NOTIFICATION_ALLOWED = {
+    "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT",
+    "PARKIO_EXPO_PUSH_READ_TIMEOUT",
+    *SMART_RETURN_PROMPT_KEYS,
+}
+# #807/#813: the Claude vision provider's key, model, effort and max tokens. Compose's own defaults would
+# override application.yml; the check below pins each key to exactly this default (no API key).
+AI_VALIDATION_DEFAULTS = {
+    "PARKIO_AI_VISION_CLAUDE_API_KEY": "",
+    "PARKIO_AI_VISION_CLAUDE_MODEL": "claude-haiku-5-5",
+    "PARKIO_AI_VISION_CLAUDE_EFFORT": "low",
+    "PARKIO_AI_VISION_CLAUDE_MAX_TOKENS": "2048",
+}
+AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
+# #815: the vision re-check sweep and its switch were removed. A base from before the removal still passes
+# the switch at its old default; only that exact base value is compared away. The head may not pass the
+# switch at all, with any value: the check below pins that.
+AI_VALIDATION_REMOVED = {"PARKIO_AI_VISION_REVALIDATION_ENABLED": "false"}
+# #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
+# not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
+# may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
+# moderation-service may gain the key; the check below pins it to exactly this default, the
+# parking-service of the production Compose network.
+MODERATION_DEFAULTS = {
+    "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
+}
+MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_REGISTRATION_MODE",
     "PARKIO_REGISTRATION_INVITE_CREATION_ENABLED",
@@ -166,6 +228,22 @@ def strip_allowlisted_env(model, from_base=False):
         penv = m["services"]["parking-service"].setdefault("environment", {})
         for k in PARKING_ALLOWED:
             penv.pop(k, None)
+    if "notification-service" in m["services"]:
+        nenv = m["services"]["notification-service"].setdefault("environment", {})
+        for k in NOTIFICATION_ALLOWED:
+            nenv.pop(k, None)
+    if "ai-validation-service" in m["services"]:
+        venv = m["services"]["ai-validation-service"].setdefault("environment", {})
+        for k in AI_VALIDATION_ALLOWED:
+            venv.pop(k, None)
+        if from_base:
+            for k, removed_default in AI_VALIDATION_REMOVED.items():
+                if venv.get(k) == removed_default:
+                    venv.pop(k)
+    if "moderation-service" in m["services"]:
+        menv = m["services"]["moderation-service"].setdefault("environment", {})
+        for k in MODERATION_ALLOWED:
+            menv.pop(k, None)
     if "web" in m["services"]:
         wenv = m["services"]["web"].setdefault("environment", {})
         for k in WEB_ALLOWED:
@@ -211,6 +289,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, f"{root}/scripts/slack_biz/deploy/civo")
 from app_pin_moves import APP_PIN_FILE, accepted_moves
 from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves
+# #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
+# that exact move, and only that key, is compared away; any other healthcheck change still fails.
+from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
 except OSError:
@@ -225,6 +306,9 @@ for svc, pin in sorted(moves.items()):
 infra_moves = accepted_infra_moves(base["services"], dis["services"], infra_pin_text)
 for svc, pin in sorted(infra_moves.items()):
     print(f"      accepted N-17 infra pin: {svc} -> {pin}")
+start_period_moves = accepted_start_period_moves(base["services"], dis["services"])
+for svc, (old, new) in sorted(start_period_moves.items()):
+    print(f"      accepted #617 healthcheck start_period: {svc} {old} -> {new}")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -235,6 +319,8 @@ for svc in moves:
 for svc in infra_moves:
     base_cmp["services"][svc].pop("image", None)
     dis_cmp["services"][svc].pop("image", None)
+base_cmp["services"] = without_start_period(base_cmp["services"], start_period_moves)
+dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_moves)
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):
@@ -266,6 +352,43 @@ check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATI
 penv = dis["services"].get("parking-service", {}).get("environment", {})
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
+feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.get(k) != v}
+check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s by example/default",
+      not feed_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
+proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
+check("parking İSPARK proxy off (no host, port 3128) by example/default",
+      not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
+nenv = dis["services"].get("notification-service", {}).get("environment", {})
+check("notification Expo push bounds 2s/5s by example/default",
+      nenv.get("PARKIO_EXPO_PUSH_CONNECT_TIMEOUT") == "2s" and nenv.get("PARKIO_EXPO_PUSH_READ_TIMEOUT") == "5s",
+      f"{nenv.get('PARKIO_EXPO_PUSH_CONNECT_TIMEOUT')}/{nenv.get('PARKIO_EXPO_PUSH_READ_TIMEOUT')}")
+# #732: Compose's own defaults would override application.yml, so they must stay the same values.
+notification_yml = open(f"{root}/services/notification-service/src/main/resources/application.yml",
+                        encoding="utf-8").read()
+yml_defaults = {
+    k: (m.group(1) if (m := re.search(r"\$\{" + k + r":([^}]*)\}", notification_yml)) else None)
+    for k in SMART_RETURN_PROMPT_KEYS
+}
+prompt_drift = {k: (nenv.get(k), yml_defaults[k]) for k in SMART_RETURN_PROMPT_KEYS
+                if yml_defaults[k] is None or nenv.get(k) != yml_defaults[k]}
+check("notification Smart Return morning prompt defaults match application.yml by example/default",
+      not prompt_drift,
+      ", ".join(f"{k}: compose={c!r} yml={y!r}" for k, (c, y) in sorted(prompt_drift.items()))
+      or f"{len(SMART_RETURN_PROMPT_KEYS)} keys")
+# Only the names of drifted keys are printed, never the API key's value.
+venv = dis["services"].get("ai-validation-service", {}).get("environment", {})
+ai_drift = sorted(k for k, v in AI_VALIDATION_DEFAULTS.items() if venv.get(k) != v)
+check("ai-validation Claude defaults (no key, claude-haiku-5-5, low, 2048) by example/default",
+      not ai_drift, ", ".join(ai_drift) or f"{len(AI_VALIDATION_DEFAULTS)} keys")
+ai_removed_left = sorted(k for k in AI_VALIDATION_REMOVED if k in venv)
+check("ai-validation no longer passes the removed re-check switch (#815)",
+      not ai_removed_left, ", ".join(ai_removed_left) or "none")
+menv = dis["services"].get("moderation-service", {}).get("environment", {})
+moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if menv.get(k) != v}
+check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
+      not moderation_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:

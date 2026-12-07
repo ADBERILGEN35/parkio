@@ -1,4 +1,4 @@
-import type { ParkioLocale, User } from '@parkio/types';
+import type { AuthRoleName, ParkioLocale, User } from '@parkio/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { createElement, StrictMode, type ReactNode } from 'react';
@@ -24,7 +24,7 @@ export function createTestQueryClient() {
 }
 
 type TestInitialEntries = NonNullable<
-  AppMemoryRouterOptions['initialEntries']
+  NonNullable<AppMemoryRouterOptions>['initialEntries']
 >;
 
 interface TestRouteController {
@@ -90,6 +90,12 @@ function setRuntimeRoute(
 export function createTestAppRuntime(
   queryClient = createTestQueryClient(),
   initialEntries: TestInitialEntries = ['/'],
+  {
+    bootstrapPending = false,
+  }: {
+    /** Keep the page load's session restore pending, for tests of what a page shows meanwhile. */
+    readonly bootstrapPending?: boolean;
+  } = {},
 ): WebAppRuntime {
   const runtime = createWebAppRuntime({
     queryClient,
@@ -97,7 +103,9 @@ export function createTestAppRuntime(
   });
   // General component tests start after the application's bootstrap attempt.
   // Bootstrap-specific tests explicitly restore the pending state they exercise.
-  runtime.authStore.getState().endBootstrap();
+  if (!bootstrapPending) {
+    runtime.authStore.getState().endBootstrap();
+  }
   return runtime;
 }
 
@@ -122,7 +130,7 @@ export function renderWithProviders(
     runtime: providedRuntime,
     strict = false,
   }: {
-    authRoles?: string[];
+    authRoles?: AuthRoleName[];
     initialEntries?: TestInitialEntries;
     runtime?: WebAppRuntime;
     /** Render inside React StrictMode, as main.tsx does for the dev app (effects run twice). */
@@ -142,7 +150,8 @@ export function renderWithProviders(
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
         <QueryClientProvider client={queryClient}>
-          <RouterProvider router={runtime.router} />
+          {/* Without React transitions, as App renders the router. */}
+          <RouterProvider router={runtime.router} useTransitions={false} />
         </QueryClientProvider>
       </AppRuntimeProvider>
     </I18nextProvider>
@@ -155,7 +164,7 @@ export function resetAuth(runtime: WebAppRuntime) {
   runtime.authStore.getState().clearSession();
 }
 
-export function signInAs(runtime: WebAppRuntime, roles: string[]) {
+export function signInAs(runtime: WebAppRuntime, roles: AuthRoleName[]) {
   const user: User = {
     id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
     email: 'tester@parkio.dev',

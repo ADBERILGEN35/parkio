@@ -11,6 +11,8 @@ RUN npm install -g npm@11.20.0 --ignore-scripts
 RUN corepack enable
 
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+# pnpm reads every patch in patchedDependencies, even for a filtered install.
+COPY frontend/patches ./patches
 COPY frontend/packages ./packages
 COPY frontend/apps/web ./apps/web
 
@@ -79,8 +81,10 @@ RUN set -e; \
     node apps/web/scripts/verify-bundle-env.mjs ${args}
 
 # ---- runtime stage ----
-# linux/amd64 digest of nginx:1.30.5-alpine3.24 (Hub tag still ships libexpat 2.8.4-r0).
-FROM nginx:1.30.5-alpine3.24@sha256:8f84ed99befc3891b8f329c5c202785278a2cfb7c25107d57fb2a134a3117433 AS runtime
+# linux/amd64 digest of nginx:1.30.8-alpine3.24 (Alpine 3.24.4). nginx 1.30.8 fixes
+# CVE-2026-132779 (TLS 1.3 ssl_early_data; this server listens on plain HTTP only), and
+# 1.30.7 fixed CVE-2026-121810, -123007 and -123633 (CRITICAL in nginx 1.30.5-r1).
+FROM nginx:1.30.8-alpine3.24@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5 AS runtime
 
 ARG IMAGE_VERSION=0.0.1-SNAPSHOT
 ARG IMAGE_REVISION=unknown
@@ -95,13 +99,19 @@ LABEL org.opencontainers.image.title="parkio-web" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
       org.opencontainers.image.created="${IMAGE_CREATED}"
 
-# CVE-2026-93990: Alpine v3.24 main has expat/libexpat 2.8.5-r0; this nginx
-# digest still installs 2.8.4-r0. CVE-2026-103111: Alpine v3.24 main has pcre2
-# 10.49-r0; this digest still installs 10.48-r0 (nginx links libpcre2). Smallest
-# runtime-layer remediation on the same nginx 1.30.5 / Alpine 3.24 line. Not a
-# framework or base-image bump. CVE-2026-111497 (CRITICAL, #498): Alpine v3.24 has
-# brotli-libs 1.2.1-r0; this digest still installs 1.2.0-r1.
-RUN apk add --no-cache --upgrade 'libexpat>=2.8.5-r0' 'pcre2>=10.49-r0' 'brotli-libs>=1.2.1-r0'
+# Floors for CVE-2026-93990 (libexpat 2.8.5-r0), CVE-2026-103111 (pcre2 10.49-r0; nginx
+# links libpcre2) and CVE-2026-111497 (CRITICAL, #498; brotli-libs 1.2.1-r0). The nginx
+# 1.30.5 digest installed older releases. The 1.30.7 digest already ships libexpat
+# 2.10.0-r0, pcre2 10.49-r0 and brotli-libs 1.2.1-r0; the floors stay as a guard.
+# The 1.30.7 digest also ships libssl3/libcrypto3 3.5.9-r0, libxml2 2.13.9-r2 and busybox,
+# busybox-binsh and ssl_client 1.37.0-r31. Alpine 3.24 later fixed these HIGH CVEs:
+# CVE-2026-107494 and CVE-2026-124709 in openssl 3.5.10-r0 (the latter from 3.5.9-r2);
+# CVE-2026-11979 and CVE-2026-86138, -86139, -86140, -86142, -86143 and -86144 in libxml2
+# 2.13.9-r5; CVE-2026-140044 in busybox 1.37.0-r32. nginx links OpenSSL, the xslt and njs
+# modules link libxml2, and busybox provides /bin/sh and the HEALTHCHECK's wget.
+RUN apk add --no-cache --upgrade 'libexpat>=2.8.5-r0' 'pcre2>=10.49-r0' 'brotli-libs>=1.2.1-r0' \
+    'libssl3>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libxml2>=2.13.9-r5' \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
 
 # The CSP connect-src is rendered at container start from the deployment's origins (B9):
 # the entrypoint sources 15-parkio-web-csp.envsh, then renders only PARKIO_WEB_CSP_* into the

@@ -8,31 +8,7 @@ import {
   setAnalyticsForeground,
   trackScreenViewed,
 } from '@/services/productAnalytics';
-
-function focusRouteTarget() {
-  const target =
-    document.querySelector<HTMLElement>('[data-route-focus]') ??
-    document.querySelector<HTMLElement>('h1') ??
-    document.querySelector<HTMLElement>('main');
-  if (!target) return;
-
-  const hadTabIndex = target.hasAttribute('tabindex');
-  const previousTabIndex = target.getAttribute('tabindex');
-  if (!hadTabIndex) target.setAttribute('tabindex', '-1');
-  target.classList.add('parkio-route-focus');
-  target.focus({ preventScroll: true });
-  if (!hadTabIndex) {
-    target.addEventListener(
-      'blur',
-      () => {
-        target.classList.remove('parkio-route-focus');
-        if (previousTabIndex === null) target.removeAttribute('tabindex');
-        else target.setAttribute('tabindex', previousTabIndex);
-      },
-      { once: true },
-    );
-  }
-}
+import { focusRouteTarget, stopFollowingRouteFocus } from './routeFocus';
 
 /**
  * Sets a locale-aware `document.title` from the current route and keeps it
@@ -54,7 +30,12 @@ export function RouteAccessibility() {
   }, [location.pathname, t, i18n]);
 
   useEffect(() => {
-    window.requestAnimationFrame(focusRouteTarget);
+    const frame = window.requestAnimationFrame(focusRouteTarget);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      // The next page takes focus on its own; the one left behind stops following.
+      stopFollowingRouteFocus();
+    };
   }, [location.pathname]);
 
   useEffect(() => {

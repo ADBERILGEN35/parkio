@@ -7,12 +7,14 @@ import {
   displaySourceLabelForFilter,
   formatMunicipalDataSourcesLine,
   summarizeMunicipalOccupancy,
+  type MunicipalFreshnessClock,
 } from '@parkio/geo';
 import { EmptyState, Icon, SpotCardSkeleton, cn } from '@parkio/ui';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import {
   DEFAULT_MUNICIPAL_RADIUS_METERS,
   MUNICIPAL_RADIUS_PRESETS_METERS,
@@ -55,6 +57,13 @@ export interface MunicipalFacilityResultsProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   selectionFromMap?: boolean;
+  /** Page clock and the query's receive time, for aging cached live occupancy (#669). */
+  freshnessClock?: MunicipalFreshnessClock;
+  /**
+   * Show the refresh-failed notice inside the list (#669). The phone map shows its own above
+   * the sheet instead, where a collapsed sheet cannot hide it.
+   */
+  showRefreshFailedNotice?: boolean;
 }
 
 function facilityTypeLabelKey(type: MunicipalFacilityType): string {
@@ -88,13 +97,19 @@ export function MunicipalFacilityResults({
   selectedId,
   onSelect,
   selectionFromMap = false,
+  freshnessClock,
+  showRefreshFailedNotice = true,
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
   const occupancySummary = useMemo(
-    () => summarizeMunicipalOccupancy(search.data ?? []),
-    [search.data],
+    () => summarizeMunicipalOccupancy(search.data ?? [], freshnessClock),
+    [search.data, freshnessClock],
   );
+  // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
+  // list them, and say the occupancy could not be refreshed, instead of hiding them.
+  const refreshFailed = search.isError && search.data !== undefined;
+  const hasResults = search.isSuccess || refreshFailed;
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
   const expandTo = nextMunicipalRadiusMeters(activeRadius);
@@ -174,13 +189,22 @@ export function MunicipalFacilityResults({
         </div>
       ) : null}
 
-      {search.isError ? (
+      {search.isError && !refreshFailed ? (
         <div data-testid="municipal-facility-error">
           <FriendlyApiErrorMessage error={search.error} />
         </div>
       ) : null}
 
-      {search.isSuccess && totalCount === 0 ? (
+      {refreshFailed && showRefreshFailedNotice ? (
+        <RefreshFailedNotice
+          testId="municipal-refresh-failed"
+          message={t('municipal.refreshFailed')}
+          retryLabel={t('discovery.refreshRetry')}
+          onRetry={() => void search.refetch()}
+        />
+      ) : null}
+
+      {hasResults && totalCount === 0 ? (
         <div data-testid="municipal-facility-empty">
           <EmptyState
             icon="garage"
@@ -205,7 +229,7 @@ export function MunicipalFacilityResults({
         </div>
       ) : null}
 
-      {search.isSuccess && totalCount > 0 ? (
+      {hasResults && totalCount > 0 ? (
         <>
           <p
             className="m-0 text-label-sm font-semibold text-on-surface"

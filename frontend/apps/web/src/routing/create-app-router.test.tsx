@@ -5,9 +5,11 @@ import {
   Suspense,
   createElement,
   isValidElement,
+  type ComponentProps,
   type ReactElement,
+  type SuspenseProps,
 } from 'react';
-import { Navigate, Outlet, type RouteObject } from 'react-router-dom';
+import { Navigate, Outlet, type NavigateProps, type RouteObject } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
@@ -261,6 +263,23 @@ function elementOf(route: RouteObject): ReactElement {
   return route.element;
 }
 
+function isSuspenseElement(element: ReactElement): element is ReactElement<SuspenseProps> {
+  return element.type === Suspense;
+}
+
+function isNavigateElement(element: ReactElement): element is ReactElement<NavigateProps> {
+  return element.type === Navigate;
+}
+
+/** A lazy route's element is a Suspense boundary; this is what it shows while the page loads. */
+function lazyFallbackOf(route: RouteObject) {
+  const element = elementOf(route);
+  if (!isSuspenseElement(element)) {
+    throw new Error(`Compiled route '${route.id}' is not a lazy route.`);
+  }
+  return element.props.fallback;
+}
+
 function structuralProjection(routes: readonly RouteObject[]) {
   return flattenRoutes(routes).map(({ route, parentId }) => ({
     id: route.id,
@@ -282,7 +301,7 @@ function manifestProjection(entry: RouteManifestEntry) {
 function componentKeyForElement(element: ReactElement): RouteComponentKey {
   const registered = Object.entries(ROUTE_ELEMENT_REGISTRY).find(
     ([, registration]) => {
-      if (element.type === Suspense) {
+      if (isSuspenseElement(element)) {
         const child = element.props.children;
         return (
           isValidElement(child) &&
@@ -298,7 +317,7 @@ function componentKeyForElement(element: ReactElement): RouteComponentKey {
   return registered[0] as RouteComponentKey;
 }
 
-function fallbackKeyForElement(element: ReactElement): string {
+function fallbackKeyForElement(element: ReactElement<SuspenseProps>): string {
   const registered = Object.entries(ROUTE_FALLBACK_REGISTRY).find(
     ([, fallback]) => fallback === element.props.fallback,
   );
@@ -312,7 +331,7 @@ function semanticProjection(routes: readonly RouteObject[]) {
   return flattenRoutes(routes).map(({ route, parentId }) => {
     const element = elementOf(route);
     const compiledElement =
-      element.type === Navigate
+      isNavigateElement(element)
         ? {
             kind: 'redirect',
             to: element.props.to,
@@ -321,10 +340,9 @@ function semanticProjection(routes: readonly RouteObject[]) {
         : {
             kind: element.type === Suspense ? 'lazy' : 'eager',
             componentKey: componentKeyForElement(element),
-            fallback:
-              element.type === Suspense
-                ? fallbackKeyForElement(element)
-                : 'none',
+            fallback: isSuspenseElement(element)
+              ? fallbackKeyForElement(element)
+              : 'none',
           };
     return {
       id: route.id,
@@ -503,8 +521,7 @@ describe('canonical route compiler', () => {
     for (const entry of ROUTE_MANIFEST.filter(
       (candidate) => candidate.load === 'lazy',
     )) {
-      const element = elementOf(routeById(routes, entry.id));
-      const fallback = element.props.fallback;
+      const fallback = lazyFallbackOf(routeById(routes, entry.id));
       expect(isValidElement(fallback)).toBe(true);
       if (!isValidElement(fallback)) {
         continue;
@@ -514,9 +531,10 @@ describe('canonical route compiler', () => {
       );
     }
 
-    const profileFallback = elementOf(
-      routeById(routes, ROUTE_IDS.PROFILE),
-    ).props.fallback;
+    const profileFallback = lazyFallbackOf(routeById(routes, ROUTE_IDS.PROFILE));
+    if (!isValidElement<ComponentProps<'div'>>(profileFallback)) {
+      throw new Error('The profile route has no fallback element.');
+    }
     expect(
       Children.toArray(profileFallback.props.children).some(
         (child) => isValidElement(child) && child.type === ProfileSkeleton,

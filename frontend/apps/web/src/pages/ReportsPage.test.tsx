@@ -1,13 +1,18 @@
-import type { ModerationReport } from '@parkio/types';
+import type { AppNotification, CaseAboutMe, ModerationReport } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
+import { NotificationsPage } from './NotificationsPage';
 import { ReportsPage } from './ReportsPage';
 
 const SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000s1';
 const CASE_ID = '0b8f6c3a-0000-0000-0000-0000000000c1';
+const DECISION_CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d1';
+const APPEALED_CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d2';
 
 const report: ModerationReport = {
   id: '0b8f6c3a-0000-0000-0000-0000000000r1',
@@ -20,11 +25,50 @@ const report: ModerationReport = {
   createdAt: '2026-06-13T10:00:00Z',
 };
 
-function useReportsHandlers(reports: ModerationReport[]) {
+const appealableDecision: CaseAboutMe = {
+  id: DECISION_CASE_ID,
+  reason: 'SPAM_BEHAVIOR',
+  resolutionAction: 'DEDUCT_POINTS',
+  resolvedAt: '2026-06-13T11:00:00Z',
+  appealable: true,
+  appealStatus: null,
+};
+
+const appealedDecision: CaseAboutMe = {
+  id: APPEALED_CASE_ID,
+  reason: 'ABUSE_REPORT',
+  resolutionAction: 'REDUCE_TRUST',
+  resolvedAt: '2026-06-12T11:00:00Z',
+  appealable: false,
+  appealStatus: 'OPEN',
+};
+
+function useReportsHandlers(reports: ModerationReport[], cases: CaseAboutMe[] = []) {
+  const appeals: unknown[] = [];
   server.use(
     http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/moderation/reports/me`, () => HttpResponse.json(reports)),
+    http.get(`${API_BASE}/moderation/cases/me`, () => HttpResponse.json(cases)),
+    http.post(`${API_BASE}/moderation/appeals`, async ({ request }) => {
+      const body = (await request.json()) as { caseId: string; note: string | null };
+      appeals.push(body);
+      return HttpResponse.json(
+        {
+          id: '0b8f6c3a-0000-4000-8000-0000000000a1',
+          appealUserId: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+          caseId: body.caseId,
+          note: body.note,
+          status: 'OPEN',
+          resolverModeratorId: null,
+          resolutionNote: null,
+          createdAt: '2026-06-13T12:00:00Z',
+          resolvedAt: null,
+        },
+        { status: 201 },
+      );
+    }),
   );
+  return { appeals };
 }
 
 describe('ReportsPage', () => {
@@ -37,21 +81,175 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByText('Fake photo')).toBeInTheDocument();
     expect(screen.getByText('Case opened')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: SPOT_ID })).toHaveAttribute(
+    // The target is a link to the reported spot, named in words, never by its raw id (#810).
+    expect(screen.getByRole('link', { name: 'The spot you reported' })).toHaveAttribute(
       'href',
       `/spots/${SPOT_ID}`,
     );
+    expect(screen.queryByText(SPOT_ID)).not.toBeInTheDocument();
   });
 
-  it('renders the appeal form controls', async () => {
+  it('asks for a decision before it shows the appeal form', async () => {
     useReportsHandlers([]);
     renderWithProviders(<ReportsPage />, {
       authRoles: ['USER'],
       initialEntries: ['/reports'],
     });
 
-    expect(await screen.findByLabelText('Case id')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Submit appeal' })).toBeInTheDocument();
+    expect(await screen.findByText('No decisions about you')).toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
+    expect(
+      screen.getByText('To appeal, choose a decision from “Decisions about you”.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Case id')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit appeal' })).not.toBeInTheDocument();
+  });
+
+  it('lists the decisions about the user and offers an appeal only where one is possible', async () => {
+    useReportsHandlers([], [appealableDecision, appealedDecision]);
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/reports'],
+    });
+
+    const appealable = (await screen.findByText('Points were deducted')).closest('li')!;
+    expect(within(appealable).getByText(DECISION_CASE_ID)).toBeInTheDocument();
+    expect(within(appealable).getByRole('button', { name: 'Appeal this decision' })).toBeInTheDocument();
+
+    const appealed = screen.getByText('Your trust score was reduced').closest('li')!;
+    expect(within(appealed).getByText('Your appeal is being reviewed')).toBeInTheDocument();
+    expect(within(appealed).queryByRole('button', { name: 'Appeal this decision' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Appeal this decision' })).toHaveLength(1);
+  });
+
+  it('opens the appeal form with the case filled in and submits the appeal', async () => {
+    const user = userEvent.setup();
+    const { appeals } = useReportsHandlers([], [appealableDecision]);
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/reports'],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+
+    const caseField = screen.getByLabelText('Case id');
+    expect(caseField).toHaveValue(DECISION_CASE_ID);
+    expect(caseField).toHaveAttribute('readonly');
+    await user.type(
+      screen.getByLabelText('Why should this decision be reconsidered? (optional)'),
+      'I did not spam',
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    await waitFor(() =>
+      expect(appeals).toEqual([{ caseId: DECISION_CASE_ID, note: 'I did not spam' }]),
+    );
+    expect(await screen.findByText('Appeal submitted —')).toBeInTheDocument();
+  });
+
+  it('explains a refused appeal for a decision that is not against the user', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    server.use(
+      http.post(`${API_BASE}/moderation/appeals`, () =>
+        HttpResponse.json(
+          apiErrorBody('CASE_NOT_APPEALABLE', 'Only a decision against you can be appealed.'),
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    expect(
+      await screen.findByText('This decision is not against you, so it cannot be appealed.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the error of the decisions list instead of an empty state', async () => {
+    useReportsHandlers([]);
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      ),
+    );
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/reports'],
+    });
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByText('No reports yet')).toBeInTheDocument();
+    expect(screen.queryByText('No decisions about you')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
+  });
+});
+
+describe('from a sanction notification to a submitted appeal', () => {
+  const decisionNotification: AppNotification = {
+    id: 'n-decision',
+    type: 'SYSTEM',
+    channel: 'IN_APP',
+    title: 'Update',
+    body: 'A moderation case about your account was resolved.',
+    metadata: {
+      messageKey: 'moderationCaseResolved',
+      caseId: DECISION_CASE_ID,
+      deeplink: '/reports',
+    },
+    status: 'SENT',
+    createdAt: '2026-06-13T11:00:00Z',
+    readAt: null,
+  };
+
+  it('opens the appeal form of the notified case and files the appeal', async () => {
+    const user = userEvent.setup();
+    const { appeals } = useReportsHandlers([], [appealedDecision, appealableDecision]);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([decisionNotification])),
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 1 })),
+    );
+    const { router } = renderWithProviders(
+      <Routes>
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
+      </Routes>,
+      { authRoles: ['USER'], initialEntries: ['/notifications'] },
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'View the decision' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/reports'));
+    expect(router.state.location.search).toBe(`?caseId=${DECISION_CASE_ID}`);
+    expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    await waitFor(() => expect(appeals).toEqual([{ caseId: DECISION_CASE_ID, note: null }]));
+  });
+
+  it('offers no appeal from a notification that names no case', async () => {
+    useReportsHandlers([]);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () =>
+        HttpResponse.json([
+          {
+            ...decisionNotification,
+            metadata: { messageKey: 'moderationCaseResolved', deeplink: '/reports' },
+          },
+        ]),
+      ),
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 1 })),
+    );
+    renderWithProviders(
+      <Routes>
+        <Route path="/notifications" element={<NotificationsPage />} />
+      </Routes>,
+      { authRoles: ['USER'], initialEntries: ['/notifications'] },
+    );
+
+    expect(await screen.findByText('Update')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View the decision' })).not.toBeInTheDocument();
   });
 });

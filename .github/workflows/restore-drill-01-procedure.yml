@@ -25,6 +25,8 @@ on:
       - "scripts/lib/recovery_evidence_contract.py"
       - "scripts/test_restore_readiness.py"
       - "scripts/test-restore-safe-preflight.sh"
+      # test-restore-safe-preflight.sh checks that this script calls no production restore entrypoint (#640).
+      - "scripts/staging/run-wp062b-restored-stack-verification.sh"
       - "scripts/test-production-recovery-evidence.sh"
       - "scripts/production-recovery-evidence.sh"
       - "scripts/lib/production-recovery-evidence.sh"
@@ -40,6 +42,8 @@ on:
       - "scripts/generate-durable-erasure-evidence-fixtures.py"
       - "scripts/test-durable-erasure-evidence-interop.py"
       - "services/auth-service/src/test/resources/durable-erasure-evidence/**"
+      # The auth source scripts/lib/recovery_evidence_contract.py reads (AUTH_ERASURE_SERVICE).
+      - "services/auth-service/src/main/java/com/parkio/auth/application/AccountErasureApplicationService.java"
       - "scripts/test-restore-isolated-fixture.sh"
       - "scripts/test-restore-isolated-teardown.sh"
       - "scripts/test-restore-isolated-topology.py"
@@ -106,6 +110,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The contract and persist-protocol suites read service sources. They also run without this
+      # drill, in restore-drill-01-source-guards.yml, on a change to any file they read (#609).
       - name: Helper unit tests (synthetic fixtures)
         run: |
           python3 scripts/test_restore_readiness.py
@@ -127,7 +133,7 @@ jobs:
           cp docker/.env.example docker/.env
           printf '%s\n' "MINIO_IMAGE=$MINIO_IMAGE" "MINIO_MC_IMAGE=$MINIO_MC_IMAGE" \
             "POSTGRES_IMAGE=$POSTGRES_IMAGE" "POSTGIS_IMAGE=$POSTGIS_IMAGE" >> docker/.env
-          chmod +x scripts/*.sh scripts/lib/*.sh scripts/ci/*.sh scripts/lib/*.py
+          # No chmod: the scripts run with the modes git recorded, as on a fresh host checkout (H-14, #549).
 
       - name: Start synthetic SOURCE stack (10 PostgreSQL + MinIO)
         run: |

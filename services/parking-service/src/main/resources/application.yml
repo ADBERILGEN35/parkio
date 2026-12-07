@@ -48,12 +48,18 @@ spring:
     admin:
       # Missing broker at startup must not fail the context.
       fail-fast: false
-  jackson:
+  # Jackson 2 (com.fasterxml.jackson) stays the application and HTTP mapper on Spring Boot 4 through
+  # spring-boot-jackson2; its settings live under spring.jackson2 (the Spring Boot 3 spring.jackson keys).
+  jackson2:
     # Event compatibility (event-contracts.md): tolerate unknown fields, ISO-8601 instants.
     deserialization:
       fail-on-unknown-properties: false
     serialization:
       write-dates-as-timestamps: false
+  http:
+    converters:
+      # Spring MVC keeps serializing with the Jackson 2 mapper above.
+      preferred-json-mapper: jackson2
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/parkio_parking}
     username: ${SPRING_DATASOURCE_USERNAME:parkio_parking}
@@ -106,14 +112,21 @@ management:
       application: ${spring.application.name}
   tracing:
     # 100% sampling for hosted-beta; tune down to 0.05-0.20 for production via env.
-    enabled: ${PARKIO_TRACING_ENABLED:true}
+    # Spring Boot 4 name; management.tracing.enabled is no longer bound, so PARKIO_TRACING_ENABLED=false
+    # would otherwise stop turning trace export off.
+    export:
+      enabled: ${PARKIO_TRACING_ENABLED:true}
     sampling:
       probability: ${PARKIO_TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  # Spring Boot 4 binds the OTLP span endpoint only under management.opentelemetry.tracing.export.otlp
+  # (management.otlp.tracing.endpoint is no longer bound).
+  opentelemetry:
     tracing:
-      # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
-      # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
-      endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
+          # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
+          endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 
 
 springdoc:
@@ -168,9 +181,13 @@ parkio:
       base-url: https://openapi.izmir.bel.tr
       path: /api/ibb/izum/otoparklar
       connect-timeout: 2s
-      read-timeout: 5s
+      # #523: on 2026-11-23 the feed sent its first byte 11.6-24.9 s after the request. Connect plus
+      # read timeout (29 s) must end inside max-response-time; startup refuses values that do not
+      # (#615). The production Compose overlay passes the same default.
+      read-timeout: ${PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT:27s}
       max-retries: 2
-      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry).
+      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
+      # Compose overlay maps both with these defaults (#615).
       max-response-size: 16MB
       max-response-time: 30s
       scheduler-enabled: ${PARKIO_MUNICIPAL_IZUM_SCHEDULER_ENABLED:false}
@@ -186,10 +203,14 @@ parkio:
       operating-mode: ${PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE:SCHEDULED}
       base-url: https://api.ibb.gov.tr
       path: /ispark/Park
+      # #523: optional HTTP CONNECT proxy for İSPARK only. An empty host means a direct connection.
+      proxy-host: ""
+      proxy-port: 3128
       connect-timeout: 2s
       read-timeout: 10s
       max-retries: 1
-      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry).
+      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
+      # Compose overlay maps both with these defaults (#637).
       max-response-size: 16MB
       max-response-time: 30s
       scheduler-enabled: ${PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED:false}
@@ -209,7 +230,8 @@ parkio:
       connect-timeout: 2s
       read-timeout: 10s
       max-retries: 1
-      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry).
+      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
+      # Compose overlay maps both with these defaults (#637).
       max-response-size: 16MB
       max-response-time: 30s
       scheduler-enabled: ${PARKIO_MUNICIPAL_ANPARK_SCHEDULER_ENABLED:false}
@@ -227,9 +249,13 @@ parkio:
       max-pages: 10
       max-records: 500
       connect-timeout: 5s
-      read-timeout: 30s
+      # #637: connect plus read timeout (25 s) must end inside max-response-time, so a late first byte
+      # still leaves 5 s for the body; startup refuses values that do not. The production Compose
+      # overlay passes the same defaults.
+      read-timeout: 20s
       max-retries: 1
-      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry).
+      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
+      # Compose overlay maps both with these defaults (#637).
       max-response-size: 16MB
       max-response-time: 30s
       scheduler-enabled: ${PARKIO_MUNICIPAL_KONYA_SCHEDULER_ENABLED:false}
@@ -244,9 +270,13 @@ parkio:
       path: /uploads/data/2024/10/7/otoparklar-456371.geojson
       max-records: 100
       connect-timeout: 5s
-      read-timeout: 30s
+      # #637: connect plus read timeout (25 s) must end inside max-response-time, so a late first byte
+      # still leaves 5 s for the body; startup refuses values that do not. The production Compose
+      # overlay passes the same defaults.
+      read-timeout: 20s
       max-retries: 1
-      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry).
+      # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
+      # Compose overlay maps both with these defaults (#637).
       max-response-size: 16MB
       max-response-time: 30s
       scheduler-enabled: ${PARKIO_MUNICIPAL_KAYSERI_SCHEDULER_ENABLED:false}
@@ -341,8 +371,17 @@ parkio:
       fixed-delay-ms: ${PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:100}
     moderation-timeout:
-      # Resolves spots the moderation pipeline never answered for: bounded retries at the
-      # AI gate, then the terminal REVIEW_FAILED state. Never touches pending spots' TTL.
+      # Resolves spots the moderation pipeline never answered for, one batch of at most
+      # batch-size pending spots per run, oldest first, every fixed-delay-ms (60000 = 60 s):
+      #  - still pending (AI gate or human review) at max-publishable-age (30m from
+      #    submission) -> terminal REVIEW_FAILED, reason STALE_BEFORE_PUBLICATION. Selected by
+      #    age as well as by deadline, so old rows fail oldest first;
+      #  - AI gate past validation-timeout (2m) -> bounded retries, then REVIEW_FAILED;
+      #  - human review past review-timeout (15m) -> SLA breach metric + log only.
+      # A pending spot ends within one fixed delay after max-publishable-age while the overdue
+      # backlog fits in one batch; a larger backlog drains batch-size spots per run. Each spot
+      # runs in its own transaction: one that cannot be processed is logged (WARN), counted
+      # and left pending, and the rest of the batch goes on. Never touches pending spots' TTL.
       enabled: ${PARKIO_MODERATION_TIMEOUT_ENABLED:true}
       fixed-delay-ms: ${PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS:60000}
       batch-size: ${PARKIO_MODERATION_TIMEOUT_BATCH_SIZE:100}
@@ -488,6 +527,18 @@ parkio:
       dry-run: ${PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN:true}
       target-policy-version: ${PARKIO_PARKING_LEGACY_POLICY_RESET_TARGET:2026-07-photo-policy-v3-recall}
       batch-size: ${PARKIO_PARKING_LEGACY_POLICY_RESET_BATCH_SIZE:500}
+    # One-shot re-emission of ParkingSpotReviewFailed for spots already REVIEW_FAILED (#814), so
+    # moderation-service closes their cases. Keep disabled except on an explicit operator run
+    # (docs/operations/spot-moderation-lifecycle-runbook.md).
+    review-failure-reemission:
+      enabled: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED:false}
+      # REVIEW_FAILED (#814) or ERASED_OWNER_SPOTS (#841: every spot the erasure sentinel owns, as OWNER_ERASED).
+      mode: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE:REVIEW_FAILED}
+      dry-run: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN:true}
+      batch-size: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_BATCH_SIZE:200}
+      max-batches: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES:50}
+      # Empty: start from the first spot. Otherwise the lastSpotId a run of the same mode reported.
+      start-after: ${PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_START_AFTER:}
     outcome:
       max-processing-attempts: ${PARKIO_PARKING_OUTCOME_MAX_PROCESSING_ATTEMPTS:10}
     session:
@@ -531,15 +582,19 @@ parkio:
       # were ever visible.
       active-duration: ${PARKIO_SPOT_ACTIVE_DURATION:10m}
       # AI publication-gate budget, then bounded retries with per-attempt backoff.
-      # Defaults keep the AI path well under max-publishable-age (~8m worst case).
+      # Defaults keep the AI path well under max-publishable-age (~14m worst case:
+      # 2m + 3m + 4m + 5m, plus the job's fixed delay per step).
       validation-timeout: ${PARKIO_MODERATION_VALIDATION_TIMEOUT:2m}
       validation-retry-backoff: ${PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF:1m}
       max-validation-attempts: ${PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS:3}
-      # Human review budget after AI lands the spot in PENDING_REVIEW. Sized for
-      # perishable availability (~10m TTL), not overnight queues.
+      # Human review SLA after AI lands the spot in PENDING_REVIEW. Sized for perishable
+      # availability (~10m TTL), not overnight queues. A breach is recorded (metric + log)
+      # and the window re-armed, never past max-publishable-age; it fails nothing itself.
       review-timeout: ${PARKIO_MODERATION_REVIEW_TIMEOUT:15m}
-      # Hard ceiling from submission time. A late approval past this age fails as
-      # REVIEW_FAILED (stale) instead of publishing a fresh TTL for an old report.
+      # Hard ceiling from submission time, and the end of every review. An approval at or
+      # past this age fails as REVIEW_FAILED (STALE_BEFORE_PUBLICATION) instead of
+      # publishing a fresh TTL for an old report, and a spot still pending at this age fails
+      # the same way on the next moderation-timeout run (owner decision 2026-12-02, #807).
       max-publishable-age: ${PARKIO_MODERATION_MAX_PUBLISHABLE_AGE:30m}
   kafka:
     # Topic provisioning via NewTopic beans (KafkaTopicsConfig). Replication factor is

@@ -55,6 +55,15 @@ describe('authentication and error responses', () => {
     );
   });
 
+  it('keeps the CSRF token of a cookie-transport response', () => {
+    // #803: the web auth response carries csrfToken (AuthResponse), or null where there is none.
+    const withToken = { ...webAuthResponseFixture, csrfToken: 'csrf-web' };
+    const withNullToken = { ...webAuthResponseFixture, csrfToken: null };
+
+    expect(authResponseSchema.parse(withToken)).toEqual(withToken);
+    expect(authResponseSchema.parse(withNullToken)).toEqual(withNullToken);
+  });
+
   it('strips additive response fields recursively', () => {
     const parsed = authResponseSchema.parse({
       ...webAuthResponseFixture,

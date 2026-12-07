@@ -1,11 +1,14 @@
 import type { AppNotification } from '@parkio/types';
+import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { AppShell } from '@/components/shell/AppShell';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
+import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
+import { createWebQueryClient } from '@/providers/query-client';
 import { NotificationsPage } from './NotificationsPage';
 
 function makeNotifications(): AppNotification[] {
@@ -16,6 +19,7 @@ function makeNotifications(): AppNotification[] {
       channel: 'IN_APP',
       title: 'You earned points',
       body: 'Your spot was verified.',
+      metadata: {},
       status: 'SENT',
       createdAt: '2026-06-11T09:00:00Z',
       readAt: null,
@@ -26,6 +30,7 @@ function makeNotifications(): AppNotification[] {
       channel: 'IN_APP',
       title: 'Welcome to Parkio',
       body: 'Share a spot to get started.',
+      metadata: {},
       status: 'READ',
       createdAt: '2026-06-10T09:00:00Z',
       readAt: '2026-06-10T10:00:00Z',
@@ -33,7 +38,7 @@ function makeNotifications(): AppNotification[] {
   ];
 }
 
-/** Stateful handlers: PATCH mutates the list the next GET returns. */
+/** Stateful handlers: PATCH mutates the list the next GET returns, and the count follows it. */
 function useNotificationHandlers(notifications: AppNotification[]) {
   let getCount = 0;
   server.use(
@@ -41,6 +46,9 @@ function useNotificationHandlers(notifications: AppNotification[]) {
       getCount += 1;
       return HttpResponse.json(notifications);
     }),
+    http.get(`${API_BASE}/notifications/me/unread-count`, () =>
+      HttpResponse.json({ count: notifications.filter((n) => n.status !== 'READ').length }),
+    ),
     http.patch(`${API_BASE}/notifications/:id/read`, ({ params }) => {
       const target = notifications.find((n) => n.id === params.id);
       if (!target) return HttpResponse.json(null, { status: 404 });
@@ -97,7 +105,10 @@ describe('NotificationsPage', () => {
   });
 
   it('shows the empty state when there are no notifications', async () => {
-    server.use(http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])));
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => HttpResponse.json({ count: 0 })),
+    );
     renderNotifications();
 
     expect(await screen.findByText(/No notifications yet/)).toBeInTheDocument();
@@ -162,5 +173,178 @@ describe('NotificationsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Open map' }));
 
     expect(screen.getByText('map:/map?smartReturn=1')).toBeInTheDocument();
+  });
+});
+
+/** `count` unread notifications, newest first, as `GET /notifications/me` returns them. */
+function unreadNotifications(count: number): AppNotification[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `n-${index}`,
+    type: 'SYSTEM',
+    channel: 'IN_APP',
+    title: `Update ${index}`,
+    body: 'Body',
+    metadata: {},
+    status: 'SENT',
+    createdAt: new Date(Date.UTC(2026, 10, 30, 9, 0) - index * 60_000).toISOString(),
+    readAt: null,
+  }));
+}
+
+/**
+ * The server's notifications, newest first: `GET /me` returns the 50 most recent, the count covers
+ * all of them, and the PATCHes mark one, or every unread one, read.
+ */
+function useServerNotifications(all: AppNotification[]) {
+  const requests = { list: 0, readOne: 0, readAll: 0 };
+  const unread = () => all.filter((n) => n.status !== 'READ');
+  const markRead = (notification: AppNotification) => {
+    notification.status = 'READ';
+    notification.readAt = '2026-11-30T10:30:00Z';
+  };
+  server.use(
+    http.get(`${API_BASE}/notifications/me`, () => {
+      requests.list += 1;
+      return HttpResponse.json(all.slice(0, 50));
+    }),
+    http.get(`${API_BASE}/notifications/me/unread-count`, () =>
+      HttpResponse.json({ count: unread().length }),
+    ),
+    http.patch(`${API_BASE}/notifications/me/read-all`, () => {
+      requests.readAll += 1;
+      const marked = unread();
+      marked.forEach(markRead);
+      return HttpResponse.json({ markedRead: marked.length });
+    }),
+    http.patch(`${API_BASE}/notifications/:id/read`, ({ params }) => {
+      requests.readOne += 1;
+      const target = all.find((n) => n.id === params.id);
+      if (!target) return HttpResponse.json(null, { status: 404 });
+      markRead(target);
+      return HttpResponse.json(target);
+    }),
+  );
+  return requests;
+}
+
+/** `read` read notifications, newest first, then `unread` older unread ones. */
+function readThenUnread(read: number, unread: number): AppNotification[] {
+  const all = unreadNotifications(read + unread);
+  all.slice(0, read).forEach((n) => {
+    n.status = 'READ';
+    n.readAt = '2026-11-30T10:00:00Z';
+  });
+  return all;
+}
+
+/** The shell around the page; `queryClient` defaults to the tests' client, whose data is never fresh. */
+function renderInShell(initialEntries: string[], queryClient?: QueryClient) {
+  return renderWithProviders(
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+      </Route>
+    </Routes>,
+    {
+      authRoles: ['USER'],
+      initialEntries,
+      runtime: queryClient ? createTestAppRuntime(queryClient, initialEntries) : undefined,
+    },
+  );
+}
+
+function desktopHeader(): HTMLElement {
+  const header = screen.getByRole('link', { name: 'Parkio home' }).closest('header');
+  expect(header).not.toBeNull();
+  return header as HTMLElement;
+}
+
+describe('NotificationsPage and the nav badge', () => {
+  it('counts past the 50 the list holds, and counts again after a mark-as-read', async () => {
+    const requests = useServerNotifications(unreadNotifications(51));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+
+    // 51 unread: the badge used to count the list, so it stopped at 50.
+    expect(await within(desktopHeader()).findByText('51')).toBeInTheDocument();
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+
+    const [firstMarkRead] = screen.getAllByRole('button', { name: 'Mark as read' });
+    await user.click(firstMarkRead!);
+
+    expect(await within(desktopHeader()).findByText('50')).toBeInTheDocument();
+    expect(within(desktopHeader()).queryByText('51')).not.toBeInTheDocument();
+    // The page updated its own list from the PATCH response, without fetching it again.
+    expect(requests.list).toBe(1);
+  });
+
+  it('brings the badge up to date with the list it loads', async () => {
+    const all = unreadNotifications(3);
+    useServerNotifications(all);
+    // The app's own query client: within its 30-second stale time, only the page's refetch on
+    // opening brings the badge up to date.
+    renderInShell(['/map'], createWebQueryClient());
+    const user = userEvent.setup();
+    expect(await within(desktopHeader()).findByText('3')).toBeInTheDocument();
+
+    // A notification arrives while the badge's count is still fresh.
+    all.unshift({ ...unreadNotifications(1)[0]!, id: 'n-new', title: 'Update new' });
+    await user.click(within(desktopHeader()).getByRole('link', { name: /Notifications/ }));
+
+    expect(await screen.findByText('Update new')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('4')).toBeInTheDocument();
+  });
+
+  it('marks every notification read on the server, past the 50 the list holds', async () => {
+    const requests = useServerNotifications(unreadNotifications(120));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    // Above 99 the pill reads "99+"; screen readers get the exact count.
+    expect(await within(desktopHeader()).findByText('99+')).toBeInTheDocument();
+    expect(within(desktopHeader()).getByText('120')).toHaveClass('sr-only');
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+
+    // One request for all 120, not one per notification shown; then the list and count again.
+    await waitFor(() => expect(within(desktopHeader()).queryByText('99+')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+    expect(requests).toEqual({ list: 2, readOne: 0, readAll: 1 });
+  });
+
+  it('offers mark all read while only notifications older than the list are unread', async () => {
+    const requests = useServerNotifications(readThenUnread(50, 70));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    expect(await within(desktopHeader()).findByText('70')).toBeInTheDocument();
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+    // Every notification shown is read, but 70 older ones still count.
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+
+    await waitFor(() => expect(within(desktopHeader()).queryByText('70')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+    expect(requests.readAll).toBe(1);
+  });
+
+  it('keeps the action and says so when mark all read fails', async () => {
+    useServerNotifications(unreadNotifications(2));
+    server.use(
+      http.patch(`${API_BASE}/notifications/me/read-all`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      ),
+    );
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+
+    expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeEnabled();
+    expect(within(desktopHeader()).getByText('2')).toBeInTheDocument();
   });
 });

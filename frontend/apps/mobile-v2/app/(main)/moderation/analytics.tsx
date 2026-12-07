@@ -3,6 +3,7 @@ import { Redirect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { hasAdminRole } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -32,6 +33,7 @@ export default function ModerationAnalyticsScreen() {
   }
 
   const data = overview.data;
+  const state = queryScreenState(overview);
   const funnel = data
     ? [
         { label: t('mod.analytics.created'), value: data.totalParkingCreated },
@@ -45,7 +47,14 @@ export default function ModerationAnalyticsScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('mod.analytics.title')} />
-      {overview.isLoading || !data ? (
+      {state === 'offline' || state === 'error' ? (
+        <QueryFailureState
+          state={state}
+          error={overview.error}
+          title={t('mod.analytics.loadError')}
+          onRetry={() => void overview.refetch()}
+        />
+      ) : state === 'loading' || !data ? (
         <View style={styles.loading}>
           <Skeleton height={90} radius={16} />
           <Skeleton height={180} radius={16} />

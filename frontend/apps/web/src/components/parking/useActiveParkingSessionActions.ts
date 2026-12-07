@@ -16,9 +16,10 @@ import {
   isStaleParkingSessionConflict,
 } from '@/data/parking/sessionErrors';
 import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
-import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { showError, showErrorWithCopyableText, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkingSessionEnded, trackReturnToCarStarted } from '@/services/spaTelemetry';
 import { openParkingLocationInMaps } from './openParkingMaps';
 import { shareParkingLocation } from './shareParkingLocation';
@@ -199,7 +200,7 @@ export function useActiveParkingSessionActions(options: {
       showError(t('parkingSession.share.invalidCoordinates'));
       return;
     }
-    showError(t('parkingSession.share.failed'));
+    showErrorWithCopyableText(t('parkingSession.share.copyByHand'), result.url);
   }, [
     destinationValid,
     requiresActiveConfirmation,
@@ -321,9 +322,10 @@ export function useActiveParkingSessionActions(options: {
           return;
         }
 
+        // The shared catalogue's message for the code (#674), never the backend's English text.
         showError(
           isParkioApiError(error)
-            ? error.message
+            ? describeLocalizedApiError(error, t).message
             : t('parkingSession.terminal.networkError'),
         );
         setPhase('idle');
@@ -398,7 +400,9 @@ export function useActiveParkingSessionActions(options: {
       }
 
       showError(
-        isParkioApiError(error) ? error.message : t('parkingSession.terminal.networkError'),
+        isParkioApiError(error)
+          ? describeLocalizedApiError(error, t).message
+          : t('parkingSession.terminal.networkError'),
       );
       setPhase('idle');
     } finally {

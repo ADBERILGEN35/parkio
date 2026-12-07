@@ -7,17 +7,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
+import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
+import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
+import com.parkio.notification.application.event.UserSuspendedEvent;
+import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.OutboxEventAppender;
+import com.parkio.notification.application.port.PushMessage;
+import com.parkio.notification.application.port.PushSendResult;
 import com.parkio.notification.application.port.UserLocalePort;
 import com.parkio.notification.domain.DeliveryStatus;
 import com.parkio.notification.domain.DevicePlatform;
@@ -32,14 +39,18 @@ import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.domain.event.NotificationCreatedEvent;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
+import com.parkio.notification.infrastructure.delivery.PushDeliveryWorker;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +62,9 @@ import org.junit.jupiter.api.Test;
 class NotificationApplicationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-07T12:00:00Z");
+    private static final String SHARED_DEVICE_TOKEN = "ExponentPushToken[shared-device]";
 
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private FakeNotificationRepository notifications;
     private FakeDeviceTokenRepository deviceTokens;
     private FakePreferenceRepository preferences;
@@ -59,6 +72,7 @@ class NotificationApplicationServiceTest {
     private FakeOutbox outbox;
     private FakeDeliveryAttemptRepository deliveryAttempts;
     private FakeUserLocalePort userLocales;
+    private FakeOwnerFence ownerFence;
     private NotificationApplicationService service;
 
     @BeforeEach
@@ -70,14 +84,137 @@ class NotificationApplicationServiceTest {
         outbox = new FakeOutbox();
         deliveryAttempts = new FakeDeliveryAttemptRepository();
         userLocales = new FakeUserLocalePort();
-        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        ownerFence = new FakeOwnerFence();
         NotificationDeliveryService delivery =
                 new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock);
-        service = new NotificationApplicationService(notifications, deviceTokens, preferences,
-                inbox, outbox, delivery, userLocales, new NotificationOwnerFence() {
-                    @Override public boolean admitWrite(java.util.UUID userId) { return true; }
-                    @Override public void holdForErasure(java.util.UUID userId) {}
-                }, clock);
+        service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
+                inbox, outbox, delivery, userLocales, ownerFence, clock);
+    }
+
+    /** user-service's event for the notifications switch (#666). */
+    private void notificationsSwitch(UUID user, boolean enabled, Instant changedAt) {
+        service.handleNotificationsSwitchChanged(
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, enabled, changedAt));
+    }
+
+    /**
+     * #666: the app's notifications switch stops every push, Smart Return included, and turning
+     * it back on restores them. The in-app notifications are still created.
+     */
+    @Test
+    void notificationsSwitchStopsEveryPushAndTurningItOnRestoresThem() {
+        UUID user = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-abc", DevicePlatform.ANDROID));
+        notificationsSwitch(user, false, NOW);
+
+        service.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+        service.handlePointsEarned(new PointsEarnedEvent(
+                UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSessionReminderRequested(new ParkingSessionReminderRequestedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, "FIRST", NOW, NOW, NOW));
+        service.createSmartReturnPrompt(user);
+        service.createSmartReturnParkingAvailable(user, "Ev");
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(6);
+        assertThat(deliveryAttempts.byId).isEmpty();
+
+        notificationsSwitch(user, true, NOW.plusSeconds(60));
+        service.createSmartReturnPrompt(user);
+
+        assertThat(deliveryAttempts.byId.values()).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
+            assertThat(a.userId()).isEqualTo(user);
+        });
+    }
+
+    /** The switch has one writer, user-service's event: this service's preference API cannot set push. */
+    @Test
+    void pushPreferenceFollowsTheNotificationsSwitchAndCannotBeSetHere() {
+        UUID user = UUID.randomUUID();
+        notificationsSwitch(user, false, NOW);
+
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
+        assertThatThrownBy(() -> service.updateMyPreferences(user, new UpdatePreferencesCommand(true, null, null)))
+                .isInstanceOf(NotificationException.class)
+                .extracting(e -> ((NotificationException) e).errorCode())
+                .isEqualTo(NotificationErrorCode.PUSH_FOLLOWS_NOTIFICATIONS_SWITCH);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
+
+        notificationsSwitch(user, true, NOW.plusSeconds(60));
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+    }
+
+    /** Each user's events arrive in order, but a late or replayed one must not undo a newer choice. */
+    @Test
+    void aSwitchEventOlderThanTheAppliedOneIsIgnoredAndARedeliveryIsANoOp() {
+        UUID user = UUID.randomUUID();
+        NotificationsSwitchChangedEvent turnedOn =
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, true, NOW.plusSeconds(60));
+        service.handleNotificationsSwitchChanged(turnedOn);
+
+        notificationsSwitch(user, false, NOW);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+
+        notificationsSwitch(user, false, NOW.plusSeconds(120));
+        service.handleNotificationsSwitchChanged(turnedOn); // redelivered: the inbox drops it
+        assertThat(service.getMyPreferences(user).pushEnabled()).isFalse();
+        assertThat(preferences.byUser.get(user).notificationsSwitchChangedAt()).isEqualTo(NOW.plusSeconds(120));
+    }
+
+    /** An erased user's preferences are deleted, and a late switch event does not bring them back. */
+    @Test
+    void aSwitchEventForAnErasedUserRecreatesNothing() {
+        UUID user = UUID.randomUUID();
+        ownerFence.erased.add(user);
+
+        notificationsSwitch(user, true, NOW);
+
+        assertThat(preferences.byUser).doesNotContainKey(user);
+    }
+
+    /** A payload without the flag is a contract break: it fails (then dead-letters) and reads as nothing. */
+    @Test
+    void aSwitchEventWithoutTheFlagFailsInsteadOfReadingAsOff() {
+        UUID user = UUID.randomUUID();
+        NotificationsSwitchChangedEvent withoutFlag =
+                new NotificationsSwitchChangedEvent(UUID.randomUUID(), user, null, NOW);
+
+        assertThatThrownBy(() -> service.handleNotificationsSwitchChanged(withoutFlag))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(preferences.byUser).doesNotContainKey(user);
+        assertThat(service.getMyPreferences(user).pushEnabled()).isTrue();
+    }
+
+    /**
+     * #666: a push queued before the user turned the switch off is not sent: the worker reads the
+     * switch again before each send. No call to user-service is involved at any point.
+     */
+    @Test
+    void aPushQueuedBeforeTheSwitchWentOffIsNotSent() {
+        UUID user = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-queued", DevicePlatform.IOS));
+        service.handlePointsEarned(new PointsEarnedEvent(UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+        assertThat(deliveryAttempts.byId.values()).singleElement()
+                .satisfies(a -> assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING));
+
+        notificationsSwitch(user, false, NOW);
+        List<PushMessage> sent = new ArrayList<>();
+        PushDeliveryWorker worker = new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications, preferences,
+                message -> {
+                    sent.add(message);
+                    return PushSendResult.sent("provider-1");
+                },
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+        worker.processPendingBatch();
+
+        assertThat(sent).isEmpty();
+        assertThat(deliveryAttempts.byId.values()).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.SKIPPED);
+            assertThat(a.failureReason()).isEqualTo("NOTIFICATIONS_SWITCH_OFF");
+        });
     }
 
     @Test
@@ -125,6 +262,112 @@ class NotificationApplicationServiceTest {
         service.deactivateDeviceToken(user, token.id());
 
         assertThat(deviceTokens.byId.get(token.id()).active()).isFalse();
+    }
+
+    @Test
+    void registeringATokenAnotherUserHoldsDeactivatesTheirRow() {
+        UUID previousHolder = UUID.randomUUID();
+        UUID newHolder = UUID.randomUUID();
+        DeviceToken previous = register(previousHolder, SHARED_DEVICE_TOKEN);
+
+        DeviceToken current = register(newHolder, SHARED_DEVICE_TOKEN);
+
+        assertThat(deviceTokens.byId.get(previous.id()).active()).isFalse();
+        assertThat(current.active()).isTrue();
+        assertThat(deviceTokens.findActiveByUserId(previousHolder)).isEmpty();
+        assertThat(deviceTokens.findActiveByUserId(newHolder)).extracting(DeviceToken::id)
+                .containsExactly(current.id());
+    }
+
+    @Test
+    void handOverLeavesOtherTokensActive() {
+        UUID previousHolder = UUID.randomUUID();
+        UUID bystander = UUID.randomUUID();
+        DeviceToken handedOver = register(previousHolder, SHARED_DEVICE_TOKEN);
+        DeviceToken previousHoldersOtherDevice = register(previousHolder, "ExponentPushToken[other-device]");
+        DeviceToken bystandersDevice = register(bystander, "ExponentPushToken[bystander-device]");
+
+        register(UUID.randomUUID(), SHARED_DEVICE_TOKEN);
+
+        assertThat(deviceTokens.byId.get(handedOver.id()).active()).isFalse();
+        assertThat(deviceTokens.byId.get(previousHoldersOtherDevice.id()).active()).isTrue();
+        assertThat(deviceTokens.byId.get(bystandersDevice.id()).active()).isTrue();
+    }
+
+    @Test
+    void reRegisteringOwnActiveTokenKeepsItActive() {
+        UUID user = UUID.randomUUID();
+        DeviceToken first = register(user, SHARED_DEVICE_TOKEN);
+
+        DeviceToken again = register(user, SHARED_DEVICE_TOKEN);
+
+        assertThat(again.id()).isEqualTo(first.id());
+        assertThat(deviceTokens.byId.get(first.id()).active()).isTrue();
+    }
+
+    @Test
+    void tokenReturnsToThePreviousHolderWhenItRegistersAgain() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        DeviceToken firstRow = register(first, SHARED_DEVICE_TOKEN);
+        DeviceToken secondRow = register(second, SHARED_DEVICE_TOKEN);
+
+        DeviceToken back = register(first, SHARED_DEVICE_TOKEN);
+
+        assertThat(back.id()).isEqualTo(firstRow.id());
+        assertThat(back.active()).isTrue();
+        assertThat(deviceTokens.byId.get(secondRow.id()).active()).isFalse();
+    }
+
+    @Test
+    void erasedUserCannotTakeOverAToken() {
+        UUID holder = UUID.randomUUID();
+        UUID erased = UUID.randomUUID();
+        DeviceToken held = register(holder, SHARED_DEVICE_TOKEN);
+        ownerFence.erased.add(erased);
+
+        assertThatThrownBy(() -> register(erased, SHARED_DEVICE_TOKEN))
+                .isInstanceOf(NotificationException.class)
+                .extracting(e -> ((NotificationException) e).errorCode())
+                .isEqualTo(NotificationErrorCode.DEVICE_TOKEN_NOT_FOUND);
+        assertThat(deviceTokens.byId).containsOnlyKeys(held.id());
+        assertThat(deviceTokens.byId.get(held.id()).active()).isTrue();
+    }
+
+    @Test
+    void deliveryWorkerSendsNoPushOfThePreviousHolderToAHandedOverToken() {
+        UUID previousHolder = UUID.randomUUID();
+        UUID newHolder = UUID.randomUUID();
+        register(previousHolder, SHARED_DEVICE_TOKEN);
+        // Queued while the previous holder still held the token.
+        service.handleUserLevelChanged(new UserLevelChangedEvent(UUID.randomUUID(), previousHolder, 1, 2, 100, NOW));
+
+        register(newHolder, SHARED_DEVICE_TOKEN);
+        service.handleUserLevelChanged(new UserLevelChangedEvent(UUID.randomUUID(), previousHolder, 2, 3, 200, NOW));
+        service.handleUserLevelChanged(new UserLevelChangedEvent(UUID.randomUUID(), newHolder, 1, 2, 100, NOW));
+        List<PushMessage> sent = new ArrayList<>();
+        PushDeliveryWorker worker = new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications, preferences,
+                message -> {
+                    sent.add(message);
+                    return PushSendResult.sent("provider-" + sent.size());
+                },
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+
+        worker.processPendingBatch();
+
+        assertThat(sent).singleElement()
+                .satisfies(message -> assertThat(message.deviceToken()).isEqualTo(SHARED_DEVICE_TOKEN));
+        assertThat(deliveryAttempts.byId.values())
+                .filteredOn(attempt -> attempt.status() == DeliveryStatus.SENT)
+                .singleElement()
+                .satisfies(attempt -> assertThat(attempt.userId()).isEqualTo(newHolder));
+        assertThat(deliveryAttempts.byId.values())
+                .filteredOn(attempt -> attempt.userId().equals(previousHolder))
+                .singleElement()
+                .satisfies(attempt -> {
+                    assertThat(attempt.status()).isNotEqualTo(DeliveryStatus.SENT);
+                    assertThat(attempt.failureReason()).isEqualTo("DEVICE_TOKEN_INACTIVE");
+                });
     }
 
     @Test
@@ -241,6 +484,48 @@ class NotificationApplicationServiceTest {
                 });
     }
 
+    /** #667: the decision about the user names its case, which is what the appeal form needs. */
+    @Test
+    void upheldCaseAboutTheUserCarriesTheCaseIdForAnAppeal() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", user, "DEDUCT_POINTS", UUID.randomUUID(), NOW, true));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata())
+                        .containsEntry("messageKey", "moderationCaseResolved")
+                        .containsEntry("caseId", caseId.toString())
+                        .containsEntry("deeplink", "/reports"));
+    }
+
+    /**
+     * A decision the user cannot appeal (a dismissal, or RESTORE_USER in their favour) names no
+     * case, and neither does an event from before moderation-service sent {@code appealable}.
+     */
+    @Test
+    void decisionTheUserCannotAppealCarriesNoCaseId() {
+        UUID dismissed = UUID.randomUUID();
+        UUID restored = UUID.randomUUID();
+        UUID legacy = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", dismissed, "APPROVE", UUID.randomUUID(), NOW, false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", restored, "RESTORE_USER", UUID.randomUUID(), NOW,
+                false));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", legacy, "REDUCE_TRUST", UUID.randomUUID(), NOW, null));
+
+        for (UUID user : List.of(dismissed, restored, legacy)) {
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.metadata())
+                            .containsEntry("messageKey", "moderationCaseResolved")
+                            .doesNotContainKey("caseId"));
+        }
+    }
+
     @Test
     void moderatorRejectionWithoutOwnerCreatesNoNotification() {
         service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
@@ -302,10 +587,11 @@ class NotificationApplicationServiceTest {
         assertThat(preferences.byUser).isEmpty(); // read did not persist
 
         NotificationPreference updated = service.updateMyPreferences(user,
-                new UpdatePreferencesCommand(false, null, null));
+                new UpdatePreferencesCommand(null, false, null));
 
-        assertThat(updated.pushEnabled()).isFalse();
-        assertThat(updated.emailEnabled()).isTrue(); // unchanged
+        assertThat(updated.emailEnabled()).isFalse();
+        assertThat(updated.pushEnabled()).isTrue(); // the notifications switch, unchanged
+        assertThat(updated.inAppEnabled()).isTrue(); // unchanged
         assertThat(preferences.byUser).containsKey(user);
     }
 
@@ -345,7 +631,25 @@ class NotificationApplicationServiceTest {
                 });
     }
 
+    private DeviceToken register(UUID userId, String token) {
+        return service.registerDeviceToken(new RegisterDeviceTokenCommand(userId, token, DevicePlatform.ANDROID));
+    }
+
     // --- Fakes -----------------------------------------------------------
+
+    private static final class FakeOwnerFence implements NotificationOwnerFence {
+        private final Set<UUID> erased = new HashSet<>();
+
+        @Override
+        public boolean admitWrite(UUID userId) {
+            return !erased.contains(userId);
+        }
+
+        @Override
+        public void holdForErasure(UUID userId) {
+            // Locking is an adapter concern; the fake only models the erased set.
+        }
+    }
 
     private static final class FakeUserLocalePort implements UserLocalePort {
         NotificationLocale locale = NotificationLocale.DEFAULT;
@@ -377,10 +681,35 @@ class NotificationApplicationServiceTest {
                     .limit(limit)
                     .toList();
         }
+
+        @Override
+        public long countUnreadByUserId(UUID userId) {
+            return byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .count();
+        }
+
+        @Override
+        public int markAllReadByUserId(UUID userId, Instant readAt) {
+            List<Notification> unread = byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .toList();
+            unread.forEach(n -> n.markRead(readAt));
+            return unread.size();
+        }
     }
 
-    private static final class FakeDeviceTokenRepository implements DeviceTokenRepository {
+    private static final class FakeDeviceTokenRepository implements DeviceTokenRepository, DeviceTokenHandover {
         private final Map<UUID, DeviceToken> byId = new HashMap<>();
+
+        @Override
+        public int deactivateForOtherUsers(String token, UUID userId, Instant now) {
+            List<DeviceToken> heldByOthers = byId.values().stream()
+                    .filter(t -> t.token().equals(token) && !t.userId().equals(userId) && t.active())
+                    .toList();
+            heldByOthers.forEach(t -> t.deactivate(now));
+            return heldByOthers.size();
+        }
 
         @Override
         public DeviceToken save(DeviceToken deviceToken) {

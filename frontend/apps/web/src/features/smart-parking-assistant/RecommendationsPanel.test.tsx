@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import type { ParkingCandidate, RecommendationResponse } from '@parkio/types';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { renderWithProviders } from '@/test/utils';
+import { RecommendationsPanel } from './RecommendationsPanel';
+
+const OBSERVED_AT = '2026-11-30T10:00:00Z';
+const OBSERVED_MS = Date.parse(OBSERVED_AT);
+const destination = { label: 'Konak', latitude: 38.42, longitude: 27.13, source: 'GEOCODING' } as const;
+
+const candidate: ParkingCandidate = {
+  id: 'cand-1',
+  channel: 'MUNICIPAL_FACILITY',
+  refId: 'fac-1',
+  title: 'Konak Otoparkı',
+  latitude: 38.42,
+  longitude: 27.13,
+  distanceMeters: 240,
+  baselineOrder: 0,
+  sourceLabel: 'İZUM',
+  availability: {
+    kind: 'MUNICIPAL',
+    freshness: 'LIVE',
+    availableSpaces: 12,
+    capacityTotal: 100,
+    observationTimestamp: OBSERVED_AT,
+  },
+  reasons: [{ code: 'CLOSE_TO_DESTINATION' }],
+};
+
+/** The recommendations answer, received as the reading was observed. */
+const answer = {
+  data: {
+    destination,
+    generatedAt: OBSERVED_AT,
+    partial: false,
+    inventoryStatus: 'COMPLETE',
+    candidates: [candidate],
+  },
+  isFetching: false,
+  isError: false,
+  isSuccess: true,
+  dataUpdatedAt: OBSERVED_MS,
+  refetch: vi.fn(),
+} as unknown as UseQueryResult<RecommendationResponse, Error>;
+
+/** Renders the panel with the page clock frozen `elapsedMs` after the answer arrived. */
+function renderPanelAt(elapsedMs: number) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(OBSERVED_MS + elapsedMs);
+  return renderWithProviders(
+    <RecommendationsPanel
+      destination={destination}
+      recommendations={answer}
+      selectedCandidateId={null}
+      onSelectCandidate={vi.fn()}
+      onClearDestination={vi.fn()}
+      onChangeDestination={vi.fn()}
+    />,
+  );
+}
+
+/** #718: the cards age a cached answer from the time it arrived, on the page clock. */
+describe('RecommendationsPanel occupancy ageing', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows a just-received live answer as live, with its count', () => {
+    renderPanelAt(60_000);
+    expect(screen.getByText('Live availability · 12 / 100 free')).toBeInTheDocument();
+  });
+
+  it('shows an answer received 16 minutes ago as stale, without its count', () => {
+    renderPanelAt(16 * 60_000);
+    expect(screen.getByText('Stale availability data')).toBeInTheDocument();
+    expect(screen.queryByText(/12 \/ 100 free/)).not.toBeInTheDocument();
+  });
+});

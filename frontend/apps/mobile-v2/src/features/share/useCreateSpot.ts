@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import type { CreateSpotRequest, Spot } from '@parkio/types';
 import { parkingKeys } from '@/data/keys';
 import { parkingApi } from '@/services/api';
+import { createDraftIdempotencyKey } from './draftIdempotencyKey';
 import { useShareDraftStore } from './state/shareDraftStore';
 import { deleteDraftPhoto } from './prepareImage';
 
@@ -15,14 +16,15 @@ export type PublishPhase = 'idle' | 'publishing' | 'waitingMedia';
 
 /**
  * Builds the CreateSpotRequest from the draft and publishes it. One
- * idempotency key per publish session (retries are dedupe-safe), a bounded
- * retry loop absorbs the media-scan race, and on success the draft is cleared
- * while the created spot is handed back for the success screen.
+ * idempotency key per request body (retries are dedupe-safe, and an edit after a
+ * lost response is not refused as a conflict), a bounded retry loop absorbs the
+ * media-scan race, and on success the draft is cleared while the created spot is
+ * handed back for the success screen.
  */
 export function useCreateSpot() {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<PublishPhase>('idle');
-  const keyRef = useRef<string | null>(null);
+  const [draftKeys] = useState(createDraftIdempotencyKey);
   const mountedRef = useRef(true);
   const delayAbortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const delayRejectRef = useRef<((reason?: unknown) => void) | null>(null);
@@ -47,7 +49,6 @@ export function useCreateSpot() {
     if (!draft.mediaId || !draft.location || !draft.legalStatus) {
       throw new Error('draft-incomplete');
     }
-    const idempotencyKey = (keyRef.current ??= createIdempotencyKey());
 
     const address = draft.addressText.trim();
     const description = draft.description.trim();
@@ -63,6 +64,7 @@ export function useCreateSpot() {
       legalStatus: draft.legalStatus,
       ...(draft.violationReasons.length > 0 ? { violationReasons: draft.violationReasons } : {}),
     };
+    const idempotencyKey = draftKeys.keyFor(request);
 
     setPhase('publishing');
     try {
@@ -71,7 +73,7 @@ export function useCreateSpot() {
       for (;;) {
         try {
           const spot = await parkingApi.createParkingSpot(request, idempotencyKey);
-          keyRef.current = null;
+          draftKeys.reset();
           // Draft is spent — clear storage and the persisted photo copy.
           useShareDraftStore.getState().reset();
           deleteDraftPhoto();
@@ -109,7 +111,7 @@ export function useCreateSpot() {
         setPhase('idle');
       }
     }
-  }, [queryClient]);
+  }, [draftKeys, queryClient]);
 
   return { publish, phase };
 }

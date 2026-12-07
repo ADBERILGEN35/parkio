@@ -1,1 +1,220 @@
-# Parkio web terminology (tr / en)\n\nCanonical product terms for the Turkish-default bilingual UI.\n\n| Concept | Turkish | English |\n|---|---|---|\n| Brand | Parkio | Parkio |\n| Map | Harita | Map |\n| Share (nav / action) | Paylaş | Share |\n| Share a spot | Park yeri paylaş | Share a spot |\n| My spots | Yerlerim | My spots |\n| Leaderboard | Sıralama | Leaderboard |\n| My reports | Bildirimlerim | My reports |\n| Impact (nav) | Katkılarım | Impact |\n| Impact (page title) | Katkılarınız | Your Impact |\n| Community (eyebrow) | Topluluk | Community |\n| Notifications | Bildirimler | Notifications |\n| Profile | Profil | Profile |\n| Settings (eyebrow) | Ayarlar | Settings |\n| Account & preferences | Hesap ve tercihler | Account & preferences |\n| Login | Giriş yap | Sign in |\n| Register | Kayıt ol | Create account |\n| Logout | Çıkış yap | Sign out |\n| Email | E-posta | Email |\n| Parking spot | Park yeri | Spot / parking spot |\n| Moderation | Moderasyon | Moderation |\n| Analytics | Analitik | Analytics |\n| Admin | Yönetici | Admin |\n| Super admin (role label) | Süper Yönetici | Super admin |\n| Locked | Kilitli | Locked |\n| You (badge) | Siz | You |\n| View spot | Park yerini görüntüle | View spot |\n| Fresh (trust) | Yeni | Fresh |\n| Filled (status) | Dolu | Filled |\n\nGrammatical person: prefer respectful second-person forms consistently\n(Katkılarınız, Sizin durumunuz) rather than mixing informal imperatives.\n
+# Parkio terminology (tr / en)
+
+The one glossary for both Parkio apps. Turkish is the default language and English is first-class.
+
+Where the copy lives:
+
+- Web: `frontend/apps/web/src/i18n/locales/{tr,en}/*.json`.
+- Mobile: `frontend/apps/mobile-v2/src/i18n/translations.ts` (`tr` and `en`).
+- Server error messages that both apps show: `frontend/packages/types/src/api-error-catalogue.json`.
+- The deprecated legacy app, `frontend/apps/mobile`, is not kept in step with this glossary.
+
+To change a term, change it here first, then in both apps in the same pull request.
+
+## Voice
+
+Both apps address the user as **siz** (owner decision, 2026-11-30).
+
+- **Sentences use siz.** That covers titles, body text, hints, questions, empty states, errors, toasts, confirmations and accessibility hints.
+  - "Bağlantınızı kontrol edip tekrar deneyin."
+  - "Hesabınız askıya alındı."
+  - "Hâlâ parkta mısınız?"
+- **Labels never use "sen".** Labels are buttons, links, menu items, tabs, chips and search-field placeholders.
+  - A short command may use the bare verb, as web and this glossary do ("Kaydet", "Tekrar dene", "Giriş yap", "Park yeri paylaş"). It may also use the siz imperative ("Tekrar deneyin", "Ayarlayın", "Çıkış yapın"). Both read as formal on a button.
+  - A label that names the user's own things takes the siz possessive and the siz imperative: "İlk park yerinizi paylaşın", "Seviyenizi yükseltin". Avoid "İlk yerini paylaş".
+  - A label written from the user's side keeps the first person: "Konumumu kullan", "Park ettim", "Şifremi unuttum".
+- **Confirmation questions use the passive optative or a siz question:** "Park oturumu bitirilsin mi?", "Ev adresiniz kaldırılsın mı?", "Park yerinden ayrılıyor musunuz?". Avoid "Park oturumunu bitir?".
+- **No developer terms in user copy.**
+  - No "backend", "arka uç" or "API".
+  - No cookie or token details ("HttpOnly", "erişim jetonu").
+  - No HTTP status codes, error codes such as `ILLEGAL_SPOT_REJECTED`, or field names such as `lastVerifiedAt`.
+  - Say what the user can do instead. The admin console's System and Security pages may still name services, because they are written for operators.
+- **Names are in sentence case** ("Park geçmişi"), except feature names ("Akıllı Dönüş") and document titles ("Kullanım Koşulları").
+
+## Numbers and distances
+
+- Turkish uses the decimal comma: "2,4 km". English uses the decimal point: "2.4 km".
+- Distances:
+  - under 1 km, in whole metres ("350 m");
+  - from 1 km to under 10 km, with one decimal ("2,4 km");
+  - from 10 km, in whole kilometres ("12 km").
+- Radii drop a zero decimal: "1 km", "1,5 km", "2,5 km".
+- Short units: m, km, dk (minutes) and sa (hours).
+
+## Product areas and navigation
+
+| Concept | Turkish | English | Notes |
+|---|---|---|---|
+| Brand | Parkio | Parkio | |
+| Map | Harita | Map | |
+| My spots (tab, nav, page title) | Yerlerim | My spots | Not "Park yerlerim". |
+| Share (tab, nav) | Paylaş | Share | |
+| Share a spot (action, page title) | Park yeri paylaş | Share a spot | Not "Yer paylaş" or "Park yeri bildir". |
+| Leaderboard | Sıralama | Leaderboard | Not "Liderlik". A row's position is "Sıra". Mobile's English tab label is "Ranks", to fit the tab bar. |
+| Impact (nav, menu item, page title) | Katkılarım | Impact | Not "Katkıların", "Katkılarınız" or "Etki". The English page title reads "Your Impact". |
+| Community (eyebrow) | Topluluk | Community | |
+| Notifications | Bildirimler | Notifications | No other area is named with "Bildirim". |
+| My reports (nav, menu item, page title) | Raporlarım | My reports | Not "Bildirimlerim", which reads like "Bildirimler". |
+| Profile | Profil | Profile | |
+| Settings (eyebrow) | Ayarlar | Settings | |
+| Account & preferences | Hesap ve tercihler | Account & preferences | |
+| Smart Return | Akıllı Dönüş | Smart Return | Feature name, always capitalised. A suffix takes an apostrophe, as on any name: "Akıllı Dönüş'ü", "Parkio'ya". |
+| Parking history | Park geçmişi | Parking history | |
+| Saved places | Kayıtlı yerler | Saved places | |
+| Moderation | Moderasyon | Moderation | The list of open cases is "Moderasyon kuyruğu". |
+| Analytics | Analitik | Analytics | Not "Platform özeti". |
+| Admin console (nav) | Yönetim | Admin | |
+| Admin (role label) | Yönetici | Admin | |
+| Super admin (role label) | Süper Yönetici | Super admin | |
+
+## Account
+
+| Concept | Turkish | English | Notes |
+|---|---|---|---|
+| Sign in | Giriş yap | Sign in | |
+| Register (link) | Kayıt ol | Create account | The form's button is "Hesap oluştur". |
+| Sign out | Çıkış yap | Sign out | |
+| Email | E-posta | Email | |
+| Password | Şifre | Password | |
+| Change password | Şifreyi değiştir | Change password | |
+| Terms of use | Kullanım Koşulları | Terms of use | Document title. |
+| Privacy policy | Gizlilik Politikası | Privacy policy | Document title. |
+
+## Spots and actions
+
+| Concept | Turkish | English | Notes |
+|---|---|---|---|
+| Parking spot | Park yeri | Spot, parking spot | "Topluluk park yeri" when it must be told apart from a municipal facility. Not "park noktası". |
+| Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
+| A share (the act, or the shared spot) | Paylaşım | Share | |
+| View spot | Park yerini görüntüle | View spot | |
+| Verify a spot | Doğrula | Verify | |
+| Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
+| Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). Mobile's claim button sits beside "Doğrula" in the spot sheet and detail bar, where the longer label is cut off on a 360 pt screen, so it says "Park ettim" / "I parked"; its confirmation keeps "Buraya park ettim". |
+| Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
+| Appeal | İtiraz | Appeal | |
+| Moderation case | Vaka | Case | |
+| Points | Puan | Points | |
+| Level | Seviye | Level | |
+| Trust score | Güven puanı | Trust score | |
+| You (badge) | Siz | You | Not "Sen". |
+| Locked | Kilitli | Locked | |
+| Fresh (trust) | Yeni | Fresh | |
+
+### Spot status
+
+| Status | Turkish | English |
+|---|---|---|
+| `PENDING_VALIDATION` | Doğrulanıyor | Validating |
+| `PENDING_REVIEW` | İncelemede | Under review |
+| `REVIEW_FAILED` | İnceleme başarısız | Review failed |
+| `ACTIVE` | Aktif | Active |
+| `VERIFIED` | Doğrulandı | Verified |
+| `SUSPICIOUS` | Şüpheli | Suspicious |
+| `FILLED` | Dolu | Filled |
+| `EXPIRED` | Süresi doldu | Expired |
+| `REJECTED` | Reddedildi | Rejected |
+
+### Legal status
+
+A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedges.
+
+| Value | Turkish | English |
+|---|---|---|
+| `LEGAL` | Yasal görünüyor | Looks legal |
+| `UNCERTAIN` | Belirsiz | Uncertain |
+| `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
+
+### Parking context
+
+| Value | Turkish | English |
+|---|---|---|
+| `STREET_PARKING` | Cadde parkı | Street parking |
+| `OPEN_PARKING_LOT` | Açık otopark | Open parking lot |
+| `INDOOR_PARKING` | Kapalı otopark | Indoor parking |
+| `MALL_PARKING` | AVM otoparkı | Mall parking |
+| `RESIDENTIAL_AREA` | Konut alanı | Residential area |
+| `OFFICE_AREA` | Ofis alanı | Office area |
+
+### Vehicle types
+
+| Value | Turkish | English |
+|---|---|---|
+| `SEDAN` | Sedan | Sedan |
+| `HATCHBACK` | Hatchback | Hatchback |
+| `SUV` | SUV | SUV |
+| `VAN` | Panelvan | Van |
+| `MOTORCYCLE` | Motosiklet | Motorcycle |
+| `SMALL_CAR` | Küçük araç | Small car |
+| `TRUCK` | Kamyonet | Truck |
+| `ANY` | Tüm araçlar | All vehicles |
+
+The profile's vehicle (`MOTORCYCLE` … `TRUCK`) and a spot's suitable sizes (`SEDAN` … `ANY`) are two lists, mapped in [docs/ai-context/02-domain-rules.md](../../../../../docs/ai-context/02-domain-rules.md#vehicle-types-vehicle-fit) (#811). Every option, chip and badge uses the short names above. "Tüm araçlar" / "All vehicles" is only ever `ANY`; a spot that lists sizes shows them (spot details name every size; mobile cards and the map sheet show two and "+N").
+
+The forms add a second line or a hint so each option can be matched to the other list:
+
+| Where | Turkish | English |
+|---|---|---|
+| Web profile, under `SMALL_CAR` | Hatchback | Hatchback |
+| Web share form, under `HATCHBACK` | Küçük araç | Small car |
+| Web share form, under `ANY` | Kamyonet dahil | Trucks included |
+| Web share form, field hint | Uyanların tümünü seçin. | Select all that fit. |
+| Mobile share step, field hint | Uyanların tümünü seçin. Hatchback, profildeki küçük araçtır; kamyonete yalnızca “Tüm araçlar” uyar. | Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck. |
+| Mobile "+N" size chip, read by screen readers | {count} boyut daha | and {count} more |
+| Mobile profile, under the chips | Küçük araç, park yeri paylaşırken “Hatchback” olarak geçer. | When you share a spot, a small car is listed as “Hatchback”. |
+| Truck note (profile, both apps, when `TRUCK` is chosen; read out by screen readers) | Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar. | Only spots marked “All vehicles” fit a truck. |
+
+### Verification results
+
+| Value | Turkish | English |
+|---|---|---|
+| `AVAILABLE` | Müsait | Available |
+| `FILLED` | Dolu | Filled |
+| `INVALID` | Geçersiz | Invalid |
+| `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
+| `WRONG_VEHICLE_SIZE` | Araç boyutu uymuyor | Vehicle size doesn't fit |
+
+### Report reasons
+
+| Value | Turkish | English |
+|---|---|---|
+| `FAKE_PHOTO` | Sahte fotoğraf | Fake photo |
+| `DUPLICATE_PHOTO` | Yinelenen fotoğraf | Duplicate photo |
+| `OLD_PHOTO` | Eski fotoğraf | Old photo |
+| `WRONG_LOCATION` | Yanlış konum | Wrong location |
+| `NOT_A_PARKING_SPOT` | Park yeri değil | Not a parking spot |
+| `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
+| `WRONG_VEHICLE_SIZE` | Araç boyutu uymuyor | Vehicle size doesn't fit |
+| `PRIVATE_PROPERTY` | Özel mülk | Private property |
+| `SPAM_BEHAVIOR` | Spam | Spam |
+| `ABUSE_REPORT` | Hakaret veya kötüye kullanım | Abuse or harassment |
+
+A report's target is "Park yeri", "Kullanıcı" or "Fotoğraf" (not "Medya"); in English, "Parking spot", "User" or "Photo".
+
+### Violation reasons
+
+| Value | Turkish | English |
+|---|---|---|
+| `NO_PARKING_SIGN` | Park yasağı levhası | No-parking sign |
+| `GARAGE_ENTRANCE` | Garaj girişi | Garage entrance |
+| `BUS_STOP` | Otobüs durağı | Bus stop |
+| `PEDESTRIAN_CROSSING` | Yaya geçidi | Pedestrian crossing |
+| `FIRE_HYDRANT` | Yangın musluğu | Fire hydrant |
+| `SIDEWALK` | Kaldırım üstü | On the sidewalk |
+| `TRAFFIC_FLOW_BLOCKING` | Trafiği engelliyor | Blocks traffic |
+| `PRIVATE_PROPERTY` | Özel mülk | Private property |
+| `OTHER` | Diğer | Other |
+
+### Point history
+
+These labels are neutral. The gamification service records the owner's reward and the verifier's or claimer's reward under the same source, so a label must fit both.
+
+| Source | Turkish | English |
+|---|---|---|
+| `PARKING_UPLOAD` | Park yeri paylaşıldı | Spot shared |
+| `PARKING_VERIFIED` | Park yeri doğrulandı | Spot verified |
+| `PARKING_CLAIMED` | Park yeri alındı | Spot claimed |
+| `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Spot marked filled |
+| `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake content |
+| `PENALTY_SPAM` | Ceza: spam | Penalty: spam |
+| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: risky share |

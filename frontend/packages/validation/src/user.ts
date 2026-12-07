@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VEHICLE_TYPES } from '@parkio/types';
+import { VEHICLE_TYPES, type SmartReturnSettings } from '@parkio/types';
 
 // Mirrors user-service UserPreference.MIN_RADIUS_METERS / MAX_RADIUS_METERS.
 export const PREFERRED_RADIUS_MIN_METERS = 100;
@@ -37,35 +37,108 @@ export const vehicleUpsertSchema = z.object({
   plate: z.string().trim().max(16, 'Plate must be at most 16 characters'),
 });
 
-export const smartReturnSettingsSchema = z
-  .object({
-    enabled: z.boolean(),
-    homeLatitude: z.coerce
-      .number()
-      .min(-90, 'Latitude must be between -90 and 90')
-      .max(90, 'Latitude must be between -90 and 90')
-      .nullable(),
-    homeLongitude: z.coerce
-      .number()
-      .min(-180, 'Longitude must be between -180 and 180')
-      .max(180, 'Longitude must be between -180 and 180')
-      .nullable(),
-    homeLabel: z.string().trim().max(160, 'Home label must be at most 160 characters'),
-    defaultReturnTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm time'),
-    reminderLeadMinutes: z.coerce
-      .number()
-      .int('Lead time must be a whole number')
-      .min(SMART_RETURN_LEAD_MINUTES_MIN, `Lead time must be at least ${SMART_RETURN_LEAD_MINUTES_MIN} minutes`)
-      .max(SMART_RETURN_LEAD_MINUTES_MAX, `Lead time must be at most ${SMART_RETURN_LEAD_MINUTES_MAX} minutes`),
-  })
-  .refine((v) => !v.enabled || (v.homeLatitude !== null && v.homeLongitude !== null), {
-    message: 'Choose a saved home area before enabling Smart Return',
-    path: ['homeLatitude'],
-  });
+/** Messages of the Smart Return forms. Web passes its localized copy (#675); the default is English. */
+export interface SmartReturnFormMessages {
+  latitudeRange: string;
+  longitudeRange: string;
+  homeLabelMax: string;
+  timeFormat: string;
+  leadMinutesInteger: string;
+  leadMinutesMin: string;
+  leadMinutesMax: string;
+  homeRequired: string;
+}
 
-export const smartReturnTodaySchema = z.object({
-  returnTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm time'),
-});
+export const SMART_RETURN_FORM_MESSAGES_EN: SmartReturnFormMessages = {
+  latitudeRange: 'Latitude must be between -90 and 90',
+  longitudeRange: 'Longitude must be between -180 and 180',
+  homeLabelMax: 'Home label must be at most 160 characters',
+  timeFormat: 'Use HH:mm time',
+  leadMinutesInteger: 'Lead time must be a whole number',
+  leadMinutesMin: `Lead time must be at least ${SMART_RETURN_LEAD_MINUTES_MIN} minutes`,
+  leadMinutesMax: `Lead time must be at most ${SMART_RETURN_LEAD_MINUTES_MAX} minutes`,
+  homeRequired: 'Choose a saved home area before enabling Smart Return',
+};
+
+/** The forms' time format. user-service writes LocalTime as "HH:mm:ss"; the forms convert it first. */
+const HH_MM_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function buildSmartReturnSettingsSchema(messages: SmartReturnFormMessages) {
+  return z
+    .object({
+      enabled: z.boolean(),
+      homeLatitude: z.coerce
+        .number()
+        .min(-90, messages.latitudeRange)
+        .max(90, messages.latitudeRange)
+        .nullable(),
+      homeLongitude: z.coerce
+        .number()
+        .min(-180, messages.longitudeRange)
+        .max(180, messages.longitudeRange)
+        .nullable(),
+      homeLabel: z.string().trim().max(160, messages.homeLabelMax),
+      defaultReturnTime: z.string().regex(HH_MM_TIME, messages.timeFormat),
+      reminderLeadMinutes: z.coerce
+        .number()
+        .int(messages.leadMinutesInteger)
+        .min(SMART_RETURN_LEAD_MINUTES_MIN, messages.leadMinutesMin)
+        .max(SMART_RETURN_LEAD_MINUTES_MAX, messages.leadMinutesMax),
+    })
+    .refine((v) => !v.enabled || (v.homeLatitude !== null && v.homeLongitude !== null), {
+      message: messages.homeRequired,
+      path: ['homeLatitude'],
+    });
+}
+
+export function buildSmartReturnTodaySchema(messages: Pick<SmartReturnFormMessages, 'timeFormat'>) {
+  return z.object({
+    returnTime: z.string().regex(HH_MM_TIME, messages.timeFormat),
+  });
+}
+
+export const smartReturnSettingsSchema = buildSmartReturnSettingsSchema(SMART_RETURN_FORM_MESSAGES_EN);
+
+export const smartReturnTodaySchema = buildSmartReturnTodaySchema(SMART_RETURN_FORM_MESSAGES_EN);
+
+/**
+ * "HH:mm" for a time input, from user-service's ISO LocalTime ("18:30:00", or "18:30:00.5"),
+ * or from "HH:mm" itself. Null for anything else (#675).
+ */
+export function toSmartReturnTimeInput(value: string | null | undefined): string | null {
+  const match = value ? /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d{1,9})?)?$/.exec(value) : null;
+  return match ? `${match[1]}:${match[2]}` : null;
+}
+
+/** The device-local calendar day of `date`, as "YYYY-MM-DD". */
+export function localDayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Smart Return settings as of the local day `today` ("YYYY-MM-DD", see {@link localDayKey}).
+ * An answer or plan from an earlier day counts as not answered, as in user-service, so a
+ * response cached before midnight never shows yesterday's plan (#717). A response without
+ * `todayDate`, from a user-service older than #717, is returned as it is.
+ */
+export function smartReturnSettingsOnDay(
+  settings: SmartReturnSettings,
+  today: string,
+): SmartReturnSettings {
+  if (!settings.todayDate || settings.todayDate >= today) {
+    return settings;
+  }
+  return {
+    ...settings,
+    todayStatus: 'UNKNOWN',
+    todayExpectedReturnAt: null,
+    todayReturnCheckCompletedAt: null,
+    todayNotificationSentAt: null,
+    todayDate: null,
+  };
+}
 
 export type ProfileUpdateFormValues = z.infer<typeof profileUpdateSchema>;
 export type PreferencesUpdateFormValues = z.infer<typeof preferencesUpdateSchema>;

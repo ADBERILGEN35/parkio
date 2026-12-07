@@ -1,8 +1,11 @@
 package com.parkio.user.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -18,6 +21,8 @@ public final class UserPreference {
     public static final int MIN_SMART_RETURN_LEAD_MINUTES = 5;
     public static final int MAX_SMART_RETURN_LEAD_MINUTES = 120;
     public static final int DEFAULT_SMART_RETURN_LEAD_MINUTES = 15;
+    /** The latest "left by car" return accepted: at most this far ahead of the answer (#780). */
+    public static final Duration MAX_RETURN_AHEAD = Duration.ofDays(7);
 
     private final UUID id;
     private final UUID userProfileId;
@@ -37,6 +42,10 @@ public final class UserPreference {
     private Instant todayReturnCheckClaimExpiresAt;
     private Instant todayReturnCheckCompletedAt;
     private Instant todayNotificationSentAt;
+    /** The local day (Smart Return zone) the today answer or plan belongs to; null when none (#717). */
+    private LocalDate smartReturnTodayDate;
+    /** The local day (Smart Return zone) the today answer was given on; null when none or saved before it (#770). */
+    private LocalDate smartReturnAnsweredDate;
     private final Long version;
 
     public UserPreference(UUID id,
@@ -57,6 +66,8 @@ public final class UserPreference {
                           Instant todayReturnCheckClaimExpiresAt,
                           Instant todayReturnCheckCompletedAt,
                           Instant todayNotificationSentAt,
+                          LocalDate smartReturnTodayDate,
+                          LocalDate smartReturnAnsweredDate,
                           Long version) {
         this.id = Objects.requireNonNull(id, "id");
         this.userProfileId = Objects.requireNonNull(userProfileId, "userProfileId");
@@ -77,6 +88,8 @@ public final class UserPreference {
         this.todayReturnCheckClaimExpiresAt = todayReturnCheckClaimExpiresAt;
         this.todayReturnCheckCompletedAt = todayReturnCheckCompletedAt;
         this.todayNotificationSentAt = todayNotificationSentAt;
+        this.smartReturnTodayDate = smartReturnTodayDate;
+        this.smartReturnAnsweredDate = smartReturnAnsweredDate;
         this.version = version;
     }
 
@@ -84,7 +97,7 @@ public final class UserPreference {
     public static UserPreference createDefault(UUID userProfileId) {
         return new UserPreference(UUID.randomUUID(), userProfileId, DEFAULT_RADIUS_METERS, true,
                 PreferredLocale.DEFAULT, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
-                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null);
+                null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null, null);
     }
 
     /** Applies a partial update; {@code null} fields are left unchanged. */
@@ -130,12 +143,16 @@ public final class UserPreference {
         }
     }
 
-    public void answerLeftByCar(Instant expectedReturnAt, Instant now) {
+    /** A plan belongs to the local day of its return (#717). */
+    public void answerLeftByCar(Instant expectedReturnAt, Instant now, ZoneId zone) {
         if (!smartReturnEnabled || !hasHomeLocation()) {
             throw new IllegalArgumentException("Smart Return must be enabled with a saved home location");
         }
         if (expectedReturnAt == null || !expectedReturnAt.isAfter(now)) {
             throw new IllegalArgumentException("expectedReturnAt must be in the future");
+        }
+        if (expectedReturnAt.isAfter(now.plus(MAX_RETURN_AHEAD))) {
+            throw new IllegalArgumentException("expectedReturnAt must be at most 7 days ahead");
         }
         this.smartReturnTodayStatus = SmartReturnTodayStatus.LEFT_BY_CAR;
         this.todayExpectedReturnAt = expectedReturnAt;
@@ -143,28 +160,92 @@ public final class UserPreference {
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(expectedReturnAt, zone);
+        this.smartReturnAnsweredDate = LocalDate.ofInstant(now, zone);
     }
 
-    public void answerNotByCar() {
+    /** "Not by car" belongs to the local day it was answered on (#717). */
+    public void answerNotByCar(Instant now, ZoneId zone) {
         this.smartReturnTodayStatus = SmartReturnTodayStatus.NOT_BY_CAR;
         this.todayExpectedReturnAt = null;
         this.todayReturnCheckClaimedAt = null;
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
+        this.smartReturnAnsweredDate = smartReturnTodayDate;
     }
 
-    public void cancelToday() {
+    /** A cancel belongs to the local day it was made on (#717). */
+    public void cancelToday(Instant now, ZoneId zone) {
         this.smartReturnTodayStatus = SmartReturnTodayStatus.CANCELLED;
         this.todayExpectedReturnAt = null;
         this.todayReturnCheckClaimedAt = null;
         this.todayReturnCheckClaimExpiresAt = null;
         this.todayReturnCheckCompletedAt = null;
         this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = LocalDate.ofInstant(now, zone);
+        this.smartReturnAnsweredDate = smartReturnTodayDate;
     }
 
-    public void editReturnTime(Instant expectedReturnAt, Instant now) {
-        answerLeftByCar(expectedReturnAt, now);
+    /**
+     * Moving the return time of a plan on its way back is not a new answer: the plan keeps the day it was
+     * given on, so its return day still opens once its check completes (#780). Without such a plan, a
+     * return time is a new "left by car" answer.
+     */
+    public void editReturnTime(Instant expectedReturnAt, Instant now, ZoneId zone) {
+        boolean planOnItsWay = planOnItsWayBack(LocalDate.ofInstant(now, zone));
+        LocalDate answeredOn = smartReturnAnsweredDate;
+        answerLeftByCar(expectedReturnAt, now, zone);
+        if (planOnItsWay) {
+            this.smartReturnAnsweredDate = answeredOn;
+        }
+    }
+
+    /**
+     * Whether the user has answered for the local day {@code day}, so neither the morning push nor the apps
+     * ask that day (#770):
+     * <ul>
+     *   <li>an answer given that day, of any kind and whatever the return time; or</li>
+     *   <li>a plan still on its way back, whose return check has not completed, that returns that day or
+     *       later. A plan's return day opens once its check completes.</li>
+     * </ul>
+     * An answer saved without its day (before V24, or by an older instance) counts for the day it is dated by.
+     */
+    public boolean answersFor(LocalDate day) {
+        Objects.requireNonNull(day, "day");
+        LocalDate answeredOn = smartReturnAnsweredDate != null ? smartReturnAnsweredDate : smartReturnTodayDate;
+        return day.equals(answeredOn) || planOnItsWayBack(day);
+    }
+
+    /** A plan whose return check has not completed, returning on {@code day} or later. */
+    private boolean planOnItsWayBack(LocalDate day) {
+        boolean plan = smartReturnTodayStatus == SmartReturnTodayStatus.LEFT_BY_CAR
+                || smartReturnTodayStatus == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
+        return plan && todayReturnCheckCompletedAt == null
+                && smartReturnTodayDate != null && !smartReturnTodayDate.isBefore(day);
+    }
+
+    /**
+     * What the user sees on the local day {@code today}: unless they have answered for it
+     * ({@link #answersFor}), the status returns to UNKNOWN and the answer, the plan, its check and its
+     * notification are cleared (#717, #770). Returns whether anything changed.
+     */
+    public boolean rollOverToday(LocalDate today) {
+        Objects.requireNonNull(today, "today");
+        boolean answered = smartReturnTodayStatus != SmartReturnTodayStatus.UNKNOWN || smartReturnTodayDate != null;
+        if (!answered || answersFor(today)) {
+            return false;
+        }
+        this.smartReturnTodayStatus = SmartReturnTodayStatus.UNKNOWN;
+        this.todayExpectedReturnAt = null;
+        this.todayReturnCheckClaimedAt = null;
+        this.todayReturnCheckClaimExpiresAt = null;
+        this.todayReturnCheckCompletedAt = null;
+        this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = null;
+        this.smartReturnAnsweredDate = null;
+        return true;
     }
 
     public void markPromptSent(LocalDate promptDate) {
@@ -182,15 +263,30 @@ public final class UserPreference {
             throw new IllegalStateException("Smart Return check is not claimable");
         }
         this.smartReturnTodayStatus = SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
-        this.todayReturnCheckClaimedAt = claimedAt;
+        // PostgreSQL keeps microseconds. The claim's instant is handed out with the claim and matched exactly
+        // when the check completes (#787), so it is kept as it will be stored.
+        this.todayReturnCheckClaimedAt = claimedAt.truncatedTo(ChronoUnit.MICROS);
         this.todayReturnCheckClaimExpiresAt = claimExpiresAt;
     }
 
-    public void completeReturnCheck(boolean notificationSent, Instant now) {
+    /**
+     * Completes the return check claimed at {@code claimedAt} (#787). The completion applies only while that
+     * claim is still the plan's current claim. After an edit, a new answer or a newer claim it is ignored and
+     * nothing changes, so a check still running when the plan changed does not complete the changed plan.
+     * An expired claim stays the current claim until the plan is claimed again, so a slow check's completion
+     * still applies. A completion without its claim's instant, from an older notification-service, applies
+     * as before.
+     *
+     * @return {@code false} if the completion was ignored because its claim is no longer the current claim
+     */
+    public boolean completeReturnCheck(Instant claimedAt, boolean notificationSent, Instant now) {
+        if (claimedAt != null && !claimedAt.equals(todayReturnCheckClaimedAt)) {
+            return false;
+        }
         if (smartReturnTodayStatus == SmartReturnTodayStatus.CANCELLED
                 || smartReturnTodayStatus == SmartReturnTodayStatus.NOT_BY_CAR
                 || !smartReturnEnabled) {
-            return;
+            return true;
         }
         if (smartReturnTodayStatus != SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS
                 && smartReturnTodayStatus != SmartReturnTodayStatus.LEFT_BY_CAR) {
@@ -203,6 +299,7 @@ public final class UserPreference {
         if (notificationSent) {
             this.todayNotificationSentAt = now;
         }
+        return true;
     }
 
     public void expireReturnCheckClaim() {
@@ -351,6 +448,14 @@ public final class UserPreference {
 
     public Instant todayReturnCheckCompletedAt() {
         return todayReturnCheckCompletedAt;
+    }
+
+    public LocalDate smartReturnTodayDate() {
+        return smartReturnTodayDate;
+    }
+
+    public LocalDate smartReturnAnsweredDate() {
+        return smartReturnAnsweredDate;
     }
 
     public Instant todayNotificationSentAt() {

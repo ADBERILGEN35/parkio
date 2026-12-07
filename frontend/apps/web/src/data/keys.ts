@@ -92,10 +92,13 @@ export const parkingKeys = {
 
 export const notificationsKeys = {
   all: ['notifications'] as const,
+  /** The nav badge's count. Under `all`, so invalidating or clearing notifications covers it too. */
+  unreadCount: () => [...notificationsKeys.all, 'unread-count'] as const,
 };
 
 export const reportsKeys = {
   all: ['reports'] as const,
+  casesAboutMe: () => [...reportsKeys.all, 'cases-about-me'] as const,
 };
 
 export const gamificationKeys = {
@@ -110,16 +113,22 @@ export const gamificationKeys = {
       : (['leaderboard', limit] as const),
 };
 
-export const publicProfileKeys = {
-  detail: (userId: string) => ['public-profile', userId] as const,
-};
-
 export const moderationKeys = {
   all: ['moderation'] as const,
   cases: (statusFilter: string) => [...moderationKeys.all, 'cases', statusFilter] as const,
   casesRoot: () => [...moderationKeys.all, 'cases'] as const,
   caseDetail: (caseId: string) => [...moderationKeys.all, 'case', caseId] as const,
   appeals: () => [...moderationKeys.all, 'appeals'] as const,
+  /**
+   * Spots waiting for a review decision (#808). Served by parking-service, but a moderator
+   * surface: under `all`, so logout clears it with the rest of moderation.
+   */
+  spotReviewQueue: () => [...moderationKeys.all, 'spot-review-queue'] as const,
+  /**
+   * Whether the signed-in moderator submitted the spot a case is about (#808), so the case
+   * detail can close its resolve form. Under `all`: the answer belongs to this user.
+   */
+  ownSpot: (spotId: string) => [...moderationKeys.all, 'own-spot', spotId] as const,
 };
 
 export const analyticsKeys = {
@@ -139,6 +148,8 @@ export const placesKeys = {
   favouritesRoot: () => [...placesKeys.all, 'favourites'] as const,
   favouriteDestinations: () => [...placesKeys.favouritesRoot(), 'destinations'] as const,
   favouriteParking: () => [...placesKeys.favouritesRoot(), 'parking'] as const,
+  favouriteParkingStatus: (targetId: string) =>
+    [...placesKeys.favouriteParking(), 'status', targetId] as const,
   recentsRoot: () => [...placesKeys.all, 'recents'] as const,
   recentDestinations: () => [...placesKeys.recentsRoot(), 'destinations'] as const,
   recentParking: () => [...placesKeys.recentsRoot(), 'parking'] as const,
@@ -176,7 +187,8 @@ export const adminKeys = {
   users: (q: string, status: string, page: number) =>
     [...adminKeys.all, 'users', q, status, page] as const,
   userDetail: (id: string) => [...adminKeys.all, 'users', id] as const,
-  audit: (page: number, result: string) => [...adminKeys.all, 'audit', page, result] as const,
+  audit: (page: number, result: string, correlationId: string) =>
+    [...adminKeys.all, 'audit', page, result, correlationId] as const,
   waitlistSummary: () => [...adminKeys.all, 'waitlist', 'summary'] as const,
   waitlist: (status: string, createdFrom: string, createdTo: string, page: number) =>
     [...adminKeys.all, 'waitlist', status, createdFrom, createdTo, page] as const,

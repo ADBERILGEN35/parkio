@@ -87,19 +87,18 @@ public class InternalUserController {
                 .toList();
     }
 
-    @PostMapping("/smart-return/{authUserId}/notification-sent")
-    public void markSmartReturnNotificationSent(@PathVariable("authUserId") UUID authUserId,
-                                                @RequestParam("sentAt") Instant sentAt) {
-        requireSmartReturnEnabled();
-        userService.markSmartReturnNotificationSent(authUserId, sentAt);
-    }
-
+    /**
+     * Completes a claimed return check. {@code claimedAt} is the candidate's claim: the completion applies
+     * only while that claim is still the plan's current claim (#787). An older notification-service sends
+     * none, and the completion then applies as before.
+     */
     @PostMapping("/smart-return/{authUserId}/return-check-completed")
     public void completeSmartReturnCheck(@PathVariable("authUserId") UUID authUserId,
+                                         @RequestParam(value = "claimedAt", required = false) Instant claimedAt,
                                          @RequestParam("notificationSent") boolean notificationSent,
                                          @RequestParam("completedAt") Instant completedAt) {
         requireSmartReturnEnabled();
-        userService.completeSmartReturnCheck(authUserId, notificationSent, completedAt);
+        userService.completeSmartReturnCheck(authUserId, claimedAt, notificationSent, completedAt);
     }
 
     private void requireSmartReturnEnabled() {
