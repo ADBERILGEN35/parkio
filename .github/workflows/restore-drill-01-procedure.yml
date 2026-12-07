@@ -93,7 +93,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Fail closed on fork PRs needing private MinIO
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -344,7 +344,7 @@ jobs:
 
       - name: Upload synthetic evidence (no stamps, no work dir)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: restore-drill-01-synthetic-evidence
           path: ${{ runner.temp }}/rd/evidence/
@@ -353,7 +353,7 @@ jobs:
 
       - name: Upload the U14 drill-host chain's synthetic evidence (no stamps, no work dir)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: u14-drill-host-chain-synthetic-evidence
           path: |

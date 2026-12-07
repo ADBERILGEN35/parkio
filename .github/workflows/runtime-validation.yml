@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -515,7 +515,7 @@ jobs:
 
       - name: Upload runtime artifacts on failure
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-validation-artifacts
           path: runtime-validation-artifacts/**

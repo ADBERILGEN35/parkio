@@ -62,7 +62,7 @@ jobs:
       packages: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -144,7 +144,7 @@ jobs:
             scripts/ci/fixtures/hosted-beta-manifest-keys.json
 
       - name: Upload rehearsal manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rollback-rehearsal-manifest-${{ github.sha }}
           path: deploy-artifacts/deploy-*.json
@@ -162,7 +162,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -182,7 +182,7 @@ jobs:
             --reference "$PARKIO_MANIFEST_REFERENCE"
 
       - name: Download current manifest artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.current.outputs.artifact_id }}
           path: current-artifacts
@@ -218,7 +218,7 @@ jobs:
             --reference "$PARKIO_MANIFEST_REFERENCE"
 
       - name: Download prior manifest artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.prior.outputs.artifact_id }}
           path: prior-artifacts

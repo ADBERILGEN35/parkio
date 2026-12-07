@@ -63,7 +63,7 @@ jobs:
       publish: ${{ steps.detect.outputs.publish }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -131,7 +131,7 @@ jobs:
     needs: version
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Fail closed on fork PRs needing private MinIO
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -182,7 +182,7 @@ jobs:
       attestations: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -217,7 +217,7 @@ jobs:
           ls -1 sbom
 
       - name: Upload release SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-sboms
           path: sbom/*.cdx.json
@@ -280,7 +280,7 @@ jobs:
             dockerfile: frontend/apps/web/Dockerfile
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -566,7 +566,7 @@ jobs:
             --format cyclonedx --output "/sbom/${{ matrix.service }}-image.cdx.json"
 
       - name: Upload image SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: image-sbom-${{ matrix.service }}
           path: sbom/${{ matrix.service }}-image.cdx.json
@@ -613,12 +613,12 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # SBOMs only. Downloading *everything* also pulled the multi-MB buildx build
       # records, and that is what made this step exhaust its retries.
       - name: Download release SBOMs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: "*sbom*"

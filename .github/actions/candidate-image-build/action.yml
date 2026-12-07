@@ -195,7 +195,7 @@ runs:
         } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload the candidate image artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: candidate-image-${{ inputs.service }}-${{ inputs.sha12 }}
         path: out/
@@ -205,7 +205,7 @@ runs:
         overwrite: true
 
     - name: Upload the identity record
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: candidate-image-${{ inputs.service }}-${{ inputs.sha12 }}-meta
         path: meta/

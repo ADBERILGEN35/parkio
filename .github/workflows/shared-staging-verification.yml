@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Log in to GHCR for private MinIO pins
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -112,7 +112,7 @@ jobs:
       PARKIO_WP062B_PRESERVE_ON_FAILURE: ${{ inputs.preserve_on_failure && 'yes' || 'no' }}
       PARKIO_WP062B_SIGNOFF_TICKET: ${{ inputs.signoff_ticket }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Fail closed on fork PRs needing private MinIO
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -163,7 +163,7 @@ jobs:
         run: bash scripts/staging/cleanup-isolated-stack.sh || true
       - name: Upload evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wp062b-evidence-${{ github.run_id }}
           path: build/operational-evidence/

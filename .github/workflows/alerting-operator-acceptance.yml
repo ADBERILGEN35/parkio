@@ -20,7 +20,7 @@ jobs:
     name: Validate explicit real-delivery intent (no secrets)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Require manual dispatch and exact confirmation
         env:
           PARKIO_CONFIRM_REAL_SLACK_DELIVERY: ${{ inputs.confirm_real_slack_delivery }}
@@ -41,7 +41,7 @@ jobs:
       PARKIO_ALERT_GROUP_INTERVAL: "10s"
       PARKIO_ALERT_RESOLVE_TIMEOUT: "30s"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Secret presence
         run: |
