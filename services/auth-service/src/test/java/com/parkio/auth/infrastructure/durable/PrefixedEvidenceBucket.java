@@ -4,6 +4,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Confines a {@link DurableEvidenceBucket} to one run's namespace, so repeated #483 acceptance runs
@@ -31,6 +32,11 @@ final class PrefixedEvidenceBucket implements DurableEvidenceBucket {
     @Override
     public String bucket() {
         return delegate.bucket();
+    }
+
+    @Override
+    public <T> T operation(Supplier<T> operation) {
+        return delegate.operation(operation);
     }
 
     @Override

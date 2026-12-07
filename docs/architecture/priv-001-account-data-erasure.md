@@ -193,6 +193,8 @@ Same email may register **after** `ERASED` as a **new UUID**. Tombstones prevent
 
 Metrics (no user-id labels): `parkio.erasure.requested`, `.completed`,
 `.failed`, timer `.duration`, gauge `.stuck` (1h SLA). Alert `AccountErasureStuck`.
+Only while the GCS evidence store is enabled (off by default): gauge
+`parkio.erasure.store.bucket.check.age`, alert `ErasureEvidenceBucketCheckFailing`.
 
 Operational SLA: complete within **1 hour** under normal load. Not a legal SLA.
 
