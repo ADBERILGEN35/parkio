@@ -184,7 +184,8 @@ Throttling is counted where the provider answers. The HTTP gate sees every respo
 `throttledResponses` are the insert 429s it received, any the client waited out and resent itself included;
 `adapterThrottledResponses` are the transport calls that failed with 429, each one the adapter resent or
 failed on; `clientAbsorbedRetries` is the difference. Since #578 the client sends every insert once per
-request and only the adapter resends (at most five sends and 16.5 s of pauses per write), so the difference
+request and only the adapter resends (at most five sends and 16.5 s of pauses per write, and since #365
+finding 2 at most 5 s of pauses per store operation), so the difference
 must be 0: T1, T1c and S6 fail otherwise, whichever way the counts differ. Reads keep the client's retries;
 a throttled read shows only in the gate's total (`throttledHttp`), not in the insert count
 (`throttledHttpInserts`).
@@ -463,9 +464,9 @@ and any attempt once cleanup has started.
 | # | Finding | Disposition |
 |---|---------|-------------|
 | 1 | Versioning was not checked at discovery; without it a rewrite of a retained name is refused and after expiry would replace history | Fixed in #491 (`requireObjectRetentionEnabled`) |
-| 2 | A store write refused with 429 was never sent again; under the per-object limit the two back-to-back frontier writes made every checkpoint fail, and each later call consumed a new sequence and left three retained generations (since #494 a call writes the frontier once) | #492, fixed in #491 (adapter resends); confirmed or refuted live by S5/S5r/S5s/T1. Since #494 every insert goes through a client copy with one attempt per request, so only the adapter resends: one write makes at most five sends, each within the client's request timeouts, and pauses at most 16.5 s while holding the store lock, on the request thread for records. Bound the pause or fail fast to the retry worker before enablement (#365) |
+| 2 | A store write refused with 429 was never sent again; under the per-object limit the two back-to-back frontier writes made every checkpoint fail, and each later call consumed a new sequence and left three retained generations (since #494 a call writes the frontier once) | #492, fixed in #491 (adapter resends); confirmed or refuted live by S5/S5r/S5s/T1. Since #494 every insert goes through a client copy with one attempt per request, so only the adapter resends: one write makes at most five sends, each within the client's request timeouts. Since 2026-12-07 one store operation pauses at most 5 s in total while holding the store lock, then fails to the retry worker (#365) |
 | 3 | `publishCheckpoint` has no resume path for a published but uncovered checkpoint; every call wrote the frontier twice (since #494 a call writes it once, after publication) | Open under #365 (design); harmless while #492's resend holds |
 | 4 | A versioned overwrite needs `storage.objects.delete`, so the production writer holds delete; retention, not IAM, protects evidence | L2 measures, L3 + G5 prove; production role decision under #365 |
 | 5 | Unbounded `listAll` pagination | #493: a listing fails closed on a repeated page token, past `list-max-pages` (default 1,000) or after `list-deadline` (default 30 s) |
 | 6 | Per-write list cost grows with recorded history | #494: conditional writes; no store operation lists the history (`docs/architecture/erasure-evidence-conditional-writes.md`) |
-| 7 | Versioning is only checked at startup; a later suspension makes rewrites fail closed (`PENDING_DURABLE`) | Open under #365 (periodic re-check or alert) |
+| 7 | Versioning is only checked at startup; a later suspension makes rewrites fail closed (`PENDING_DURABLE`) | Since 2026-12-07 the enabled store checks the bucket every 5 minutes, with a metric and the alert `ErasureEvidenceBucketCheckFailing` (#365) |

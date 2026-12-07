@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Provider-neutral I/O for a versioned, retention-locked evidence bucket. Every {@link #put} creates
@@ -36,6 +37,15 @@ interface DurableEvidenceBucket {
     }
 
     String bucket();
+
+    /**
+     * Runs one store operation, which can write several objects. An adapter that pauses before it
+     * resends a refused write bounds the total of those pauses per operation (#365 finding 2). The
+     * default only runs it.
+     */
+    default <T> T operation(Supplier<T> operation) {
+        return operation.get();
+    }
 
     /** Fails unless the bucket has the provider's retention-lock feature enabled. */
     void requireRetentionFeature();
