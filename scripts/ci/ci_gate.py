@@ -9,15 +9,18 @@ whether to run it. Each of its jobs is then a required check (a matrix job by it
 - the log line that proves a job ran tests, with a minimum count.
 
 The gate fails when a required workflow never ran, a required job is missing, failed, was
-cancelled or timed out, was skipped without a policy reason, or shows less test evidence than the
-policy asks. Jobs with continue-on-error are advisory and only reported.
+cancelled or timed out, was skipped without a policy reason, shows less test evidence than the
+policy asks, or has evidence in a log that cannot be read. Jobs with continue-on-error are advisory
+and only reported.
 
 Usage (CI): ci_gate.py --repository OWNER/REPO --head-sha SHA --base-ref api [--timeout-minutes 80]
 """
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -36,6 +39,10 @@ POLICY = ROOT / ".github" / "ci-gate-policy.json"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TEMPLATE = re.compile(r"\$\{\{.*?\}\}")
 UNSUPPORTED_GLOB = re.compile(r"[?+\[\]]")
+API_PAUSES = (5, 10)
+LOG_PAUSES = (5, 10, 20, 40, 80)
+LOG_RETRY_SECONDS = 240  # for all logs together: the workflow leaves the gate 10 minutes after its wait
+LOG_ERRORS = (OSError, http.client.HTTPException, subprocess.SubprocessError)  # OSError covers URLError
 
 
 # --- GitHub filter patterns -------------------------------------------------------------------
@@ -186,7 +193,8 @@ def judge(
     jobs: dict[int, list[dict]],
     job_log,
 ) -> tuple[list[str], list[str]]:
-    """runs: workflow file name -> latest run; jobs: run id -> its jobs; job_log(job_id) -> text."""
+    """runs: workflow file name -> latest run; jobs: run id -> its jobs; job_log(job_id) -> text, or
+    one of LOG_ERRORS when the log cannot be read, which fails the gate."""
     failures: list[str] = []
     report: list[str] = []
     for workflow, expected in sorted(required.items()):
@@ -217,8 +225,15 @@ def judge(
                     failures.append(f"{label}: {conclusion}")
                 else:
                     shown = []
+                    try:
+                        log = job_log(job["id"]) if exp.evidence else ""
+                    except LOG_ERRORS as error:
+                        failures.append(f"{label}: could not read the log of job {job['id']}, so its test evidence "
+                                        f"is unknown ({error})")
+                        report.append(f"{label}: success (log not read)")
+                        continue
                     for rule in exp.evidence:
-                        count = evidence_count(job_log(job["id"]), rule["pattern"])
+                        count = evidence_count(log, rule["pattern"])
                         shown.append(f"{rule['label']} {count}")
                         if count < rule["min"]:
                             failures.append(
@@ -237,26 +252,32 @@ class _KeepRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _retry(call, pauses: tuple[int, ...], deadline: float = math.inf):
+    """call(), tried again after each pause while it fails with a transient error (HTTP 429 or 5xx, a
+    connection error or a timeout) and the pause ends before the deadline."""
+    for pause in (*pauses, math.inf):
+        try:
+            return call()
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
+            permanent = isinstance(error, urllib.error.HTTPError) and error.code != 429 and error.code < 500
+            if permanent or pause == math.inf or time.monotonic() + pause > deadline:
+                raise
+            print(f"Transient error ({error}); trying again in {pause} s", flush=True)
+        time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
 class GitHub:
     """REST reads with GH_TOKEN in CI; without it (local dry runs) through the gh CLI's own login."""
 
     def __init__(self, repository: str, token: str | None):
         self.repository = repository
         self.token = token
+        self._log_deadline: float | None = None
 
     def _get(self, path: str, raw: bool = False):
-        """One GET, retried twice on a transient error (a connection error or an HTTP 5xx)."""
-        for attempt in range(3):
-            try:
-                return self._get_once(path, raw)
-            except urllib.error.HTTPError as error:
-                if error.code < 500 or attempt == 2:
-                    raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
-                if attempt == 2:
-                    raise
-            time.sleep(5 * (attempt + 1))
-        raise AssertionError("unreachable")
+        """One GET, retried twice on a transient error."""
+        return _retry(lambda: self._get_once(path, raw), API_PAUSES)
 
     def _get_once(self, path: str, raw: bool):
         if not self.token:
@@ -285,9 +306,16 @@ class GitHub:
         return self._get(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100").get("jobs", [])
 
     def job_log(self, job_id: int) -> str:
-        """The logs endpoint redirects to a pre-signed storage URL, which must not receive the token."""
+        """One job's log, retried on a transient error until LOG_RETRY_SECONDS after the first download."""
         if not self.token:
             return self._get(f"actions/jobs/{job_id}/logs", raw=True)
+        if self._log_deadline is None:
+            self._log_deadline = time.monotonic() + LOG_RETRY_SECONDS
+        return _retry(lambda: self._job_log_once(job_id), LOG_PAUSES, self._log_deadline)
+
+    def _job_log_once(self, job_id: int) -> str:
+        """The logs endpoint redirects to a pre-signed storage URL, which must not receive the token.
+        The URL expires, so each attempt asks for a new one."""
         request = urllib.request.Request(
             f"https://api.github.com/repos/{self.repository}/actions/jobs/{job_id}/logs",
             headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
@@ -347,18 +375,7 @@ def main(argv: list[str]) -> int:
         time.sleep(args.poll_seconds)
 
     jobs = {run["id"]: github.jobs(run["id"]) for name, run in runs.items() if name in required}
-    logs: dict[int, str] = {}
-
-    def job_log(job_id: int) -> str:
-        if job_id not in logs:
-            try:
-                logs[job_id] = github.job_log(job_id)
-            except (urllib.error.URLError, OSError) as error:
-                print(f"Could not read the log of job {job_id}: {error}")
-                logs[job_id] = ""
-        return logs[job_id]
-
-    failures, report = judge(required, runs, jobs, job_log)
+    failures, report = judge(required, runs, jobs, github.job_log)
     print("Checks:\n  " + "\n  ".join(report or ["(none)"]))
     if failures:
         print("CI gate FAILED:\n  " + "\n  ".join(failures))
