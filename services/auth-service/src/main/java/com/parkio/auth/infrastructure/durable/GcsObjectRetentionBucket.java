@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,10 +46,13 @@ import org.slf4j.LoggerFactory;
  * writing it; the store writes the frontier once per record and per checkpoint, and two calls in a
  * row can meet that limit. A write refused with 429 is sent again after each of
  * {@link #RATE_LIMIT_PAUSES}, with the same bytes, precondition and retain-until; any other failure
- * fails at once. One write therefore makes at most five sends, each within the client's request
- * timeouts, and pauses at most 16.5 s. The caller keeps the store's lock meanwhile, on the request
- * thread for records after the erasure commit, so before enablement (#365, #492) the total pause
- * must be bounded per operation or that path must fail fast to the retry worker.
+ * fails at once. The caller keeps the store's lock meanwhile, on the request thread for records
+ * after the erasure commit, so one store operation ({@link #operation}) pauses at most
+ * {@link #MAX_OPERATION_PAUSE} in total, over all its writes (#365 finding 2). A resend whose pause
+ * would pass that bound is not made: the write fails, and the request stays {@code PENDING_DURABLE}
+ * for the retry worker. The bound counts the pauses, not the requests, which keep the client's own
+ * timeouts. A write outside a store operation, as the #483 acceptance tool makes, has no total
+ * bound: at most five sends and 16.5 s of pauses.
  *
  * <p>A listing ({@link #keys}, {@link #oldest}, {@link #allVersions}, {@link #versionCount}) also
  * runs under that lock, so it stays within {@link ListBounds} (#493, #616): it fails closed with
@@ -70,6 +74,13 @@ final class GcsObjectRetentionBucket implements DurableEvidenceBucket {
     /** Pauses before each resend of a write refused with 429; after the last one the put fails. */
     static final List<Duration> RATE_LIMIT_PAUSES = List.of(
             Duration.ofMillis(1_100), Duration.ofMillis(2_200), Duration.ofMillis(4_400), Duration.ofMillis(8_800));
+
+    /**
+     * The most one store operation pauses in total before resends. The provider accepts about one
+     * write per second to one name, so a resend normally succeeds after the first pause of 1.1 s;
+     * the gateway gives the whole deletion request 30 s by default.
+     */
+    static final Duration MAX_OPERATION_PAUSE = Duration.ofSeconds(5);
 
     /** The page time assumed for the history warning until this adapter has measured a slower one. */
     static final Duration REFERENCE_PAGE_TIME = Duration.ofMillis(100);
@@ -139,6 +150,8 @@ final class GcsObjectRetentionBucket implements DurableEvidenceBucket {
     private final ListBounds listBounds;
     private final LongSupplier nanoTime;
     private final ConcurrentHashMap<String, StoredVersion> versionCache = new ConcurrentHashMap<>();
+    /** How long the store operation running on this thread has paused so far; unset outside one. */
+    private final ThreadLocal<Duration> operationPaused = new ThreadLocal<>();
     /** A moving mean of this adapter's page times, in nanoseconds; 0 until one page was measured. */
     private final AtomicLong meanPageNanos = new AtomicLong();
     private final Object historyWarningLock = new Object();
@@ -169,6 +182,30 @@ final class GcsObjectRetentionBucket implements DurableEvidenceBucket {
     @Override
     public String bucket() {
         return transport.bucket();
+    }
+
+    @Override
+    public <T> T operation(Supplier<T> operation) {
+        operationPaused.set(Duration.ZERO);
+        try {
+            return operation.get();
+        } finally {
+            operationPaused.remove();
+        }
+    }
+
+    /** Counts {@code next} towards the running store operation; false if that would pass its bound. */
+    private boolean mayPause(Duration next) {
+        Duration paused = operationPaused.get();
+        if (paused == null) {
+            return true;
+        }
+        Duration total = paused.plus(next);
+        if (total.compareTo(MAX_OPERATION_PAUSE) > 0) {
+            return false;
+        }
+        operationPaused.set(total);
+        return true;
     }
 
     /** The bounds every listing of this adapter keeps. */
@@ -340,7 +377,8 @@ final class GcsObjectRetentionBucket implements DurableEvidenceBucket {
                             && ifGenerationMatch.isPresent()) {
                         return OptionalLong.empty();
                     }
-                    if (ex.getCode() != 429 || resends == RATE_LIMIT_PAUSES.size()) {
+                    if (ex.getCode() != 429 || resends == RATE_LIMIT_PAUSES.size()
+                            || !mayPause(RATE_LIMIT_PAUSES.get(resends))) {
                         throw ex;
                     }
                     pause.sleep(RATE_LIMIT_PAUSES.get(resends));
