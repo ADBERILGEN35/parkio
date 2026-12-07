@@ -1,28 +1,28 @@
 # Parkio GMP release pins — hosted-beta (gateway / media / parking).
-# Current pins (gateway, media, parking): source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399.
-# One record per service (digest kind, config digest, rollback): docs/releases/pin-evidence-<service>-3e2a5ec45fa3.md.
+# Current pins (gateway, media, parking): source/OCI 55cd9d16222f57ff4a6dfc0f6ff9bb0de650d81e; candidate run 47881968698; publish run 47885483048.
+# One record per service (digest kind, config digest, rollback): docs/releases/pin-evidence-<service>-55cd9d16222f.md.
 # Digest kind: platform manifest linux/amd64 (pin=@sha256 manifest digest; image id=config digest).
-# Rollback targets are the previous pins (3de537c352c4 release), which production runs now, except parking-service (none: forward fix only, #823): the pin records below and each evidence file's rollback row.
+# Rollback targets are the previous pins (3e2a5ec45fa3 release), except parking-service (none: forward fix only, #837): the pin records below and each evidence file's rollback row.
 # ONLY gateway/media/parking image references. Do not broaden.
 # Applied via docker/compose.production.files (before auth/web pins).
 # Release order: gateway, then web, then auth; media and parking after auth. Roll back in reverse.
 #
-# pin record gateway-service: source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/gateway-service@sha256:ab188cbc20119fd669f519359683be7aba358bf273ccd81739b818ce366ba3b6; config=sha256:960327d33f45694f88ef84e8ff2a998657e36c5fdd620ede2dc317f0d8727b00); rollback ghcr.io/adberilgen35/parkio/gateway-service@sha256:3eda0b13ac5e36ffb62c12d488bcb8a05c45da48dd0ef509e652ae77b514635d (previous pin, source 3de537c3, running now); cosign_verify_attestation=PASS (publish run 47149624399)
-# pin record media-service: source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/media-service@sha256:a0a01adee466ac5303a3e091d3fe1ea877c56574be1d1dcca47e988ce6808e52; config=sha256:764d59e8cfdd14e7a6e78b43f154149a151e114336c42614a04c11491ea52d9c); rollback ghcr.io/adberilgen35/parkio/media-service@sha256:c53e917f4b4f2ca9851558f48369cea2cc1abb11039db4e57655b73488e5b792 (previous pin, source 3de537c3, running now); cosign_verify_attestation=PASS (publish run 47149624399)
-# pin record parking-service: source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/parking-service@sha256:9759027c3e975457973810066758c1e58ded74fe00566bc165ce65a6334771bd; config=sha256:757a8c65724d798cbc4dd93921aee3d69d0008a7d79c47242b20bda2dd87dbba); rollback none (forward fix only: moderation-service needs this image's submitter check, #823); cosign_verify_attestation=PASS (publish run 47149624399)
+# pin record gateway-service: source/OCI 55cd9d16222f57ff4a6dfc0f6ff9bb0de650d81e; candidate run 47881968698; publish run 47885483048; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/gateway-service@sha256:2eaddf739d791a528024b0c3c18a6c6ce1709f9bd50df8de19b174cca1fcf083; config=sha256:7c208731845e22a3f4f38d5d02b545775b727d74430aceca5e9195614040dd7d); rollback ghcr.io/adberilgen35/parkio/gateway-service@sha256:ab188cbc20119fd669f519359683be7aba358bf273ccd81739b818ce366ba3b6 (previous pin, source 3e2a5ec4); cosign_verify_attestation=PASS (publish run 47885483048)
+# pin record media-service: source/OCI 55cd9d16222f57ff4a6dfc0f6ff9bb0de650d81e; candidate run 47881968698; publish run 47885483048; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/media-service@sha256:991c2d8e7bee607324c739194522269e85a30b73bd138cd79ded472c6c388012; config=sha256:7ae1138f31767b02c5b6e40db0fb4ba1212c7a510766bbd0148c4d5421df01a5); rollback ghcr.io/adberilgen35/parkio/media-service@sha256:a0a01adee466ac5303a3e091d3fe1ea877c56574be1d1dcca47e988ce6808e52 (previous pin, source 3e2a5ec4); cosign_verify_attestation=PASS (publish run 47885483048)
+# pin record parking-service: source/OCI 55cd9d16222f57ff4a6dfc0f6ff9bb0de650d81e; candidate run 47881968698; publish run 47885483048; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/parking-service@sha256:ee1f3c9ae9510832772fea160a2b124866399bca5c791172d0af18dc26e39b2f; config=sha256:7ea077abc0839e9aa37ad05c9221bee2e169c091c4198e079e3cb582272d268f); rollback none (forward fix only: V44 puts the schema ahead of earlier images, #837); cosign_verify_attestation=PASS (publish run 47885483048)
 # Practical digest update: change ONLY the services.<service>.image lines below.
 
 name: parkio
 
 services:
   gateway-service:
-    image: ghcr.io/adberilgen35/parkio/gateway-service@sha256:ab188cbc20119fd669f519359683be7aba358bf273ccd81739b818ce366ba3b6
+    image: ghcr.io/adberilgen35/parkio/gateway-service@sha256:2eaddf739d791a528024b0c3c18a6c6ce1709f9bd50df8de19b174cca1fcf083
     pull_policy: never
 
   media-service:
-    image: ghcr.io/adberilgen35/parkio/media-service@sha256:a0a01adee466ac5303a3e091d3fe1ea877c56574be1d1dcca47e988ce6808e52
+    image: ghcr.io/adberilgen35/parkio/media-service@sha256:991c2d8e7bee607324c739194522269e85a30b73bd138cd79ded472c6c388012
     pull_policy: never
 
   parking-service:
-    image: ghcr.io/adberilgen35/parkio/parking-service@sha256:9759027c3e975457973810066758c1e58ded74fe00566bc165ce65a6334771bd
+    image: ghcr.io/adberilgen35/parkio/parking-service@sha256:ee1f3c9ae9510832772fea160a2b124866399bca5c791172d0af18dc26e39b2f
     pull_policy: never
