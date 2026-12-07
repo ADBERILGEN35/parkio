@@ -165,7 +165,9 @@ only spot ids and is ignored by an earlier image.
 rollback. An instance of an earlier image, during a rollback or a rolling deploy, acknowledges
 `ParkingSpotCreated` without keeping the owner and runs erasures that leave their owners' spots
 open; the spot moderation runbook ("Rollback", "Rolling deploy of V20") has the check and the
-replay for afterwards.
+replay for afterwards. An earlier image handles parking-service's `OWNER_ERASED` re-emission as
+an ordinary review failure (clock-stamped, linked photo cases left open), so run that re-emission
+only once every moderation-service instance runs this release.
 
 ## Event handling (inbox)
 
@@ -187,7 +189,11 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
   moves to the spot and expires with it. No event is emitted. Events from before the release
   that consumes it were acknowledged without effect; parking-service re-emits those failures
-  once (spot moderation runbook), and a repeat is ignored like any redelivery.
+  once (spot moderation runbook), and a repeat is ignored like any redelivery. With reason
+  `OWNER_ERASED` (#841, parking-service's one-off re-emission for the spots the erasure sentinel
+  owns) it closes the spot as the owner's erasure would have (`SpotOwners`: spot recorded as
+  ended, its open cases and its linked photos' cases `EXPIRED` at their own last change, no
+  clock), which reaches the spots created before V20 that the erasure could not find.
 - `ParkingSpotCreated` (#841) → keeps the spot's owner in `spot_owners` (spot id, owner id, the
   event's `occurredAt`; the first row of a spot kept). Used **only** by account erasure, to find
   the owner's spots and close their moderation (purpose limitation, PRIV-001): it never fills a

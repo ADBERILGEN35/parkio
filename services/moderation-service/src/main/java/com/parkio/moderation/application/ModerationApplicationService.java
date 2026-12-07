@@ -95,6 +95,7 @@ public class ModerationApplicationService {
     private final MediaSpotLinkRepository mediaSpots;
     private final SpotReviewFailureRepository spotReviewFailures;
     private final SpotModerationLock spotLock;
+    private final SpotOwners spotOwners;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -109,6 +110,7 @@ public class ModerationApplicationService {
                                         MediaSpotLinkRepository mediaSpots,
                                         SpotReviewFailureRepository spotReviewFailures,
                                         SpotModerationLock spotLock,
+                                        SpotOwners spotOwners,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -122,6 +124,7 @@ public class ModerationApplicationService {
         this.mediaSpots = mediaSpots;
         this.spotReviewFailures = spotReviewFailures;
         this.spotLock = spotLock;
+        this.spotOwners = spotOwners;
         this.clock = clock;
     }
 
@@ -514,6 +517,16 @@ public class ModerationApplicationService {
      * <p>The spot's lock is taken first, so an AI result, report or decision about the spot on
      * another thread either commits before this failure (whose expiry then sees its case) or sees
      * the failure.
+     *
+     * <p>Reason {@code OWNER_ERASED} comes only from parking-service's one-off re-emission for the
+     * spots the erasure sentinel owns (#841): spots created before V20, whose cases the owner's
+     * erasure could not find. Such a spot closes the way the erasure closes the owner's spots
+     * ({@link SpotOwners#closeSpotOfErasedOwner}): its open cases and the cases of the photos linked
+     * to it close at their own last change, and the spot is recorded as ended at the time parking
+     * recorded its end (or a later case change), never the clock. The event carries no photo (the
+     * erasure cleared it) and its owner field, the sentinel, is not read. One without
+     * {@code occurredAt} is logged and dropped: it never takes the review-failure path, which uses
+     * the clock.
      */
     public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
         if (!claimEvent(event.eventId(), "ParkingSpotReviewFailed")) {
@@ -522,6 +535,22 @@ public class ModerationApplicationService {
         UUID spotId = event.parkingSpotId();
         if (spotId == null) {
             log.warn("ParkingSpotReviewFailed without a spot id is ignored eventId={}", event.eventId());
+            return;
+        }
+        if (SpotOwners.REASON_OWNER_ERASED.equals(event.reason())) {
+            if (event.occurredAt() == null) {
+                // parking-service always sends the spot's recorded end. Without it, the review-failure
+                // path below would stamp this erased owner's spot with the clock: drop it instead.
+                log.warn("ParkingSpotReviewFailed OWNER_ERASED without occurredAt is dropped eventId={} spotId={}",
+                        event.eventId(), spotId);
+                return;
+            }
+            // parking-service's one-off re-emission for an erased owner's spot (#841): close it exactly
+            // as the owner's erasure would have, with the spot's recorded end and never the clock.
+            SpotOwners.Closed closed = spotOwners.closeSpotOfErasedOwner(spotId, event.occurredAt());
+            // Counts only, as the erasure logs.
+            log.info("ParkingSpotReviewFailed OWNER_ERASED closed the spot's moderation spotCases={} photoCases={}",
+                    closed.spotCases(), closed.photoCases());
             return;
         }
         spotLock.lock(spotId);

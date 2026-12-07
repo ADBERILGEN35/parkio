@@ -157,11 +157,12 @@ public class AccountErasureHandler {
      * own erasure handling instead (#841), with nothing from here: it knows each spot's owner from
      * {@code ParkingSpotCreated} (and from the owner's own cases), records the spot as ended
      * ({@code OWNER_ERASED}), closes its open cases, whoever opened them, and refuses a later
-     * decision with {@code CASE_EXPIRED}. Remaining gap: a spot created before moderation-service
-     * kept owners (its V20) whose case carries no owner id, such as one an AI result or a report
-     * opened. That case stays open there, and a moderator decision on it is ignored here as
-     * {@code REVIEW_ALREADY_FAILED} (docs/operations/spot-moderation-lifecycle-runbook.md,
-     * "An erased owner's spots").
+     * decision with {@code CASE_EXPIRED}. A spot created before moderation-service kept owners (its
+     * V20) whose case carries no owner id, such as one an AI result or a report opened, is not
+     * found there; an operator closes those once with the opt-in {@code OWNER_ERASED} re-emission
+     * for the sentinel's spots ({@code ReviewFailureReemissionRunner}, mode
+     * {@code ERASED_OWNER_SPOTS}), which this erasure does not run
+     * (docs/operations/spot-moderation-lifecycle-runbook.md, "An erased owner's spots").
      */
     private void endOpenSpots(UUID authUserId) {
         List<Map<String, Object>> open = jdbc.queryForList(

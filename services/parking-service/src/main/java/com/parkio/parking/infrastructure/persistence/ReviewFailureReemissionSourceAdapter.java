@@ -9,12 +9,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /** {@link ReviewFailureReemissionSource} over parking-service's own tables. */
 @Component
 public class ReviewFailureReemissionSourceAdapter implements ReviewFailureReemissionSource {
+
+    /** The closed statuses, as a SQL list: an erased owner's spots are all in one of them (#816). */
+    private static final String CLOSED_STATUSES = Arrays.stream(ParkingSpotStatus.values())
+            .filter(ParkingSpotStatus::isTerminal)
+            .map(status -> "'" + status.name() + "'")
+            .collect(Collectors.joining(", "));
 
     private final JdbcTemplate jdbc;
     private final OutboxEventJpaRepository outbox;
@@ -90,6 +97,54 @@ public class ReviewFailureReemissionSourceAdapter implements ReviewFailureReemis
                 "SELECT COUNT(*) FROM parking_spots WHERE status = 'REVIEW_FAILED' AND owner_user_id = ?",
                 Long.class, AccountErasureHandler.ERASED_USER_SENTINEL);
         return count == null ? 0L : count;
+    }
+
+    @Override
+    public List<UUID> findErasedOwnerSpotsAfter(UUID afterId, int limit) {
+        if (afterId == null) {
+            return jdbc.query(
+                    "SELECT id FROM parking_spots WHERE owner_user_id = ? AND status IN (" + CLOSED_STATUSES + ") "
+                            + "ORDER BY id LIMIT ?",
+                    (rs, rowNum) -> rs.getObject("id", UUID.class),
+                    AccountErasureHandler.ERASED_USER_SENTINEL, limit);
+        }
+        return jdbc.query(
+                "SELECT id FROM parking_spots WHERE owner_user_id = ? AND status IN (" + CLOSED_STATUSES + ") "
+                        + "AND id > ? ORDER BY id LIMIT ?",
+                (rs, rowNum) -> rs.getObject("id", UUID.class),
+                AccountErasureHandler.ERASED_USER_SENTINEL, afterId, limit);
+    }
+
+    @Override
+    public boolean lockIfStillErasedOwnerSpot(UUID spotId) {
+        return !jdbc.query(
+                "SELECT id FROM parking_spots WHERE id = ? AND owner_user_id = ? AND status IN (" + CLOSED_STATUSES
+                        + ") FOR UPDATE",
+                (rs, rowNum) -> rs.getObject("id", UUID.class),
+                spotId, AccountErasureHandler.ERASED_USER_SENTINEL).isEmpty();
+    }
+
+    /**
+     * The erasure's {@code OWNER_ERASED} row first (it is written one microsecond after the spot's
+     * last change, so it is also the latest), otherwise the latest row into the spot's current status.
+     */
+    @Override
+    public Optional<SpotEnd> findErasedOwnerSpotEnd(UUID spotId) {
+        return jdbc.query(
+                """
+                SELECT h.previous_status, h.created_at FROM parking_spot_status_history h
+                JOIN parking_spots s ON s.id = h.spot_id
+                WHERE h.spot_id = ? AND h.new_status = s.status AND h.previous_status IS NOT NULL
+                ORDER BY CASE WHEN h.reason = ? THEN 0 ELSE 1 END, h.created_at DESC, h.id DESC
+                LIMIT 1
+                """,
+                (rs, rowNum) -> {
+                    ParkingSpotStatus previous = statusOrNull(rs.getString("previous_status"));
+                    return previous == null
+                            ? null
+                            : new SpotEnd(previous, rs.getTimestamp("created_at").toInstant());
+                },
+                spotId, AccountErasureHandler.REASON_OWNER_ERASED).stream().filter(end -> end != null).findFirst();
     }
 
     /** A row without a known previous status cannot fill the event's required field. */
