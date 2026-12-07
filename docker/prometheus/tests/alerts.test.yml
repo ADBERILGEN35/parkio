@@ -445,6 +445,43 @@ tests:
               description: "Synthetic alert ParkioAlertingAcceptanceTest is active. This is not a production outage. Disarm the series (set to 0 or remove the textfile) after confirming operator notification plumbing."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alerting.md#synthetic-acceptance"
 
+  - name: erasure evidence bucket check failing (#365 finding 7)
+    interval: 1m
+    input_series:
+      # Checks pass every 5 minutes until minute 10, then none passes.
+      - series: 'parkio_erasure_store_bucket_check_age_seconds{job="parkio-services",service="auth-service"}'
+        values: '0 60 120 180 240 0 60 120 180 240 0 60 120 180 240 300 360 420 480 540 600 660 720 780 840 900 960 1020 1080 1140 1200 1260 1320'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ErasureEvidenceBucketCheckFailing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ErasureEvidenceBucketCheckFailing
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ErasureEvidenceBucketCheckFailing
+        exp_alerts:
+          - exp_labels:
+              alertname: ErasureEvidenceBucketCheckFailing
+              severity: warning
+              job: parkio-services
+              service: auth-service
+            exp_annotations:
+              summary: "The erasure evidence bucket has not passed its settings check"
+              description: "auth-service last confirmed Object Retention Lock and Object Versioning on the erasure evidence bucket 21m 0s ago; it checks every 5 minutes. New erasures may be waiting in PENDING_DURABLE. Do not restart auth-service before the cause is fixed: its startup check would fail too, and logins would stop."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#erasureevidencebucketcheckfailing"
+
+  - name: the erasure evidence bucket alert needs the store to be enabled
+    interval: 1m
+    input_series:
+      # The store is off by default, and then the metric does not exist.
+      - series: 'parkio_erasure_stuck{job="parkio-services",service="auth-service"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ErasureEvidenceBucketCheckFailing
+        exp_alerts: []
+
   - name: account erasure stuck fires after SLA
     interval: 1m
     input_series:

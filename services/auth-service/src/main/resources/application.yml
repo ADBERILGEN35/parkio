@@ -299,6 +299,10 @@ parkio:
           # as it does while the store's history passes half of what one listing can hold.
           list-max-pages: ${PARKIO_ERASURE_STORE_GCS_LIST_MAX_PAGES:1000}
           list-deadline: ${PARKIO_ERASURE_STORE_GCS_LIST_DEADLINE:30s}
+          # How often the enabled store checks again that the bucket has Object Retention Lock and
+          # Object Versioning (#365 finding 7). The alert ErasureEvidenceBucketCheckFailing fires 20
+          # minutes after the last check that passed; raise its threshold together with this.
+          bucket-check-interval-ms: 300000
         # Signed SHARE-lock checkpoints of erased_user_tombstones (contract stage 2), published
         # to the active durable evidence store above. Off by default and nothing calls the producer: the
         # cadence is an operator decision. The timeouts bound the capture transaction.

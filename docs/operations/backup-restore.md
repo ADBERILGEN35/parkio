@@ -78,10 +78,15 @@ apply (see "Production restore safety" above and
 
 1. PostgreSQL instances (auth → user → parking → … per service dependency)
 2. Run Flyway on each service startup
-3. Replay `erasure-tombstones.json` from the stamp into auth (`scripts/lib/erasure-tombstones.sh`) **before** returning the environment to service. This applies after **logical restore and after managed PITR restore** (PITR to a pre-erasure timestamp can resurrect ACTIVE users). Production-intended restore (`restore-hosted-beta.sh`, `BACKUP_PRODUCTION_MODE=1`, or `PARKIO_RESTORE_REQUIRE_ERASURE_LEDGER=1`) **fail-closes** if the ledger file is missing. Then call auth `POST /internal/erasure/replay` (or wait for Kafka republish) so participants re-erase restored PII.
+3. Replay `erasure-tombstones.json` from the stamp into auth (`scripts/lib/erasure-tombstones.sh`) **before** returning the environment to service. This applies after **logical restore and after managed PITR restore** (PITR to a pre-erasure timestamp can resurrect ACTIVE users). Production-intended restore (`restore-hosted-beta.sh`, `BACKUP_PRODUCTION_MODE=1`, or `PARKIO_RESTORE_REQUIRE_ERASURE_LEDGER=1`) **fail-closes** if the ledger file is missing. This only locks the accounts that were `ACTIVE` in the backup; step 6 locks the others (`PENDING_VERIFICATION`, `SUSPENDED`, `BANNED`) and erases the data of all of them in the other services.
 4. MinIO restore before media-dependent flows
 5. Kafka topics auto-provision (`KafkaTopicsConfig`)
-6. Verify readiness endpoints — only then serve traffic
+6. Call auth `POST /internal/erasure/replay`, with every participant and the event relays running (the relays also publish every other event that was waiting in the backup), and wait until each erasure request it created is `COMPLETE`.
+   - It creates one erasure request and event for each account in the replayed list that has no request in the restored database, whatever its status was in the backup. Calling it again adds none.
+   - Do not call it before step 4: media-service would count the files as gone, and the MinIO restore would bring them back.
+   - Do not wait for Kafka instead: nothing else sends these events.
+   - **It does not reach every account.** An erasure that was already running in the backup keeps its request; if its event had already left auth, it is not sent again. Until that is handled, this order does not prove that every erased account is erased again.
+7. Verify readiness endpoints — only then serve traffic
 
 ## Verification
 
