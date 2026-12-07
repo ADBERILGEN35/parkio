@@ -180,6 +180,11 @@ questions for the owner and counsel; this memo answers none of them.
    - the privacy notice (aydınlatma metni, KVKK Art. 10)?
 9. **Processor terms.** Does Google act as processor for this store under its cloud data processing terms? Is
    anything further needed?
+10. **Rebuilding production after the loss of its disk.** A snapshot or backup of production holds accounts that
+    were erased after it was taken.
+    - May production itself be rebuilt from one on a new VM, in the same Google Cloud project and closed to
+      users? D-DP1 forbids moving real production backups "onto another host".
+    - How long may such a closed copy be kept while the list of erased accounts is incomplete?
 
 ### D2. Signing-key custody
 
@@ -405,6 +410,10 @@ The bucket's other D3.5 settings, such as "no lifecycle rule", are not checked.
 | S-B. Exclude the data from snapshots, for example by moving the Docker volumes to a separate disk without a snapshot schedule, and rely on backups | One copy fewer, and the scripted refusal then covers data restores. Loses the fast whole-disk recovery path, and needs a migration on the production host |
 | S-C. Keep snapshots and restrict who may restore them (IAM), with S-A's rule | Narrows who can take the unrefused path. Still procedural |
 
+**Chosen (2026-12-07).** The user directing this work chose S-A's rule with an emergency exception, as written in
+[disaster-recovery-runbook.md](../operations/disaster-recovery-runbook.md), "Disk snapshot restore". S-B and S-C
+stay open.
+
 ## 3. Recommended sequence once the decisions exist
 
 Steps 1 to 3 can run in parallel. The rest are ordered.
@@ -443,7 +452,8 @@ Steps 1 to 3 can run in parallel. The rest are ordered.
 **What stays refused until then:**
 - Production data restore through the scripts: `restore-hosted-beta.sh` and `restore-database.sh` refuse with
   exit 3, and the MinIO-only scope stays unsupported.
-- Disk snapshot restores: no script refuses them, and D5 decides how they are held back.
+- Disk snapshot restores: no script refuses them; the recovery runbook's rule does, with one emergency exception
+  (D5).
 - `verifiedCoverage` stays `false`. No evidence-file bypass is added.
 - The durable-recording and durable-store flags stay off by default in every environment.
 - No production RPO or RTO is offered.
