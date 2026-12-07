@@ -204,6 +204,7 @@ interval: 15s  timeout: 5s  retries: 5  start_period: 180s
 | Tempo traces | 48h block retention | `tempo.yml` (`PARKIO_TEMPO_RETENTION`) |
 | Kafka topic logs | 7 days / 2 GiB per partition, 256 MiB segments | `KAFKA_LOG_RETENTION_*` (beta overlay) |
 | Outbox/inbox tables | 7 days / 30 days | `parkio.lifecycle.retention.*` (RetentionCleanupJob) |
+| `idempotency_records` (media, parking) | 24 hours, swept hourly | `PARKIO_IDEMPOTENCY_TTL` (`IdempotencyService.deleteExpired`) |
 | Postgres data / MinIO media | **unbounded** (real data) | Monitored, not capped — see below |
 
 Postgres volumes and MinIO media are genuine business data and are deliberately not capped.
