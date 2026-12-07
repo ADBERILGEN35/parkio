@@ -246,6 +246,98 @@ open case carries no owner id is closed by the same runner in its `ERASED_OWNER_
 re-emits every spot the sentinel owns as `OWNER_ERASED`). See
 [An erased owner's spots](#an-erased-owners-spots) for those steps.
 
+**Photos with two cases from before #821 (once).** Before #821 one AI-rejected spot photo opened two
+cases: one on the photo (`MEDIA`) and one on the spot. The re-emission above closes both when the
+spot is `REVIEW_FAILED`. A spot the AI rejected is `REJECTED` and is not re-emitted, so its pair
+stays open until a moderator closes the photo's case. Run this after the re-emissions, so only what
+they leave is closed by hand.
+
+How a pair is found: an AI result's case has a severity no other source gives the same reason
+(`NOT_A_PARKING_SPOT` is `HIGH`, `ILLEGAL_OR_RISKY` is `MEDIUM` or `LOW`; a media rejection's is
+`MEDIUM`, a report's or a community signal's `CRITICAL`). moderation-service did not keep which spot
+a photo belonged to before V16 (`media_spot_links`), and its inbox keeps no payloads, so the link
+comes from ai-validation-service's own results. Each query is read-only and runs on its own
+service's database. Only photo and spot ids are carried between them, never a user id. Keep the ids
+in the session and report counts only.
+
+1. **Count the open photo cases an AI result opened.** 0 means there is nothing to do.
+
+   ```sql
+   -- connected to parkio_moderation
+   BEGIN READ ONLY;
+   SELECT count(*) AS open_ai_photo_cases
+   FROM moderation_cases
+   WHERE target_type = 'MEDIA' AND status IN ('OPEN', 'IN_REVIEW')
+     AND (reason, severity) IN (('NOT_A_PARKING_SPOT', 'HIGH'),
+                                ('ILLEGAL_OR_RISKY', 'MEDIUM'), ('ILLEGAL_OR_RISKY', 'LOW'));
+   ROLLBACK;
+   ```
+
+   Otherwise run it again with, in place of its `SELECT count(*)` line,
+   `SELECT string_agg(quote_literal(target_id), ', ') AS photo_ids`.
+2. **Find those photos' spots.** The result is one line, ready for step 3. An empty result means
+   none of the photos belongs to a spot: there is no pair, stop here.
+
+   ```sql
+   -- connected to parkio_aivalidation
+   BEGIN READ ONLY;
+   SELECT string_agg(DISTINCT format('(%L::uuid, %L::uuid)', media_id, parking_spot_id), ', ')
+              AS photo_spots
+   FROM ai_validation_results
+   WHERE parking_spot_id IS NOT NULL AND media_id IN (<photo_ids from step 1>);
+   ROLLBACK;
+   ```
+
+3. **Count the pairs.**
+
+   ```sql
+   -- connected to parkio_moderation
+   BEGIN READ ONLY;
+   WITH photo_spots (media_id, parking_spot_id) AS (VALUES <photo_spots from step 2>),
+   photo_cases AS (
+       SELECT m.id,
+              EXISTS (SELECT 1 FROM user_reports r WHERE r.case_id = m.id) AS reported,
+              -- NULL when no AI result opened a case on the spot for the same reason
+              bool_or(s.status IN ('OPEN', 'IN_REVIEW')) AS spot_case_open
+       FROM moderation_cases m
+       JOIN photo_spots p ON p.media_id = m.target_id
+       LEFT JOIN moderation_cases s
+              ON s.target_type = 'PARKING_SPOT' AND s.target_id = p.parking_spot_id
+             AND s.reason = m.reason AND s.severity <> 'CRITICAL'
+       WHERE m.target_type = 'MEDIA' AND m.status IN ('OPEN', 'IN_REVIEW')
+         AND (m.reason, m.severity) IN (('NOT_A_PARKING_SPOT', 'HIGH'),
+                                        ('ILLEGAL_OR_RISKY', 'MEDIUM'), ('ILLEGAL_OR_RISKY', 'LOW'))
+       GROUP BY m.id
+   )
+   SELECT count(*) FILTER (WHERE spot_case_open)                           AS open_pairs,
+          count(*) FILTER (WHERE NOT spot_case_open)                       AS spot_case_closed,
+          count(*) FILTER (WHERE spot_case_open IS NOT NULL AND reported)  AS with_user_reports,
+          count(*) FILTER (WHERE spot_case_open IS NULL)                   AS no_spot_case
+   FROM photo_cases;
+   ROLLBACK;
+   ```
+
+   `open_pairs` is the number of duplicate pairs. `spot_case_closed` counts photo cases left open
+   after the spot's case was closed; they are duplicates too. `with_user_reports` counts the ones
+   among both that a user also reported, and `no_spot_case` the photo cases that are the only case
+   about their photo: a moderator judges those two groups on their merits, not as duplicates.
+4. **Close the photo's case of each duplicate.** For the case ids, run step 3 again with
+   `SELECT id FROM photo_cases WHERE spot_case_open IS NOT NULL AND NOT reported;` as its last
+   `SELECT`. On **Admin › Moderation**, filter the cases by status (Open, then In review), open the
+   ones whose target type is Photo, check the case id in the detail, and resolve each with
+   **Approve** and the note `Duplicate of the spot's case (#821)`. Do not close cases with SQL: the
+   decision is the audit trail.
+5. **Check.** Run step 3 again with the same `photo_spots`: `open_pairs` + `spot_case_closed` must
+   equal `with_user_reports` (0 and 0 without reports). Record the counts of both runs on #821.
+
+`APPROVE` dismisses the photo's case (status `REJECTED`) and has no effect outside
+moderation-service. It records the decision and sends only `ModerationCaseResolved`, which
+gamification-service and notification-service, its only consumers, act on for a `USER` target. No
+spot event is sent, so the spot does not change, and the uploader loses no points or trust and is
+not notified. Decide the spot's case as usual. If the AI rejected the spot, neither decision changes
+it (`REJECTED` is terminal), and the case carries no owner id, so nobody is penalised or notified;
+a moderator who submitted the spot still cannot decide it (403 `OWN_SPOT_DECISION`).
+
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That
 release adds no migration, so the schema check does not catch it: recovery is a forward fix,
@@ -435,9 +527,11 @@ keeps when the event was consumed, as for every event). A spot the owner's erasu
 keeps what that erasure wrote. An `OWNER_ERASED` event without `occurredAt` (parking-service never
 sends one) is logged and dropped, never closed with the clock.
 
-Still not reached: a photo's case still on the media whose spot-level AI result never arrived (the
-erasure and the re-emission find photos through `media_spot_links`, which that result writes, and
-the event carries no photo), and a spot reported as `withoutHistory`.
+Still not reached: a photo's case still on the media whose spot-level AI result never arrived, or
+arrived before V16 (the erasure and the re-emission find photos through `media_spot_links`, which
+that result writes since V16, and the event carries no photo), and a spot reported as
+`withoutHistory`. The photo cases from before V16 are closed by the "Photos with two cases from
+before #821" steps in [Human review](#human-review-the-spot-review-queue).
 
 **Closing them (once, after deploying #841's re-emission).**
 

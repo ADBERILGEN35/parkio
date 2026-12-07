@@ -152,6 +152,8 @@ parking-service back alone past that release.
 `target_type` / `target_id`. An earlier image ignores the table (Flyway ignores applied
 migrations it does not know) and loads moved cases as ordinary spot cases, so it is an
 acceptable rollback; after it, an upload's result opens a separate `MEDIA` case again.
+Pairs from before #821, or from such a rollback, are counted and closed with the spot moderation
+runbook's steps ("Photos with two cases from before #821").
 
 #814 adds `spot_review_failures` and `moderation_cases.expiry_reason` (V17) and stores
 `EXPIRED` cases. An earlier image ignores the table and the nullable column, but it does not
