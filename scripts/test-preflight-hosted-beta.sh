@@ -141,6 +141,19 @@ run_case "missing throttle key exits 1" "$THROTTLE_MISSING" 1
 expect "missing throttle key reported" "PARKIO_LOGIN_THROTTLE_HMAC_KEY: required secret is empty or unset"
 rm -f "$THROTTLE_SAME" "$THROTTLE_PREV" "$THROTTLE_MISSING"
 
+# ---- media-service's own MinIO account --------------------------------------
+MINIO_MEDIA_BAD="${TMPDIR:-/tmp}/preflight-test-$$-minio-media.env"
+sed -e 's/^MINIO_MEDIA_PASSWORD=.*$/MINIO_MEDIA_PASSWORD=/' "$FIXTURES/valid.env" > "$MINIO_MEDIA_BAD"
+run_case "missing media storage password exits 1" "$MINIO_MEDIA_BAD" 1
+expect "missing media storage password reported" "MINIO_MEDIA_PASSWORD: required secret is empty or unset"
+sed -e 's/^MINIO_MEDIA_USER=.*$/MINIO_MEDIA_USER=same-account/' -e 's/^MINIO_ROOT_USER=.*$/MINIO_ROOT_USER=same-account/' \
+  -e 's/^MINIO_MEDIA_PASSWORD=.*$/MINIO_MEDIA_PASSWORD=same-password-for-both/' \
+  -e 's/^MINIO_ROOT_PASSWORD=.*$/MINIO_ROOT_PASSWORD=same-password-for-both/' "$FIXTURES/valid.env" > "$MINIO_MEDIA_BAD"
+run_case "media storage account equal to the root account exits 1" "$MINIO_MEDIA_BAD" 1
+expect "media storage user distinctness reported" "MINIO_MEDIA_USER: must be distinct from MINIO_ROOT_USER"
+expect "media storage password distinctness reported" "MINIO_MEDIA_PASSWORD: must be distinct from MINIO_ROOT_PASSWORD"
+rm -f "$MINIO_MEDIA_BAD"
+
 # ---- waitlist token HMAC / email previous rules (R-06 / #415) ---------------
 WAITLIST_PREV_NO_TOKEN="${TMPDIR:-/tmp}/preflight-test-$$-waitlist-prev-no-token.env"
 python3 - "$FIXTURES/valid.env" "$WAITLIST_PREV_NO_TOKEN" <<'PYS'

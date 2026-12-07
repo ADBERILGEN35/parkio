@@ -264,6 +264,8 @@ real value.
 | `KAFKA_EXPORTER_PORT` | Optional | `9308` loopback only | No |
 | `MINIO_ROOT_USER` | Optional | `parkio` | No |
 | `MINIO_ROOT_PASSWORD` | Yes | random 16+ chars | Yes |
+| `MINIO_MEDIA_USER` | Optional | `parkio-media` | No |
+| `MINIO_MEDIA_PASSWORD` | Yes | random 16+ chars, different from the root password | Yes |
 | `MINIO_BUCKET` | Optional | `parkio-media` | No |
 | `MINIO_API_PORT` | Optional | `9000`; not public in hosted overlay | No |
 | `MINIO_CONSOLE_PORT` | Optional | `9001`; not public in hosted overlay | No |

@@ -329,8 +329,9 @@ services:
       PARKIO_MEDIA_STORAGE_ENDPOINT: ${PARKIO_MEDIA_STORAGE_ENDPOINT:-http://minio:9000}
       PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT: ${PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
       PARKIO_MEDIA_BUCKET: ${MINIO_BUCKET:-parkio-media}
-      PARKIO_MEDIA_STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-parkio}
-      PARKIO_MEDIA_STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # The account minio-setup creates for this service, limited to the media bucket.
+      PARKIO_MEDIA_STORAGE_ACCESS_KEY: ${MINIO_MEDIA_USER:-parkio-media}
+      PARKIO_MEDIA_STORAGE_SECRET_KEY: ${MINIO_MEDIA_PASSWORD}
       # Anti-malware scan (ClamAV/clamd). Uploads fail closed (503) if clamd is
       # unreachable, so this points at the clamav service on the private network.
       PARKIO_MEDIA_SCANNER_ENABLED: ${PARKIO_MEDIA_SCANNER_ENABLED:-true}

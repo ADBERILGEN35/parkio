@@ -31,7 +31,7 @@ This matrix reflects the five-file `azure-hosted-beta` Compose model and the exp
 | redis | Enabled | rate limits/cache/session state | none | AOF volume; authenticated ping | 384 MiB | password |
 | kafka | Enabled | current async contracts/outbox fan-out | none | log volume; broker health | 1024 MiB | cluster id, 640-MiB heap, retention |
 | minio | Enabled | media bytes | private 9000; public reads only through Caddy media host | object volume; live health | 512 MiB | root credentials/bucket |
-| minio-setup | One-shot | creates private bucket/policy after MinIO | none | no persistent state; successful exit | 64 MiB | MinIO credentials/bucket |
+| minio-setup | One-shot | creates private bucket and the media-service account after MinIO | none | no persistent state; successful exit | 128 MiB | MinIO credentials/bucket |
 | clamav | Enabled | fail-closed upload malware scan | none | signature volume; clamd health | 1536 MiB | scanner defaults |
 | prometheus | Enabled | service/host/Kafka/backup metrics | loopback 9090 | TSDB volume; health | 576 MiB | 7-day retention |
 | grafana | Operator-only | private dashboards; depends only on Prometheus | loopback 3000/SSH tunnel | Grafana volume; health | 224 MiB | admin credentials |

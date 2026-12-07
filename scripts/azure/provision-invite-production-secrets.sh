@@ -98,6 +98,7 @@ runtime = {
     "redis-password": token(48),
     "kafka-cluster-id": base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="),
     "minio-root-password": token(48),
+    "minio-media-password": token(48),
     "grafana-admin-password": token(48),
     "backup-encryption-passphrase": token(80),
 }

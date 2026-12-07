@@ -50,6 +50,7 @@ action, diagnostics, recovery, and escalation.
 | [Disaster Recovery Runbook](disaster-recovery-runbook.md) | DR drill procedures |
 | [Alert Response Runbook](alert-response-runbook.md) | Alertmanager routing |
 | [Security Boundaries](security-boundaries.md) | Trust boundaries |
+| [media-service storage account](media-storage-account.md) | The MinIO account of media-service: policy, host switch, rollback, rotation |
 | [Runtime Validation](runtime-validation.md) | Compose stack verification |
 | [Performance Capacity](performance-capacity.md) | Sizing guidance |
 | [Outcome Validation Runbook](outcome-validation-runbook.md) | WP-05.10 outcome job |

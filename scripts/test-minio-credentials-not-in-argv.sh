@@ -6,7 +6,8 @@
 #
 # 1. scripts/backup-minio.sh runs against a fake `docker` that records every argv and the stdin of `docker run`:
 #    the synthetic user and password must appear in no argv, and must reach the container on stdin;
-# 2. scripts/restore-hosted-beta.sh's MinIO restore must use the same form (static check of its docker run).
+# 2. scripts/restore-hosted-beta.sh's MinIO restore must use the same form (static check of its docker run);
+# 3. so must minio-setup in docker/docker-compose.yml, for the root and the media-service account (static check).
 #
 # Usage: ./scripts/test-minio-credentials-not-in-argv.sh   (no Docker, no network, synthetic values only)
 #
@@ -77,5 +78,14 @@ else
   fail "restore-hosted-beta.sh: the MinIO restore still puts a credential in an argument"
 fi
 
-echo "=== 6 checks, ${FAILS} FAIL ==="
+# 3. minio-setup in docker-compose.yml (static): a password appears only after the shell builtin printf, piped to mc
+C="${ROOT}/docker/docker-compose.yml"
+if [ "$(grep -c -E "^ +printf '%s\\\\n%s\\\\n' \"\\\$\\\$MINIO_(ROOT|MEDIA)_USER\" \"\\\$\\\$MINIO_(ROOT|MEDIA)_PASSWORD\" \| mc " "${C}")" = 2 ] \
+   && [ "$(grep -c -E '\$\$\{?MINIO_(ROOT|MEDIA)_PASSWORD' "${C}")" = 2 ]; then
+  ok "minio-setup: mc reads both accounts' keys from stdin, and no argument holds a password"
+else
+  fail "minio-setup: a password is passed to mc in an argument (or the stdin form changed)"
+fi
+
+echo "=== 7 checks, ${FAILS} FAIL ==="
 [ "${FAILS}" -eq 0 ]
