@@ -1,6 +1,6 @@
 # F-25 / #376 — Operational-state backup coverage gap matrix
 
-**Status:** investigation record only. Does **not** lift [#104](https://github.com/ADBERILGEN35/parkio/pull/104) HOLD.
+**Status:** investigation record only. Does **not** lift [#104](https://github.com/ADBERILGEN35/parkio/pull/104) HOLD. #101-#104 were closed unmerged on 2026-12-07; their branches keep the heads below.
 **Recorded:** 2026-10-15 (owner-authorized D-DP1 sweep).
 **api tip reviewed:** `cbfb84813b678f5c1787782a22a2a92ce57fb818`
 **Held heads (read-only; branches not edited):**

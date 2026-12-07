@@ -1056,7 +1056,7 @@ groups:
           service: nr-budget-gate
         annotations:
           summary: "NR budget gate unhealthy or exhausted"
-          description: "NR budget-gate /health probe reported failure for >2m (HTTP 507 exhaustion or probe error while the gate container is running). Check /stats; coordinate any budget_gate.py changes with #104."
+          description: "NR budget-gate /health probe reported failure for >2m (HTTP 507 exhaustion or probe error while the gate container is running). Check /stats."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#nrbudgetgateexhausted"
 
   # ===================================================================== #
