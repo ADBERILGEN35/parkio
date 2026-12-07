@@ -6,7 +6,9 @@ import {
   NOTIFICATION_TYPES,
   type AppNotification,
   type DeviceToken,
+  type MarkAllNotificationsReadResponse,
   type RegisterDeviceTokenRequest,
+  type UnreadNotificationCountResponse,
 } from '@parkio/types';
 import { instantSchema, uuidSchema } from './primitives';
 
@@ -32,6 +34,20 @@ export const notificationResponseSchema = z
   .strip() satisfies z.ZodType<AppNotification>;
 
 export const notificationListResponseSchema = z.array(notificationResponseSchema);
+
+/** The caller's unread count; a whole number with no upper bound (the list's 50 does not apply). */
+export const unreadNotificationCountResponseSchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+  })
+  .strip() satisfies z.ZodType<UnreadNotificationCountResponse>;
+
+/** How many notifications "mark all read" marked; 0 once all are read. */
+export const markAllNotificationsReadResponseSchema = z
+  .object({
+    markedRead: z.number().int().nonnegative(),
+  })
+  .strip() satisfies z.ZodType<MarkAllNotificationsReadResponse>;
 
 export const deviceTokenResponseSchema = z
   .object({

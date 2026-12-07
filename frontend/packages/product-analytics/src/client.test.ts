@@ -281,11 +281,11 @@ describe('ProductAnalyticsClient consent and isolation', () => {
 
 describe('PostHogHttpTransport', () => {
   it('posts protocol-faithful batch envelope', async () => {
-    const fetchImpl = vi.fn(async () => new Response('{"status":1}', { status: 200 }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{"status":1}', { status: 200 }));
     const transport = new PostHogHttpTransport({
       apiKey: 'phc_testOnlyKey123',
       host: 'https://eu.i.posthog.com',
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     await transport.send([
       {
@@ -297,9 +297,9 @@ describe('PostHogHttpTransport', () => {
       },
     ]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe('https://eu.i.posthog.com/batch/');
-    const body = JSON.parse(String(init.body));
+    const body = JSON.parse(String(init?.body));
     expect(body.api_key).toBe('phc_testOnlyKey123');
     expect(body.historical_migration).toBe(false);
     expect(body.batch[0].distinct_id).toBe('as_1');
@@ -314,11 +314,11 @@ describe('PostHogHttpTransport', () => {
   });
 
   it('normalizes trailing host slashes without regex', async () => {
-    const fetchImpl = vi.fn(async () => new Response('{"status":1}', { status: 200 }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{"status":1}', { status: 200 }));
     const transport = new PostHogHttpTransport({
       apiKey: 'phc_testOnlyKey123',
       host: 'https://eu.i.posthog.com///',
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     await transport.send([
       {
@@ -328,7 +328,7 @@ describe('PostHogHttpTransport', () => {
         analyticsSessionId: 'as_1',
       },
     ]);
-    const [url] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    const [url] = fetchImpl.mock.calls[0];
     expect(url).toBe('https://eu.i.posthog.com/batch/');
   });
 
@@ -412,7 +412,6 @@ describe('client failure classification', () => {
       posthog: {
         apiKey: 'phc_testOnlyKey123',
         host: 'https://parkio-y04a-sink.test',
-        fetchImpl: fetchImpl as unknown as typeof fetch,
       },
       now: () => now,
     });

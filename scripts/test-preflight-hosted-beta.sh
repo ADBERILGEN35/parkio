@@ -13,6 +13,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PREFLIGHT="$ROOT/scripts/preflight-hosted-beta.sh"
 FIXTURES="$ROOT/scripts/preflight-fixtures"
 OUT="${TMPDIR:-/tmp}/preflight-test-$$.out"
+# A shell to run the preflight with, such as bash; empty runs it through its #!/bin/sh shebang.
+PREFLIGHT_RUNNER=
 TESTS=0
 FAILED=0
 
@@ -24,7 +26,8 @@ run_case() {
     *) rc_path="$FIXTURES/$rc_fixture" ;;
   esac
   TESTS=$((TESTS + 1))
-  "$PREFLIGHT" --env-file "$rc_path" --skip-compose > "$OUT" 2>&1
+  # shellcheck disable=SC2086 # an empty PREFLIGHT_RUNNER runs the preflight through its shebang
+  $PREFLIGHT_RUNNER "$PREFLIGHT" --env-file "$rc_path" --skip-compose > "$OUT" 2>&1
   rc_actual=$?
   if [ "$rc_actual" -ne "$rc_expected" ]; then
     echo "FAIL $rc_name: expected exit $rc_expected, got $rc_actual"
@@ -267,6 +270,441 @@ run_case "valid.env without a heartbeat URL still exits 0" valid.env 0
 expect "missing heartbeat URL is a WARN, not a FAIL" "WARN heartbeat: PARKIO_ALERT_HEARTBEAT_URL is empty"
 rm -f "$HB"
 
+# ---- Expo send bounds (#595): optional, bounded, connect shorter than read ---
+EXPO_BOUNDS="${TMPDIR:-/tmp}/preflight-expo-bounds-$$.env"
+# expo_bounds CONNECT READ — valid.env plus the given values ('-' leaves the key out).
+expo_bounds() {
+  cp "$FIXTURES/valid.env" "$EXPO_BOUNDS"
+  [ "$1" = "-" ] || echo "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT=$1" >> "$EXPO_BOUNDS"
+  [ "$2" = "-" ] || echo "PARKIO_EXPO_PUSH_READ_TIMEOUT=$2" >> "$EXPO_BOUNDS"
+}
+expo_bounds 2s 5s
+run_case "the documented Expo defaults exit 0" "$EXPO_BOUNDS" 0
+expect_not "the defaults raise no Expo bound failure" "FAIL PARKIO_EXPO_PUSH_"
+expo_bounds 300ms 1500ms
+run_case "millisecond Expo bounds exit 0" "$EXPO_BOUNDS" 0
+expo_bounds - 0s
+run_case "a zero read timeout exits 1" "$EXPO_BOUNDS" 1
+expect "zero read timeout rejected" "PARKIO_EXPO_PUSH_READ_TIMEOUT: '0s' is not a bounded read timeout"
+expo_bounds - 61s
+run_case "a read timeout above 60s exits 1" "$EXPO_BOUNDS" 1
+expect "read timeout above the limit rejected" "PARKIO_EXPO_PUSH_READ_TIMEOUT: '61s' is not a bounded read timeout"
+expo_bounds 31000ms -
+run_case "a connect timeout above 30s exits 1" "$EXPO_BOUNDS" 1
+expect "connect timeout above the limit rejected" "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: '31000ms' is not a bounded connect timeout"
+expo_bounds PT2S -
+run_case "an ISO-8601 connect timeout exits 1" "$EXPO_BOUNDS" 1
+expect "unsupported duration form rejected" "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: 'PT2S' is not a bounded connect timeout"
+expo_bounds 5s -
+run_case "a connect timeout equal to the default read timeout exits 1" "$EXPO_BOUNDS" 1
+expect "connect not shorter than read rejected" "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: 5000ms is not shorter than PARKIO_EXPO_PUSH_READ_TIMEOUT (5000ms)"
+expo_bounds - 1s
+run_case "a read timeout below the default connect timeout exits 1" "$EXPO_BOUNDS" 1
+expect "default connect against a short read rejected" "PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: 2000ms is not shorter than PARKIO_EXPO_PUSH_READ_TIMEOUT (1000ms)"
+rm -f "$EXPO_BOUNDS"
+
+# ---- municipal feed timings and sizes (#615, #637, #654, #661) --------------
+# parking-service refuses to start, even with the feed disabled, unless each HTTP feed's connect and
+# read timeouts are at least 1ms and less than 2^31 ms, connect + read is less than max-response-time,
+# and max-response-size is more than 0 bytes. The preflight reads the values as docker compose does and
+# as Spring Boot binds them, with the overlay's defaults.
+
+# The parsers, extracted from the preflight, must give Spring Boot 4.1's result for each value. The
+# expected columns were generated with Spring's Binder: the number, INVALID (Spring rejects it) and,
+# for durations, NEGATIVE or TOO_LONG (above 2^63-1 ns). Every row runs under sh, which is dash on the
+# CI runners and the hosts, and under bash when it is installed. A row is read with printf %b, so
+# \0NNN stands for a byte.
+PARSERS="${TMPDIR:-/tmp}/preflight-parsers-$$.sh"
+sed -n '/^# >>> spring-duration/,/^# <<< spring-duration/p; /^# >>> spring-data-size/,/^# <<< spring-data-size/p' \
+  "$PREFLIGHT" > "$PARSERS"
+PARSER_SHELLS='sh'
+if command -v bash >/dev/null 2>&1; then
+  PARSER_SHELLS="sh bash"
+fi
+# parser_table FUNCTION LABEL, with VALUE|EXPECTED rows on stdin.
+parser_table() {
+  while IFS='|' read -r pt_row pt_expected; do
+    pt_value=$(printf '%b' "$pt_row")
+    for pt_shell in $PARSER_SHELLS; do
+      TESTS=$((TESTS + 1))
+      # shellcheck disable=SC2016 # the child shell expands these, from its own arguments
+      pt_out=$("$pt_shell" -c '. "$1"; pt_n=$("$2" "$3"); printf "%s %s" "$?" "$pt_n"' _ "$PARSERS" "$1" "$pt_value" </dev/null 2>&1)
+      case $pt_out in
+        "0 "?*) pt_actual=${pt_out#0 } ;;
+        "1 ") pt_actual=INVALID ;;
+        "2 ") pt_actual=TOO_LONG ;;
+        "3 ") pt_actual=NEGATIVE ;;
+        *) pt_actual="unexpected output '$pt_out'" ;;
+      esac
+      if [ "$pt_actual" = "$pt_expected" ]; then
+        echo "PASS $2 '$pt_row' is $pt_expected ($pt_shell)"
+      else
+        echo "FAIL $2 '$pt_row': expected $pt_expected, got $pt_actual ($pt_shell)"
+        FAILED=$((FAILED + 1))
+      fi
+    done
+  done
+}
+parser_table spring_duration_ns "Spring duration" <<'DURATIONS'
+20s|20000000000
+20S|20000000000
+20000|20000000000
++20s|20000000000
+0007s|7000000000
+1500ms|1500000000
+1500MS|1500000000
+1ms|1000000
+999us|999000
+1500us|1500000
+999999ns|999999
+1m|60000000000
+1h|3600000000000
+1d|86400000000000
+PT20S|20000000000
+pt20s|20000000000
++PT20S|20000000000
+PT0.5S|500000000
+PT0,5S|500000000
+PT1.S|1000000000
+PT1.123456789S|1123456789
+PT1M-30S|30000000000
+P1DT-23H-59M-30S|30000000000
+-PT-20S|20000000000
+P5Dt|432000000000000
+0s|0
+-0s|0
+-1s|NEGATIVE
+PT-0.5S|NEGATIVE
+-PT0.5S|NEGATIVE
+9223372036854775807ns|9223372036854775807
+9223372036s|9223372036000000000
+9223372037s|TOO_LONG
+PT9223372036.854775807S|9223372036854775807
+PT9223372036.854775808S|TOO_LONG
+106751d|9223286400000000000
+106752d|TOO_LONG
+153722867280912930m|TOO_LONG
+153722867280912931m|INVALID
+9223372036854775808ns|INVALID
+P106751991167300D|TOO_LONG
+P106751991167301D|INVALID
+PT-9223372036854775808S|NEGATIVE
+-PT-9223372036854775808S|INVALID
+PT-9223372036854775808.5S|INVALID
+20 s|INVALID
+ 20s|INVALID
+20s |INVALID
+20sec|INVALID
+20x|INVALID
+1.5s|INVALID
+--1s|INVALID
+0x10s|INVALID
+PT|INVALID
+P|INVALID
+P5DT|INVALID
+PT1.1234567891S|INVALID
+PT1H30|INVALID
+T20S|INVALID
+PT1M2H|INVALID
+PT.5S|INVALID
+P1W|INVALID
+PT1.5.5S|INVALID
+２0s|INVALID
+DURATIONS
+parser_table spring_data_size_bytes "Spring data size" <<'DATA_SIZES'
+16MB|16777216
+16mb|INVALID
+16Mb|INVALID
+16 MB|16777216
+ 16MB |16777216
+16\0011MB|16777216
+16\0013MB|16777216
+16\0037MB|16777216
+16B|16
+16|16
+16KB|16384
+16kB|INVALID
+16GB|17179869184
+16TB|17592186044416
+0|0
+0B|0
+-1B|-1
+-1KB|-1024
++16MB|16777216
+0016MB|16777216
+16M|INVALID
+16MiB|INVALID
+16PB|INVALID
+1.5MB|INVALID
+MB|INVALID
+   |INVALID
+1 6MB|16777216
+16M B|16777216
+- 1B|-1
++ 16MB|16777216
+9223372036854775807B|9223372036854775807
+9223372036854775808B|INVALID
+9007199254740991KB|9223372036854774784
+9007199254740992KB|INVALID
+-9007199254740992KB|-9223372036854775808
+-9007199254740993KB|INVALID
+8388607TB|9223370937343148032
+8388608TB|INVALID
+-8388608TB|-9223372036854775808
+-8388609TB|INVALID
+16\0342\0200\0203MB|16777216
+16\0343\0200\0200MB|16777216
+16\0342\0200\0250MB|16777216
+16\0342\0201\0237MB|16777216
+16\0341\0232\0200MB|16777216
+16\0302\0240MB|INVALID
+16\0302\0205MB|INVALID
+16\0342\0200\0207MB|INVALID
+16\0342\0200\0257MB|INVALID
+\0357\0274\02216MB|INVALID
+DATA_SIZES
+rm -f "$PARSERS"
+
+MUNI="${TMPDIR:-/tmp}/preflight-municipal-$$.env"
+# municipal LINE... — valid.env plus the given env-file lines.
+municipal() {
+  cp "$FIXTURES/valid.env" "$MUNI"
+  for municipal_line in "$@"; do
+    printf '%s\n' "$municipal_line" >> "$MUNI"
+  done
+}
+municipal
+run_case "the overlay's municipal timing defaults exit 0" "$MUNI" 0
+expect_not "the defaults raise no municipal timing failure" "FAIL PARKIO_MUNICIPAL_"
+municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s"
+run_case "the former Konya read timeout exits 1" "$MUNI" 1
+expect "connect + read reaching max-response-time rejected" "FAIL PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: KONYA connect-timeout (5s, the default) + read-timeout (30s) must be less than max-response-time (30s, the default)"
+expect "the fix names both variables" "raise PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME together with PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT"
+municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=40s" "PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME=PT1M"
+run_case "raising max-response-time with the read timeout exits 0" "$MUNI" 0
+municipal "PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_TIME=PT12S"
+run_case "max-response-time equal to the default connect + read exits 1" "$MUNI" 1
+expect "an ISO-8601 bound is compared with the defaults" "FAIL PARKIO_MUNICIPAL_ANPARK_READ_TIMEOUT: ANPARK connect-timeout (2s, the default) + read-timeout (10s, the default) must be less than max-response-time (PT12S)"
+municipal "PARKIO_MUNICIPAL_IZUM_CONNECT_TIMEOUT=0s"
+run_case "a zero İZUM connect timeout exits 1" "$MUNI" 1
+expect "zero connect timeout rejected" "FAIL PARKIO_MUNICIPAL_IZUM_CONNECT_TIMEOUT: IZUM connect-timeout (0s) must be at least 1ms"
+municipal "PARKIO_MUNICIPAL_ISPARK_READ_TIMEOUT=999us"
+run_case "a read timeout under 1ms exits 1" "$MUNI" 1
+expect "sub-millisecond read timeout rejected" "FAIL PARKIO_MUNICIPAL_ISPARK_READ_TIMEOUT: ISPARK read-timeout (999us) must be at least 1ms"
+municipal "PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT=1ms" "PARKIO_MUNICIPAL_ISPARK_READ_TIMEOUT=1000us"
+run_case "1ms timeouts exit 0" "$MUNI" 0
+municipal 'PARKIO_MUNICIPAL_KAYSERI_READ_TIMEOUT="20 s"'
+run_case "a value Spring cannot bind exits 1" "$MUNI" 1
+expect "unbindable value rejected" "FAIL PARKIO_MUNICIPAL_KAYSERI_READ_TIMEOUT: KAYSERI read-timeout ('20 s') is not a duration parking-service accepts"
+municipal "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME=106752d"
+run_case "max-response-time above 2^63-1 ns exits 1" "$MUNI" 1
+expect "overflowing response deadline rejected" "FAIL PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME: KAYSERI max-response-time (106752d) is longer than 2^63-1 nanoseconds"
+# Values as docker compose reads the env file.
+municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=20s # the #637 default" "PARKIO_MUNICIPAL_KONYA_CONNECT_TIMEOUT=5s   "
+run_case "an inline comment and trailing blanks are not part of the value" "$MUNI" 0
+municipal "export PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s"
+run_case "an exported former read timeout exits 1" "$MUNI" 1
+expect "export prefix read" "FAIL PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: KONYA connect-timeout (5s, the default) + read-timeout (30s) must be"
+municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: 30s"
+run_case "a YAML-style former read timeout exits 1" "$MUNI" 1
+municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s" "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT="
+run_case "an empty last definition takes the default and exits 0" "$MUNI" 0
+# shellcheck disable=SC2016 # the env-file line must keep its $ for the preflight to refuse it
+municipal 'PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=$KONYA_READ'
+run_case "a value with \$ exits 1" "$MUNI" 1
+expect "expansion not resolved" "FAIL PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: '\$KONYA_READ' uses \$"
+municipal 'PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT="20s'
+run_case "an unclosed quote exits 1" "$MUNI" 1
+expect "unclosed quote rejected" "FAIL PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: the quote that opens the value is not closed"
+# #661: SimpleClientHttpRequestFactory holds a timeout as an int of milliseconds.
+municipal "PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT=25d" "PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME=100d"
+run_case "a 25-day read timeout exits 1" "$MUNI" 1
+expect "a read timeout the HTTP client cannot hold rejected" "FAIL PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT: IZUM read-timeout (25d) must be less than 2147483648ms"
+municipal "PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT=PT596H31M23.648S" "PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME=100d"
+run_case "an ISO-8601 connect timeout of exactly 2^31 ms exits 1" "$MUNI" 1
+expect "the int limit applies to the connect timeout" "FAIL PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT: ISPARK connect-timeout (PT596H31M23.648S) must be less than 2147483648ms"
+municipal "PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT=PT596H31M23.647999999S" "PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME=100d"
+run_case "a connect timeout 1ns under 2^31 ms exits 0" "$MUNI" 0
+municipal "PARKIO_MUNICIPAL_ANPARK_CONNECT_TIMEOUT=9223372037s"
+run_case "a connect timeout beyond 2^63-1 ns exits 1" "$MUNI" 1
+expect "a timeout beyond the deadline is named by the int limit" "FAIL PARKIO_MUNICIPAL_ANPARK_CONNECT_TIMEOUT: ANPARK connect-timeout (9223372037s) must be less than 2147483648ms"
+# #661: BoundedFeedResponses refuses a size bound of 0 bytes or less when each client is built.
+municipal "PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE=0"
+run_case "a zero response size exits 1" "$MUNI" 1
+expect "zero size rejected" "FAIL PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE: KONYA max-response-size (0) must be more than 0 bytes"
+municipal "PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE=-1KB"
+run_case "a negative response size exits 1" "$MUNI" 1
+expect "negative size rejected" "FAIL PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_SIZE: KONYA max-response-size (-1KB) must be more than 0 bytes"
+municipal "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE=16mb"
+run_case "a lower-case size unit exits 1" "$MUNI" 1
+expect "unbindable size rejected" "FAIL PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE: KAYSERI max-response-size ('16mb') is not a size parking-service accepts"
+municipal "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE=9007199254740992KB"
+run_case "a size beyond a long exits 1" "$MUNI" 1
+expect "overflowing size rejected" "FAIL PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE: KAYSERI max-response-size ('9007199254740992KB') is not a size parking-service accepts"
+municipal "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE=16 MB" "PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_SIZE=8KB"
+run_case "sizes Spring binds exit 0" "$MUNI" 0
+# docker compose drops Unicode blanks after an unquoted value and before a key, but not before a value.
+municipal "$(printf 'PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=20s\302\240')"
+run_case "a trailing NBSP is not part of the value" "$MUNI" 0
+municipal "$(printf '\342\200\203PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s')"
+run_case "a key after an EM SPACE is still read" "$MUNI" 1
+municipal "$(printf 'PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=\342\200\20320s')"
+run_case "an EM SPACE before the value stays in it, as docker compose keeps it" "$MUNI" 1
+# The defaults are the overlay's: for each feed, read its overlay defaults and set one key where the
+# rule flips. If the preflight assumed another default, one run of each pair would end the other way.
+OVERLAY="$ROOT/docker/docker-compose.azure-hosted-beta.yml"
+# overlay_default KEY -> the default the overlay ($OVERLAY) gives KEY, in KEY: ${KEY:-default}.
+overlay_default() {
+  sed -n "s/^ *$1: \${$1:-\([^}]*\)}\$/\1/p" "$OVERLAY"
+}
+# overlay_ms KEY -> the overlay default of KEY in ms; only whole seconds are expected there.
+overlay_ms() {
+  om_s=$(sed -n "s/^ *$1: \${$1:-\([0-9][0-9]*\)s}\$/\1/p" "$OVERLAY")
+  [ -n "$om_s" ] && echo $((om_s * 1000))
+}
+# overlay_feeds FILE -> the feeds FILE maps: NAME in each PARKIO_MUNICIPAL_NAME_MAX_RESPONSE_TIME key.
+# NAME is all that comes before the suffix, so it can have underscores and digits, as SAMPLE_FEED_2 has.
+overlay_feeds() {
+  sed -n 's/^ *PARKIO_MUNICIPAL_\([A-Z0-9_][A-Z0-9_]*\)_MAX_RESPONSE_TIME: .*/\1/p' "$1"
+}
+# feed_cases FEED runs FEED's cases at the defaults the overlay ($OVERLAY) gives it. While the preflight
+# does not check FEED, each case that expects a refusal fails.
+feed_cases() {
+  key=PARKIO_MUNICIPAL_$1
+  connect=$(overlay_ms "${key}_CONNECT_TIMEOUT")
+  read_timeout=$(overlay_ms "${key}_READ_TIMEOUT")
+  max=$(overlay_ms "${key}_MAX_RESPONSE_TIME")
+  size=$(overlay_default "${key}_MAX_RESPONSE_SIZE")
+  TESTS=$((TESTS + 1))
+  if [ -z "$connect" ] || [ -z "$read_timeout" ] || [ -z "$max" ] || [ -z "$size" ]; then
+    echo "FAIL the overlay maps ${key}_{CONNECT_TIMEOUT,READ_TIMEOUT,MAX_RESPONSE_TIME} with whole-second defaults, and ${key}_MAX_RESPONSE_SIZE with a default"
+    FAILED=$((FAILED + 1))
+    return 0
+  fi
+  echo "PASS $1 overlay defaults: connect ${connect}ms, read ${read_timeout}ms, max ${max}ms, size $size"
+  municipal "${key}_READ_TIMEOUT=$((max - connect))ms"
+  run_case "$1 read timeout that reaches the default max with the default connect exits 1" "$MUNI" 1
+  municipal "${key}_READ_TIMEOUT=$((max - connect - 1))ms"
+  run_case "$1 read timeout 1ms inside the defaults exits 0" "$MUNI" 0
+  municipal "${key}_CONNECT_TIMEOUT=$((max - read_timeout))ms"
+  run_case "$1 connect timeout that reaches the default max with the default read exits 1" "$MUNI" 1
+  municipal "${key}_CONNECT_TIMEOUT=$((max - read_timeout - 1))ms"
+  run_case "$1 connect timeout 1ms inside the defaults exits 0" "$MUNI" 0
+  municipal "${key}_MAX_RESPONSE_TIME=$((connect + read_timeout))ms"
+  run_case "$1 max-response-time equal to the default connect + read exits 1" "$MUNI" 1
+  municipal "${key}_MAX_RESPONSE_TIME=$((connect + read_timeout + 1))ms"
+  run_case "$1 max-response-time 1ms above the default connect + read exits 0" "$MUNI" 0
+  municipal "${key}_READ_TIMEOUT=2147483647ms" "${key}_MAX_RESPONSE_TIME=100d"
+  run_case "$1 read timeout of 2147483647ms exits 0" "$MUNI" 0
+  municipal "${key}_READ_TIMEOUT=2147483648ms" "${key}_MAX_RESPONSE_TIME=100d"
+  run_case "$1 read timeout of 2^31 ms exits 1" "$MUNI" 1
+  municipal "${key}_MAX_RESPONSE_SIZE=1B"
+  run_case "$1 max-response-size of 1B exits 0" "$MUNI" 0
+  municipal "${key}_MAX_RESPONSE_SIZE=0B"
+  run_case "$1 max-response-size of 0B exits 1" "$MUNI" 1
+  # With the key unset, parking-service gets the overlay's size default, so that default must bind.
+  municipal "${key}_MAX_RESPONSE_SIZE=$size"
+  run_case "$1 max-response-size of $size, the overlay default, exits 0" "$MUNI" 0
+}
+# The feeds are the overlay's: each PARKIO_MUNICIPAL_*_MAX_RESPONSE_TIME key it maps.
+FEEDS=$(overlay_feeds "$OVERLAY")
+TESTS=$((TESTS + 1))
+if [ -n "$FEEDS" ]; then
+  echo "PASS the overlay maps max-response-time for: $(echo "$FEEDS" | tr '\n' ' ')"
+else
+  echo "FAIL the overlay maps no PARKIO_MUNICIPAL_*_MAX_RESPONSE_TIME key"
+  FAILED=$((FAILED + 1))
+fi
+# Every PARKIO_MUNICIPAL_*_MAX_RESPONSE_TIME key the overlay names, in whatever case or form, is in the
+# list, so a key the pattern above cannot read fails here instead of going unchecked.
+TESTS=$((TESTS + 1))
+missed=$(grep -o 'PARKIO_MUNICIPAL_[A-Za-z0-9_]*_MAX_RESPONSE_TIME' "$OVERLAY" | sort -u \
+  | sed 's/^PARKIO_MUNICIPAL_//; s/_MAX_RESPONSE_TIME$//' | grep -vxF "$FEEDS")
+if [ -z "$missed" ]; then
+  echo "PASS every PARKIO_MUNICIPAL_*_MAX_RESPONSE_TIME key the overlay names is in the feed list"
+else
+  echo "FAIL the feed list misses the overlay's PARKIO_MUNICIPAL_*_MAX_RESPONSE_TIME key for: $(echo "$missed" | tr '\n' ' ')"
+  FAILED=$((FAILED + 1))
+fi
+for feed in $FEEDS; do
+  feed_cases "$feed"
+done
+# A feed whose name has underscores and a digit, mapped in a scratch overlay with Kayseri's defaults:
+# the feed list takes it in, and its cases fail until the preflight checks it. A scratch copy of the
+# preflight that checks it shows the second half. With compose skipped, the preflight reads only the
+# env file and scripts/lib/cosign-pin.env from its own tree, so the copy runs in a scratch tree.
+SCRATCH="${TMPDIR:-/tmp}/preflight-feed-$$"
+mkdir -p "$SCRATCH/scripts/lib"
+cp "$ROOT/scripts/lib/cosign-pin.env" "$SCRATCH/scripts/lib/"
+sed '/^ *PARKIO_MUNICIPAL_KAYSERI_[A-Z_]*: /{p;s/KAYSERI/SAMPLE_FEED_2/g;}' "$OVERLAY" > "$SCRATCH/overlay.yml"
+sed '/^ *municipal_feed_check KAYSERI /{p;s/KAYSERI/SAMPLE_FEED_2/;}' "$PREFLIGHT" \
+  > "$SCRATCH/scripts/preflight-hosted-beta.sh"
+TESTS=$((TESTS + 1))
+if overlay_feeds "$SCRATCH/overlay.yml" | grep -qx SAMPLE_FEED_2; then
+  echo "PASS a scratch overlay's feed list takes in SAMPLE_FEED_2"
+else
+  echo "FAIL a scratch overlay's feed list leaves out SAMPLE_FEED_2"
+  FAILED=$((FAILED + 1))
+fi
+# scratch_cases PREFLIGHT -> SAMPLE_FEED_2's case lines, with the scratch overlay and PREFLIGHT. It puts
+# OVERLAY and PREFLIGHT back when it is done; call it in $(...), so that its counts stay out of the totals.
+scratch_cases() {
+  sc_overlay=$OVERLAY
+  sc_preflight=$PREFLIGHT
+  OVERLAY="$SCRATCH/overlay.yml"
+  PREFLIGHT=$1
+  PREFLIGHT_RUNNER='sh'
+  feed_cases SAMPLE_FEED_2
+  OVERLAY=$sc_overlay
+  PREFLIGHT=$sc_preflight
+  PREFLIGHT_RUNNER=
+}
+scratch_out=$(scratch_cases "$PREFLIGHT")
+scratch_fails=$(printf '%s\n' "$scratch_out" | grep -c '^FAIL ')
+scratch_misses=$(printf '%s\n' "$scratch_out" | grep -c '^FAIL SAMPLE_FEED_2 .*: expected exit 1, got 0$')
+TESTS=$((TESTS + 1))
+if [ "$scratch_misses" -gt 0 ] && [ "$scratch_misses" -eq "$scratch_fails" ]; then
+  echo "PASS while the preflight does not check SAMPLE_FEED_2, its $scratch_fails refusal cases fail"
+else
+  echo "FAIL while the preflight does not check SAMPLE_FEED_2, only its refusal cases should fail:"
+  printf '%s\n' "$scratch_out" | sed 's/^/     | /'
+  FAILED=$((FAILED + 1))
+fi
+scratch_out=$(scratch_cases "$SCRATCH/scripts/preflight-hosted-beta.sh")
+TESTS=$((TESTS + 1))
+if printf '%s\n' "$scratch_out" | grep -q '^PASS SAMPLE_FEED_2 overlay defaults' \
+  && ! printf '%s\n' "$scratch_out" | grep -q '^FAIL '; then
+  echo "PASS once a scratch preflight checks SAMPLE_FEED_2, all its cases pass"
+else
+  echo "FAIL once a scratch preflight checks SAMPLE_FEED_2, all its cases should pass:"
+  printf '%s\n' "$scratch_out" | sed 's/^/     | /'
+  FAILED=$((FAILED + 1))
+fi
+rm -rf "$SCRATCH"
+# invite-production's Compose files do not pass these keys to parking-service, which then runs on its
+# application.yml values, so its env file is not checked for them.
+municipal "PARKIO_DEPLOYMENT_PROFILE=invite-production" "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s"
+"$PREFLIGHT" --env-file "$MUNI" --skip-compose > "$OUT" 2>&1
+expect "the invite-production checks ran" "deploymentProfile=invite-production"
+expect_not "invite-production does not check municipal timings" "FAIL PARKIO_MUNICIPAL_"
+# The whole preflight under bash as well, for hosts where sh is bash.
+if command -v bash >/dev/null 2>&1; then
+  PREFLIGHT_RUNNER=bash
+  municipal
+  run_case "under bash, the overlay's municipal defaults exit 0" "$MUNI" 0
+  municipal "PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=30s"
+  run_case "under bash, the former Konya read timeout exits 1" "$MUNI" 1
+  expect "under bash, connect + read reaching max-response-time rejected" "FAIL PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT: KONYA connect-timeout (5s, the default) + read-timeout (30s) must be less than max-response-time (30s, the default)"
+  municipal "PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT=25d" "PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME=100d" "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE=0"
+  run_case "under bash, a 25-day read timeout and a zero size exit 1" "$MUNI" 1
+  expect "under bash, the int limit holds" "FAIL PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT: IZUM read-timeout (25d) must be less than 2147483648ms"
+  expect "under bash, the zero size is refused" "FAIL PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE: KAYSERI max-response-size (0) must be more than 0 bytes"
+  municipal "$(printf 'export PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT=20s\302\240')" "PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_SIZE=16 MB" "PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT=PT596H31M23.647999999S" "PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME=100d"
+  run_case "under bash, values read as docker compose and Spring read them exit 0" "$MUNI" 0
+  PREFLIGHT_RUNNER=
+fi
+rm -f "$MUNI"
+
 # ---- known CI synthetic MapTiler key must fail hosted deploy preflight ------
 SYNTH_MAP="${TMPDIR:-/tmp}/preflight-synthetic-map-$$.env"
 sed -e 's/^VITE_APP_ENV=hosted-beta$/VITE_APP_ENV=hosted-beta\nVITE_MAPTILER_KEY=ci-web-build-security-synthetic/' \
@@ -275,9 +713,89 @@ run_case "synthetic MapTiler key exits 1" "$SYNTH_MAP" 1
 expect "synthetic MapTiler key blocked" "VITE_MAPTILER_KEY"
 rm -f "$SYNTH_MAP"
 
+# ---- a real vision provider needs its own key (#807) -------------------------
+VISION="${TMPDIR:-/tmp}/preflight-vision-$$.env"
+# vision LINE... — valid.env plus LINE...; env_get reads the last occurrence.
+vision() {
+  cp "$FIXTURES/valid.env" "$VISION"
+  for vision_line in "$@"; do
+    printf '%s\n' "$vision_line" >> "$VISION"
+  done
+}
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+run_case "claude with a key exits 0" "$VISION" 0
+expect_not "claude with a key raises no vision failure" "FAIL PARKIO_AI_VISION_"
+expect_not "claude counts as a real vision model" "no real vision model"
+vision "PARKIO_AI_VISION_PROVIDER=claude"
+run_case "claude without a key exits 1" "$VISION" 1
+expect "missing Claude key reported" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder while PARKIO_AI_VISION_PROVIDER=claude"
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=PLACEHOLDER_claude_key"
+run_case "claude with a placeholder key exits 1" "$VISION" 1
+expect "placeholder Claude key reported" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder"
+vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key"
+run_case "claude with only a Gemini key exits 1" "$VISION" 1
+expect "a Gemini key does not count for claude" "FAIL PARKIO_AI_VISION_CLAUDE_API_KEY: missing or placeholder"
+vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+run_case "gemini with only a Claude key exits 1" "$VISION" 1
+expect "missing Gemini key reported" "FAIL PARKIO_AI_VISION_GEMINI_API_KEY: missing or placeholder while PARKIO_AI_VISION_PROVIDER=gemini"
+vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key" "PARKIO_AI_VISION_CLAUDE_API_KEY="
+run_case "gemini with a key and an empty Claude key exits 0" "$VISION" 0
+vision "PARKIO_AI_VISION_PROVIDER=openai"
+run_case "an unsupported vision provider exits 1" "$VISION" 1
+expect "the fix names both real providers" "set PARKIO_AI_VISION_PROVIDER=gemini (plus PARKIO_AI_VISION_GEMINI_API_KEY) or claude (plus PARKIO_AI_VISION_CLAUDE_API_KEY)"
+# The photo re-check sweep and its settings were removed in #815. A line that still sets one of them is
+# reported for deletion whatever its value, and blocks nothing; only an unclosed quote, which docker compose
+# cannot read, still fails. Run through the preflight's shebang and under bash.
+REVALIDATION_WARN="WARN PARKIO_AI_VISION_REVALIDATION_ENABLED: removed in #815 with the photo re-check sweep"
+REVALIDATION_SHELLS=sh
+if command -v bash >/dev/null 2>&1; then
+  REVALIDATION_SHELLS="sh bash"
+fi
+for PREFLIGHT_RUNNER in $REVALIDATION_SHELLS; do
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key"
+  run_case "$PREFLIGHT_RUNNER: no re-check line exits 0" "$VISION" 0
+  expect_not "$PREFLIGHT_RUNNER: no re-check line, no re-check message" "PARKIO_AI_VISION_REVALIDATION_"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=true"
+  run_case "$PREFLIGHT_RUNNER: the removed switch set to true exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: true is reported for deletion" "$REVALIDATION_WARN"
+  expect "$PREFLIGHT_RUNNER: the message says to delete the line" "this line has no effect whatever its value: delete it from the env file"
+  expect_not "$PREFLIGHT_RUNNER: true no longer fails" "FAIL PARKIO_AI_VISION_REVALIDATION_"
+  vision "PARKIO_AI_VISION_PROVIDER=gemini" "PARKIO_AI_VISION_GEMINI_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=false"
+  run_case "$PREFLIGHT_RUNNER: the removed switch set to false exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: false is reported for deletion too" "$REVALIDATION_WARN"
+  # shellcheck disable=SC2016 # the $ is the env file's own interpolation, written out on purpose
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" 'export PARKIO_AI_VISION_REVALIDATION_ENABLED="${X:-true}" # temporary'
+  run_case "$PREFLIGHT_RUNNER: an interpolated value after export exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: an interpolated value is reported for deletion" "$REVALIDATION_WARN"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED="
+  run_case "$PREFLIGHT_RUNNER: an empty value exits 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: an empty value is reported for deletion" "$REVALIDATION_WARN"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "$(printf '\t export PARKIO_AI_VISION_REVALIDATION_BATCH_SIZE : 20')" "PARKIO_AI_VISION_REVALIDATION_MIN_AGE=5m"
+  run_case "$PREFLIGHT_RUNNER: the removed sweep settings exit 0" "$VISION" 0
+  expect "$PREFLIGHT_RUNNER: batch size after blanks, export and ':' is reported" "WARN PARKIO_AI_VISION_REVALIDATION_BATCH_SIZE: removed in #815"
+  expect "$PREFLIGHT_RUNNER: min age is reported" "WARN PARKIO_AI_VISION_REVALIDATION_MIN_AGE: removed in #815"
+  expect_not "$PREFLIGHT_RUNNER: an unset switch is not reported" "PARKIO_AI_VISION_REVALIDATION_ENABLED"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "# PARKIO_AI_VISION_REVALIDATION_ENABLED=true" "PARKIO_AI_VISION_REVALIDATION_ENABLED_NOTE=x"
+  run_case "$PREFLIGHT_RUNNER: a commented-out line and a longer name exit 0" "$VISION" 0
+  expect_not "$PREFLIGHT_RUNNER: a commented-out line and a longer name are not reported" "PARKIO_AI_VISION_REVALIDATION_ENABLED:"
+  vision "PARKIO_AI_VISION_PROVIDER=claude" "PARKIO_AI_VISION_CLAUDE_API_KEY=test-key" "PARKIO_AI_VISION_REVALIDATION_ENABLED=\"true"
+  run_case "$PREFLIGHT_RUNNER: an unclosed quote exits 1" "$VISION" 1
+  expect "$PREFLIGHT_RUNNER: an unclosed quote still fails" "FAIL PARKIO_AI_VISION_REVALIDATION_ENABLED: the quote that opens the value is not closed"
+done
+PREFLIGHT_RUNNER=
+rm -f "$VISION"
+
 # ---- committed templates must never pass ------------------------------------
 run_case "docker/.env.hosted-beta.example exits 1" ../../docker/.env.hosted-beta.example 1
 expect "template blocked" "PREFLIGHT: FAIL"
+expect_not "the template's Expo bounds are valid" "FAIL PARKIO_EXPO_PUSH_"
+expect_not "the template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"
+expect_not "the template's empty Claude key is not flagged while the provider is gemini" "FAIL PARKIO_AI_VISION_CLAUDE_"
+expect_not "the template does not set the removed re-check settings" "PARKIO_AI_VISION_REVALIDATION_"
+run_case "docker/.env.azure-hosted-beta.example exits 1" ../../docker/.env.azure-hosted-beta.example 1
+expect "Azure template blocked" "PREFLIGHT: FAIL"
+expect_not "the Azure template's municipal timings are valid" "FAIL PARKIO_MUNICIPAL_"
+expect_not "the Azure template does not set the removed re-check settings" "PARKIO_AI_VISION_REVALIDATION_"
 
 rm -f "$OUT"
 

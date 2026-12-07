@@ -25,7 +25,9 @@ How Parkio's asynchronous event backbone is wired. This complements
 >    is the only path by which a spot held in `PENDING_REVIEW` becomes visible. Overdue
 >    spots are re-requested by parking-service through its own outbox as
 >    `ParkingSpotModerationRetryRequested` on `parkio.parking.spot` (consumed by
->    `ai-validation`), and exhausted ones emit `ParkingSpotReviewFailed`. The retry path
+>    `ai-validation`), and exhausted ones, like any spot still pending at
+>    `max-publishable-age`, emit `ParkingSpotReviewFailed` (consumed by `moderation-service`,
+>    which closes the spot's open case as `EXPIRED`, #814). The retry path
 >    deliberately reuses the outbox rather than calling ai-validation directly, so it keeps
 >    the same at-least-once and dead-letter guarantees as the original request.
 > 6. `moderation-service` → `parkio.moderation.action` → **`user`** (UserSuspended/Restored
@@ -39,15 +41,17 @@ How Parkio's asynchronous event backbone is wired. This complements
 > - **Relays implemented:** `auth`, `parking`, `gamification`, `media`, `ai-validation`,
 >   `moderation` (`ModerationOutboxRelay`, routes case events → `parkio.moderation.case`
 >   and action events → `parkio.moderation.action`), **and `user`** (`UserOutboxRelay`,
->   publishes `UserProfileCreated` → `parkio.user.profile`). **All six producing services
->   now relay; no relay remains outstanding.** `UserProfileCreated` currently has **no
->   consumer** — it is published for completeness/future projections (it is not on any
->   live end-to-end flow yet).
+>   publishes `UserProfileCreated` and `NotificationsSwitchChanged` → `parkio.user.profile`).
+>   **All six producing services now relay; no relay remains outstanding.**
+>   `UserProfileCreated` currently has **no consumer** — it is published for
+>   completeness/future projections (it is not on any live end-to-end flow yet).
+>   `NotificationsSwitchChanged` is consumed by notification-service (#666).
 > - **Consumers implemented:** `user` (`parkio.user`); `auth` (`parkio.auth`, consumes
 >   `parkio.moderation.action` for account-status sync); `parking` (`parkio.parking`);
 >   `gamification` (`parkio.gamification`);
 >   `notification`, `analytics`, `ai-validation`, `moderation` each run **multiple**
->   `@KafkaListener`s under their one group across the topics they subscribe to. All use
+>   `@KafkaListener`s under their one group across the topics they subscribe to
+>   (notification also consumes `parkio.user.profile` for `NotificationsSwitchChanged`). All use
 >   inbox idempotency + DLT and ignore+ack unknown/unsupported types.
 > - **Loop guard (intentional):** parking consumes
 >   `ParkingSpotRejectedByModerator` and applies `REJECTED` without emitting
@@ -56,7 +60,7 @@ How Parkio's asynchronous event backbone is wired. This complements
 >   gamification's owner penalty and notification's owner warning are **active when the
 >   owner is known** and skipped (null owner) for report/AI/media-opened cases.
 > - **Not yet implemented:** a **consumer** for `UserProfileCreated`
->   (`parkio.user.profile` is produced but nothing subscribes yet);
+>   (notification subscribes to `parkio.user.profile` only for `NotificationsSwitchChanged`);
 >   `ContributionScoreUpdated` consumer.
 
 ## Loop guard: parking ↔ moderation (must not close the cycle)
@@ -339,7 +343,7 @@ older replay.
    `aggregate_id`, dedup key = `event_id`), publish with the idempotent producer, mark
    `published=true` only on ack. `ModerationOutboxRelay` routes by event type to
    `parkio.moderation.case` vs `parkio.moderation.action`. `UserOutboxRelay` publishes
-   `UserProfileCreated` → `parkio.user.profile`. **All producing relays are now done**,
+   `UserProfileCreated` and `NotificationsSwitchChanged` → `parkio.user.profile`. **All producing relays are now done**,
    and all isolate failures per-row with skip-after-N dead-lettering (see "Outbox DLQ /
    poison-message handling").
 3. **(done for user + parking + gamification + notification + analytics + ai-validation + moderation)**
@@ -347,10 +351,12 @@ older replay.
    (inbox dedup by `eventId`) → manual ack; `DefaultErrorHandler` +
    `DeadLetterPublishingRecoverer` → `parkio.dlt.<service>`. A service may run multiple
    listeners under one group across topics (e.g. notification now consumes
-   `gamification.score`, `parking.spot`, `moderation.action` and `moderation.case`).
+   `gamification.score`, `parking.spot`, `moderation.action`, `moderation.case` and
+   `user.profile`).
    Per-service listeners reuse the service's single string/manual-ack/DLT container factory.
 4. **(next)** A **consumer** for `UserProfileCreated` on `parkio.user.profile` (the relay
-   is **done** — `UserOutboxRelay` — but nothing subscribes yet); a
+   is **done** — `UserOutboxRelay`; notification consumes the topic only for
+   `NotificationsSwitchChanged`); a
    `ContributionScoreUpdated` consumer (or stop publishing it). **(done)** moderation now
    populates `ownerUserId` on `ParkingSpotRejectedByModerator` (stored on the case from the
    community illegal/risky verification path), so the gamification penalty / notification owner-warning are
@@ -404,6 +410,11 @@ are tagged `integration`, so they are opt-in:
   (`.github/workflows/backend-integration.yml`) — on PRs that touch
   backend/build/docker paths, nightly, and on demand — not in the fast
   `backend-ci.yml` PR gate. See the README's *Continuous integration* section.
+  On pull requests the tasks run in three parallel shards, each still with one
+  worker (`scripts/ci/integration_shards.py`); a new module joins the `rest` shard
+  by itself, and *Backend integration summary* fails unless the shards together
+  executed every `integrationTest` task exactly once. The nightly run on `api`
+  runs them all in one job.
 
 ### Remaining integration-test backlog
 - Consumer-side ITs for the other live flows: parking→{notification, analytics, ai-validation},

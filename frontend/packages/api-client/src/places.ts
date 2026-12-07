@@ -98,6 +98,13 @@ export function createPlacesApi(client: AxiosInstance) {
         .then((r) => parseContract(savedPlaceSchema, r.data));
     },
 
+    /** Removes a saved place — home, work or custom — by its id (#684). */
+    deleteSavedPlace(id: string, signal?: AbortSignal): Promise<void> {
+      return client
+        .delete(`/places/saved/${encodeURIComponent(id)}`, { signal })
+        .then(() => undefined);
+    },
+
     createCustomSavedPlace(
       body: CreateCustomSavedPlaceRequest,
       signal?: AbortSignal,
@@ -124,6 +131,13 @@ export function createPlacesApi(client: AxiosInstance) {
         .then((r) => parseContract(favouriteParkingSchema, r.data));
     },
 
+    /** Removes a favourite parking facility by the facility's id (#684). */
+    removeFavouriteParking(targetId: string, signal?: AbortSignal): Promise<void> {
+      return client
+        .delete(`/places/favourites/parking/${encodeURIComponent(targetId)}`, { signal })
+        .then(() => undefined);
+    },
+
     favouriteParkingStatus(
       targetIds: string[],
       signal?: AbortSignal,
@@ -131,6 +145,9 @@ export function createPlacesApi(client: AxiosInstance) {
       return client
         .get<FavouriteParkingStatusResponse>('/places/favourites/parking/status', {
           params: { targetIds },
+          // Spring binds `@RequestParam List<UUID> targetIds` from `targetIds=a&targetIds=b`;
+          // axios's default `targetIds[]=` binds nothing (#684, CON-05).
+          paramsSerializer: { indexes: null },
           signal,
         })
         .then((r) => parseContract(favouriteParkingStatusResponseSchema, r.data));
@@ -161,6 +178,13 @@ export function createPlacesApi(client: AxiosInstance) {
       return client
         .put<FavouriteDestination>(`/places/favourites/destinations/${id}`, body, { signal })
         .then((r) => parseContract(favouriteDestinationSchema, r.data));
+    },
+
+    /** Removes a favourite destination by id (#684). */
+    deleteFavouriteDestination(id: string, signal?: AbortSignal): Promise<void> {
+      return client
+        .delete(`/places/favourites/destinations/${encodeURIComponent(id)}`, { signal })
+        .then(() => undefined);
     },
 
     listRecentDestinations(signal?: AbortSignal): Promise<RecentDestination[]> {

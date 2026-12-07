@@ -5,14 +5,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.parking.application.port.ParkingSpotRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -32,6 +35,11 @@ class NearbySpotSearchValidationHttpTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    // The spot query is PostGIS (ST_DWithin), which this H2 context cannot run. The search log
+    // does not depend on it: the mock answers with no spots, and the log is real.
+    @MockitoBean
+    private ParkingSpotRepository spots;
 
     @BeforeEach
     void clearSearchLogs() {
@@ -66,5 +74,46 @@ class NearbySpotSearchValidationHttpTest {
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class))
                 .isZero();
+    }
+
+    /**
+     * #669: a map left open refetches every 30 s. The repeats are answered, but only the first
+     * search of an area writes a search-log row.
+     */
+    @Test
+    void repeatedSearchOfTheSameAreaIsLoggedOnce() throws Exception {
+        UUID user = UUID.randomUUID();
+
+        search(user, "41.0", "29.0");
+        search(user, "41.0", "29.0");
+        // About 45 m north: the same area.
+        search(user, "41.0004", "29.0");
+
+        assertThat(searchLogRows()).isOne();
+    }
+
+    /** #669: a search of a new area is logged, however recent the last one was. */
+    @Test
+    void searchOfANewAreaIsLogged() throws Exception {
+        UUID user = UUID.randomUUID();
+
+        search(user, "41.0", "29.0");
+        // About 1.1 km north.
+        search(user, "41.01", "29.0");
+
+        assertThat(searchLogRows()).isEqualTo(2);
+    }
+
+    private void search(UUID user, String lat, String lng) throws Exception {
+        mockMvc.perform(get("/api/v1/parking/spots/nearby")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("X-User-Id", user.toString())
+                        .param("lat", lat)
+                        .param("lng", lng))
+                .andExpect(status().isOk());
+    }
+
+    private Integer searchLogRows() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM parking_spot_search_logs", Integer.class);
     }
 }

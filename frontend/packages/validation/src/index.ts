@@ -27,6 +27,7 @@ export {
   recentDestinationsAvailability,
   resolveHomePlace,
   resolveWorkPlace,
+  savedPlaceBodyFromDestination,
   workAvailability,
 } from './quick-actions';
 export type { QuickActionSourceSnapshot } from './quick-actions';

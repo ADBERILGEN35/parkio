@@ -67,6 +67,11 @@ export interface SmartReturnSettings {
   todayExpectedReturnAt: string | null;
   todayReturnCheckCompletedAt: string | null;
   todayNotificationSentAt: string | null;
+  /**
+   * The local day ("YYYY-MM-DD") that today's answer or plan belongs to; null when not answered
+   * today. Absent from a user-service older than #717.
+   */
+  todayDate?: string | null;
 }
 
 export interface UpdateSmartReturnSettingsRequest {
@@ -104,7 +109,8 @@ export interface UserStats {
 
 /**
  * Public profile of another user (`GET /users/{userId}/public-profile`).
- * Privacy-safe: no email, phone or plate. `userId` is the platform-wide auth user id.
+ * Privacy-safe: no email, phone, plate or account status (the owner reads `status`
+ * from `GET /users/me`). `userId` is the platform-wide auth user id.
  */
 export interface PublicProfile {
   userId: string;
@@ -112,6 +118,5 @@ export interface PublicProfile {
   city: string | null;
   trustBand: TrustBand;
   currentLevel: number;
-  status: UserStatus;
   memberSince: string;
 }

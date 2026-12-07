@@ -9,9 +9,10 @@
     "vehicle": "Vehicle",
     "notifications": "Notifications",
     "smartReturn": "Smart Return",
-    "parkingHistory": "Parking History",
+    "parkingHistory": "Parking history",
     "trust": "Trust & progress",
-    "navAria": "Settings sections"
+    "navAria": "Settings sections",
+    "savedPlaces": "Saved places"
   },
   "language": {
     "label": "Language",
@@ -71,7 +72,7 @@
     "logoutAll": "Log out of all devices",
     "loggingOut": "Logging out…",
     "logoutAllConfirm": "Log out of all devices? You will need to sign in again.",
-    "logoutAllOffline": "Could not reach the server, but this browser was signed out."
+    "logoutAllOffline": "Could not sign out your other devices, but this browser was signed out. Sign in and try again."
   },
   "vehicle": {
     "title": "Vehicle",
@@ -89,11 +90,12 @@
     "current": "Current:",
     "none": "None",
     "platePrivate": "Plate (private, never shown publicly)",
-    "savedInline": "Saved."
+    "savedInline": "Saved.",
+    "truckNote": "Only spots marked “All vehicles” fit a truck."
   },
   "trust": {
     "title": "Trust & progress",
-    "description": "Review the lifetime points, level, and trust signals currently exposed by the backend.",
+    "description": "Review your lifetime points, level, and trust signals.",
     "loading": "Loading your progress…",
     "totalPoints": "Total points",
     "currentLevel": "Current level",
@@ -111,7 +113,7 @@
   },
   "smartReturn": {
     "title": "Smart Return",
-    "description": "Remind yourself when to leave so parking near your saved home can free up for neighbors.",
+    "description": "Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.",
     "setupHeadline": "Never circle the block again",
     "setupDescription": "Smart Return checks for parking near home so a spot is waiting when you get back.",
     "benefits": {
@@ -173,10 +175,20 @@
     "loadErrorTitle": "Couldn't load your Smart Return settings",
     "loadErrorBody": "Check your connection and try again.",
     "retrying": "Retrying…",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "validation": {
+      "latitudeRange": "Latitude must be between -90 and 90",
+      "longitudeRange": "Longitude must be between -180 and 180",
+      "homeLabelMax": "Home label must be at most 160 characters",
+      "timeFormat": "Use HH:mm time",
+      "leadMinutesInteger": "Lead time must be a whole number",
+      "leadMinutesMin": "Lead time must be at least {{min}} minutes",
+      "leadMinutesMax": "Lead time must be at most {{max}} minutes",
+      "homeRequired": "Choose a saved home area before enabling Smart Return"
+    }
   },
   "parkingHistory": {
-    "title": "Parking History",
+    "title": "Parking history",
     "description": "Completed and cancelled parking sessions. An active session is not listed here.",
     "loading": "Loading parking history…",
     "loadError": "Couldn't load parking history. Please try again.",
@@ -227,5 +239,51 @@
     "keepRecords": "Keep records",
     "deleteAllSuccess": "Parking history deleted.",
     "deleteAllError": "Couldn't delete parking history. Try again."
+  },
+  "savedPlaces": {
+    "title": "Saved places",
+    "description": "Your home, work and favourite places appear as quick actions in the parking assistant.",
+    "home": "Home",
+    "work": "Work",
+    "notSet": "Not set yet",
+    "set": "Set",
+    "change": "Change",
+    "remove": "Remove",
+    "removeHome": "Remove home address",
+    "removeWork": "Remove work address",
+    "removeFavourite": "Remove {{label}} from favourites",
+    "pickHome": "Choose your home address",
+    "pickWork": "Choose your work address",
+    "pickFavourite": "Choose a place to add to favourites",
+    "homeSaved": "Your home address is saved.",
+    "workSaved": "Your work address is saved.",
+    "homeRemoved": "Your home address is removed.",
+    "workRemoved": "Your work address is removed.",
+    "favourites": "Favourite places",
+    "favouritesEmpty": "No favourite places yet.",
+    "addFavourite": "Add a favourite place",
+    "favouriteAdded": "Added to favourites.",
+    "favouriteRemoved": "Removed from favourites.",
+    "favouriteParking": "Favourite parking",
+    "favouriteParkingHint": "Add municipal parking to favourites from its detail page.",
+    "parkingFallback": "Parking",
+    "recents": "Recent places",
+    "clearRecentDestinations": "Clear recent destinations ({{count}})",
+    "clearRecentParking": "Clear recent parking ({{count}})",
+    "recentDestinationsCleared": "Recent destinations cleared.",
+    "recentParkingCleared": "Recent parking cleared.",
+    "failed": "Couldn't finish that. Please try again.",
+    "loading": "Loading…",
+    "loadFailed": "Couldn't load your saved places.",
+    "retry": "Try again",
+    "clear": "Clear",
+    "cancel": "Cancel",
+    "confirmRemoveHome": "Remove your home address?",
+    "confirmRemoveHomeSmartReturn": "Removing your home address also turns Smart Return off.",
+    "confirmRemoveWork": "Remove your work address?",
+    "confirmClearRecentDestinations": "Clear your recent destinations?",
+    "confirmClearRecentParking": "Clear your recent parking?",
+    "favouriteLimit": "You've reached the favourites limit. Remove one to add another.",
+    "alreadyGone": "That was already removed; the list is refreshed."
   }
 }

@@ -1,4 +1,4 @@
-import type { ParkingSessionResponse } from '@parkio/types';
+import { API_ERROR_CATALOGUE, type ParkingSessionResponse } from '@parkio/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
@@ -11,6 +11,7 @@ import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { ParkHereStartControl } from './ParkHereStartControl';
 
@@ -269,5 +270,27 @@ describe('ParkHereStartControl', () => {
     expect(startCalls).toBe(0);
     expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeUndefined();
     expect(toast.showSuccess).not.toHaveBeenCalled();
+  });
+
+  // #674: the gateway answers a rate-limited call with RATE_LIMITED and English text, on every route
+  // (RateLimitedResponseGlobalFilter, #733). The toast takes the shared catalogue's message.
+  it('toasts a rate-limited start from the error catalogue, never the backend text', async () => {
+    await withLocale('tr');
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, () =>
+        HttpResponse.json(apiErrorBody('RATE_LIMITED', 'Too many requests. Try again later.'), {
+          status: 429,
+        }),
+      ),
+    );
+
+    renderControl();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('park-here-cta'));
+
+    await waitFor(() => {
+      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
+    });
+    expect(toast.showError).not.toHaveBeenCalledWith('Too many requests. Try again later.');
   });
 });

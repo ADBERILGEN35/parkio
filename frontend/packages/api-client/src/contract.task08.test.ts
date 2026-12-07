@@ -182,8 +182,10 @@ describe('Task 8 api-client contract', () => {
       },
       createKey,
     );
-    await parking.verifySpot('spot-9', { result: 'AVAILABLE' }, 'verify-key');
-    await parking.claimSpot('spot-9', 'claim-key');
+    // Spot ids are UUIDs; the client refuses anything else before sending (#683).
+    const spotId = '00000000-0000-4000-8000-000000000009';
+    await parking.verifySpot(spotId, { result: 'AVAILABLE' }, 'verify-key');
+    await parking.claimSpot(spotId, 'claim-key');
 
     expect(seen).toHaveLength(3);
     for (const entry of seen) {
@@ -197,7 +199,7 @@ describe('Task 8 api-client contract', () => {
 
   it('maps typed HTTP errors without message-string guessing', async () => {
     server.use(
-      http.get(`${BASE}/parking/spots/missing`, () =>
+      http.get(`${BASE}/parking/spots/00000000-0000-4000-8000-000000000404`, () =>
         HttpResponse.json(
           {
             code: 'SPOT_NOT_FOUND',
@@ -208,7 +210,7 @@ describe('Task 8 api-client contract', () => {
           { status: 404 },
         ),
       ),
-      http.post(`${BASE}/parking/spots/x/claim`, () =>
+      http.post(`${BASE}/parking/spots/00000000-0000-4000-8000-000000000409/claim`, () =>
         HttpResponse.json(
           {
             code: 'OWNER_CANNOT_CLAIM',
@@ -236,8 +238,12 @@ describe('Task 8 api-client contract', () => {
       createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }),
     );
 
-    await expect(parking.getSpot('missing')).rejects.toBeInstanceOf(NotFoundError);
-    await expect(parking.claimSpot('x', 'k')).rejects.toBeInstanceOf(ConflictError);
+    await expect(parking.getSpot('00000000-0000-4000-8000-000000000404')).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(
+      parking.claimSpot('00000000-0000-4000-8000-000000000409', 'k'),
+    ).rejects.toBeInstanceOf(ConflictError);
     await expect(
       parking.createParkingSpot(
         {

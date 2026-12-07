@@ -4,9 +4,14 @@ import {
   municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
-import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
+import type {
+  MunicipalAccessClassification,
+  MunicipalFacility,
+  MunicipalFacilityType,
+} from '@parkio/types';
 
 /**
  * Semantic status role for future Badge / Chip coloring.
@@ -39,6 +44,17 @@ export interface MunicipalFacilityPresentation {
   occupiedSpaces: number | null;
   capacityTotal: number | null;
   lastUpdatedAt: string | null;
+  /** Access restriction to show before the user chooses the facility (#683); null when absent. */
+  accessClassification: MunicipalAccessClassification | null;
+}
+
+/** How an access restriction reads at a glance: open to all, restricted, or not known. */
+export type MunicipalAccessIntent = 'open' | 'restricted' | 'unknown';
+
+export function municipalAccessIntent(access: MunicipalAccessClassification): MunicipalAccessIntent {
+  if (access === 'PUBLIC' || access === 'PERMISSIVE') return 'open';
+  if (access === 'UNKNOWN') return 'unknown';
+  return 'restricted';
 }
 
 function statusRoleFor(
@@ -78,11 +94,16 @@ function iconIntentFor(
 /**
  * Present a municipal facility for future mobile UI without leaking raw metadata.
  * Occupancy metrics are preserved (including nulls) for detail screens.
+ *
+ * Pass the screen clock and the query's receive time (#669): a cached live answer is then
+ * downgraded once its observation is older than the shared freshness bounds, skew-safely
+ * (see `municipalObservationAgeMs`). Without it, the server's classification is used as is.
  */
 export function presentMunicipalFacility(
   facility: MunicipalFacility,
+  clock?: MunicipalFreshnessClock,
 ): MunicipalFacilityPresentation {
-  const occupancyKind = municipalOccupancyPresentationKind(facility);
+  const occupancyKind = municipalOccupancyPresentationKind(facility, clock);
   return {
     sourceLabels: municipalDataSourceLabels(facility),
     sourceLine: formatMunicipalDataSourcesLine(facility),
@@ -99,5 +120,6 @@ export function presentMunicipalFacility(
     occupiedSpaces: facility.occupiedSpaces,
     capacityTotal: facility.capacityTotal,
     lastUpdatedAt: facility.lastUpdatedAt,
+    accessClassification: facility.accessClassification ?? null,
   };
 }

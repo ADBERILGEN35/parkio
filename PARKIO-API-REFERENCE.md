@@ -56,7 +56,7 @@ Everything else requires a valid Bearer token.
 
 | Path | Access |
 |---|---|
-| `POST /moderation/reports`, `GET /moderation/reports/me`, `POST /moderation/appeals` | any authenticated user |
+| `POST /moderation/reports`, `GET /moderation/reports/me`, `GET /moderation/cases/me`, `POST /moderation/appeals` | any authenticated user |
 | `/moderation/**` (queue, cases, resolution) | MODERATOR / ADMIN / SUPER_ADMIN |
 | `GET /analytics/users/**` (own stats; ownership enforced downstream) | any authenticated user |
 | `/analytics/**` (platform) | ADMIN / SUPER_ADMIN |
@@ -88,11 +88,11 @@ Every gateway/domain error returns:
   "fieldErrors": [ { "field": "email", "message": "..." } ] }
 ```
 
-`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), plus 429 rate-limit responses.
+`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself, such as a downstream it cannot reach), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
 
 Headers:
 
-- `x-correlation-id` — echoed on every response; clients may send their own for tracing; **always show/log it on errors** (the UI surfaces it as "trace id").
+- `x-correlation-id` — echoed on every response; clients may send their own for tracing (1–64 characters of `A-Z a-z 0-9 . _ : -`, such as a UUID; the gateway replaces anything else with a generated id); **always show/log it on errors** (the UI surfaces it as "trace id"). Every error body the gateway writes, its own 400/404/405/5xx included, carries it as `traceId`.
 - `Idempotency-Key` — required convention on high-risk writes (spot create, verify, claim, media upload): send a UUID per logical attempt; retries reuse the same key so the server deduplicates.
 
 ## 6. Endpoint catalog
@@ -134,18 +134,20 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint |
 |---|---|
 | Profile | `GET /users/me` · `PATCH /users/me` `{displayName?, phoneNumber?, city?}` |
-| Preferences | `GET /users/me/preferences` · `PATCH /users/me/preferences` `{preferredRadiusMeters?, notificationsEnabled?, preferredLocale?}` |
+| Preferences | `GET /users/me/preferences` · `PATCH /users/me/preferences` `{preferredRadiusMeters?, notificationsEnabled?, preferredLocale?}`; `notificationsEnabled: false` stops every push |
 | Stats | `GET /users/me/stats` → `{trustScore, trustBand, totalPoints, currentLevel}` |
 | Vehicle | `GET /users/me/vehicle` · `PUT /users/me/vehicle` `{vehicleType?, plate?}` |
-| Public profile | `GET /users/{userId}/public-profile` |
+| Public profile | `GET /users/{userId}/public-profile` → `{userId, displayName, city, trustBand, currentLevel, memberSince}`; no email, phone, vehicle or account status (the owner reads `status` from `GET /users/me`) |
 | Smart Return settings | `GET /users/me/smart-return` · `PUT /users/me/smart-return/settings` |
-| Smart Return today | `POST .../today/left-by-car` `{expectedReturnAt}` · `POST .../today/not-by-car` · `PUT .../today/return-time` `{expectedReturnAt}` · `POST .../today/cancel` (all under `/users/me/smart-return`) |
+| Smart Return today | `POST .../today/left-by-car` `{expectedReturnAt}` · `POST .../today/not-by-car` · `PUT .../today/return-time` `{expectedReturnAt}` · `POST .../today/cancel` (all under `/users/me/smart-return`); `expectedReturnAt` must be in the future and at most 7 days ahead, otherwise 400 `INVALID_REQUEST` |
 
 ### Notifications
 | Call | Endpoint |
 |---|---|
 | Inbox | `GET /notifications/me` → `AppNotification[]` (server caps at 50, no pagination) |
+| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, not capped at 50. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
+| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones older than the inbox's 50 included, so the unread count reaches 0. Idempotent: a second call marks `0` |
 | Device tokens | `POST /notifications/device-token` `{token, platform: 'IOS'\|'ANDROID'\|'WEB'}` · `DELETE /notifications/device-token/{tokenId}` |
 
 ### Gamification
@@ -161,17 +163,20 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier) |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |
 |---|---|
 | Report | `POST /moderation/reports` `{targetType: 'PARKING_SPOT'\|'USER'\|'MEDIA', targetId, reason, description?}` (409 `DUPLICATE_REPORT`) |
 | My reports | `GET /moderation/reports/me` |
+| Decisions about me | `GET /moderation/cases/me` → `[{id, reason, resolutionAction, resolvedAt, appealable, appealStatus}]`, newest first, at most 50 |
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
 ### Moderation (MODERATOR/ADMIN)
-`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}`
+`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}` · `GET /parking/review-queue` (spots in review, oldest first; `submittedByYou` marks the reader's own) · `POST /moderation/spot-reviews/{spotId}/decision` `{decision: 'APPROVE'|'REJECT', note?}`
+
+A moderator cannot decide on a spot they submitted: a queue decision or a resolution of a case about the spot answers 403 `OWN_SPOT_DECISION`, and 503 `PARKING_UNAVAILABLE` when moderation-service cannot check who submitted it (#808).
 
 ### Analytics (own stats: any user · platform: ADMIN)
 `GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`
@@ -237,6 +242,7 @@ interface SmartReturnSettings {
   todayStatus: 'UNKNOWN'|'LEFT_BY_CAR'|'RETURN_CHECK_IN_PROGRESS'|'NOT_BY_CAR'|'CANCELLED';
   todayExpectedReturnAt: string | null;
   todayReturnCheckCompletedAt: string | null; todayNotificationSentAt: string | null;
+  todayDate: string | null; // local day (YYYY-MM-DD) of today's answer or plan; null when not answered today
 }
 
 interface AppNotification {
@@ -246,6 +252,14 @@ interface AppNotification {
   title: string; body: string; metadata?: Record<string,string>;
   status: 'PENDING'|'SENT'|'FAILED'|'READ';
   createdAt: string; readAt: string | null;
+}
+
+interface UnreadNotificationCountResponse {
+  count: number; // every status but READ, all of them (the inbox lists only the 50 most recent)
+}
+
+interface MarkAllNotificationsReadResponse {
+  markedRead: number; // how many PATCH /notifications/me/read-all marked; 0 when all were read
 }
 
 interface GamificationAccessPolicy {
@@ -303,7 +317,11 @@ export class ParkioClient {
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
 
-    if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.some(p => path.startsWith(p))) {
+    // A 401 INVALID_CREDENTIALS is a failed password check (change-password, account deletion) behind an
+    // accepted token: a refresh cannot help, and a resend would count the same password twice on the login
+    // throttle. Only the gateway's token 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh.
+    if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.some(p => path.startsWith(p))
+        && (await res.clone().json().catch(() => null))?.code !== 'INVALID_CREDENTIALS') {
       await this.refresh();                              // single-flight
       return this.send(method, path, { ...opts, retried: true }); // same idemKey on retry
     }
@@ -409,7 +427,9 @@ export class ParkioClient {
 
   // ---------- notifications ----------
   myNotifications = () => this.send<any[]>('GET', '/notifications/me');
+  myUnreadNotificationCount = () => this.send<{ count: number }>('GET', '/notifications/me/unread-count');
   markNotificationRead = (id: string) => this.send<any>('PATCH', `/notifications/${id}/read`);
+  markAllNotificationsRead = () => this.send<{ markedRead: number }>('PATCH', '/notifications/me/read-all');
 
   // ---------- gamification ----------
   myProgress = () => this.send<any>('GET', '/gamification/me/progress');

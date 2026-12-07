@@ -64,6 +64,8 @@ export function createWebAppRuntime(options: WebAppRuntimeOptions = {}): WebAppR
     tokenStorage,
     onAuthFailure: () => authSession?.handleSdkUnauthorized(),
     onAccountNotActive: () => authSession?.handleAccountNotActive(),
+    // A request is replayed only in the session it was sent under (#777).
+    sessionGeneration: () => authSession?.sessionGeneration() ?? 0,
   });
 
   authSession = createAuthSession({

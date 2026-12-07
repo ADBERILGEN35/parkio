@@ -1,0 +1,128 @@
+import { fireEvent, screen } from '@testing-library/react-native';
+import { ParkioApiError } from '@parkio/api-client';
+import { tr } from '@/i18n/translations';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import CheckEmailScreen from '../../../../app/(auth)/check-email';
+import ForgotPasswordScreen from '../../../../app/(auth)/forgot-password';
+import ResetPasswordScreen from '../../../../app/(auth)/reset-password';
+import VerifyEmailScreen from '../../../../app/(auth)/verify-email';
+
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockParams = jest.fn((): Record<string, string> => ({}));
+const mockVerifyEmail = jest.fn();
+const mockForgotPassword = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockParams(),
+  useRouter: () => ({ replace: mockReplace, push: mockPush, back: jest.fn(), canGoBack: () => false }),
+}));
+
+jest.mock('@/services/api', () => ({
+  authApi: {
+    verifyEmail: (...args: unknown[]) => mockVerifyEmail(...args),
+    resendVerification: jest.fn(async () => undefined),
+    forgotPassword: (...args: unknown[]) => mockForgotPassword(...args),
+    resetPassword: jest.fn(async () => undefined),
+  },
+}));
+
+/** What the removed code entry showed: "Doğrulama kodu", "Sıfırlama kodu", "...kodunu yapıştır". */
+const CODE_FIELD_TEXT = /doğrulama kodu|sıfırlama kodu/i;
+const CODE_PLACEHOLDER = /kod/i;
+
+function pressEveryButton() {
+  for (const button of screen.getAllByRole('button')) {
+    fireEvent.press(button);
+  }
+}
+
+/**
+ * #688 (AUTH-15): verification and reset emails carry web links only, and mobile has no app links,
+ * so no email contains a code to type. Each screen explains the email link and sign-in instead.
+ */
+describe('email link screens', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams.mockReturnValue({});
+  });
+
+  it('check email explains the link and leads to sign-in, not to a code screen', () => {
+    mockParams.mockReturnValue({ email: 'driver@parkio.test' });
+    renderWithProviders(<CheckEmailScreen />);
+
+    expect(screen.getByText(tr['auth.checkEmail.openLink'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+
+    pressEveryButton();
+    expect(mockPush).not.toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/(auth)/verify-email' }),
+    );
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  it('forgot password, once sent, explains the link and offers no code screen', async () => {
+    mockForgotPassword.mockResolvedValue(undefined);
+    renderWithProviders(<ForgotPasswordScreen />);
+    fireEvent.changeText(screen.getByLabelText(tr['auth.email']), 'driver@parkio.test');
+    fireEvent.press(screen.getByRole('button', { name: tr['auth.forgot.cta'] }));
+
+    expect(await screen.findByText(tr['auth.forgot.sentBody'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+
+    pressEveryButton();
+    expect(mockPush).not.toHaveBeenCalledWith('/(auth)/reset-password');
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  it('verify email without a link explains the email link instead of asking for a code', () => {
+    renderWithProviders(<VerifyEmailScreen />);
+
+    expect(screen.getByText(tr['auth.verify.openLinkBody'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+    expect(screen.queryByPlaceholderText(CODE_PLACEHOLDER)).toBeNull();
+    expect(mockVerifyEmail).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByRole('button', { name: tr['onboarding.welcome.signIn'] }));
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  it('verify email from a spent link offers sign-in and a new link, but no code field', async () => {
+    mockParams.mockReturnValue({ token: 'spent-token', email: 'driver@parkio.test' });
+    mockVerifyEmail.mockRejectedValue(
+      new ParkioApiError(400, {
+        code: 'INVALID_VERIFICATION_TOKEN',
+        message: 'Email verification token is invalid or expired.',
+        traceId: 'trc_spent',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    renderWithProviders(<VerifyEmailScreen />);
+
+    expect(await screen.findByText(tr['apiError.INVALID_VERIFICATION_TOKEN'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+    expect(screen.queryByPlaceholderText(CODE_PLACEHOLDER)).toBeNull();
+    expect(screen.getByRole('button', { name: tr['auth.login.notVerifiedCta'] })).toBeOnTheScreen();
+  });
+
+  it('reset password without a link explains the email link and shows no form', () => {
+    renderWithProviders(<ResetPasswordScreen />);
+
+    expect(screen.getByText(tr['auth.reset.openLinkBody'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+    expect(screen.queryByPlaceholderText(CODE_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(tr['auth.reset.newPassword'])).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: tr['onboarding.welcome.signIn'] }));
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  it('reset password from a link asks for the new password only', () => {
+    mockParams.mockReturnValue({ token: 'synthetic-reset-token' });
+    renderWithProviders(<ResetPasswordScreen />);
+
+    expect(screen.getByLabelText(tr['auth.reset.newPassword'])).toBeOnTheScreen();
+    expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
+    expect(screen.queryByPlaceholderText(CODE_PLACEHOLDER)).toBeNull();
+  });
+});

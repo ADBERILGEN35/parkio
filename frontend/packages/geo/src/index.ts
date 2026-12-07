@@ -7,6 +7,7 @@ export {
   DETAIL_ZOOM,
   DEFAULT_NEARBY_RADIUS_M,
   NEARBY_RESULT_LIMIT,
+  MUNICIPAL_NEARBY_RESULT_LIMIT,
 } from './mapConstants';
 export { haversineMeters, formatDistance, formatRelativeTime } from './distance';
 export {
@@ -18,6 +19,7 @@ export {
   STATUS_ORDER,
   hasActiveFilters,
   withDistance,
+  withoutExpiredSpots,
   filterSpots,
   sortSpots,
   availableSorts,
@@ -62,11 +64,18 @@ export {
 export {
   type MunicipalOccupancyPresentationKind,
   type MunicipalOccupancySummary,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyFields,
+  MUNICIPAL_LIVE_AGING_AFTER_MS,
+  MUNICIPAL_LIVE_STALE_AFTER_MS,
+  municipalObservationTimestamp,
+  municipalObservationAgeMs,
   municipalOccupancyPresentationKind,
   municipalAvailabilityCopyKey,
   municipalFreshnessCopyKey,
   summarizeMunicipalOccupancy,
 } from './municipalOccupancyPresentation';
+export { occupancyPresentationKind } from './occupancyPresentationKind';
 export {
   type Availability,
   type ConfidenceTier,

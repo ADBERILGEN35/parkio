@@ -1,17 +1,19 @@
 import {
+  AccountNotActiveError,
   AccountNotVerifiedError,
   UnauthorizedError,
   isParkioApiError,
 } from '@parkio/api-client';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { LoginFormValues } from '@parkio/validation';
-import { Button, ErrorMessage, Icon, Input } from '@parkio/ui';
-import { useMemo, useState } from 'react';
+import { Button, Icon, Input } from '@parkio/ui';
+import { ErrorMessage } from '@/components/ErrorMessage';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
 import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
@@ -33,8 +35,14 @@ function mapLoginFailureReason(error: unknown): 'invalid_credentials' | 'not_ver
   return 'unknown';
 }
 
+/** Whether `error` is the rejection of a sign-in whose wait was cancelled (#768). */
+function isCancelled(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
 export function LoginPage() {
   const { authApi } = useParkioSdk();
+  const { authSession } = useAppRuntime();
   const { t } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const location = useLocation();
   const navigate = useNavigate();
@@ -42,11 +50,20 @@ export function LoginPage() {
   // A login link with &lang= renders in that language, as register and verify links do (CL-F21).
   useLinkLocale();
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
-  const setSession = useAuthStore((s) => s.setSession);
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
+  const signedOutForAnotherAccount = useAuthStore((s) => s.signedOutForAnotherAccount);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
   const registrationMode = useRegistrationMode();
+  // Aborted when the page goes (#768): a sign-in still waiting for its turn is cancelled, and one
+  // whose login has gone out finishes without the page doing anything more.
+  const pageGone = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    pageGone.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const schema = useMemo(() => createLoginSchema(t), [t]);
   const {
@@ -56,33 +73,67 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
+  const navigateToReturnTarget = () => {
+    const from = (location.state as { from?: unknown } | null)?.from;
+    navigate(sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from));
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_login_attempted');
+    const signal = pageGone.current?.signal;
     try {
-      const result = await authApi.login(values);
+      // The sign-in takes its turn with this browser's session refreshes and sign-out revokes, so
+      // its refresh cookie is the one that stays (#750), and adopts the session it answers with.
+      const result = await authSession.signIn(
+        () => {
+          // The turn has come, so the wait is over (#768).
+          setWaitingForTurn(false);
+          return authApi.login(values);
+        },
+        { onWaiting: () => setWaitingForTurn(true), signal },
+      );
       if (!result.accessToken) {
         throw new Error(t('auth:login.missingToken'));
       }
-      setSession(result.accessToken, result.user);
       trackProductEvent('auth_login_api_succeeded');
-      showSuccess(t('auth:login.success'));
       // Only the account that registered the pending fields may resume preparation;
       // another account's pending data is discarded here.
-      if (getPendingProfileFor(result.user.id)) {
+      const preparing = Boolean(getPendingProfileFor(result.user.id));
+      if (preparing) {
         beginProvisioning();
+      }
+      if (signal?.aborted) {
+        // The visitor has left (#768). The session stays, and so does its provisioning, which their
+        // next protected page shows (#778); but the page moves them nowhere.
+        return;
+      }
+      showSuccess(t('auth:login.success'));
+      if (preparing) {
         navigate('/preparing');
       } else {
-        const from = (location.state as { from?: unknown } | null)?.from;
-        navigate(
-          sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from),
-        );
+        navigateToReturnTarget();
       }
     } catch (error) {
+      if (signal?.aborted && isCancelled(error)) {
+        // The visitor left while the sign-in still waited for its turn: no login went out (#778).
+        trackProductEvent('auth_login_cancelled');
+        return;
+      }
       trackProductEvent('auth_login_failed', {
         authFailureReason: mapLoginFailureReason(error),
       });
+      if (signal?.aborted) {
+        // The visitor left while the login was under way: there is no page left to tell (#768).
+        return;
+      }
+      if (error instanceof AccountNotActiveError) {
+        // The SDK has already marked the account not active (onAccountNotActive). The protected
+        // route renders the suspended page, as after a refused token refresh or mid-session.
+        navigateToReturnTarget();
+        return;
+      }
       const friendly = describeAuthError(error, t('errors:auth.loginFailed'), t);
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
@@ -92,11 +143,18 @@ export function LoginPage() {
           setError(fe.field, { message: fe.message });
         }
       });
+    } finally {
+      setWaitingForTurn(false);
     }
   });
 
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
+      {signedOutForAnotherAccount ? (
+        <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface">
+          {t('auth:login.signedOutForAnotherAccount')}
+        </p>
+      ) : null}
       {passwordResetSuccess ? (
         <p className="mb-md rounded-2xl bg-success/10 px-md py-sm text-body-md text-success" role="status">
           {t('auth:login.passwordResetSuccess')}
@@ -127,10 +185,21 @@ export function LoginPage() {
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting} className="w-full">
-          {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
-          {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
-        </Button>
+        <div>
+          <Button type="submit" disabled={isSubmitting} className="w-full">
+            {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
+            {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
+          </Button>
+          {/* In place before it speaks, so screen readers announce the wait. */}
+          <p
+            role="status"
+            className={
+              waitingForTurn ? 'm-0 mt-sm text-center text-body-sm text-on-surface-variant' : 'm-0'
+            }
+          >
+            {waitingForTurn ? t('auth:login.waitingForSession') : null}
+          </p>
+        </div>
       </form>
 
       <p className="m-0 mt-md text-center text-body-md text-on-surface-variant">

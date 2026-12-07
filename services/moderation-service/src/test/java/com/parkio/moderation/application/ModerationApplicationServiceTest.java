@@ -4,19 +4,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.moderation.application.command.CreateReportCommand;
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
+import com.parkio.moderation.application.event.MediaRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
+import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotModerationLock;
+import com.parkio.moderation.application.port.SpotReviewFailureRepository;
+import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationDecision;
@@ -31,6 +39,8 @@ import com.parkio.moderation.domain.event.AppealResolvedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseOpenedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseResolvedEvent;
 import com.parkio.moderation.domain.event.ModerationEvent;
+import com.parkio.moderation.domain.event.ParkingSpotApprovedByModeratorEvent;
+import com.parkio.moderation.domain.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.moderation.domain.event.UserRestoredEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
@@ -43,11 +53,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 /**
  * Behavioural unit tests for {@link ModerationApplicationService} using in-memory
@@ -65,6 +77,10 @@ class ModerationApplicationServiceTest {
     private FakeDecisionRepository decisions;
     private FakeInbox inbox;
     private FakeOutbox outbox;
+    private FakeSpotSubmitters spotSubmitters;
+    private FakeSpotReviewFailures spotReviewFailures;
+    private FakeSpotLocks spotLocks;
+    private SpotOwners spotOwners;
     private ModerationApplicationService service;
 
     @BeforeEach
@@ -76,11 +92,16 @@ class ModerationApplicationServiceTest {
         decisions = new FakeDecisionRepository();
         inbox = new FakeInbox();
         outbox = new FakeOutbox();
+        spotSubmitters = new FakeSpotSubmitters();
+        spotReviewFailures = new FakeSpotReviewFailures(cases);
+        spotLocks = new FakeSpotLocks();
+        spotOwners = Mockito.mock(SpotOwners.class);
         service = new ModerationApplicationService(cases, reports, appeals, violations, decisions,
                 outbox, inbox, new ModerationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, Clock.fixed(NOW, ZoneOffset.UTC));
+                }, spotSubmitters, new FakeMediaSpotLinks(), spotReviewFailures, spotLocks, spotOwners,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -217,6 +238,262 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.parkingSpotId()).isEqualTo(spot);
         assertThat(emitted.moderatorUserId()).isEqualTo(moderator);
         assertThat(emitted.moderationCaseId()).isEqualTo(caseId);
+        // A decision on a case is not a queue decision: parking-service applies it as before.
+        assertThat(emitted.fromReviewQueue()).isFalse();
+    }
+
+    // --- spot review queue (#808) -----------------------------------------------------------
+
+    @Test
+    void approvingASpotFromTheReviewQueueRecordsTheDecisionAndSendsTheApproval() {
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+
+        ModerationCase decided = service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, moderator, ModerationAction.APPROVE, "clear photo"));
+
+        assertThat(decided.id()).isEqualTo(ModerationCase.spotReviewCaseId(spot));
+        assertThat(decided.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+        assertThat(decided.targetId()).isEqualTo(spot);
+        assertThat(decided.reason()).isEqualTo(ModerationReason.AI_UNCERTAIN);
+        assertThat(decided.reportCount()).isZero();
+        // APPROVE dismisses the case: nothing wrong with the spot.
+        assertThat(decided.status()).isEqualTo(ModerationStatus.REJECTED);
+        assertThat(decided.resolutionAction()).isEqualTo(ModerationAction.APPROVE);
+        assertThat(decided.resolutionNote()).isEqualTo("clear photo");
+        assertThat(decided.resolvedAt()).isEqualTo(NOW);
+        // The append-only audit record: who decided what, when, with which note.
+        assertThat(decisions.saved).singleElement().satisfies(d -> {
+            assertThat(d.caseId()).isEqualTo(decided.id());
+            assertThat(d.moderatorId()).isEqualTo(moderator);
+            assertThat(d.action()).isEqualTo(ModerationAction.APPROVE);
+            assertThat(d.note()).isEqualTo("clear photo");
+            assertThat(d.createdAt()).isEqualTo(NOW);
+        });
+        assertThat(outbox.events).hasExactlyElementsOfTypes(
+                ModerationCaseOpenedEvent.class,
+                ModerationCaseResolvedEvent.class,
+                ParkingSpotApprovedByModeratorEvent.class);
+        ParkingSpotApprovedByModeratorEvent approval = (ParkingSpotApprovedByModeratorEvent) outbox.events.get(2);
+        assertThat(approval.parkingSpotId()).isEqualTo(spot);
+        assertThat(approval.moderatorUserId()).isEqualTo(moderator);
+        assertThat(approval.moderationCaseId()).isEqualTo(decided.id());
+        assertThat(approval.reason()).isEqualTo("AI_UNCERTAIN");
+        // parking-service applies a queue decision only to a spot still in PENDING_REVIEW.
+        assertThat(approval.fromReviewQueue()).isTrue();
+        // No case is left open behind the decision.
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
+    }
+
+    @Test
+    void rejectingASpotFromTheReviewQueueSendsTheRejectionWithoutAnOwnerPenalty() {
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+
+        ModerationCase decided = service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, moderator, ModerationAction.REJECT, null));
+
+        assertThat(decided.status()).isEqualTo(ModerationStatus.RESOLVED);
+        assertThat(decided.resolutionAction()).isEqualTo(ModerationAction.REJECT);
+        assertThat(decisions.saved).singleElement()
+                .satisfies(d -> assertThat(d.action()).isEqualTo(ModerationAction.REJECT));
+        assertThat(outbox.events).hasExactlyElementsOfTypes(
+                ModerationCaseOpenedEvent.class,
+                ModerationCaseResolvedEvent.class,
+                ParkingSpotRejectedByModeratorEvent.class);
+        ParkingSpotRejectedByModeratorEvent rejection = (ParkingSpotRejectedByModeratorEvent) outbox.events.get(2);
+        assertThat(rejection.parkingSpotId()).isEqualTo(spot);
+        assertThat(rejection.moderatorUserId()).isEqualTo(moderator);
+        assertThat(rejection.ownerUserId()).isNull();
+        assertThat(rejection.fromReviewQueue()).isTrue();
+        assertThat(violations.saved).isEmpty();
+    }
+
+    @Test
+    void aSpotWithAnOpenCaseIsDecidedThroughThatCase() {
+        UUID spot = UUID.randomUUID();
+        UUID openCaseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+        outbox.events.clear();
+
+        ModerationCase decided = service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, UUID.randomUUID(), ModerationAction.APPROVE, null));
+
+        assertThat(decided.id()).isEqualTo(openCaseId);
+        assertThat(cases.byId).hasSize(1);
+        assertThat(outbox.events).hasExactlyElementsOfTypes(
+                ModerationCaseResolvedEvent.class,
+                ParkingSpotApprovedByModeratorEvent.class);
+        // Made in the queue, so it is a queue decision even though it resolves another case.
+        assertThat(((ParkingSpotApprovedByModeratorEvent) outbox.events.get(1)).fromReviewQueue()).isTrue();
+    }
+
+    @Test
+    void aSpotIsDecidedOnlyOnce() {
+        UUID spot = UUID.randomUUID();
+        service.decideSpotReview(new DecideSpotReviewCommand(spot, UUID.randomUUID(), ModerationAction.APPROVE, null));
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, UUID.randomUUID(), ModerationAction.REJECT, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        assertThat(decisions.saved).hasSize(1);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void aSpotAlreadyDecidedThroughTheCaseListCannotBeDecidedAgainFromTheQueue() {
+        UUID spot = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.REJECT, null, false));
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void aSpotReviewIsOnlyApprovedOrRejected() {
+        assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationAction.SUSPEND_USER, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    // --- a moderator never decides on a spot they submitted (owner decision, #808) ---------
+
+    @Test
+    void aModeratorCannotApproveOrRejectTheirOwnSpotFromTheReviewQueue() {
+        // Approving it would publish the spot, and ParkingSpotActivated earns its owner the upload
+        // reward in gamification-service. The decision is refused before anything is recorded or
+        // sent, so parking-service never hears of it and no reward can follow.
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        spotSubmitters.submitterBySpot.put(spot, moderator);
+
+        for (ModerationAction action : List.of(ModerationAction.APPROVE, ModerationAction.REJECT)) {
+            assertThatThrownBy(() -> service.decideSpotReview(
+                    new DecideSpotReviewCommand(spot, moderator, action, "mine")))
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(e -> ((ModerationException) e).errorCode())
+                    .isEqualTo(ModerationErrorCode.OWN_SPOT_DECISION);
+        }
+
+        assertThat(cases.byId).isEmpty();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        // The spot still waits for another moderator, whose decision goes through.
+        UUID otherModerator = UUID.randomUUID();
+        service.decideSpotReview(new DecideSpotReviewCommand(spot, otherModerator, ModerationAction.APPROVE, null));
+
+        assertThat(decisions.saved).singleElement()
+                .satisfies(d -> assertThat(d.moderatorId()).isEqualTo(otherModerator));
+        assertThat(outbox.events).filteredOn(ParkingSpotApprovedByModeratorEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((ParkingSpotApprovedByModeratorEvent) e).moderatorUserId())
+                        .isEqualTo(otherModerator));
+    }
+
+    @Test
+    void aModeratorCannotResolveACaseAboutTheirOwnSpot() {
+        // The same rule on the case list. A case from a report or the AI names no owner, so
+        // parking-service is asked; a case from a community rejection already names the owner.
+        UUID moderator = UUID.randomUUID();
+        UUID reportedSpot = UUID.randomUUID();
+        UUID reportCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, reportedSpot);
+        spotSubmitters.submitterBySpot.put(reportedSpot, moderator);
+        UUID rejectedSpot = UUID.randomUUID();
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), rejectedSpot, moderator, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID rejectionCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, rejectedSpot)
+                .orElseThrow().id();
+        outbox.events.clear();
+        spotSubmitters.askedAbout.clear();
+
+        for (UUID caseId : List.of(reportCase, rejectionCase)) {
+            for (ModerationAction action : List.of(
+                    ModerationAction.APPROVE, ModerationAction.REJECT, ModerationAction.MARK_RISKY)) {
+                assertThatThrownBy(() -> service.resolveCase(
+                        new ResolveCaseCommand(caseId, moderator, action, null, false)))
+                        .isInstanceOf(ModerationException.class)
+                        .extracting(e -> ((ModerationException) e).errorCode())
+                        .isEqualTo(ModerationErrorCode.OWN_SPOT_DECISION);
+            }
+        }
+
+        assertThat(cases.byId.get(reportCase).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(cases.byId.get(rejectionCase).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(spotSubmitters.askedAbout).containsOnly(reportedSpot);
+
+        // Another moderator resolves the case as before.
+        service.resolveCase(new ResolveCaseCommand(rejectionCase, UUID.randomUUID(), ModerationAction.REJECT,
+                null, false));
+        assertThat(cases.byId.get(rejectionCase).status()).isEqualTo(ModerationStatus.RESOLVED);
+    }
+
+    @Test
+    void spotDecisionsAreRefusedWhenParkingServiceCannotSayWhoSubmittedTheSpot() {
+        UUID spot = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+        outbox.events.clear();
+        spotSubmitters.unavailable = true;
+
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(UUID.randomUUID(), UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.PARKING_UNAVAILABLE);
+        assertThatThrownBy(() -> service.resolveCase(
+                new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, null, false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.PARKING_UNAVAILABLE);
+
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void casesAboutUsersAndMediaDoNotAskParkingService() {
+        UUID userCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        UUID mediaCase = openSeriousCase(ModerationTargetType.MEDIA, UUID.randomUUID());
+        spotSubmitters.unavailable = true;
+
+        service.resolveCase(new ResolveCaseCommand(userCase, UUID.randomUUID(), ModerationAction.APPROVE, null, false));
+        service.resolveCase(new ResolveCaseCommand(mediaCase, UUID.randomUUID(), ModerationAction.APPROVE, null, false));
+
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+        assertThat(decisions.saved).hasSize(2);
+    }
+
+    @Test
+    void theSpotReviewCaseIdIsStablePerSpot() {
+        UUID spot = UUID.randomUUID();
+
+        assertThat(ModerationCase.spotReviewCaseId(spot)).isEqualTo(ModerationCase.spotReviewCaseId(spot));
+        assertThat(ModerationCase.spotReviewCaseId(spot)).isNotEqualTo(ModerationCase.spotReviewCaseId(UUID.randomUUID()));
+    }
+
+    @Test
+    void usersCannotReportTheAiUncertainReason() {
+        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.AI_UNCERTAIN, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+        assertThat(reports.byId).isEmpty();
+        assertThat(cases.byId).isEmpty();
     }
 
     @Test
@@ -250,6 +527,7 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.ownerUserId()).isEqualTo(owner);
         assertThat(emitted.parkingSpotId()).isEqualTo(spot);
         assertThat(emitted.reason()).isEqualTo("ILLEGAL_OR_RISKY");
+        assertThat(emitted.fromReviewQueue()).isFalse();
     }
 
     @Test
@@ -291,6 +569,84 @@ class ModerationApplicationServiceTest {
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
                 .isEqualTo(ModerationErrorCode.CASE_NOT_FOUND);
+    }
+
+    /**
+     * #667: the user can list the decisions about them — the RESOLVED cases that targeted
+     * their account — each saying whether it can still be appealed. The list and
+     * createAppeal agree: a listed appealable case can be appealed, then no longer is.
+     */
+    @Test
+    void listsTheResolvedCasesAboutTheUserWithTheirAppealState() {
+        UUID user = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID appealedCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(appealedCase, admin, ModerationAction.DEDUCT_POINTS, "x", true));
+        service.createAppeal(user, appealedCase, "please reconsider");
+        UUID appealableCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(appealableCase, admin, ModerationAction.REDUCE_TRUST, "x", true));
+        UUID dismissedCase = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(dismissedCase, admin, ModerationAction.APPROVE, "x", true));
+        openSeriousCase(ModerationTargetType.USER, user); // still open: nothing was decided yet
+        UUID otherUsersCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(otherUsersCase, admin, ModerationAction.REDUCE_TRUST, "x", true));
+        UUID spotCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(spotCase, admin, ModerationAction.REJECT, "x", true));
+
+        List<CaseAboutUser> aboutUser = service.getCasesAboutUser(user);
+
+        assertThat(aboutUser).extracting(c -> c.moderationCase().id())
+                .containsExactlyInAnyOrder(appealedCase, appealableCase);
+        CaseAboutUser appealed = caseAbout(aboutUser, appealedCase);
+        assertThat(appealed.appealable()).isFalse();
+        assertThat(appealed.appeal().status()).isEqualTo(AppealStatus.OPEN);
+        CaseAboutUser appealable = caseAbout(aboutUser, appealableCase);
+        assertThat(appealable.appealable()).isTrue();
+        assertThat(appealable.appeal()).isNull();
+
+        service.createAppeal(user, appealableCase, "unfair");
+
+        assertThat(caseAbout(service.getCasesAboutUser(user), appealableCase).appealable()).isFalse();
+    }
+
+    /** A decision in the user's favour (RESTORE_USER) is listed, but it cannot be appealed. */
+    @Test
+    void aRestoreDecisionIsListedButCannotBeAppealed() {
+        UUID user = UUID.randomUUID();
+        UUID restored = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(restored, UUID.randomUUID(), ModerationAction.RESTORE_USER, "x",
+                true));
+
+        assertThat(caseAbout(service.getCasesAboutUser(user), restored).appealable()).isFalse();
+        assertThatThrownBy(() -> service.createAppeal(user, restored, "why"))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_NOT_APPEALABLE);
+        assertThat(appeals.byId).isEmpty();
+    }
+
+    /**
+     * The resolution event says whether its target can appeal the decision, with the same rule
+     * as the list and createAppeal, so notification-service does not re-derive it.
+     */
+    @Test
+    void resolutionEventSaysWhetherTheTargetCanAppeal() {
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.REDUCE_TRUST)).isTrue();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.SUSPEND_USER)).isTrue();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.RESTORE_USER)).isFalse();
+        assertThat(appealableInEvent(ModerationTargetType.USER, ModerationAction.APPROVE)).isFalse();
+        assertThat(appealableInEvent(ModerationTargetType.PARKING_SPOT, ModerationAction.REJECT)).isFalse();
+    }
+
+    private boolean appealableInEvent(ModerationTargetType targetType, ModerationAction action) {
+        UUID caseId = openSeriousCase(targetType, UUID.randomUUID());
+        outbox.events.clear();
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action, "x", true));
+        return outbox.events.stream()
+                .filter(ModerationCaseResolvedEvent.class::isInstance)
+                .map(ModerationCaseResolvedEvent.class::cast)
+                .findFirst().orElseThrow()
+                .appealable();
     }
 
     @Test
@@ -430,6 +786,538 @@ class ModerationApplicationServiceTest {
         assertThat(cases.byId).hasSize(1);
     }
 
+    // --- #821: ai-validation reports a spot photo twice (upload without a spot, then the spot) ---
+
+    @Test
+    void anAiRejectedSpotPhotoOpensOneCaseOnTheSpotWhenTheUploadResultComesFirst() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+            assertThat(opened.status()).isEqualTo(ModerationStatus.OPEN);
+            assertThat(opened.reason()).isEqualTo(ModerationReason.NOT_A_PARKING_SPOT);
+            assertThat(opened.severity()).isEqualTo(ModerationSeverity.HIGH);
+            assertThat(opened.reportCount()).isEqualTo(1);
+        });
+        assertThat(outbox.events).hasExactlyElementsOfTypes(ModerationCaseOpenedEvent.class);
+    }
+
+    @Test
+    void anAiRejectedSpotPhotoOpensOneCaseOnTheSpotWhenTheSpotResultComesFirst() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+            assertThat(opened.reportCount()).isEqualTo(1);
+        });
+        assertThat(outbox.events).hasExactlyElementsOfTypes(ModerationCaseOpenedEvent.class);
+    }
+
+    /** A moderator already working the upload's case keeps it when it moves to the spot. */
+    @Test
+    void anUploadCaseAlreadyInReviewMovesToTheSpotWithItsModerator() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+        UUID caseId = cases.byId.keySet().iterator().next();
+        service.assignCase(caseId, moderator);
+
+        service.handleAiValidationCompleted(notAParkingSpot(media, spot));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(moved -> {
+            assertThat(moved.id()).isEqualTo(caseId);
+            assertThat(moved.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(moved.targetId()).isEqualTo(spot);
+            assertThat(moved.status()).isEqualTo(ModerationStatus.IN_REVIEW);
+            assertThat(moved.assignedModeratorId()).isEqualTo(moderator);
+        });
+    }
+
+    /**
+     * A later result for the media alone (for example a revalidation after the provider failed)
+     * is about the spot the media belongs to, even when the spot's own result opened no case.
+     */
+    @Test
+    void aLaterResultForTheMediaAloneOpensItsCaseOnTheSpot() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(new AiValidationCompletedEvent(
+                UUID.randomUUID(), media, spot, "PASSED", 80, 5, 90, 88, List.of(), NOW));
+        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(opened -> {
+            assertThat(opened.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(opened.targetId()).isEqualTo(spot);
+        });
+    }
+
+    /** A media object that no spot result ever named is standalone: its case stays on the media. */
+    @Test
+    void aStandaloneMediaValidationStillOpensAMediaCase() {
+        UUID standalone = UUID.randomUUID();
+        service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), UUID.randomUUID()));
+
+        service.handleAiValidationCompleted(notAParkingSpot(standalone, null));
+
+        assertThat(cases.byId.values())
+                .filteredOn(c -> c.targetType() == ModerationTargetType.MEDIA)
+                .singleElement()
+                .satisfies(opened -> assertThat(opened.targetId()).isEqualTo(standalone));
+    }
+
+    private static AiValidationCompletedEvent notAParkingSpot(UUID media, UUID spot) {
+        return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
+                "FAILED", 0, 10, 20, 97, List.of("NOT_A_PARKING_SPOT"), NOW);
+    }
+
+    // --- #814: parking-service ends a spot's review (ParkingSpotReviewFailed) -----------------
+
+    /**
+     * A spot held in PENDING_REVIEW with a legal-risk case reaches max-publishable-age before a
+     * moderator decides: parking-service fails it, and its case closes as EXPIRED.
+     */
+    @Test
+    void aSpotWhoseReviewEndedClosesItsOpenCaseAsExpired() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+        UUID caseId = cases.byId.keySet().iterator().next();
+        service.assignCase(caseId, UUID.randomUUID());
+        UUID otherSpotCaseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, UUID.randomUUID());
+        outbox.events.clear();
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+
+        ModerationCase expired = cases.byId.get(caseId);
+        assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+        assertThat(expired.status().isTerminal()).isTrue();
+        assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        assertThat(expired.resolvedAt()).isEqualTo(NOW);
+        // Closed without a decision: no action, no audit record, nothing sent to any service.
+        assertThat(expired.resolutionAction()).isNull();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
+        assertThat(cases.byId.get(otherSpotCaseId).status()).isEqualTo(ModerationStatus.OPEN);
+    }
+
+    @Test
+    void aLateApprovalOfAnExpiredCaseIsRefused() {
+        UUID caseId = expiredSpotCase(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(
+                caseId, UUID.randomUUID(), ModerationAction.APPROVE, "looks fine", false)))
+                .isInstanceOf(ModerationException.class)
+                .hasMessageContaining("STALE_BEFORE_PUBLICATION")
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.EXPIRED);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** Owner decision (#814): a late reject is refused too; abuse in the photo goes to a USER case. */
+    @Test
+    void aLateRejectionOfAnExpiredCaseIsRefused() {
+        UUID caseId = expiredSpotCase(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(
+                caseId, UUID.randomUUID(), ModerationAction.REJECT, "no parking here", false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.EXPIRED);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(violations.saved).isEmpty();
+    }
+
+    @Test
+    void anExpiredCaseCannotBeAssigned() {
+        UUID caseId = expiredSpotCase(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.assignCase(caseId, UUID.randomUUID()))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+    }
+
+    /** A spot waiting in the review queue without a case: its queue decision is refused too. */
+    @Test
+    void aQueueDecisionOnASpotWhoseReviewEndedIsRefused() {
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, UUID.randomUUID()));
+
+        for (ModerationAction decision : List.of(ModerationAction.APPROVE, ModerationAction.REJECT)) {
+            assertThatThrownBy(() -> service.decideSpotReview(
+                    new DecideSpotReviewCommand(spot, UUID.randomUUID(), decision, null)))
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(e -> ((ModerationException) e).errorCode())
+                    .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        }
+        assertThat(cases.byId).isEmpty();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        // Refused before parking-service is asked who submitted the spot.
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+    }
+
+    @Test
+    void aRedeliveredOrRepeatedReviewFailureChangesNothing() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+        ParkingSpotReviewFailedEvent failure = reviewFailed(spot, media);
+        service.handleParkingSpotReviewFailed(failure);
+        outbox.events.clear();
+
+        service.handleParkingSpotReviewFailed(failure); // redelivery
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot, media,
+                "PENDING_REVIEW", "MODERATION_RETRIES_EXHAUSTED", NOW)); // another event about the spot
+
+        assertThat(cases.byId.values()).singleElement().satisfies(expired -> {
+            assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+            assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        });
+        assertThat(outbox.events).isEmpty();
+    }
+
+    // --- #841: parking-service's one-off OWNER_ERASED re-emission for the erasure sentinel's spots ---
+
+    /**
+     * A spot whose owner was erased before moderation-service kept spot owners (V20): its case an AI
+     * result opened carries no owner id, so the owner's erasure could not find it. parking-service
+     * re-emits the spot's end as {@code OWNER_ERASED}; moderation-service closes the spot the way the
+     * owner's erasure closes it ({@link SpotOwners}: lock, record, close the spot's and its linked
+     * photos' cases at their own times), with the spot's recorded end and never the clock, instead of
+     * the review-failure path, which stamps the case with the clock.
+     */
+    @Test
+    void anOwnerErasedReviewFailureClosesTheSpotTheWayTheOwnersErasureDoes() {
+        UUID spot = UUID.randomUUID();
+        Instant ended = Instant.parse("2026-11-22T09:30:00.000001Z");
+        Mockito.when(spotOwners.closeSpotOfErasedOwner(spot, ended)).thenReturn(new SpotOwners.Closed(1, 1, 0));
+
+        service.handleParkingSpotReviewFailed(ownerErased(UUID.randomUUID(), spot, ended));
+
+        Mockito.verify(spotOwners).closeSpotOfErasedOwner(spot, ended);
+        // Nothing here stamps the spot with the clock: no lock row or failure at NOW from this path.
+        assertThat(spotLocks.locked).isEmpty();
+        assertThat(spotReviewFailures.hasFailed(spot)).isFalse();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** The inbox drops a redelivery; another event about the spot closes nothing new (SpotOwners is idempotent). */
+    @Test
+    void aRedeliveredOwnerErasedReviewFailureIsDroppedByTheInbox() {
+        UUID spot = UUID.randomUUID();
+        Instant ended = Instant.parse("2026-11-22T09:30:00.000001Z");
+        ParkingSpotReviewFailedEvent event = ownerErased(UUID.randomUUID(), spot, ended);
+        Mockito.when(spotOwners.closeSpotOfErasedOwner(spot, ended)).thenReturn(new SpotOwners.Closed(1, 1, 0));
+
+        service.handleParkingSpotReviewFailed(event);
+        service.handleParkingSpotReviewFailed(event);
+
+        Mockito.verify(spotOwners, Mockito.times(1)).closeSpotOfErasedOwner(spot, ended);
+    }
+
+    /** Any other reason still takes the #814 path; SpotOwners is only for the erased owner's spots. */
+    @Test
+    void anotherReviewFailureReasonDoesNotTakeTheErasedOwnersPath() {
+        UUID spot = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, null));
+
+        Mockito.verifyNoInteractions(spotOwners);
+        assertThat(spotReviewFailures.findReason(spot)).contains("STALE_BEFORE_PUBLICATION");
+    }
+
+    /**
+     * parking-service always sends the spot's recorded end. An {@code OWNER_ERASED} event without it
+     * is logged and dropped: it must not take the #814 path, which would stamp the spot's failure and
+     * its case's closing with the clock (the time this erasure-related event is handled).
+     */
+    @Test
+    void anOwnerErasedReviewFailureWithoutItsEndIsDroppedInsteadOfStampedWithTheClock() {
+        UUID spot = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+        outbox.events.clear();
+        spotLocks.locked.clear(); // opening the case locked the spot
+
+        service.handleParkingSpotReviewFailed(ownerErased(UUID.randomUUID(), spot, null));
+
+        Mockito.verifyNoInteractions(spotOwners);
+        assertThat(spotLocks.locked).isEmpty();
+        assertThat(spotReviewFailures.hasFailed(spot)).isFalse();
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(cases.byId.get(caseId).resolvedAt()).isNull();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    private static ParkingSpotReviewFailedEvent ownerErased(UUID eventId, UUID spot, Instant endedAt) {
+        return new ParkingSpotReviewFailedEvent(eventId, spot, null, "PENDING_REVIEW", "OWNER_ERASED", endedAt);
+    }
+
+    /** The upload's case is still on the media when the spot fails: it moves to the spot and expires. */
+    @Test
+    void theUploadCaseOfASpotWhoseReviewEndedExpiresOnTheSpot() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(media, null));
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(expired -> {
+            assertThat(expired.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(expired.targetId()).isEqualTo(spot);
+            assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+        });
+    }
+
+    /** An AI result that arrives after the failure opens no case a moderator could never decide. */
+    @Test
+    void aLateAiResultOpensNoCaseOnASpotWhoseReviewEnded() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+
+        service.handleAiValidationCompleted(legalRiskWarning(media, null));
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void aReportAboutASpotWhoseReviewEndedIsRecordedWithoutOpeningACase() {
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, null));
+
+        UserReport report = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.PARKING_SPOT, spot, ModerationReason.ILLEGAL_OR_RISKY, "danger"));
+
+        assertThat(report.caseId()).isNull();
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A media-service rejection opens a case on the photo after the spot failed (it never named
+     * the spot). The next result naming both moves the case to the spot, where it closes with the
+     * spot's reason instead of staying open on a spot that takes no decision.
+     */
+    @Test
+    void aPhotoCaseMovedOntoASpotWhoseReviewEndedExpiresThere() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, null));
+        service.handleMediaRejected(new MediaRejectedEvent(UUID.randomUUID(), media, null,
+                "PARKING_RELEVANCE", "not a parking spot", null, NOW));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.MEDIA, media).orElseThrow().id();
+        spotLocks.locked.clear();
+
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(expired -> {
+            assertThat(expired.id()).isEqualTo(caseId);
+            assertThat(expired.targetType()).isEqualTo(ModerationTargetType.PARKING_SPOT);
+            assertThat(expired.targetId()).isEqualTo(spot);
+            assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+            assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        });
+        assertThat(spotLocks.locked).contains(spot);
+    }
+
+    /**
+     * Every use case that opens, moves, decides or expires a spot's case takes the spot's lock, so
+     * none interleaves with the spot's review failure (the race itself: SpotReviewFailurePostgresIT).
+     */
+    @Test
+    void theUseCasesThatTouchASpotsCaseLockTheSpot() {
+        UUID aiSpot = UUID.randomUUID();
+        UUID failedSpot = UUID.randomUUID();
+        UUID reportedSpot = UUID.randomUUID();
+        UUID verifiedSpot = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
+        UUID queueSpot = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), aiSpot));
+        service.handleParkingSpotReviewFailed(reviewFailed(failedSpot, null));
+        service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                reportedSpot, ModerationReason.ILLEGAL_OR_RISKY, "danger"));
+        service.handleParkingSpotVerified(new ParkingSpotVerifiedEvent(
+                UUID.randomUUID(), verifiedSpot, UUID.randomUUID(), UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), rejectedSpot, UUID.randomUUID(), UUID.randomUUID(), "REJECTED", NOW));
+        service.decideSpotReview(new DecideSpotReviewCommand(queueSpot, UUID.randomUUID(),
+                ModerationAction.APPROVE, null));
+        assertThat(spotLocks.locked)
+                .contains(aiSpot, failedSpot, reportedSpot, verifiedSpot, rejectedSpot, queueSpot);
+
+        spotLocks.locked.clear();
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, aiSpot).orElseThrow().id();
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.REJECT, null, false));
+        assertThat(spotLocks.locked).containsOnly(aiSpot);
+    }
+
+    /**
+     * The spot fails while parking-service answers whether the moderator submitted it; that call
+     * runs before the spot's lock is taken. Each decision checks again under the lock and is
+     * refused, instead of being recorded and sent for a spot that takes no decision.
+     */
+    @Test
+    void aSpotThatFailsWhileParkingServiceAnswersRefusesTheDecision() {
+        UUID caseSpot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), caseSpot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, caseSpot).orElseThrow().id();
+        UUID queueSpot = UUID.randomUUID();
+        spotSubmitters.whileAnswering =
+                spot -> spotReviewFailures.record(spot, "STALE_BEFORE_PUBLICATION", NOW, NOW);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(
+                caseId, UUID.randomUUID(), ModerationAction.APPROVE, null, false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(
+                queueSpot, UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+
+        assertThat(spotSubmitters.askedAbout).containsExactly(caseSpot, queueSpot);
+        assertThat(cases.byId.get(caseId).resolutionAction()).isNull();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, queueSpot)).isEmpty();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A failure is recorded but its case is still open (a gap the handler did not close): the
+     * expiry job's next pass closes it.
+     */
+    @Test
+    void anOpenCaseOfARecordedReviewFailureClosesOnTheNextPass() {
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
+        UUID otherCaseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, UUID.randomUUID());
+        spotReviewFailures.record(spot, "MODERATION_RETRIES_EXHAUSTED", NOW, NOW); // recorded, case left open
+        outbox.events.clear();
+        spotLocks.locked.clear();
+
+        assertThat(service.findFailedSpotsWithAnOpenCase(10)).containsExactly(spot);
+        assertThat(service.expireOpenCaseOfFailedSpot(spot)).isTrue();
+
+        ModerationCase expired = cases.byId.get(caseId);
+        assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+        assertThat(expired.expiryReason()).isEqualTo("MODERATION_RETRIES_EXHAUSTED");
+        assertThat(expired.resolutionAction()).isNull();
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(cases.byId.get(otherCaseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(spotLocks.locked).containsOnly(spot);
+        // Nothing is left: the next pass finds nothing, and closing again changes nothing.
+        assertThat(service.findFailedSpotsWithAnOpenCase(10)).isEmpty();
+        assertThat(service.expireOpenCaseOfFailedSpot(spot)).isFalse();
+    }
+
+    @Test
+    void aPassLeavesTheCaseOfASpotWhoseReviewDidNotFail() {
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(UUID.randomUUID(), spot));
+
+        assertThat(service.findFailedSpotsWithAnOpenCase(10)).isEmpty();
+        assertThat(service.expireOpenCaseOfFailedSpot(spot)).isFalse();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isPresent();
+    }
+
+    /**
+     * The spot already had its own open case (a community verification), so the photo's case
+     * stayed on the media (#821). When the spot's review ends, both close.
+     */
+    @Test
+    void aPhotoCaseLeftBesideTheSpotsOwnCaseExpiresWithTheSpot() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotVerified(new ParkingSpotVerifiedEvent(
+                UUID.randomUUID(), spot, UUID.randomUUID(), UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID spotCaseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
+        service.handleAiValidationCompleted(legalRiskWarning(media, null));
+        UUID photoCaseId = cases.findActiveByTarget(ModerationTargetType.MEDIA, media).orElseThrow().id();
+
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+
+        assertThat(cases.byId).hasSize(2);
+        assertThat(cases.byId.get(photoCaseId).targetType()).isEqualTo(ModerationTargetType.MEDIA);
+        assertThat(cases.byId.get(photoCaseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(cases.byId.get(spotCaseId).status()).isEqualTo(ModerationStatus.OPEN);
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+
+        assertThat(cases.byId.values()).hasSize(2).allSatisfy(expired -> {
+            assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+            assertThat(expired.expiryReason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        });
+        assertThat(cases.byId.get(photoCaseId).targetType()).isEqualTo(ModerationTargetType.MEDIA);
+    }
+
+    /** A moderator decided before parking-service failed the spot as stale: the decision stands. */
+    @Test
+    void aCaseAModeratorAlreadyDecidedKeepsItsDecisionWhenTheSpotThenFails() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "fine", false));
+        ModerationStatus decidedStatus = cases.byId.get(caseId).status();
+        outbox.events.clear();
+
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+
+        ModerationCase decided = cases.byId.get(caseId);
+        assertThat(decided.status()).isEqualTo(decidedStatus).isNotEqualTo(ModerationStatus.EXPIRED);
+        assertThat(decided.resolutionAction()).isEqualTo(ModerationAction.APPROVE);
+        assertThat(decided.expiryReason()).isNull();
+        assertThat(decisions.saved).hasSize(1);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** Opens a legal-risk case on the spot, then fails the spot's review; returns the case id. */
+    private UUID expiredSpotCase(UUID spot) {
+        UUID media = UUID.randomUUID();
+        service.handleAiValidationCompleted(legalRiskWarning(media, spot));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).orElseThrow().id();
+        service.handleParkingSpotReviewFailed(reviewFailed(spot, media));
+        outbox.events.clear();
+        return caseId;
+    }
+
+    private static AiValidationCompletedEvent legalRiskWarning(UUID media, UUID spot) {
+        return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
+                "WARNING", 70, 55, 80, 70, List.of("FIRE_HYDRANT"), NOW);
+    }
+
+    private static ParkingSpotReviewFailedEvent reviewFailed(UUID spot, UUID media) {
+        return new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot, media, "PENDING_REVIEW",
+                "STALE_BEFORE_PUBLICATION", NOW);
+    }
+
     // --- RBAC: admin-only actions are fail-closed at the service layer ------
 
     @Test
@@ -508,6 +1396,10 @@ class ModerationApplicationServiceTest {
         return report.caseId();
     }
 
+    private static CaseAboutUser caseAbout(List<CaseAboutUser> cases, UUID caseId) {
+        return cases.stream().filter(c -> c.moderationCase().id().equals(caseId)).findFirst().orElseThrow();
+    }
+
     // --- fakes -------------------------------------------------------------
 
     private static final class FakeCaseRepository implements ModerationCaseRepository {
@@ -533,6 +1425,15 @@ class ModerationApplicationServiceTest {
         }
 
         @Override
+        public boolean hasSpotDecision(UUID spotId) {
+            return byId.values().stream()
+                    .filter(c -> c.targetType() == ModerationTargetType.PARKING_SPOT && c.targetId().equals(spotId))
+                    .anyMatch(c -> c.resolutionAction() == ModerationAction.APPROVE
+                            || c.resolutionAction() == ModerationAction.REJECT
+                            || c.resolutionAction() == ModerationAction.MARK_RISKY);
+        }
+
+        @Override
         public List<ModerationCase> findRecent() {
             return new ArrayList<>(byId.values());
         }
@@ -540,6 +1441,15 @@ class ModerationApplicationServiceTest {
         @Override
         public List<ModerationCase> findByStatus(ModerationStatus status) {
             return byId.values().stream().filter(c -> c.status() == status).toList();
+        }
+
+        @Override
+        public List<ModerationCase> findResolvedTargetingUser(UUID userId) {
+            return byId.values().stream()
+                    .filter(c -> c.targetType() == ModerationTargetType.USER && c.targetId().equals(userId))
+                    .filter(c -> c.status() == ModerationStatus.RESOLVED)
+                    .limit(CASES_ABOUT_USER_LIMIT)
+                    .toList();
         }
     }
 
@@ -589,6 +1499,13 @@ class ModerationApplicationServiceTest {
         public List<Appeal> findRecent() {
             return new ArrayList<>(byId.values());
         }
+
+        @Override
+        public List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, java.util.Collection<UUID> caseIds) {
+            return byId.values().stream()
+                    .filter(a -> a.appealUserId().equals(appealUserId) && caseIds.contains(a.caseId()))
+                    .toList();
+        }
     }
 
     private static final class FakeViolationRepository implements UserViolationRepository {
@@ -620,12 +1537,96 @@ class ModerationApplicationServiceTest {
         }
     }
 
+    private static final class FakeMediaSpotLinks implements MediaSpotLinkRepository {
+        private final Map<UUID, UUID> spotByMedia = new HashMap<>();
+
+        @Override
+        public void link(UUID mediaId, UUID parkingSpotId, Instant linkedAt) {
+            spotByMedia.putIfAbsent(mediaId, parkingSpotId);
+        }
+
+        @Override
+        public Optional<UUID> findSpotOf(UUID mediaId) {
+            return Optional.ofNullable(spotByMedia.get(mediaId));
+        }
+    }
+
+    private static final class FakeSpotReviewFailures implements SpotReviewFailureRepository {
+        private final Map<UUID, String> reasonBySpot = new HashMap<>();
+        private final FakeCaseRepository cases;
+
+        FakeSpotReviewFailures(FakeCaseRepository cases) {
+            this.cases = cases;
+        }
+
+        @Override
+        public void record(UUID parkingSpotId, String reason, Instant failedAt, Instant recordedAt) {
+            reasonBySpot.putIfAbsent(parkingSpotId, reason);
+        }
+
+        @Override
+        public boolean hasFailed(UUID parkingSpotId) {
+            return reasonBySpot.containsKey(parkingSpotId);
+        }
+
+        @Override
+        public Optional<String> findReason(UUID parkingSpotId) {
+            return Optional.ofNullable(reasonBySpot.get(parkingSpotId));
+        }
+
+        @Override
+        public List<UUID> findFailedSpotsWithAnOpenCase(int limit) {
+            return reasonBySpot.keySet().stream()
+                    .filter(spot -> cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot).isPresent())
+                    .sorted()
+                    .limit(limit)
+                    .toList();
+        }
+    }
+
+    /** Records which spots were locked, in order; the real lock is pinned by SpotReviewFailurePostgresIT. */
+    private static final class FakeSpotLocks implements SpotModerationLock {
+        private final List<UUID> locked = new ArrayList<>();
+
+        @Override
+        public void lock(UUID parkingSpotId) {
+            locked.add(parkingSpotId);
+        }
+
+        @Override
+        public void lock(UUID parkingSpotId, Instant createdAtIfNew) {
+            locked.add(parkingSpotId);
+        }
+    }
+
     private static final class FakeOutbox implements OutboxEventAppender {
         private final List<ModerationEvent> events = new ArrayList<>();
 
         @Override
         public void append(ModerationEvent event) {
             events.add(event);
+        }
+    }
+
+    /**
+     * parking-service's answer to "did this user submit this spot?". Nobody submitted a spot it
+     * was not told about; {@code unavailable} makes every check fail closed.
+     */
+    private static final class FakeSpotSubmitters implements SpotSubmitterCheck {
+        private final Map<UUID, UUID> submitterBySpot = new HashMap<>();
+        private final List<UUID> askedAbout = new ArrayList<>();
+        private boolean unavailable;
+        /** Runs while parking-service "answers": another transaction committing meanwhile. */
+        private Consumer<UUID> whileAnswering = spotId -> { };
+
+        @Override
+        public boolean isSubmittedBy(UUID spotId, UUID userId) {
+            askedAbout.add(spotId);
+            whileAnswering.accept(spotId);
+            if (unavailable) {
+                throw new ModerationException(ModerationErrorCode.PARKING_UNAVAILABLE, "parking-service is down");
+            }
+            return userId.equals(submitterBySpot.get(spotId));
         }
     }
 }

@@ -20,7 +20,7 @@ Today's publication authority for a newly shared parking spot is a **status-mapp
 | Does AI write parking rows? | No - AI emits Kafka `AiValidationCompleted`; parking consumes it |
 | When is a spot searchable? | Only `ACTIVE` or `VERIFIED`, not expired, not `ILLEGAL_OR_RISKY` (`ParkingSpot.isVisibleForSearch`) |
 | When are upload points granted? | On `ParkingSpotActivated` (publication), not on create while pending |
-| Pending-review SLA timeout? | Records `review_sla_breached_at` and extends deadline - **does not** reject (`ParkingSpot.recordReviewSlaBreach`) |
+| Pending-review SLA timeout? | Records `review_sla_breached_at` and extends deadline - **does not** reject (`ParkingSpot.recordReviewSlaBreach`). **Superseded 2026-12-02 (#807):** a spot still pending at `max-publishable-age` now fails as `REVIEW_FAILED` (`STALE_BEFORE_PUBLICATION`), and the extended deadline never passes that age |
 | Decision Engine? | **Absent** - no Risk/Evidence/Trust/Availability scores driving publication |
 
 This is incompatible with the target principle: *"The Decision Engine decides. AI is only one evidence provider."*
@@ -191,7 +191,9 @@ There is **no pending-reward ledger** awaiting outcome validation.
 
 **Review SLA (rc7):**  
 `processModerationTimeouts` → for `PENDING_REVIEW`, `recordReviewSlaBreach` sets `reviewSlaBreachedAt` and extends `moderationDeadlineAt`. Status stays `PENDING_REVIEW`.  
-**Doc drift:** `ModerationPolicy` javadoc still says breach moves to `REVIEW_FAILED`; **code does not** - treat code as authoritative.
+**Doc drift (resolved 2026-12-02, #807):** the `ModerationPolicy` javadoc said a breach moves to `REVIEW_FAILED`; the code never did, and the javadoc now says the breach only records metadata.
+
+**Update 2026-12-02 (#807, owner decision):** the breach still only records metadata, but `processModerationTimeouts` now fails any spot still pending (AI gate or human review) at `max-publishable-age` as `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects such spots by age as well as by deadline, with no lower age bound, so reviews the old loop kept re-arming fail on the first run.
 
 **AI gate timeout:** `PENDING_VALIDATION` overdue → retry via `ParkingSpotModerationRetryRequested` (bounded attempts) else `REVIEW_FAILED`.
 
@@ -209,8 +211,8 @@ Configured in `services/parking-service/src/main/resources/application.yml` (`pa
 | `validation-timeout` | `2m` | AI gate attempt window |
 | `validation-retry-backoff` | (configured) | Per-attempt backoff |
 | `max-validation-attempts` | `3` | Then `REVIEW_FAILED` |
-| `review-timeout` | `15m` | Human SLA window (breach = metadata) |
-| `max-publishable-age` | `30m` | From `createdAt`; late approval → `REVIEW_FAILED` if stale |
+| `review-timeout` | `15m` | Human SLA window (breach = metadata; since #807 the window is re-armed only up to `max-publishable-age`) |
+| `max-publishable-age` | `30m` | From `createdAt`; late approval → `REVIEW_FAILED` if stale; since #807 a spot still pending at this age also fails |
 
 Rules:
 
@@ -232,7 +234,7 @@ Transport: `com.parkio.platform.messaging.EventEnvelope`; produce via transactio
 | `parkio.parking.spot` | `ParkingSpotCreated` | parking `createSpot` | AI validate; gamification skip-if-pending; notification; analytics |
 | `parkio.parking.spot` | `ParkingSpotActivated` | parking on publish | gamification upload reward |
 | `parkio.parking.spot` | `ParkingSpotModerationRetryRequested` | parking timeout job | AI re-validate |
-| `parkio.parking.spot` | `ParkingSpotReviewFailed` | parking | **no active reward/notify handlers found** |
+| `parkio.parking.spot` | `ParkingSpotReviewFailed` | parking | moderation closes the spot's open case as `EXPIRED` and refuses later decisions (409 `CASE_EXPIRED`, #814); **no active reward/notify handlers found** |
 | `parkio.parking.spot` | `ParkingSpotVerified` / `Claimed` / `Expired` / `MarkedFilled` | parking | gamification/moderation/analytics (subset) |
 | `parkio.aivalidation.result` | `AiValidationCompleted` | ai-validation | **parking publication gate**; moderation case open |
 | `parkio.moderation.action` | `ParkingSpotApprovedByModerator` / `RejectedByModerator` | moderation | parking status; gamification penalty on reject; notification |

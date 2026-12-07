@@ -37,12 +37,18 @@
     admin:
       # Missing broker at startup must not fail the context.
       fail-fast: false
-  jackson:
+  # Jackson 2 (com.fasterxml.jackson) stays the application and HTTP mapper on Spring Boot 4 through
+  # spring-boot-jackson2; its settings live under spring.jackson2 (the Spring Boot 3 spring.jackson keys).
+  jackson2:
     # Event compatibility (event-contracts.md): tolerate unknown fields, ISO-8601 instants.
     deserialization:
       fail-on-unknown-properties: false
     serialization:
       write-dates-as-timestamps: false
+  http:
+    converters:
+      # Spring MVC keeps serializing with the Jackson 2 mapper above.
+      preferred-json-mapper: jackson2
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/parkio_notification}
     username: ${SPRING_DATASOURCE_USERNAME:parkio_notification}
@@ -91,14 +97,21 @@ management:
       application: ${spring.application.name}
   tracing:
     # 100% sampling for hosted-beta; tune down to 0.05-0.20 for production via env.
-    enabled: ${PARKIO_TRACING_ENABLED:true}
+    # Spring Boot 4 name; management.tracing.enabled is no longer bound, so PARKIO_TRACING_ENABLED=false
+    # would otherwise stop turning trace export off.
+    export:
+      enabled: ${PARKIO_TRACING_ENABLED:true}
     sampling:
       probability: ${PARKIO_TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  # Spring Boot 4 binds the OTLP span endpoint only under management.opentelemetry.tracing.export.otlp
+  # (management.otlp.tracing.endpoint is no longer bound).
+  opentelemetry:
     tracing:
-      # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
-      # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
-      endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
+          # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
+          endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 
 
 springdoc:
@@ -150,10 +163,18 @@ parkio:
   notification:
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}
+      # Bounds of the locale lookup that renders each notification (#721). It runs mostly in the Kafka
+      # listener's transaction; a lookup that does not connect or answer in time falls back to tr.
+      # Limits: 0 < each <= 2s, so a poll of 100 records stays under max.poll.interval (300s).
+      connect-timeout: ${PARKIO_USER_LOCALE_CONNECT_TIMEOUT:1s}
+      read-timeout: ${PARKIO_USER_LOCALE_READ_TIMEOUT:2s}
     delivery:
       push:
         # Scheduled worker that drains PENDING push attempts. Enabled by default; the
         # default 'noop' provider needs no Firebase/APNS credentials (local/dev/test).
+        # It runs on its own one-thread scheduler (push-delivery-), so a tick stalled on
+        # Expo delays no other scheduled job (#641). At shutdown that scheduler interrupts a
+        # running tick and waits a fixed 5s for its commit (#659); no property changes the wait.
         enabled: ${PARKIO_PUSH_DELIVERY_ENABLED:true}
         provider: ${PARKIO_PUSH_DELIVERY_PROVIDER:noop}        # noop | expo | fcm-disabled
         fixed-delay-ms: ${PARKIO_PUSH_DELIVERY_FIXED_DELAY_MS:30000}
@@ -167,6 +188,16 @@ parkio:
           access-token: ${PARKIO_EXPO_ACCESS_TOKEN:}
           base-url: ${PARKIO_EXPO_PUSH_BASE_URL:https://exp.host/--/api/v2}
           android-channel-id: ${PARKIO_EXPO_ANDROID_CHANNEL_ID:default}
+          # Bounds of one send (#595); the tick holds its row claims while it sends. A connection not open
+          # (TLS included) within connect-timeout stays retryable; a response not complete within
+          # read-timeout is a terminal PROVIDER_OUTCOME_UNKNOWN, because Expo may already have it. The read
+          # timeout runs from the start of the exchange, so connect-timeout must be shorter. The DNS lookup of
+          # the Expo host is outside connect-timeout: the JDK resolves the name before the connect timer starts,
+          # while the read timer already runs. A send whose lookup and connect together outlast read-timeout
+          # ends as PROVIDER_OUTCOME_UNKNOWN although no connection was opened (#641). Limits: 0 < connect
+          # <= 30s, 0 < read <= 60s. A tick lasts at most about batch-size x read-timeout (100 x 5s).
+          connect-timeout: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:2s}
+          read-timeout: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:5s}
         fcm:
           # Real FCM is backlog: disabled by default; no credentials committed. These
           # are placeholders for when the real adapter is implemented.
@@ -181,7 +212,16 @@ parkio:
         enabled: ${PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED:false}
       zone: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:Europe/Istanbul}
       batch-size: ${PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE:100}
-      morning-prompt-cron: ${PARKIO_SMART_RETURN_MORNING_PROMPT_CRON:0 0 8 * * *}
+      # The morning prompt runs every 5 minutes from 08:00 to 10:55 in the zone above (#732). Each run
+      # claims due users in batches of batch-size (1-500) until one comes back short. It claims no more
+      # after morning-prompt-max-batches batches (1-100; 1,000 users with the defaults) or once it has
+      # run for morning-prompt-run-budget (at most 5m), and the next run goes on with the rest. The
+      # batch in progress is always finished, and a slow user-service stretches it: each prompt's locale
+      # lookup can wait out its 2s read timeout. user-service marks each claimed user for the day, so
+      # no user is prompted twice. docker/docker-compose.apps.yml maps these with the same defaults.
+      morning-prompt-cron: ${PARKIO_SMART_RETURN_MORNING_PROMPT_CRON:0 */5 8-10 * * *}
+      morning-prompt-max-batches: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:10}
+      morning-prompt-run-budget: ${PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET:60s}
       return-check-fixed-delay-ms: ${PARKIO_SMART_RETURN_RETURN_CHECK_FIXED_DELAY_MS:60000}
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}

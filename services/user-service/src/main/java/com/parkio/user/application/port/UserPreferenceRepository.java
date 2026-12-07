@@ -16,5 +16,10 @@ public interface UserPreferenceRepository {
 
     List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, int limit);
 
-    List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit);
+    /**
+     * Never a plan of a local day before {@code today}: an earlier day's plan is never checked (#717).
+     * {@code dayStart} is the instant that day starts in the Smart Return zone; no plan of the day returns
+     * before it, so the claim reads its index from there and skips earlier days' plans.
+     */
+    List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart, int limit);
 }

@@ -43,7 +43,7 @@ function openDirections(spot: SpotWithDistance) {
  */
 function SpotSheetImpl({ spot, onClose }: SpotSheetProps) {
   const theme = useTheme();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const router = useRouter();
   const sheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['32%', '70%'], []);
@@ -87,7 +87,7 @@ function SpotSheetImpl({ spot, onClose }: SpotSheetProps) {
 
             <View style={styles.metaRow}>
               {spot.distanceMeters !== null ? (
-                <Meta icon="walk-outline" text={formatDistance(spot.distanceMeters)} />
+                <Meta icon="walk-outline" text={formatDistance(spot.distanceMeters, locale)} />
               ) : null}
               <Meta icon="time-outline" text={t(`Updated ${formatRelativeTime(spot.updatedAt)}`)} />
               <Meta

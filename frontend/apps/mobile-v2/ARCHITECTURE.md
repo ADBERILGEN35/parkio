@@ -37,9 +37,41 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
-  staff targets.
+  staff targets. It looks up own entries only, so a payload such as `constructor` falls
+  back to the notifications screen. Each tap is routed once (#686):
+  - **Across restarts.** `addNotificationTapListener` skips a tap it has already routed,
+    and clears the platform's last response. It also keeps the last 20 routed taps in
+    `jsonStore` (`push-handled-taps`). On Android, a process killed in the background and
+    recreated from Recents gets the same launch intent, so expo-notifications reports the
+    old tap again. The root layout loads the stored taps (`loadHandledNotificationTaps`)
+    before it subscribes.
+  - **One listener.** The root layout keeps one listener for the app's lifetime, from the
+    moment the Stack is mounted. It reads the roles as a tap opens, so a session refresh
+    subscribes nothing again.
+  - **Signed out.** A tap made while signed out or suspended is dropped, so it never opens
+    for whoever signs in next. One made while the session is still being restored waits for
+    the outcome.
+- **Unread count:** `useUnreadNotificationCount` (`src/features/notifications/`) reads
+  `GET /notifications/me/unread-count`, which counts all of the user's unread
+  notifications, as web's badge does; the notifications list holds only the 50 most
+  recent. It shows on the Profile tab and on the Profile "Bildirimler" row ("99+" on the
+  pill above 99, the exact count for a screen reader), and on the app icon through
+  `setBadgeCountAsync` where the platform allows it. It is fetched again on every return
+  to the foreground, when a push arrives while the app is open, after a mark-as-read, and
+  with the notifications screen's list: when the screen opens, every minute while it is
+  open, and on pull to refresh. "Tümünü okundu işaretle" is one
+  `PATCH /notifications/me/read-all`, which marks every unread notification, the ones older
+  than the list's 50 included, then fetches the list and the count again. It shows while the
+  count is above 0, even when every notification in the list is read. The badge is cleared
+  on sign-out. Pushes carry no badge number, so the icon count changes only while the app
+  runs.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
   (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
+- **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
+  tells loading, offline, error and data apart for the query behind a screen. A query
+  that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
+  its empty state only for loaded data; offline and error show `QueryFailureState`
+  with a retry, and a paused query also reloads by itself when the connection returns.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.
@@ -59,6 +91,13 @@ app/
     profile/ edit vehicle preferences change-password about
     moderation/ index [id] analytics
 ```
+
+`(auth)/verify-email` and `(auth)/reset-password` are kept as targets for app links,
+which do not exist yet (#688). The verification and reset emails link to the web app
+only, so no screen in this app navigates to them, and they ask for no code: they act
+on a `parkio-v2://verify-email?token=…` or `parkio-v2://reset-password?token=…` link,
+and without a token they explain the email link and sign-in. Check-email and a sent
+forgot-password lead to sign-in instead.
 
 Tab bar is custom (`AppTabBar`): 5 slots, center "Paylaş" raised primary circle
 opens the share source sheet, matching the pen design.

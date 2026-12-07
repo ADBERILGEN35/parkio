@@ -1,15 +1,16 @@
 # Parkio hosted-beta web release pin.
-# #419 current pin: source/OCI 3d47791818d68154e098da0513a083194f714def; candidate 38779134465; publish 38780810494.
+# Current pin: source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399.
+# Record (digest kind, config digest, rollback): docs/releases/pin-evidence-web-3e2a5ec45fa3.md.
 # Digest kind: platform manifest linux/amd64 (pin=@sha256 manifest digest; image id=config digest).
 # Recreate with PARKIO_WEB_EXPECTED_MAP_KEY_FINGERPRINT matching the baked key.
 # Applied last in docker/compose.production.files via scripts/parkio-prod-compose.sh.
 #
 # Practical digest update: change ONLY the services.web.image line below.
-# #419 pin record web: source/OCI 3d47791818d68154e098da0513a083194f714def; candidate run 38779134465; publish run 38780810494; digest kind=platform manifest linux/amd64 (pin=@sha256 manifest digest sha256:d154fbd5df9c5b1185701b99c4e61b32d1a64b7a8101112e0d74504c07c271b7; image id=config digest sha256:8e267d781562d4977d33607a2a1aa2f5113d500b81c63ec1f29c69d2ff66a58d); rollback ghcr.io/adberilgen35/parkio/web@sha256:08811c39cd5a0a483415b136d1f6bcfd7120e97a94b71ec77d20b63ac15cdea6
+# pin record web: source/OCI 3e2a5ec45fa34e884bfb91860f24971bc46b771d; candidate run 47145668873; publish run 47149624399; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/web@sha256:3362691b6ff22500a55b5a9050848e017fd6c7cd34fa7be69e625693c5c5c43d; config=sha256:25e598007846c1843aa0516fe5c437ae8706839355eb73d1feccf36fffc1b65e); rollback ghcr.io/adberilgen35/parkio/web@sha256:eae61e0dbb3c6a2afcf672fb5a602bdc17388b65c15e968f0d501c501f749b7c (previous pin, source 3de537c3, running now); not attested (candidate-publish.yml attests *-service images only)
 
 name: parkio
 
 services:
   web:
-    image: ghcr.io/adberilgen35/parkio/web@sha256:d154fbd5df9c5b1185701b99c4e61b32d1a64b7a8101112e0d74504c07c271b7
+    image: ghcr.io/adberilgen35/parkio/web@sha256:3362691b6ff22500a55b5a9050848e017fd6c7cd34fa7be69e625693c5c5c43d
     pull_policy: never

@@ -1,17 +1,23 @@
 package com.parkio.moderation.application;
 
 import com.parkio.moderation.application.command.CreateReportCommand;
+import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.MediaRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.InboxEventRepository;
+import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotModerationLock;
+import com.parkio.moderation.application.port.SpotReviewFailureRepository;
+import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
@@ -37,9 +43,14 @@ import com.parkio.moderation.domain.exception.ModerationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +67,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class ModerationApplicationService {
 
+    private static final Logger log = LoggerFactory.getLogger(ModerationApplicationService.class);
+
     // --- Advisory AI decisioning (ai-context/02): names match ai-validation's enums,
     // carried as strings so unknown future values are tolerated. ---
     private static final String AI_STATUS_FAILED = "FAILED";
@@ -67,6 +80,8 @@ public class ModerationApplicationService {
             "FIRE_HYDRANT", "SIDEWALK", "TRAFFIC_FLOW_BLOCKING", "PRIVATE_PROPERTY");
     private static final int LEGAL_RISK_MEDIUM_AT = 50;
     private static final int LEGAL_RISK_HIGH_AT = 75;
+    /** Length of spot_review_failures.reason and moderation_cases.expiry_reason (V17). */
+    private static final int REVIEW_FAILURE_REASON_MAX_LENGTH = 64;
 
     private final ModerationCaseRepository cases;
     private final UserReportRepository reports;
@@ -76,6 +91,11 @@ public class ModerationApplicationService {
     private final OutboxEventAppender outbox;
     private final InboxEventRepository inbox;
     private final ModerationOwnerFence ownerFence;
+    private final SpotSubmitterCheck spotSubmitters;
+    private final MediaSpotLinkRepository mediaSpots;
+    private final SpotReviewFailureRepository spotReviewFailures;
+    private final SpotModerationLock spotLock;
+    private final SpotOwners spotOwners;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -86,6 +106,11 @@ public class ModerationApplicationService {
                                         OutboxEventAppender outbox,
                                         InboxEventRepository inbox,
                                         ModerationOwnerFence ownerFence,
+                                        SpotSubmitterCheck spotSubmitters,
+                                        MediaSpotLinkRepository mediaSpots,
+                                        SpotReviewFailureRepository spotReviewFailures,
+                                        SpotModerationLock spotLock,
+                                        SpotOwners spotOwners,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -95,6 +120,11 @@ public class ModerationApplicationService {
         this.outbox = outbox;
         this.inbox = inbox;
         this.ownerFence = ownerFence;
+        this.spotSubmitters = spotSubmitters;
+        this.mediaSpots = mediaSpots;
+        this.spotReviewFailures = spotReviewFailures;
+        this.spotLock = spotLock;
+        this.spotOwners = spotOwners;
         this.clock = clock;
     }
 
@@ -111,6 +141,10 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Target user is erased; report refused.");
         }
+        if (!command.reason().isReportable()) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "This reason is recorded by moderation only and cannot be reported.");
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
@@ -121,6 +155,10 @@ public class ModerationApplicationService {
                 command.targetId(), command.reason(), command.description(), now);
 
         if (command.reason().isSerious()) {
+            lockIfSpot(command.targetType(), command.targetId());
+        }
+        // A spot whose review ended is never published: a case about it could take no decision.
+        if (command.reason().isSerious() && !spotReviewEnded(command.targetType(), command.targetId())) {
             // A report knows the reporter, not the target's owner — owner stays null.
             ModerationCase moderationCase = openOrReuseCase(command.targetType(), command.targetId(),
                     null, command.reason(), now);
@@ -147,6 +185,10 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.CASE_NOT_RESOLVED,
                     "Only a resolved case can be appealed.");
         }
+        if (!moderationCase.isAppealableBy(appealUserId)) {
+            throw new ModerationException(ModerationErrorCode.CASE_NOT_APPEALABLE,
+                    "Only a decision against you can be appealed.");
+        }
         if (appeals.existsByCaseIdAndAppealUserId(caseId, appealUserId)) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_APPEAL,
                     "You have already appealed this case.");
@@ -155,6 +197,29 @@ public class ModerationApplicationService {
         Appeal appeal = appeals.save(Appeal.create(appealUserId, caseId, note, now));
         outbox.append(AppealCreatedEvent.of(appeal, now));
         return appeal;
+    }
+
+    /**
+     * The decisions about the user: the newest RESOLVED cases that targeted them (at most
+     * {@link ModerationCaseRepository#CASES_ABOUT_USER_LIMIT}), each with the appeal the user
+     * already filed against it, if any. Whether one can still be appealed follows
+     * {@link ModerationCase#isAppealableBy}, the rule {@link #createAppeal} applies.
+     */
+    @Transactional(readOnly = true)
+    public List<CaseAboutUser> getCasesAboutUser(UUID userId) {
+        List<ModerationCase> decisions = cases.findResolvedTargetingUser(userId).stream()
+                .filter(c -> c.targetsUser(userId) && c.isResolved())
+                .toList();
+        if (decisions.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Appeal> appealByCase = appeals
+                .findByAppealUserIdAndCaseIdIn(userId, decisions.stream().map(ModerationCase::id).toList())
+                .stream()
+                .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
+        return decisions.stream()
+                .map(c -> new CaseAboutUser(c, appealByCase.get(c.id())))
+                .toList();
     }
 
     // --- Moderator/admin use cases ---
@@ -177,7 +242,12 @@ public class ModerationApplicationService {
         return cases.save(moderationCase);
     }
 
-    /** Resolves a case, records the decision/violation, and emits the resulting events. */
+    /**
+     * Resolves a case, records the decision/violation, and emits the resulting events. A moderator
+     * may not resolve a case about a spot they submitted (#808): {@code OWN_SPOT_DECISION}. A case
+     * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
+     * whatever the action, before parking-service is asked anything.
+     */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
         if (action == ModerationAction.MARK_FILLED) {
@@ -191,36 +261,119 @@ public class ModerationApplicationService {
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
         }
         ModerationCase moderationCase = requireCase(command.caseId());
-        Instant now = clock.instant();
+        moderationCase.ensureNotExpired();
+        if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
+            refuseIfSpotReviewEnded(moderationCase.targetId());
+            if (decidesOnOwnSpot(moderationCase, command.moderatorId())) {
+                throw ownSpotDecision();
+            }
+            // The spot's review may have failed while parking-service answered. Under the spot's
+            // lock, the failure either waits for this decision or this decision sees it.
+            spotLock.lock(moderationCase.targetId());
+            refuseIfSpotReviewEnded(moderationCase.targetId());
+        }
+        return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
+                false);
+    }
 
-        moderationCase.resolve(action, command.note(), now);
+    /**
+     * Decides a spot waiting in the review queue (#808): {@code APPROVE} publishes it,
+     * {@code REJECT} rejects it. The decision is recorded like any case resolution (the case,
+     * an append-only {@link ModerationDecision} and the resolution events) and reaches
+     * parking-service through the same approval / rejection events. It resolves the spot's
+     * open case when it has one, and otherwise opens and resolves its
+     * {@link ModerationCase#openSpotReview spot review case}, so no case is left open behind it.
+     *
+     * <p>A moderator may not decide on a spot they submitted (owner decision, #808): parking-service,
+     * which owns the spots, is asked first, and the decision is refused with
+     * {@code OWN_SPOT_DECISION} before anything is recorded or sent. Publishing the spot would earn
+     * its owner the upload reward. When parking-service cannot answer, the decision is refused with
+     * {@code PARKING_UNAVAILABLE} instead of being recorded unchecked.
+     *
+     * <p>A spot whose review already ended in parking-service ({@code ParkingSpotReviewFailed},
+     * #814) is refused with {@code CASE_EXPIRED}: it is never published, and parking-service
+     * would ignore the decision.
+     *
+     * <p>A spot that already has a moderator decision is refused ({@code INVALID_CASE_STATE}),
+     * so a second moderator or a stale queue page cannot decide it again. The check is not
+     * atomic: two decisions made at the same moment (two from the queue, or one from the queue
+     * and one on the spot's open case) can both be recorded. parking-service applies them in
+     * the order they arrive and ignores a queue decision once the spot has left
+     * {@code PENDING_REVIEW}, so the spot ends in one state while the audit keeps both.
+     *
+     * <p>The audit records the moderator's decision, not its effect: parking-service checks the
+     * spot's time to publish when the approval arrives, and fails the spot as stale instead of
+     * publishing it when that time has run out. The decision events carry
+     * {@code fromReviewQueue = true}. The rejection carries no owner id, like every case not
+     * opened from a community rejection: no owner penalty follows.
+     */
+    public ModerationCase decideSpotReview(DecideSpotReviewCommand command) {
+        ModerationAction action = command.action();
+        if (action != ModerationAction.APPROVE && action != ModerationAction.REJECT) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "A spot review is decided with APPROVE or REJECT.");
+        }
+        if (!ownerFence.admitWrite(command.moderatorId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "Moderator is erased; decision refused.");
+        }
+        if (cases.hasSpotDecision(command.spotId())) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "This spot already has a moderation decision.");
+        }
+        refuseIfSpotReviewEnded(command.spotId());
+        if (spotSubmitters.isSubmittedBy(command.spotId(), command.moderatorId())) {
+            throw ownSpotDecision();
+        }
+        // The spot's review may have failed while parking-service answered (see resolveCase).
+        spotLock.lock(command.spotId());
+        refuseIfSpotReviewEnded(command.spotId());
+        Instant now = clock.instant();
+        ModerationCase reviewCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, command.spotId())
+                .orElseGet(() -> {
+                    ModerationCase opened = cases.save(ModerationCase.openSpotReview(command.spotId(), now));
+                    outbox.append(ModerationCaseOpenedEvent.of(opened, now));
+                    return opened;
+                });
+        return applyResolution(reviewCase, command.moderatorId(), action, command.note(), now, true);
+    }
+
+    /**
+     * Resolves a case, records the decision/violation, and emits the resulting events.
+     * {@code fromReviewQueue} marks a spot decision made in the review queue, which
+     * parking-service applies only to a spot still waiting in {@code PENDING_REVIEW}.
+     */
+    private ModerationCase applyResolution(ModerationCase moderationCase, UUID moderatorId,
+                                           ModerationAction action, String note, Instant now,
+                                           boolean fromReviewQueue) {
+        moderationCase.resolve(action, note, now);
         cases.save(moderationCase);
-        decisions.save(ModerationDecision.record(moderationCase.id(), command.moderatorId(), action, command.note(), now));
-        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, command.moderatorId(), now));
+        decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
+        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now));
 
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             if (action == ModerationAction.REJECT || action == ModerationAction.MARK_RISKY) {
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), command.moderatorId(),
-                        moderationCase.reason().name(), now));
+                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
                 // in PENDING_REVIEW awaiting exactly this decision, and AI emits only one verdict
                 // per spot. Emitting the approval is what lets parking-service publish it (and
                 // start its advertised lifetime from now, so the delay costs the owner nothing).
                 outbox.append(ParkingSpotApprovedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), command.moderatorId(),
-                        moderationCase.reason().name(), now));
+                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.reason().name(), now, fromReviewQueue));
             }
         }
 
         if (moderationCase.targetType() == ModerationTargetType.USER) {
             if (action == ModerationAction.SUSPEND_USER) {
                 outbox.append(UserSuspendedEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        command.moderatorId(), now));
+                        moderatorId, now));
             } else if (action == ModerationAction.RESTORE_USER) {
                 outbox.append(UserRestoredEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        command.moderatorId(), now));
+                        moderatorId, now));
             }
             if (action.isUserPenalty()) {
                 if (ownerFence.admitWrite(moderationCase.targetId())) {
@@ -314,16 +467,32 @@ public class ModerationApplicationService {
      * Advisory AI result (ai-context/02: AI never decides). A case is opened only when
      * the advisory signal is <em>meaningful</em>: a FAILED / not-a-parking-spot verdict,
      * or a WARNING carrying legal-placement risk. PASSED results — and WARNINGs that are
-     * only image-quality concerns — open no case. The target is the parking spot when
-     * known, otherwise the media object (a standalone media validation has no spot).
+     * only image-quality concerns — open no case.
+     *
+     * <p>One photo gets one case (#821). ai-validation reports a spot photo twice: for the upload,
+     * with no spot id, and for the spot. A result that names both links the media to its spot,
+     * and moves a case the upload's result already opened on the media to that spot. A result for
+     * the media alone is about the linked spot when there is one. Only a media object no result
+     * has linked to a spot (a standalone media validation) gets a case on the media.
+     *
+     * <p>The spot's lock is taken before anything is linked, moved or opened (#814), so a review
+     * failure of the spot arriving on another listener thread never interleaves with this result.
      */
     public void handleAiValidationCompleted(AiValidationCompletedEvent event) {
         if (!claimEvent(event.eventId(), "AiValidationCompleted")) {
             return;
         }
+        UUID spotId = spotOfValidatedMedia(event);
+        if (spotId != null) {
+            spotLock.lock(spotId);
+            if (event.mediaId() != null && event.parkingSpotId() != null) {
+                mediaSpots.link(event.mediaId(), spotId, clock.instant());
+            }
+            moveMediaCaseToSpot(event.mediaId(), spotId);
+        }
         aiValidationCase(event).ifPresent(decision -> {
-            if (event.parkingSpotId() != null) {
-                openCaseIfAbsent(ModerationTargetType.PARKING_SPOT, event.parkingSpotId(),
+            if (spotId != null) {
+                openCaseIfAbsent(ModerationTargetType.PARKING_SPOT, spotId,
                         null, decision.reason(), decision.severity());
             } else {
                 openCaseIfAbsent(ModerationTargetType.MEDIA, event.mediaId(),
@@ -332,7 +501,198 @@ public class ModerationApplicationService {
         });
     }
 
+    /**
+     * The spot's review ended in parking-service ({@code REVIEW_FAILED}, #814): it was still
+     * pending at max-publishable-age, or its AI retries ran out. The spot is never published and
+     * parking-service ignores any later decision about it, so its open case closes as
+     * {@code EXPIRED} with parking-service's reason, and moderation refuses later decisions on the
+     * spot and opens no new case for it.
+     *
+     * <p>Nobody decided, so nothing is recorded as a decision and no event is sent: the owner hears
+     * about the failure from parking-service's own event. The photo's case still on the media moves
+     * to the spot first (#821); if the spot already had a case of its own, the photo's case closes
+     * on the media too. Idempotent: the inbox drops a redelivery, the first failure of a spot is
+     * kept, and an expired case is not open any more.
+     *
+     * <p>The spot's lock is taken first, so an AI result, report or decision about the spot on
+     * another thread either commits before this failure (whose expiry then sees its case) or sees
+     * the failure.
+     *
+     * <p>Reason {@code OWNER_ERASED} comes only from parking-service's one-off re-emission for the
+     * spots the erasure sentinel owns (#841): spots created before V20, whose cases the owner's
+     * erasure could not find. Such a spot closes the way the erasure closes the owner's spots
+     * ({@link SpotOwners#closeSpotOfErasedOwner}): its open cases and the cases of the photos linked
+     * to it close at their own last change, and the spot is recorded as ended at the time parking
+     * recorded its end (or a later case change), never the clock. The event carries no photo (the
+     * erasure cleared it) and its owner field, the sentinel, is not read. One without
+     * {@code occurredAt} is logged and dropped: it never takes the review-failure path, which uses
+     * the clock.
+     */
+    public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
+        if (!claimEvent(event.eventId(), "ParkingSpotReviewFailed")) {
+            return;
+        }
+        UUID spotId = event.parkingSpotId();
+        if (spotId == null) {
+            log.warn("ParkingSpotReviewFailed without a spot id is ignored eventId={}", event.eventId());
+            return;
+        }
+        if (SpotOwners.REASON_OWNER_ERASED.equals(event.reason())) {
+            if (event.occurredAt() == null) {
+                // parking-service always sends the spot's recorded end. Without it, the review-failure
+                // path below would stamp this erased owner's spot with the clock: drop it instead.
+                log.warn("ParkingSpotReviewFailed OWNER_ERASED without occurredAt is dropped eventId={} spotId={}",
+                        event.eventId(), spotId);
+                return;
+            }
+            // parking-service's one-off re-emission for an erased owner's spot (#841): close it exactly
+            // as the owner's erasure would have, with the spot's recorded end and never the clock.
+            SpotOwners.Closed closed = spotOwners.closeSpotOfErasedOwner(spotId, event.occurredAt());
+            // Counts only, as the erasure logs.
+            log.info("ParkingSpotReviewFailed OWNER_ERASED closed the spot's moderation spotCases={} photoCases={}",
+                    closed.spotCases(), closed.photoCases());
+            return;
+        }
+        spotLock.lock(spotId);
+        Instant now = clock.instant();
+        String reason = reviewFailureReason(event.reason());
+        spotReviewFailures.record(spotId, reason, event.occurredAt() != null ? event.occurredAt() : now, now);
+        if (event.mediaId() != null) {
+            mediaSpots.link(event.mediaId(), spotId, now);
+            // The failure is recorded, so the photo's case closes as it moves (or beside the spot's own case).
+            moveMediaCaseToSpot(event.mediaId(), spotId);
+        }
+        expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, reason, now);
+    }
+
+    /**
+     * The spots whose review failed in parking-service that still have an open case (#814), at
+     * most {@code limit}, by spot id. {@code ParkingSpotReviewFailed} closes the case when it
+     * arrives, including the failures parking-service re-emits once for spots that failed before
+     * moderation-service consumed the event (spot moderation runbook); this finds any case a gap
+     * still left open. {@link #expireOpenCaseOfFailedSpot} closes each.
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> findFailedSpotsWithAnOpenCase(int limit) {
+        return spotReviewFailures.findFailedSpotsWithAnOpenCase(limit);
+    }
+
+    /**
+     * Closes the open case of a spot whose review failed as {@code EXPIRED}, with the recorded
+     * reason (#814), the way {@code ParkingSpotReviewFailed} does: without a decision or an event.
+     * Runs under the spot's lock, so it does not interleave with a decision on the spot. Returns
+     * whether a case closed: false when the spot's review did not fail or its case is closed already.
+     */
+    public boolean expireOpenCaseOfFailedSpot(UUID spotId) {
+        spotLock.lock(spotId);
+        return spotReviewFailures.findReason(spotId)
+                .map(reason -> expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, reason, clock.instant()))
+                .orElse(false);
+    }
+
     // --- Internals ---
+
+    /**
+     * Whether the moderator submitted the case's spot. A case opened from a community rejection
+     * or verification already carries the spot's owner; any other spot case asks parking-service.
+     */
+    private boolean decidesOnOwnSpot(ModerationCase spotCase, UUID moderatorId) {
+        if (spotCase.ownerUserId() != null) {
+            return spotCase.ownerUserId().equals(moderatorId);
+        }
+        return spotSubmitters.isSubmittedBy(spotCase.targetId(), moderatorId);
+    }
+
+    private static ModerationException ownSpotDecision() {
+        return new ModerationException(ModerationErrorCode.OWN_SPOT_DECISION,
+                "A moderator cannot decide on a spot they submitted; another moderator decides.");
+    }
+
+    /** Whether the target is a spot whose review ended in parking-service (#814). */
+    private boolean spotReviewEnded(ModerationTargetType targetType, UUID targetId) {
+        return targetType == ModerationTargetType.PARKING_SPOT && spotReviewFailures.hasFailed(targetId);
+    }
+
+    /** Refuses a decision on a spot whose review ended in parking-service (#814). */
+    private void refuseIfSpotReviewEnded(UUID spotId) {
+        if (spotReviewFailures.hasFailed(spotId)) {
+            throw new ModerationException(ModerationErrorCode.CASE_EXPIRED,
+                    "This spot's review already ended in parking-service: the spot will not be published, "
+                            + "so it takes no decision.");
+        }
+    }
+
+    /** Takes the spot's lock (#814) when the target is a spot. */
+    private void lockIfSpot(ModerationTargetType targetType, UUID targetId) {
+        if (targetType == ModerationTargetType.PARKING_SPOT) {
+            spotLock.lock(targetId);
+        }
+    }
+
+    /** Closes the target's open case as EXPIRED, if it has one; returns whether it did. */
+    private boolean expireActiveCase(ModerationTargetType targetType, UUID targetId, String reason, Instant now) {
+        return cases.findActiveByTarget(targetType, targetId).map(openCase -> {
+            openCase.expire(reason, now);
+            cases.save(openCase);
+            log.info("Moderation case expired: the spot's review ended caseId={} targetType={} targetId={} reason={}",
+                    openCase.id(), targetType, targetId, reason);
+            return true;
+        }).orElse(false);
+    }
+
+    /** parking-service's reason, fitted to the stored column; a missing one is recorded as UNKNOWN. */
+    private static String reviewFailureReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "UNKNOWN";
+        }
+        String trimmed = reason.strip();
+        return trimmed.length() <= REVIEW_FAILURE_REASON_MAX_LENGTH
+                ? trimmed : trimmed.substring(0, REVIEW_FAILURE_REASON_MAX_LENGTH);
+    }
+
+    /**
+     * The spot the validated media belongs to: the result's own spot (linked to the media once the
+     * spot is locked), or else the spot an earlier result linked it to. Null for standalone media.
+     */
+    private UUID spotOfValidatedMedia(AiValidationCompletedEvent event) {
+        if (event.parkingSpotId() != null || event.mediaId() == null) {
+            return event.parkingSpotId();
+        }
+        return mediaSpots.findSpotOf(event.mediaId()).orElse(null);
+    }
+
+    /**
+     * Moves the open case on the media, if any, to the spot it belongs to (#821). When the spot
+     * already has an open case of its own (opened by a report or a community verification, not by
+     * this photo's AI result), both stay open and a warning names them: a moderator closes one.
+     * When the spot's review already ended (#814), the photo's case closes as {@code EXPIRED}
+     * instead, on the spot or beside the spot's own case: no case stays open on a spot that takes
+     * no decision. Call it under the spot's lock.
+     */
+    private void moveMediaCaseToSpot(UUID mediaId, UUID spotId) {
+        if (mediaId == null) {
+            return;
+        }
+        cases.findActiveByTarget(ModerationTargetType.MEDIA, mediaId).ifPresent(mediaCase -> {
+            Instant now = clock.instant();
+            Optional<String> reviewFailure = spotReviewFailures.findReason(spotId);
+            Optional<ModerationCase> spotCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spotId);
+            if (spotCase.isEmpty()) {
+                mediaCase.moveToSpot(spotId, now);
+            } else if (reviewFailure.isEmpty()) {
+                log.warn("Media case stays on the media: its spot already has an open case mediaCaseId={} "
+                        + "spotCaseId={} spotId={}", mediaCase.id(), spotCase.get().id(), spotId);
+                return;
+            }
+            reviewFailure.ifPresent(reason -> {
+                mediaCase.expire(reason, now);
+                log.info("Moderation case expired: the spot's review ended caseId={} targetType={} targetId={} "
+                        + "spotId={} reason={}", mediaCase.id(), mediaCase.targetType(), mediaCase.targetId(),
+                        spotId, reason);
+            });
+            cases.save(mediaCase);
+        });
+    }
 
     private ModerationCase openOrReuseCase(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
                                            ModerationReason reason, Instant now) {
@@ -351,6 +711,11 @@ public class ModerationApplicationService {
 
     private void openCaseIfAbsent(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
                                   ModerationReason reason, ModerationSeverity severity) {
+        lockIfSpot(targetType, targetId);
+        if (spotReviewEnded(targetType, targetId)) {
+            // #814: a late signal about a spot that will never be published opens no case.
+            return;
+        }
         if (cases.findActiveByTarget(targetType, targetId).isEmpty()) {
             openCase(targetType, targetId, ownerUserId, reason, severity, clock.instant());
         }

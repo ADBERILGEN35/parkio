@@ -1,5 +1,10 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  occupancyPresentationKind,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from '@parkio/geo';
 import type { ParkingCandidate, RecommendationReasonCode } from '@parkio/types';
 import { municipalParkTarget } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
@@ -22,15 +27,18 @@ export type RecommendationCardProps = {
   selected: boolean;
   onSelect: (candidate: ParkingCandidate) => void;
   parkHereEnabled?: boolean;
+  /** Screen clock and the recommendations' receive time (#669): ages cached live occupancy. */
+  clock?: MunicipalFreshnessClock;
 };
 
-function freshnessKey(freshness: string | null | undefined): TranslationKey | null {
-  if (!freshness) return null;
-  if (freshness === 'LIVE' || freshness === 'AGING') return 'map.municipal.occupancy.live';
-  if (freshness === 'STALE_LIVE') return 'map.municipal.occupancy.staleLive';
-  if (freshness === 'STATIC') return 'map.municipal.occupancy.static';
-  return null;
-}
+/** Label per presentation kind, as on the facility sheet and web's cards (#679 review). */
+const OCCUPANCY_LABEL: Record<MunicipalOccupancyPresentationKind, TranslationKey> = {
+  live: 'map.municipal.occupancy.live',
+  aging: 'map.municipal.occupancy.aging',
+  stale_live: 'map.municipal.occupancy.staleLive',
+  static: 'map.municipal.occupancy.static',
+  invalid: 'map.municipal.occupancy.invalid',
+};
 
 export function RecommendationCard({
   candidate,
@@ -38,6 +46,7 @@ export function RecommendationCard({
   selected,
   onSelect,
   parkHereEnabled = false,
+  clock,
 }: RecommendationCardProps) {
   const t = useT();
   const toast = useToast();
@@ -46,9 +55,15 @@ export function RecommendationCard({
   const parkHere = useParkHereAtTarget();
   const isMunicipal = candidate.channel === 'MUNICIPAL_FACILITY';
   const availability = candidate.availability;
+  // Freshness decides, as for a facility: only live and aging answers show their count. With the
+  // clock, a cached answer ages as the same facility does on the map (#669).
+  const occupancyKind = isMunicipal && availability ? occupancyPresentationKind(availability, clock) : null;
+  const stillLive = occupancyKind === 'live' || occupancyKind === 'aging';
   const reasons = (candidate.reasons ?? [])
     .map((r) => r.code)
     .filter((code): code is RecommendationReasonCode => Boolean(code))
+    // The server ranked a live reading; once it is out of date there is no live occupancy to cite.
+    .filter((code) => code !== 'LIVE_AVAILABILITY' || !isMunicipal || stillLive)
     .slice(0, MAX_VISIBLE_REASONS);
 
   const channelLabel = isMunicipal
@@ -58,10 +73,11 @@ export function RecommendationCard({
     rankIndex === 0
       ? t('assistant.rankRecommended')
       : t('assistant.rankOption', { n: rankIndex + 1 });
-  const freshKey = freshnessKey(availability?.freshness ?? null);
-  const fresh = freshKey ? t(freshKey) : null;
-  const spaces =
-    availability?.availableSpaces != null && availability?.capacityTotal != null
+  const fresh = occupancyKind ? t(OCCUPANCY_LABEL[occupancyKind]) : null;
+  const showCount = stillLive;
+  const spaces = !showCount
+    ? null
+    : availability?.availableSpaces != null && availability?.capacityTotal != null
       ? t('map.municipal.spacesAvailable', {
           available: availability.availableSpaces,
           capacity: availability.capacityTotal,

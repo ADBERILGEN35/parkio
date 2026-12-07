@@ -12,6 +12,8 @@ describe('run-android-release PUBLIC_KEYS', () => {
     );
     expect(src).toContain("'EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED'");
     expect(src).toContain("'EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED'");
+    // #679: anonymous Explore's flag is inlined like the others.
+    expect(src).toContain("'EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED'");
     expect(src).toContain("'EXPO_PUBLIC_API_BASE_URL'");
   });
 });

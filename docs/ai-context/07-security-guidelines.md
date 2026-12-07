@@ -27,9 +27,9 @@ content; only admins touch user accounts.
 - **USER** — own resources only (own profile, spots, reports, appeals, analytics).
 - **MODERATOR** — review content: view non-public spots/media, read AI findings and
   create manual AI validations, work the moderation queue (list/assign cases), and
-  resolve cases with **content** outcomes (`APPROVE`, `REJECT`, `MARK_FILLED`,
-  `MARK_RISKY`). May read the appeal queue. **Cannot** suspend/restore accounts, adjust
-  trust/points, resolve appeals, manage roles, or view platform analytics.
+  resolve cases with **content** outcomes (`APPROVE`, `REJECT`, `MARK_RISKY`). May read
+  the appeal queue. **Cannot** suspend/restore accounts, adjust trust/points, resolve
+  appeals, manage roles, or view platform analytics.
 - **ADMIN** — everything a moderator can do, plus account-level / destructive actions:
   resolve cases with sanctions/overrides (`SUSPEND_USER`, `RESTORE_USER`,
   `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (reverses sanctions / restores
@@ -41,7 +41,7 @@ content; only admins touch user accounts.
 | View non-public spot / others' media | ❌ | ✅ | ✅ |
 | Read AI findings / create manual validation | ❌ | ✅ | ✅ |
 | Moderation queue: list / assign cases | ❌ | ✅ | ✅ |
-| Resolve case — content (`APPROVE`/`REJECT`/`MARK_*`) | ❌ | ✅ | ✅ |
+| Resolve case — content (`APPROVE`/`REJECT`/`MARK_RISKY`) | ❌ | ✅ | ✅ |
 | Resolve case — account sanction/override (`SUSPEND`/`RESTORE`/`REDUCE_TRUST`/`DEDUCT_POINTS`) | ❌ | ❌ | ✅ |
 | Resolve appeals (reverse sanctions) | ❌ | ❌ | ✅ |
 | Suspend / restore accounts | ❌ | ❌ | ✅ |
@@ -71,6 +71,16 @@ Privilege boundaries / enforcement notes:
   carved out for the owner only.
 - **Appeals**: moderators may read the queue, but *resolving* an appeal is ADMIN-only
   because acceptance reverses a sanction (can restore a suspended account).
+- **`MARK_FILLED` is refused for every role** (`409 INVALID_CASE_STATE`): a filled spot
+  is reported through community verification and claims. The clients offer each role
+  only the actions it may apply (`moderationActionsFor` in `@parkio/types`).
+- **A moderator never decides on a spot they submitted** (`403 OWN_SPOT_DECISION`, #808):
+  moderation-service refuses a queue decision or a resolution of a case about the spot before
+  it records anything. It checks a case that carries the spot owner's id locally; for every
+  queue decision and any other spot case, it asks parking-service's internal submitter check and
+  fails closed (`503 PARKING_UNAVAILABLE`) when parking-service cannot answer. parking-service
+  also ignores such a decision, so approving one's own spot never publishes it or earns the
+  upload reward. The disabled buttons in the web page are a courtesy, not the control.
 - **Role management** has no API today (new accounts get `USER`; roles are DB-seeded).
   When introduced it must be ADMIN-only — prefer ADMIN whenever a capability's tier is
   uncertain.
@@ -182,14 +192,17 @@ Privilege boundaries / enforcement notes:
   `PARKIO_LOGIN_THROTTLE_HMAC_KEY` (a secret generated for this purpose, managed
   separately from every other secret, rotated with a 14-day overlap through
   `PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS`); a client stays known for 14 days after
-  its last successful authentication, and only a successful authentication (login,
-  completed reset, refresh-token rotation) writes that marker.
+  its last successful authentication, and only a successful authentication (login or
+  change-password with the right current password, completed reset, refresh-token
+  rotation) writes that marker. The current-password check of change-password (H-06) and
+  the password check of account deletion (#563) use the same counters and generic
+  response as login, so all three share one budget.
   The client is the gateway-resolved IP in `X-Parkio-Client-Ip` (IPv6 by /64): the
   gateway strips any client-supplied copy, and auth-service reads it only on
-  gateway-authenticated requests. A successful login clears that client's counter
-  and makes it known; a password reset clears every client's and makes the
-  resetting client known. Wrong password, unknown email and
-  throttled responses must remain indistinguishable to avoid account enumeration.
+  gateway-authenticated requests. A successful login or change-password clears that
+  client's counter; a completed reset clears every client's counter. Wrong password,
+  unknown email and throttled responses must remain indistinguishable to avoid
+  account enumeration.
 - The two cookie-authenticated endpoints (`/api/v1/auth/refresh-token`, `/api/v1/auth/logout`)
   carry route-specific CSRF protection in addition to the Origin/Referer guard (CodeQL #7,
   2026-10-08): a browser-shaped request that presents the refresh cookie must repeat the

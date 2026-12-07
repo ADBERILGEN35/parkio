@@ -22,6 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
  * within the same transaction. Nothing is sent to auth from here: {@code ModerationOutboxRelay}
  * publishes the ACK only after the row has committed, and retries until the broker acks it
  * (docs/architecture/erasure-ack-outbox-contract.md).
+ *
+ * <p>Before the user id is rewritten, the moderation of the user's spots is closed (#841,
+ * {@link SpotOwners#closeSpotsOfErasedOwner}): parking-service ends the erased owner's open spots
+ * and publishes no event (#816), so moderation-service would otherwise never hear that those spots
+ * take no decision any more.
  */
 @Service
 public class AccountErasureHandler {
@@ -35,6 +40,7 @@ public class AccountErasureHandler {
     private final JdbcTemplate jdbc;
     private final ErasureAckOutbox ackOutbox;
     private final ModerationOwnerFence ownerFence;
+    private final SpotOwners spotOwners;
     private final Clock clock;
 
     public AccountErasureHandler(
@@ -42,11 +48,13 @@ public class AccountErasureHandler {
             JdbcTemplate jdbc,
             ErasureAckOutbox ackOutbox,
             ModerationOwnerFence ownerFence,
+            SpotOwners spotOwners,
             Clock clock) {
         this.tombstones = tombstones;
         this.jdbc = jdbc;
         this.ackOutbox = ackOutbox;
         this.ownerFence = ownerFence;
+        this.spotOwners = spotOwners;
         this.clock = clock;
     }
 
@@ -96,6 +104,13 @@ public class AccountErasureHandler {
     private void eraseLocal(UUID authUserId) {
         ownerFence.holdForErasure(authUserId);
         tombstones.save(new ErasedUserTombstoneEntity(authUserId, clock.instant()));
+        // Before the owner id below becomes the sentinel: afterwards the owner's cases are no longer theirs.
+        SpotOwners.Closed closed = spotOwners.closeSpotsOfErasedOwner(authUserId);
+        if (closed.spots() > 0) {
+            // Counts only: no spot or user id, and no time (#816 / #837).
+            log.info("erasure closed the moderation of the owner's spots spots={} spotCases={} photoCases={}",
+                    closed.spots(), closed.spotCases(), closed.photoCases());
+        }
         // Unconditional rewrites: V14 exempts sentinel rows from the reporter/appellant uniqueness,
         // so a second erased user whose rows coincide with existing sentinel rows is still fully
         // anonymized (the former NOT EXISTS guards skipped such rows and left the user id behind).

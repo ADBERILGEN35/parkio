@@ -162,6 +162,25 @@ Slack biz DLT table depth increased. Inspect `--list-dlt`; redrive or archive. D
 
 No `parkio_slack_biz_textfile_last_success_unixtime` series. Install/enable the textfile-export timer; without it SlackBizDeliveryUnknown / SlackBizDltGrowth stay blind.
 
+## SlackBizRelayStopped
+
+Fires after 15 minutes of any of these conditions (#544, #599):
+
+- `parkio_slack_biz_worker_heartbeat_age_seconds > 300` while `parkio_slack_biz_delivery_enabled` is 1. The delivery worker refreshes its lock heartbeat on every poll (every 2s) while delivery is enabled. A finite, growing age means one of these:
+  - it crashed or was killed (SIGKILL, OOM) and did not come back, or it hangs;
+  - delivery is enabled without a webhook (it never heartbeats then);
+  - `PARKIO_SLACK_BIZ_ENABLED=true` was set in `slack-biz.conf.env` but the worker was not restarted. The export reads the conf on every run, but a worker started while delivery was disabled holds the lock and never heartbeats. Restart it: activation step 4 in [waitlist-slack-notifications.md](./waitlist-slack-notifications.md#rollout-each-phase-separately-authorised) includes the restart.
+
+  `+Inf` means no worker holds the lock: it stopped cleanly or never started.
+- `parkio_slack_biz_oldest_queued_age_seconds > 900` while delivery is enabled: the oldest `queued` or `retry` row was admitted more than 15 minutes ago. The worker polls every 2s and the retry budget (5 attempts) ends a row within minutes, so a row this old means the worker takes no rows. This catches a worker that crash-loops after it takes the lock (SIGKILL, OOM, segfault): each start refreshes the heartbeat, so the first condition stays quiet, and the journal shows the restarts. The age reads 0 when no row waits. A backlog queued while delivery was disabled is old once delivery is enabled; it fires only if it takes longer than 15 minutes to drain, and the age falls as it drains.
+- `parkio_slack_biz_relay_db_open == 0`: neither `parkio-slack-biz-worker` nor `parkio-slack-biz-waitlist-consumer` holds the delivery DB open, and the last one closed cleanly (a stop, an error exit). This fires with delivery disabled too. The textfile export keeps publishing the counts from the checkpointed database (#488).
+
+`parkio_slack_biz_relay_db_open 1` does not prove a relay runs: a crash leaves the WAL side files behind, so the gauge stays 1 until a relay opens and closes the DB again.
+
+Check `systemctl status parkio-slack-biz-worker parkio-slack-biz-waitlist-consumer` and their journals (`journalctl -u parkio-slack-biz-worker`). A unit that hit its start limit needs `systemctl reset-failed` before it starts again. With delivery enabled, confirm the webhook secret is installed (see [waitlist-slack-notifications.md](./waitlist-slack-notifications.md#secret-ownership-and-rotation)). Start the units once the cause is fixed. Queued events wait in the delivery DB until then.
+
+Not covered: the waitlist consumer stopping while the worker runs (its backlog shows as WaitlistOpsInboxBacklog); a worker that crash-loops after taking the lock while no row waits, since each restart refreshes the heartbeat and nothing ages (the journal shows the restarts); a crashed or stopped worker while delivery is disabled, unless every relay process has closed the DB.
+
 ## NrBudgetGateExhausted
 
 Textfile probe of NR budget-gate `/health` reported failure (HTTP 507 exhaustion or probe error while the gate container is running). Silent when the NR pilot/gate is absent. Check `/stats`. Do not edit `budget_gate.py` without coordinating #104. Host timer: `parkio-nr-gate-probe.timer`.
@@ -171,4 +190,169 @@ Install or re-install the probe timer from the NR continuous release tree (revie
 ```bash
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh --apply
+```
+
+## SmartReturnMorningPromptUsersLeft
+
+The day's last Smart Return morning-prompt run in notification-service stopped before a batch came back short, in the last 24 hours (#769). With the default schedule (`PARKIO_SMART_RETURN_MORNING_PROMPT_CRON`), the day's last run is the 10:55 one, in `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (Europe/Istanbul by default). Users may have been left: they got no prompt that day, and none of them gets a duplicate. A run earlier in the window that stops early never fires this, since the next run goes on with its users. The `reason` label says what stopped the run:
+
+- `batches` or `time`: the run reached its claim bound (`PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES`) or its time budget (`PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`). The backlog outlasted every run of the morning. Raise `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` (at most 500), the bound (at most 100) or the budget (at most 5m) in the host `.env`, then recreate notification-service; `docker/docker-compose.apps.yml` passes the four Smart Return variables through. `time` after a few batches points at a slow user-service: each prompt's locale lookup can wait out its 2s read timeout.
+- `failure`: the run stopped on a failed claim, a failed prompt or a user handed out twice. The failure's own WARN line comes before the run's "last run of the day" WARN. Fix that cause; see [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated).
+
+  A `failure` WARN with `batches=0` and `eligibleUsers=0` means the run's first claim failed while users that an earlier run left due that day were still due (#779): that run stopped with a full batch, and no later batch came back short.
+- `first_claim` never fires this alert (#779). The day's last run failed on its first claim, for example while user-service restarted at that run. As far as notification-service knows, no users were still due: no earlier run that day stopped with a full batch, or a later run's batch came back short. The run saw no user, so possibly no one was due. The counter and the run's "last run of the day" WARN still record it, and the failed run counts towards [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated).
+
+  notification-service keeps what its runs found in memory only, and each replica knows only its own runs. So a failed first claim at the day's last run also counts as `first_claim` when users were due but notification-service did not see it:
+  - **After a restart, neither alert fires.** For example, the 10:50 run is capped, notification-service is redeployed at 10:52, and the 10:55 run's first claim fails. The users the 10:50 run left get no prompt, `first_claim` leaves this alert out, and one failed run does not fire SmartReturnMorningPromptFailuresRepeated. Only the WARN and the counter record it: `increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason="first_claim"}[1d])`.
+  - **When every claim of the morning failed**, for example while user-service was down from the first run, no run saw a user, so the last run counts as `first_claim` too, and no one got the prompt that day. SmartReturnMorningPromptFailuresRepeated fires then, with failed claims through the whole window.
+
+Settings and bounds: the "Smart Return morning prompt" part of [production-readiness.md](../architecture/production-readiness.md).
+
+```bash
+docker logs parkio-notification-service-1 --since 24h 2>&1 | grep 'Smart Return morning prompt'
+```
+
+```promql
+increase(parkio_smart_return_morning_prompt_last_runs_stopped_early_total{service="notification-service"}[1d])
+increase(parkio_smart_return_morning_prompt_runs_capped_total{service="notification-service"}[1d])
+```
+
+## SmartReturnMorningPromptFailuresRepeated
+
+At least two Smart Return morning-prompt runs in notification-service had a failure within 2 days, in one morning or across mornings (#769). A run counts once, however many of its prompts failed. One failed run never fires this. Each failure has its own WARN line in notification-service's log:
+
+- `Smart Return morning prompt tick failed`: a claim failed, for example user-service was unreachable. The users it would have claimed stay due, and the next run claims them, unless user-service committed the claim and only its response was lost.
+- `Smart Return morning prompt failed for <user id>`: user-service had already marked that user for the day, so the user gets no prompt that day. The line carries the exception. While notification-service's database is down, every prompt of a batch fails.
+- `user-service handed out <user id> twice in one run`: user-service's day mark (`last_smart_return_prompt_date`) did not hold. Check user-service's claim before the next morning.
+
+A failure stops the run's claims, and the next run goes on with the users left. The alert clears 2 days after the older of the two failures, after a one-off incident too: once the cause is fixed, a [silence](./alerting.md#silence--acknowledgement) until then is expected.
+
+```promql
+increase(parkio_smart_return_morning_prompt_runs_failed_total{service="notification-service"}[2d])
+increase(parkio_smart_return_scheduler_failures_total{service="notification-service"}[2d])
+```
+
+## AiVisionCircuitBreakerOpen
+
+The vision provider's circuit breaker in ai-validation-service (`claudeVision` or `geminiVision`, per `PARKIO_AI_VISION_PROVIDER`) has not been closed for 10m while provider calls kept failing. Every new photo fails closed into PENDING_REVIEW: nothing goes public without a moderator, and the uploader sees no error. Timeouts, 429, 5xx, 4xx and malformed answers count toward the breaker; a refusal or an answer cut off at the token limit is specific to its photo and does not.
+
+Find the cause by category and error type:
+
+```promql
+sum by (category, error_type) (increase(parkio_ai_vision_provider_errors_total{service="ai-validation-service"}[15m]))
+```
+
+- `http_4xx`: the provider rejects every request. [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too and names the fix.
+- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed.
+- Only `unavailable`: the open breaker rejects the calls; the cause is in the categories that counted before it opened.
+
+For claude, each failed photo logs one WARN line with the HTTP status, error type, error code and request id, never the key. Gemini logs only the fail-closed line.
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep -E 'Claude vision request failed|Vision validation failed closed'
+```
+
+The photos that failed closed wait in PENDING_REVIEW for a moderator. Those not approved within `max-publishable-age` (30 minutes from submission) become REVIEW_FAILED, and their uploaders can share again; see [ParkioSpotReviewExpired](#parkiospotreviewexpired). Nothing re-checks them once the provider recovers: the re-check sweep was removed in [#815](https://github.com/ADBERILGEN35/parkio/issues/815); see [ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery).
+
+## AiVisionProviderRejectingRequests
+
+The vision provider answered with a non-retryable 4xx in the last 15m. Such an answer is not retried, and the request is the same for every photo, so each new photo fails closed into PENDING_REVIEW until the cause is fixed. The alert fires once per `error_type`, the Claude API's error type (gemini: always `other`):
+
+| `error_type` | Cause | Fix |
+| --- | --- | --- |
+| `authentication_error` (401) | invalid, expired or revoked key | new key from the Claude Console into `PARKIO_AI_VISION_CLAUDE_API_KEY` in the host `.env`, then recreate ai-validation-service |
+| `billing_error` (402) | credit used up, or a payment problem | add credit or fix billing in the Claude Console |
+| `permission_error` (403) | the key may not use this model or feature | check the key's workspace and the model |
+| `not_found_error` (404) | model retired or misspelled | set `PARKIO_AI_VISION_CLAUDE_MODEL` to a current model, then recreate ai-validation-service |
+| `rate_limit_error` (429) | monthly spend limit reached (`errorCode=enforced_spend_limit_reached`) | raise the limit in the Claude Console; ordinary 429s are retried and count as `http_429` |
+| `invalid_request_error` (400) | the API rejected the request; low credit can also arrive as a 400 | the WARN line's request id identifies the request for Anthropic support |
+| `request_too_large` (413) | request over the size limit | not expected: the photo rendition is capped; report it |
+| `other` | gemini, or a type outside the list | read the logs |
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 1h 2>&1 | grep 'Claude vision request failed'
+```
+
+The alert clears 15m after the last rejection. The photos that failed closed meanwhile wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
+
+## AiVisionFailClosedShareHigh
+
+More than half of the last day's vision validations in ai-validation-service failed closed into PENDING_REVIEW, out of at least three (reused results do not count), and one failed closed in the last 6h. Nothing goes public without a moderator, and the uploader sees no error. This alert catches what the other two AI vision alerts miss: a refusal or an answer cut off at the token limit never counts toward the breaker, a malformed answer or a media fetch failure is not a 4xx, and at beta volume provider errors may be too few to open the breaker. If [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) or [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too, start there.
+
+Find the reason:
+
+```promql
+sum by (reason) (increase(parkio_ai_vision_fail_closed_total{service="ai-validation-service"}[1d]))
+```
+
+| `reason` | Cause | Next step |
+| --- | --- | --- |
+| `refusal` | the model declined to analyse the photos | look at them in the moderation queue; ordinary parking photos being refused points at a model or prompt change, so report it |
+| `max_tokens` | answers cut off at `PARKIO_AI_VISION_CLAUDE_MAX_TOKENS` (2048) | report it; raising the limit costs more per photo and is the owner's decision |
+| `malformed_response` | answers no longer match the response schema | usually a model change: set `PARKIO_AI_VISION_CLAUDE_MODEL` to the last good model, then recreate ai-validation-service |
+| `media_not_found`, `media_too_large`, `media_unsupported_type`, `media_unavailable` | ai-validation-service could not fetch or use the photo from media-service | check media-service and its internal content endpoint |
+| `timeout`, `http_429`, `http_5xx`, `unavailable` | the provider is slow, rate limited or down | as in [AiVisionCircuitBreakerOpen](#aivisioncircuitbreakeropen) |
+| `http_4xx` | the provider rejects the requests | as in [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) |
+| `unexpected` | a defect in ai-validation-service | the WARN line names the exception |
+
+Each photo that failed closed logs one WARN line with its reason:
+
+```bash
+docker logs parkio-ai-validation-service-1 --since 24h 2>&1 | grep 'Vision validation failed closed'
+```
+
+The alert clears once passing photos bring the fail-closed share to half or less, or 6h after the last failed photo. While the day's share stays above half, a new failed photo fires it again 10m later, so failures more than 6h apart clear it and fire it again each time. After a fix, a [silence](./alerting.md#silence--acknowledgement) for those 6h is expected.
+
+After `PARKIO_AI_VISION_PROVIDER` changes, ai-validation-service no longer exports the old provider's series, and the old provider's alert clears within an hour. Until then, silence it with the matchers `alertname="AiVisionFailClosedShareHigh"` and `provider="<old provider>"`, for example `provider="gemini"`, with a 1h expiry. The new provider's alert counts only its own validations.
+
+The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
+
+## ParkioSpotReviewOverdue
+
+`parkio_parking_moderation_overdue_count` stayed above 0 for 10 minutes (#807). It counts spots still in `PENDING_VALIDATION` or `PENDING_REVIEW` more than 5 minutes past `max-publishable-age` (`PARKIO_MODERATION_MAX_PUBLISHABLE_AGE`, 30m from submission by default). parking-service counts them in its database, at most once a minute, whether or not the moderation timeout job runs. The job moves such spots to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION`, oldest first, one batch (`PARKIO_MODERATION_TIMEOUT_BATCH_SIZE`, 100) per run (`PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS`, every minute). So the count holds only when:
+
+- the job is off: `PARKIO_MODERATION_TIMEOUT_ENABLED=false`;
+- its runs fail: Spring logs `Unexpected error occurred in scheduled task` with the cause on every run;
+- a backlog of more than about a thousand overdue spots is still draining, for example after the job was off;
+- the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand. Open an issue with the cause and the counts from the check below. Never put spot ids in a public issue. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
+
+An open spot without a photo (`media_id` NULL) is one known cause. Account erasure clears the photo of every spot the user owns, and parking-service cannot load an open spot without one. Since #816, erasure first ends the user's open spots in the same transaction: a spot waiting on moderation becomes `REVIEW_FAILED` and a published one `EXPIRED`, each with history reason `OWNER_ERASED`. Neither this alert nor [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for them: the ended spots leave the overdue gauge, since they are no longer pending, and erasure records no failure counter. Migration V44 ended the rows an erasure left open before that release. An open spot without a photo found after that release has another cause and needs an issue. An erased owner's spot that was in review keeps its moderation case open, and a decision on that case does not change the spot; see [An erased owner's spots](./spot-moderation-lifecycle-runbook.md#an-erased-owners-spots).
+
+Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that (except for skipped spots), and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
+
+```bash
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep -E 'scheduled task|Moderation failed terminally|Moderation timeout skipped'
+```
+
+```promql
+parkio_parking_moderation_overdue_count{service="parking-service"}
+parkio_parking_moderation_pending_oldest_seconds{service="parking-service"}
+increase(parkio_parking_moderation_timeout_job_handled_count_total{service="parking-service"}[30m])
+increase(parkio_parking_moderation_timeout_job_skipped_count_total{service="parking-service"}[30m])
+```
+
+Spots without a photo, per status (read-only, #816):
+
+```sql
+SELECT status, count(*) FROM parking_spots WHERE media_id IS NULL GROUP BY status;
+```
+
+Expect rows only in closed statuses (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`): those are spots of erased accounts. A count in `PENDING_VALIDATION`, `PENDING_REVIEW`, `ACTIVE`, `VERIFIED` or `SUSPICIOUS` is an open spot parking-service cannot load. Report the counts only in public issues; never spot ids.
+
+## ParkioSpotReviewExpired
+
+The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. A spot that needs a human review waits in the spot review queue on Admin › Moderation (#808); this alert tells you that one waited there until it could no longer be published. It clears an hour after the last such failure.
+
+- Nothing needs repairing. `REVIEW_FAILED` is terminal by design: the owner sees that the review could not be completed, that their score is unaffected, and that they can share the spot again.
+- A spot that failed in `PENDING_VALIDATION` got no AI verdict. Check ai-validation-service and the parking consumer's dead letters; see [Recovering a stalled pipeline](./spot-moderation-lifecycle-runbook.md#recovering-a-stalled-pipeline). A spot that failed in `PENDING_REVIEW` waited in the spot review queue with no decision: check that someone with the moderator or admin role watches Admin › Moderation.
+- The first deploy of #807 fails every spot that was stuck in review, however old, so the alert fires once after that deploy.
+
+A verdict that arrives after `max-publishable-age` fails the spot too, with the same reason, and is counted with `path="late_verdict"`. That can happen only before the job's next run gets to the spot, so it does not fire this alert. A stopped job fires [ParkioSpotReviewOverdue](#parkiospotreviewoverdue) instead.
+
+```bash
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'reason=STALE_BEFORE_PUBLICATION'
+```
+
+```promql
+increase(parkio_parking_moderation_failed_count_total{service="parking-service"}[1h])
 ```

@@ -40,7 +40,7 @@ Reading a real stamp, pulling it, decrypting it and restoring it need **separate
 (U14). This document and the script are the preparation only.
 
 - [ ] Authorization names both hosts, the stamp, and outcomes 4 and 5 if they are wanted, as in §1 of the drill procedure.
-- [ ] Both hosts have `jq`, `python3`, `openssl`, `gzip`, `tar` and `sha256sum`. The offsite listing (outcome 2) needs `jq`.
+- [ ] Both hosts have `jq`, `python3`, `openssl`, `gzip`, `tar` and `sha256sum`. The `s3` offsite listing (outcome 2) needs `jq`. With `BACKUP_OFFSITE_KIND=gcs`, outcomes 2 and 3 on the backup host run `gcloud storage objects list` and `gcloud storage cp` with the host's own account (on the VM, its service account, which may list and read), as [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs) describes.
 - [ ] The stamp is chosen, normally the newest `COMPLETE` stamp under `BACKUP_DIR` on the backup host.
 - [ ] The backup host uses the offsite settings from the env file the backup itself uses.
 - [ ] The drill host is a disposable VM, never `parkio-civo-prod` or `vm-parkio-*`. It has a read-only, short-lived SAS for the pull and the drill's inert env file, and egress is denied after the pull.
@@ -66,6 +66,11 @@ scripts/backup-dated-acceptance.sh --pulled ~/rd/stamps/<stamp> --expected-sha25
 scripts/backup-dated-acceptance.sh --combine backup-host/acceptance.json drill-host/acceptance.json \
   --evidence ~/acceptance/<date>-<stamp>/combined
 ```
+
+On the backup host the env file is loaded after the script has fixed the stamp, `--evidence`, `--work`
+and its switches. They are read-only from then on: a line in the env file that assigns one (`STAMP_DIR=`,
+`EVIDENCE=`, `WORK=`, ...) stops the run at that line with exit 1 and writes no record, instead of
+checking another stamp or recording somewhere else.
 
 The drill host takes no `--env-file` or `PARKIO_ENV_FILE`; the copy is already pulled. The record's
 stamp name comes from the copy's `COMPLETE` (`stamp=`), so a copy pulled into a directory of another name

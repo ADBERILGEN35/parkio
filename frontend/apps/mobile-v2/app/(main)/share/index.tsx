@@ -23,6 +23,7 @@ import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/me
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
 import { draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
+import { canContinueFromPhoto } from '@/features/share/shareWizardNavigation';
 import { useShareWizardBack } from '@/features/share/useShareWizardBack';
 import { useCreateSpot } from '@/features/share/useCreateSpot';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
@@ -143,7 +144,7 @@ export default function ShareWizardScreen() {
   const canContinue = (() => {
     switch (step) {
       case 'photo':
-        return photo !== null && uploadPhase !== 'failed';
+        return canContinueFromPhoto(photo, uploadPhase);
       case 'location':
         return location !== null;
       case 'details':

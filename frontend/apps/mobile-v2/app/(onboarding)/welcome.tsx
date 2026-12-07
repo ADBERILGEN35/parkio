@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { PulseMotif } from '@/components/ui/PulseMotif';
@@ -44,10 +45,13 @@ export default function WelcomeScreen() {
         </AppText>
       </View>
       <View style={styles.actions}>
-        <Button
-          label={t('onboarding.welcome.explore')}
-          onPress={() => router.replace('/(public)/explore')}
-        />
+        {/* No entry to Explore when this build does not offer it (#679). */}
+        {appConfig.features.publicExplore ? (
+          <Button
+            label={t('onboarding.welcome.explore')}
+            onPress={() => router.replace('/(public)/explore')}
+          />
+        ) : null}
         <Button
           label={t('onboarding.welcome.signIn')}
           variant="tonal"

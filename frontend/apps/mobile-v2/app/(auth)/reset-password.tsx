@@ -14,15 +14,16 @@ import { authApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
- * New-password entry — reached from the emailed deep link
- * (`parkio-v2://reset-password?token=…`) or with a pasted code.
+ * New-password entry. The reset email links to the web app only, and the app has no app links
+ * yet, so no email holds a code to type here. A `parkio-v2://reset-password?token=…` link opens
+ * the new-password form; without a link token the screen explains the email link and sign-in.
  */
 export default function ResetPasswordScreen() {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
   const params = useLocalSearchParams<{ token?: string }>();
-  const [token, setToken] = useState(typeof params.token === 'string' ? params.token : '');
+  const token = typeof params.token === 'string' ? params.token.trim() : '';
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -46,7 +47,7 @@ export default function ResetPasswordScreen() {
     }
     setSubmitting(true);
     try {
-      await authApi.resetPassword({ token: token.trim(), newPassword: password });
+      await authApi.resetPassword({ token, newPassword: password });
       setSuccess(true);
     } catch (raw) {
       setError(describeApiError(raw, t));
@@ -71,16 +72,21 @@ export default function ResetPasswordScreen() {
     );
   }
 
+  if (!token) {
+    return (
+      <AuthScreen title={t('auth.reset.openLinkTitle')} subtitle={t('auth.reset.openLinkBody')}>
+        <Button label={t('onboarding.welcome.signIn')} onPress={() => router.replace('/(auth)/login')} />
+        <Button
+          label={t('auth.forgot.cta')}
+          variant="ghost"
+          onPress={() => router.replace('/(auth)/forgot-password')}
+        />
+      </AuthScreen>
+    );
+  }
+
   return (
     <AuthScreen title={t('auth.reset.title')}>
-      <TextField
-        label={t('auth.reset.tokenLabel')}
-        placeholder={t('auth.reset.tokenPlaceholder')}
-        autoCapitalize="none"
-        autoCorrect={false}
-        value={token}
-        onChangeText={setToken}
-      />
       <View style={styles.passwordBlock}>
         <TextField
           label={t('auth.reset.newPassword')}
@@ -100,12 +106,7 @@ export default function ResetPasswordScreen() {
         error={confirmError ?? error?.message ?? null}
         traceId={error?.traceId ?? null}
       />
-      <Button
-        label={t('auth.reset.cta')}
-        onPress={submit}
-        loading={submitting}
-        disabled={token.trim().length === 0}
-      />
+      <Button label={t('auth.reset.cta')} onPress={submit} loading={submitting} />
     </AuthScreen>
   );
 }

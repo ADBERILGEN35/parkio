@@ -10,14 +10,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * for the real provider, connection/limits/threshold settings.
  *
  * <p>{@code provider} selects the {@link com.parkio.aivalidation.domain.ContentRiskClassifier}
- * implementation: {@code heuristic} (fail-closed placeholder, local dev/tests) or
- * {@code gemini} (real vision model; hosted-beta/production). The API key is injected
- * via environment only — never hardcoded, never logged.
+ * implementation: {@code heuristic} (fail-closed placeholder, local dev/tests),
+ * {@code gemini} or {@code claude} (real vision models; hosted-beta/production). API keys
+ * are injected via environment only — never hardcoded, never logged.
  */
 @ConfigurationProperties(prefix = "parkio.ai.vision")
 public class VisionProperties {
 
-    /** Classifier backing the AI gate: {@code heuristic} or {@code gemini}. */
+    /** Classifier backing the AI gate: {@code heuristic}, {@code gemini} or {@code claude}. */
     private String provider = "heuristic";
 
     /**
@@ -53,8 +53,6 @@ public class VisionProperties {
     /** Content types the vision pipeline accepts (mirrors media-service's allow-list). */
     private List<String> allowedContentTypes = List.of("image/jpeg", "image/png", "image/webp");
 
-    private final Revalidation revalidation = new Revalidation();
-
     /**
      * Minimum provider confidence for LIKELY_PARKING to stand; below it the verdict
      * degrades to UNCERTAIN (human review) rather than publishing on a weak signal.
@@ -70,7 +68,8 @@ public class VisionProperties {
     /**
      * Prompt/template version recorded on every result for traceability and to gate
      * cross-version result reuse. Bump this whenever {@code GeminiVisionClient.PROMPT}
-     * or the response schema changes in a way that can alter verdicts.
+     * (shared by the Claude client) or a response schema changes in a way that can
+     * alter verdicts.
      */
     private String promptVersion = "2026-07-whole-image-v1";
 
@@ -79,6 +78,7 @@ public class VisionProperties {
 
     private final MediaClient mediaClient = new MediaClient();
     private final Gemini gemini = new Gemini();
+    private final Claude claude = new Claude();
 
     public String getProvider() {
         return provider;
@@ -142,10 +142,6 @@ public class VisionProperties {
 
     public void setSemanticUncertainReuseTtl(Duration semanticUncertainReuseTtl) {
         this.semanticUncertainReuseTtl = semanticUncertainReuseTtl;
-    }
-
-    public Revalidation getRevalidation() {
-        return revalidation;
     }
 
     public List<String> getAllowedContentTypes() {
@@ -274,6 +270,10 @@ public class VisionProperties {
         return gemini;
     }
 
+    public Claude getClaude() {
+        return claude;
+    }
+
     /** Internal media-service content endpoint client settings. */
     public static class MediaClient {
 
@@ -303,55 +303,6 @@ public class VisionProperties {
 
         public void setReadTimeout(Duration readTimeout) {
             this.readTimeout = readTimeout;
-        }
-    }
-
-    /** Scheduled recovery for infrastructure fail-closed validations. */
-    public static class Revalidation {
-        private boolean enabled = true;
-        private long fixedDelayMs = 300_000L;
-        private Duration minAge = Duration.ofMinutes(5);
-        private Duration maxAge = Duration.ofDays(7);
-        private int batchSize = 20;
-
-        public boolean isEnabled() {
-            return enabled;
-        }
-
-        public void setEnabled(boolean enabled) {
-            this.enabled = enabled;
-        }
-
-        public long getFixedDelayMs() {
-            return fixedDelayMs;
-        }
-
-        public void setFixedDelayMs(long fixedDelayMs) {
-            this.fixedDelayMs = fixedDelayMs;
-        }
-
-        public Duration getMinAge() {
-            return minAge;
-        }
-
-        public void setMinAge(Duration minAge) {
-            this.minAge = minAge;
-        }
-
-        public Duration getMaxAge() {
-            return maxAge;
-        }
-
-        public void setMaxAge(Duration maxAge) {
-            this.maxAge = maxAge;
-        }
-
-        public int getBatchSize() {
-            return batchSize;
-        }
-
-        public void setBatchSize(int batchSize) {
-            this.batchSize = batchSize;
         }
     }
 
@@ -438,6 +389,104 @@ public class VisionProperties {
 
         public void setReadTimeout(Duration readTimeout) {
             this.readTimeout = readTimeout;
+        }
+
+        public int getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(int maxRetries) {
+            this.maxRetries = maxRetries;
+        }
+
+        public Duration getMaxRetryDelay() {
+            return maxRetryDelay;
+        }
+
+        public void setMaxRetryDelay(Duration maxRetryDelay) {
+            this.maxRetryDelay = maxRetryDelay;
+        }
+    }
+
+    /**
+     * Claude vision provider settings (parkio.ai.vision.claude.*). With
+     * {@code provider=claude} the vision rendition of every validated photo is sent to
+     * Anthropic (US) for analysis.
+     */
+    public static class Claude {
+
+        /** API key — environment-injected secret; never defaulted, logged, or committed. */
+        private String apiKey = "";
+        /** Model id (a fixed model id, not a moving alias); override without a rebuild. */
+        private String model = "claude-haiku-5-5";
+        /** API origin; tests point this at a local stub server. */
+        private String baseUrl = "https://api.anthropic.com";
+        private Duration connectTimeout = Duration.ofSeconds(3);
+        /** Bound on one whole attempt: connect, send, model time and the response read. */
+        private Duration requestTimeout = Duration.ofSeconds(20);
+        /** Output cap per call; adaptive thinking counts toward it. */
+        private int maxTokens = 2048;
+        /** {@code output_config.effort}: low, medium, high, xhigh or max. */
+        private String effort = "low";
+        /** Extra attempts after the first call for 429/5xx/timeout (bounded; never infinite). */
+        private int maxRetries = 1;
+        /** Upper bound honoured for a provider Retry-After hint between attempts. */
+        private Duration maxRetryDelay = Duration.ofSeconds(2);
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public Duration getConnectTimeout() {
+            return connectTimeout;
+        }
+
+        public void setConnectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+        }
+
+        public Duration getRequestTimeout() {
+            return requestTimeout;
+        }
+
+        public void setRequestTimeout(Duration requestTimeout) {
+            this.requestTimeout = requestTimeout;
+        }
+
+        public int getMaxTokens() {
+            return maxTokens;
+        }
+
+        public void setMaxTokens(int maxTokens) {
+            this.maxTokens = maxTokens;
+        }
+
+        public String getEffort() {
+            return effort;
+        }
+
+        public void setEffort(String effort) {
+            this.effort = effort;
         }
 
         public int getMaxRetries() {

@@ -26,7 +26,9 @@ import java.util.UUID;
  * <p><strong>Freshness ceiling.</strong> Even a correct late approval must not publish
  * an availability report that is already too old to trust. {@link ModerationPolicy#isStillPublishable}
  * is checked on every publication path; past that age the spot becomes
- * {@link ParkingSpotStatus#REVIEW_FAILED} instead of {@code ACTIVE}.
+ * {@link ParkingSpotStatus#REVIEW_FAILED} instead of {@code ACTIVE}. The same age ends the
+ * wait itself: a spot still pending at that age fails ({@link #failIfPastPublishableAge}),
+ * and no pending deadline is ever set past {@link ModerationPolicy#publishableUntil}.
  *
  * <p>Durations and thresholds are supplied per-call through {@link ModerationPolicy}
  * (bound from {@code parkio.parking.moderation.*}); the verification extensions below
@@ -140,7 +142,7 @@ public final class ParkingSpot {
                        String lastAiPolicyVersion) {
         this.id = Objects.requireNonNull(id, "id");
         this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
-        this.mediaId = Objects.requireNonNull(mediaId, "mediaId");
+        this.mediaId = requirePhotoUnlessClosed(mediaId, status);
         this.latitude = validateLatitude(latitude);
         this.longitude = validateLongitude(longitude);
         this.addressText = validateLength(addressText, ADDRESS_MAX, "addressText");
@@ -198,7 +200,7 @@ public final class ParkingSpot {
                 addressText, description, manualLocationEdited, suitableVehicleTypes, parkingContext,
                 legalStatus, violationReasons, ParkingSpotStatus.PENDING_VALIDATION, INITIAL_CONFIDENCE, 0, 0,
                 null, now, now, null,
-                null, now.plus(policy.validationTimeout()), 0, null, null, null);
+                null, policy.capAtPublishableAge(now.plus(policy.validationTimeout()), now), 0, null, null, null);
     }
 
     /**
@@ -244,8 +246,9 @@ public final class ParkingSpot {
 
     /**
      * Holds a spot for human/moderation attention when AI is uncertain, and restarts the
-     * deadline clock against the (longer) human review window. Only
-     * {@code PENDING_VALIDATION} may transition (already-{@code PENDING_REVIEW} is a no-op).
+     * deadline clock against the human review window, capped at
+     * {@link ModerationPolicy#publishableUntil}. Only {@code PENDING_VALIDATION} may
+     * transition (already-{@code PENDING_REVIEW} is a no-op).
      *
      * @return {@code true} if the status changed
      */
@@ -254,7 +257,7 @@ public final class ParkingSpot {
             return false;
         }
         this.status = ParkingSpotStatus.PENDING_REVIEW;
-        this.moderationDeadlineAt = now.plus(policy.reviewTimeout());
+        this.moderationDeadlineAt = policy.capAtPublishableAge(now.plus(policy.reviewTimeout()), createdAt);
         this.moderationDecidedAt = now;
         this.updatedAt = now;
         return true;
@@ -290,17 +293,24 @@ public final class ParkingSpot {
 
     /**
      * Records a bounded re-request of the AI publication gate for a spot whose validation
-     * deadline elapsed, extending the deadline with per-attempt backoff.
+     * deadline elapsed, extending the deadline with per-attempt backoff (capped at
+     * {@link ModerationPolicy#publishableUntil}). A spot that can no longer be published
+     * gets no retry: no verdict could publish it.
+     *
+     * <p>Pipeline bookkeeping only: the owner sees nothing change, so {@code updatedAt} keeps
+     * the last change they could see and an old spot never looks new (#808).
      *
      * @return {@code true} when another attempt is available and was recorded
      */
     public boolean recordValidationRetry(Instant now, ModerationPolicy policy) {
-        if (status != ParkingSpotStatus.PENDING_VALIDATION || moderationAttempts >= policy.maxValidationAttempts()) {
+        if (status != ParkingSpotStatus.PENDING_VALIDATION
+                || moderationAttempts >= policy.maxValidationAttempts()
+                || !policy.isStillPublishable(createdAt, now)) {
             return false;
         }
         this.moderationAttempts++;
-        this.moderationDeadlineAt = now.plus(policy.validationDeadlineFor(moderationAttempts));
-        this.updatedAt = now;
+        this.moderationDeadlineAt = policy.capAtPublishableAge(
+                now.plus(policy.validationDeadlineFor(moderationAttempts)), createdAt);
         return true;
     }
 
@@ -319,6 +329,28 @@ public final class ParkingSpot {
         this.moderationDecidedAt = now;
         this.updatedAt = now;
         return true;
+    }
+
+    /**
+     * Whether the spot is still waiting on moderation although its report can no longer be
+     * published at {@code now}: the same {@link ModerationPolicy#isStillPublishable} age the
+     * publication gate enforces, measured from {@code createdAt}.
+     */
+    public boolean isPastPublishableAge(Instant now, ModerationPolicy policy) {
+        return status.isPendingModeration() && !policy.isStillPublishable(createdAt, now);
+    }
+
+    /**
+     * Ends the wait of a spot that can no longer be published: a pending spot at or past
+     * {@link ModerationPolicy#maxPublishableAge()} moves to the terminal
+     * {@link ParkingSpotStatus#REVIEW_FAILED} state, the same outcome a late approval gets
+     * from {@link #applyModeratorApproval}. Guarded by status and age, so it is a no-op for a
+     * spot that is still fresh, already decided, or already failed.
+     *
+     * @return {@code true} if the status changed
+     */
+    public boolean failIfPastPublishableAge(Instant now, ModerationPolicy policy) {
+        return isPastPublishableAge(now, policy) && markReviewFailed(now);
     }
 
     /** Whether the moderation pipeline has not resolved this spot by {@code now}. */
@@ -367,12 +399,14 @@ public final class ParkingSpot {
     public void verify(UUID verifierUserId, VerificationResult result, Instant now) {
         ensureNotOwner(verifierUserId, ParkingErrorCode.OWNER_CANNOT_VERIFY);
         ensureVerifiable(now);
-        switch (result) {
-            case AVAILABLE -> applyAvailable(now);
-            case FILLED -> applyFilledReport();
-            case ILLEGAL_OR_RISKY -> applyIllegalOrRiskySignal();
-            case WRONG_VEHICLE_SIZE, INVALID -> applyNegativeSignal();
-        }
+        // Exhaustive without a default: a new VerificationResult must fail compilation here.
+        Runnable effect = switch (result) {
+            case AVAILABLE -> () -> applyAvailable(now);
+            case FILLED -> this::applyFilledReport;
+            case ILLEGAL_OR_RISKY -> this::applyIllegalOrRiskySignal;
+            case WRONG_VEHICLE_SIZE, INVALID -> this::applyNegativeSignal;
+        };
+        effect.run();
         this.updatedAt = now;
     }
 
@@ -550,6 +584,19 @@ public final class ParkingSpot {
                 && legalStatus != LegalStatus.ILLEGAL_OR_RISKY;
     }
 
+    /**
+     * Account erasure clears the photo of every spot the user owns, after it has ended the open
+     * ones (#816). A closed spot without its photo still loads, so a late verdict or a lookup about
+     * it is settled instead of failing. An open spot is never without its photo: nothing may
+     * publish, show or keep it.
+     */
+    private static UUID requirePhotoUnlessClosed(UUID mediaId, ParkingSpotStatus status) {
+        if (mediaId == null && status != null && status.isTerminal()) {
+            return null;
+        }
+        return Objects.requireNonNull(mediaId, "mediaId");
+    }
+
     private static double validateLatitude(double latitude) {
         if (latitude < -90.0 || latitude > 90.0) {
             throw new IllegalArgumentException("latitude must be between -90 and 90");
@@ -599,6 +646,7 @@ public final class ParkingSpot {
         return ownerUserId;
     }
 
+    /** The spot's photo; {@code null} only for a closed spot whose owner's account was erased. */
     public UUID mediaId() {
         return mediaId;
     }
@@ -697,20 +745,25 @@ public final class ParkingSpot {
     }
 
     /**
-     * Records that the human-review SLA elapsed while the spot remains awaiting a decision.
-     * Extends the operational deadline without rejecting the submission.
+     * Records that the human-review SLA elapsed while the spot still awaits a decision and
+     * can still be published. Re-arms the review window, capped at
+     * {@link ModerationPolicy#publishableUntil}, so the spot is next looked at no later than
+     * the age at which it fails ({@link #failIfPastPublishableAge}). A spot that can no
+     * longer be published is not kept waiting: this returns {@code false} for it.
+     *
+     * <p>Operational metadata only: the owner sees nothing change, so {@code updatedAt} is
+     * left alone and a spot waiting in review never looks new again (#808).
      *
      * @return {@code true} if SLA metadata was updated
      */
     public boolean recordReviewSlaBreach(Instant now, ModerationPolicy policy) {
-        if (status != ParkingSpotStatus.PENDING_REVIEW) {
+        if (status != ParkingSpotStatus.PENDING_REVIEW || !policy.isStillPublishable(createdAt, now)) {
             return false;
         }
         if (reviewSlaBreachedAt == null) {
             reviewSlaBreachedAt = now;
         }
-        moderationDeadlineAt = now.plus(policy.reviewTimeout());
-        updatedAt = now;
+        moderationDeadlineAt = policy.capAtPublishableAge(now.plus(policy.reviewTimeout()), createdAt);
         return true;
     }
 

@@ -1,6 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { normalizeLocale, type ParkioLocale } from '@parkio/types';
+import { apiErrorMessages, normalizeLocale, type ParkioLocale } from '@parkio/types';
 import { DEFAULT_NS, FALLBACK_LOCALE, I18N_NAMESPACES } from './config';
 import { applyDocumentLocale, resolveInitialLocale } from './locale-storage';
 
@@ -34,6 +34,8 @@ import trParking from './locales/tr/parking.json';
 import trSettings from './locales/tr/settings.json';
 import trValidation from './locales/tr/validation.json';
 
+// `errors:code.<CODE>` is the shared error catalogue (#674): every code the services and the gateway
+// emit, with one message per locale for both apps.
 const resources = {
   tr: {
     common: trCommon,
@@ -46,7 +48,7 @@ const resources = {
     moderation: trModeration,
     analytics: trAnalytics,
     admin: trAdmin,
-    errors: trErrors,
+    errors: { ...trErrors, code: apiErrorMessages('tr') },
     validation: trValidation,
     legal: trLegal,
     explore: trExplore,
@@ -62,7 +64,7 @@ const resources = {
     moderation: enModeration,
     analytics: enAnalytics,
     admin: enAdmin,
-    errors: enErrors,
+    errors: { ...enErrors, code: apiErrorMessages('en') },
     validation: enValidation,
     legal: enLegal,
     explore: enExplore,

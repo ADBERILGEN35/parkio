@@ -13,6 +13,10 @@ export interface ListRowProps {
   onPress?: () => void;
   showChevron?: boolean;
   danger?: boolean;
+  /** `link` for a row that opens a page outside the app. */
+  accessibilityRole?: 'button' | 'link';
+  /** What a screen reader says for the row; the label by default. */
+  accessibilityLabel?: string;
 }
 
 /** Settings/menu row: icon bubble, label, trailing value/chevron. */
@@ -24,6 +28,8 @@ export function ListRow({
   onPress,
   showChevron = Boolean(onPress),
   danger,
+  accessibilityRole = 'button',
+  accessibilityLabel,
 }: ListRowProps) {
   const theme = useTheme();
   const { colors } = theme;
@@ -57,7 +63,12 @@ export function ListRow({
     return content;
   }
   return (
-    <PressableScale scaleTo={0.98} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+    <PressableScale
+      scaleTo={0.98}
+      onPress={onPress}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel ?? label}
+    >
       {content}
     </PressableScale>
   );

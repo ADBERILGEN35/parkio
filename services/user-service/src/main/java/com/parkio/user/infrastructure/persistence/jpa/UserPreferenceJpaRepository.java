@@ -16,6 +16,15 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
 
     void deleteByUserProfileId(UUID userProfileId);
 
+    /**
+     * Users due the morning prompt on {@code promptDate}: not yet prompted that day, and not answered for it,
+     * by the rule of {@code UserPreference.answersFor} (#757, #770):
+     * <ul>
+     *   <li>no answer given that day ("left by car", "not by car" or a cancel), whatever the return time;</li>
+     *   <li>no plan on its way back (its return check not completed) that returns that day or later.</li>
+     * </ul>
+     * An answer saved without its day counts for {@code smart_return_today_date}.
+     */
     @Query(value = """
             SELECT * FROM user_preferences
             WHERE smart_return_enabled = true
@@ -23,6 +32,11 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
               AND (last_smart_return_prompt_date IS NULL OR last_smart_return_prompt_date <> :promptDate)
+              AND COALESCE(smart_return_answered_date, smart_return_today_date) IS DISTINCT FROM :promptDate
+              AND NOT (smart_return_today_status IN ('LEFT_BY_CAR', 'RETURN_CHECK_IN_PROGRESS')
+                       AND today_return_check_completed_at IS NULL
+                       AND smart_return_today_date IS NOT NULL
+                       AND smart_return_today_date >= :promptDate)
             ORDER BY user_profile_id
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
@@ -41,11 +55,17 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
                    OR (smart_return_today_status = 'RETURN_CHECK_IN_PROGRESS'
                        AND today_return_check_claim_expires_at <= :now))
               AND today_expected_return_at IS NOT NULL
+              AND smart_return_today_date >= :today
+              AND today_expected_return_at >= :dayStart
               AND today_return_check_completed_at IS NULL
               AND today_expected_return_at - (reminder_lead_minutes * interval '1 minute') <= :now
             ORDER BY today_expected_return_at
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<UserPreferenceEntity> claimDueSmartReturnChecks(@Param("now") Instant now, @Param("limit") int limit);
+    List<UserPreferenceEntity> claimDueSmartReturnChecks(
+            @Param("now") Instant now,
+            @Param("today") LocalDate today,
+            @Param("dayStart") Instant dayStart,
+            @Param("limit") int limit);
 }

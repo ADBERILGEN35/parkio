@@ -2,30 +2,241 @@ import {
   AccountNotActiveError,
   AccountNotVerifiedError,
   ForbiddenError,
+  isParkioSdkError,
   refreshSession,
+  UnauthorizedError,
   type AuthApi,
 } from '@parkio/api-client';
+import type { AuthResponse } from '@parkio/types';
 import type { AuthLifecycle, AuthStore } from './auth-store';
 import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
 } from './crossTabSync';
-import { getPendingProfileFor } from './pendingProfile';
+import { getPendingProfileFor, prunePendingProfile } from './pendingProfile';
 
 export interface LogoutResult {
   readonly backendSucceeded: boolean;
 }
 
-export type AuthBootstrapEntry = 'public' | 'protected';
+/**
+ * How the page load's first route treats the session in the refresh cookie: `public` settles signed
+ * out without a refresh; `public-restore` and `protected` restore it, through the same restore. A
+ * protected route waits for it before it renders, and its restore keeps retrying after a transient
+ * failure (#720). A public-restore route renders at once, and its restore gives up after
+ * {@link PUBLIC_RESTORE_MAX_RETRIES} retries (see the route manifest's bootstrap).
+ */
+export type AuthBootstrapEntry = 'public' | 'public-restore' | 'protected';
 
 export interface AuthSession {
   bootstrap(entry: AuthBootstrapEntry): Promise<AuthLifecycle>;
+  /**
+   * Retries the page load's restore that is waiting after a transient failure (#720) now, instead
+   * of at its next scheduled attempt. Does nothing unless a restore is waiting.
+   */
+  retryRestore(): Promise<AuthLifecycle>;
+  /**
+   * Signs in with `login`, which sends the request that sets the new session's refresh cookie, and
+   * adopts the session it answers with (#750). The sign-in takes its turn with every tab's refreshes
+   * and sign-out revokes, so its cookie lands after theirs, and `login` runs when the turn comes.
+   * `onWaiting` runs once when the turn does not come at once, so the form can say why it waits.
+   * Resolves with the login's answer, adopted only when it carries an access token.
+   *
+   * When `signal` aborts before `login` runs, `login` never runs, and the sign-in rejects with the
+   * abort reason (#768). A login that has gone out is not stopped: the server may already have set
+   * its cookie, so the sign-in finishes and adopts its session.
+   */
+  signIn(
+    login: () => Promise<AuthResponse>,
+    options?: { readonly onWaiting?: () => void; readonly signal?: AbortSignal },
+  ): Promise<AuthResponse>;
+  /**
+   * Changes whenever a session starts or ends in this tab: a sign-in, a restore into a tab that had
+   * none, a sign-out. A refresh that only rotates the token keeps it. The SDK replays a request only
+   * while it is the one the request was sent under (#777).
+   */
+  sessionGeneration(): number;
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
   handleAccountNotActive(): void;
   destroyLocalSession(): boolean;
   logout(): Promise<LogoutResult>;
   dispose(): void;
+}
+
+/**
+ * Set from the moment the user signs out until the server confirms it (#672). The refresh cookie
+ * is HttpOnly, so only the server can revoke it: until it has, this browser never restores the
+ * session on its own, on this visit or a later one, and retries the revoke instead. A new
+ * sign-in ends it.
+ *
+ * It holds a value of the sign-out's own, and a revoke ends only the sign-out it was sent for: its
+ * answer can arrive after a sign-in and a newer sign-out, whose flag must stay (#751). Any value
+ * counts as pending, including the `'1'` that earlier versions stored.
+ */
+const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
+
+/** The pending sign-out's value, or null when none is pending (or storage cannot be read). */
+function pendingSignOut(): string | null {
+  try {
+    return window.localStorage.getItem(SIGN_OUT_PENDING_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function isSignOutPending(): boolean {
+  return pendingSignOut() !== null;
+}
+
+/** A value that no other sign-out has, in any tab or visit. */
+function newSignOutValue(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Marks a new sign-out pending. Returns its value, or null if the flag could not be written. */
+function markSignOutPending(): string | null {
+  const value = newSignOutValue();
+  try {
+    window.localStorage.setItem(SIGN_OUT_PENDING_KEY, value);
+    return value;
+  } catch {
+    // Storage unavailable (private mode, blocked): the sign-out still applies to this page.
+    return null;
+  }
+}
+
+/** Ends the pending sign-out `value`, unless a newer sign-out has taken its place. */
+function endSignOutPending(value: string | null) {
+  if (value === null) {
+    return;
+  }
+  try {
+    if (window.localStorage.getItem(SIGN_OUT_PENDING_KEY) === value) {
+      window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+    }
+  } catch {
+    // Storage unavailable: there is no flag to end.
+  }
+}
+
+/** Ends whichever sign-out is pending: a sign-in supersedes them all. */
+function clearSignOutPending() {
+  try {
+    window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+  } catch {
+    // Storage unavailable: there is no flag to clear.
+  }
+}
+
+/**
+ * The page load's restore that failed transiently is retried after this long, then after twice as
+ * long each time, up to {@link RESTORE_RETRY_MAX_MS} (#720). The browser coming back online retries
+ * it at once.
+ */
+const RESTORE_RETRY_BASE_MS = 2_000;
+const RESTORE_RETRY_MAX_MS = 30_000;
+
+/**
+ * A public-restore entry's restore is retried at most this many times (after 2, 4 and 8 s, or as
+ * soon as the browser is back online); then the page settles signed out and offers sign-in. Such a
+ * page restores for anonymous visitors too, and each refresh spends the per-IP auth budget that
+ * sign-in and registration share: an open tab must not refresh every 30 s for as long as an outage
+ * or a 429 lasts. A protected entry keeps retrying: its page waits for the session.
+ */
+const PUBLIC_RESTORE_MAX_RETRIES = 3;
+
+/**
+ * A restore still running after this long shows the waiting state, with its retry and sign-out,
+ * instead of the bare loading skeleton: the server may hang until the request times out, or
+ * another tab's restore may hold the lock.
+ */
+const SLOW_RESTORE_MS = 5_000;
+
+/**
+ * Held by the tab whose refresh, sign-out or sign-in is using the browser's refresh cookie. The
+ * cookie rotates on every refresh, and the server revokes the whole session when it sees a rotated
+ * cookie again, so tabs that refresh at once (all retrying when the browser comes back online, say)
+ * would sign each other out. And a sign-out that presents the cookie a refresh is rotating revokes
+ * nothing, so the refresh's answer would leave a live cookie behind (#735). A sign-in takes its turn
+ * as well, so its cookie lands after theirs (#750). With the lock the tabs take turns, and each
+ * request presents the newest cookie.
+ *
+ * The lock has no time limit of its own, only its holders' requests do: each request times out after
+ * 30 s. A holder may send more than one (a refresh may make the CSRF retry, then revoke for a pending
+ * sign-out), and the holders queued ahead of a request add up. So the other tabs' refreshes, the
+ * calls that wait for them and a sign-in can wait that long. That is still better than presenting
+ * the same cookie twice, which the server answers by ending the session on every device.
+ */
+const RESTORE_LOCK = 'parkio.auth.restore';
+
+const NO_TURN_YET = Symbol('no turn yet');
+
+/** Throws the abort reason when `signal` has aborted, so `run` does not start. */
+function throwIfCancelled(signal: AbortSignal | undefined) {
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The request was cancelled.', 'AbortError');
+  }
+}
+
+/**
+ * Runs `run` holding the lock; `run` learns whether it holds it (no Web Locks, or refused: not).
+ * `onQueued` runs once when another request holds the lock, before this one waits for it.
+ *
+ * When `signal` aborts before `run` starts, even after the turn has come, `run` never starts, and
+ * the call rejects with the abort reason. Once `run` has started, `signal` no longer stops it.
+ */
+async function oneTabAtATime<T>(
+  run: (holdsLock: boolean) => Promise<T>,
+  { onQueued, signal }: { readonly onQueued?: () => void; readonly signal?: AbortSignal } = {},
+): Promise<T> {
+  throwIfCancelled(signal);
+  const locks = (typeof navigator === 'undefined' ? undefined : navigator.locks) as
+    | LockManager
+    | undefined;
+  if (!locks) {
+    return run(false);
+  }
+  let ran = false;
+  try {
+    if (onQueued) {
+      // No signal here: a request with `ifAvailable` never waits, and the browser takes no signal
+      // with it.
+      const atOnce = await locks.request(RESTORE_LOCK, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          return NO_TURN_YET;
+        }
+        throwIfCancelled(signal);
+        ran = true;
+        return run(true);
+      });
+      if (atOnce !== NO_TURN_YET) {
+        return atOnce as T;
+      }
+      throwIfCancelled(signal);
+      onQueued();
+    }
+    const runHoldingLock = () => {
+      // The browser ignores an abort once it grants the lock; until `run` starts, it still counts.
+      throwIfCancelled(signal);
+      ran = true;
+      return run(true);
+    };
+    return await (signal
+      ? locks.request(RESTORE_LOCK, { signal }, runHoldingLock)
+      : locks.request(RESTORE_LOCK, runHoldingLock));
+  } catch (error) {
+    if (ran || signal?.aborted) {
+      // Its own error, or a cancelled wait (#768): either way not a refused lock, so it never runs
+      // without the lock.
+      throw error;
+    }
+    // The browser refused the lock itself (e.g. an opaque origin): restore without it.
+    return run(false);
+  }
 }
 
 interface AuthSessionOptions {
@@ -45,15 +256,31 @@ export function createAuthSession({
 }: AuthSessionOptions): AuthSession {
   let bootstrapPromise: Promise<AuthLifecycle> | null = null;
   let logoutPromise: Promise<LogoutResult> | null = null;
+  let pendingRevoke: Promise<void> | null = null;
   let preservedRefreshEpoch: number | null = null;
   let lastBroadcastEpoch: number | null = null;
+  let restoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let slowRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+  let restoreRetries = 0;
+  /** The entry of the page load's restore, which decides whether its retries end. */
+  let restoreEntry: Exclude<AuthBootstrapEntry, 'public'> = 'protected';
+  let disposed = false;
+  /** Sessions that appeared in this tab: sign-ins, and restores. */
+  let signIns = 0;
+  /** See {@link AuthSession.sessionGeneration}. */
+  let generation = 0;
+  /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
+  let logoutSignIns = -1;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
   };
 
-  const teardown = (broadcast: boolean): boolean => {
-    const cleared = authStore.getState().clearSession();
+  const teardown = (
+    broadcast: boolean,
+    options?: { readonly forAnotherAccount?: boolean },
+  ): boolean => {
+    const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
     if (broadcast && (cleared || lastBroadcastEpoch !== currentEpoch)) {
       crossTabSync.broadcastSessionDestruction();
@@ -67,76 +294,339 @@ export function createAuthSession({
     teardown(false);
   });
 
+  // A session starts or ends: its token appears or goes, or another account's session replaces it.
+  const unsubscribeGeneration = authStore.subscribe((state, previous) => {
+    if (
+      Boolean(state.accessToken) !== Boolean(previous.accessToken) ||
+      (state.user?.id ?? null) !== (previous.user?.id ?? null)
+    ) {
+      generation += 1;
+    }
+  });
+
+  // While a sign-out is pending nothing restores a session, so a session that appears is a new
+  // sign-in: it ends the pending sign-out.
+  const unsubscribeSignIn = authStore.subscribe((state, previous) => {
+    if (state.accessToken && !previous.accessToken) {
+      signIns += 1;
+      clearSignOutPending();
+    }
+  });
+
+  const retryRestoreWhenOnline = () => {
+    void session.retryRestore();
+  };
+
+  const cancelScheduledRestore = () => {
+    if (restoreRetryTimer !== null) {
+      clearTimeout(restoreRetryTimer);
+      restoreRetryTimer = null;
+    }
+  };
+
+  const clearSlowRestoreTimer = () => {
+    if (slowRestoreTimer !== null) {
+      clearTimeout(slowRestoreTimer);
+      slowRestoreTimer = null;
+    }
+  };
+
+  const stopRestoreRetries = () => {
+    cancelScheduledRestore();
+    restoreRetries = 0;
+    window.removeEventListener('online', retryRestoreWhenOnline);
+  };
+
+  const scheduleRestoreRetry = () => {
+    if (disposed) {
+      return;
+    }
+    const wait = Math.min(RESTORE_RETRY_BASE_MS * 2 ** restoreRetries, RESTORE_RETRY_MAX_MS);
+    restoreRetries += 1;
+    restoreRetryTimer = setTimeout(() => {
+      restoreRetryTimer = null;
+      void session.retryRestore();
+    }, wait);
+    window.addEventListener('online', retryRestoreWhenOnline);
+  };
+
+  // Whatever settles the bootstrap ends the wait: the restore itself, a sign-in, or a sign-out
+  // here or in another tab.
+  const unsubscribeRestoreSettled = authStore.subscribe((state, previous) => {
+    if (previous.restorePending && !state.restorePending) {
+      stopRestoreRetries();
+    }
+  });
+
+  const isBootstrapping = () => {
+    const state = authStore.getState();
+    return state.bootstrapPending || state.lifecycle === 'bootstrapping';
+  };
+
+  /** The page load's restore (protected or public-restore entry): one attempt at a time, shared by every caller. */
+  const restore = (): Promise<AuthLifecycle> => {
+    if (bootstrapPromise) {
+      return bootstrapPromise;
+    }
+    // This attempt replaces the one scheduled after the previous failure.
+    cancelScheduledRestore();
+    if (!disposed && !authStore.getState().restorePending) {
+      slowRestoreTimer = setTimeout(() => {
+        slowRestoreTimer = null;
+        authStore.getState().markRestorePending();
+      }, SLOW_RESTORE_MS);
+    }
+    bootstrapPromise = refreshSession()
+      .then(
+        () => {
+          authStore.getState().endBootstrap();
+        },
+        (error: unknown) => {
+          // Offline, timeout, 5xx, 429: the refresh cookie may still hold the session, and a
+          // retry can restore it (#720). So the restore waits and is retried, instead of sending
+          // the visitor to sign-in. A definite 401 never gets here: refreshThroughSdk ends the
+          // session for it. Any other failure (another 4xx, a malformed response) would only
+          // repeat, so it settles as before.
+          if (isBootstrapping() && isParkioSdkError(error) && error.retryable) {
+            if (
+              restoreEntry === 'public-restore' &&
+              restoreRetries >= PUBLIC_RESTORE_MAX_RETRIES
+            ) {
+              // A public page stops here and offers sign-in. Not a sign-out: other tabs keep theirs.
+              authStore.getState().endBootstrap();
+              return;
+            }
+            authStore.getState().markRestorePending();
+            scheduleRestoreRetry();
+            return;
+          }
+          authStore.getState().endBootstrap();
+        },
+      )
+      .then(() => authStore.getState().lifecycle)
+      .finally(() => {
+        clearSlowRestoreTimer();
+        bootstrapPromise = null;
+      });
+    return bootstrapPromise;
+  };
+
+  /** Revokes the cookie in the browser for a pending sign-out. Call it only while holding the lock. */
+  const retryPendingRevoke = (): Promise<void> => {
+    // It ends only the sign-out it is sent for: a newer one may be pending when it answers (#751).
+    const signOut = pendingSignOut();
+    pendingRevoke ??= authApi
+      .logout()
+      .then(
+        () => {
+          endSignOutPending(signOut);
+        },
+        (error: unknown) => {
+          if (error instanceof UnauthorizedError) {
+            // The cookie no longer holds a session: nothing is left to revoke.
+            endSignOutPending(signOut);
+          }
+        },
+      )
+      .finally(() => {
+        pendingRevoke = null;
+      });
+    return pendingRevoke;
+  };
+
+  /**
+   * Whether a session of an account other than `userId` began in this tab since the session
+   * generation was `generationAtStart`. A change of identity within a session (provisioning, a role)
+   * moves the epoch, but no session began then (#777).
+   */
+  const anotherAccountSignedInSince = (generationAtStart: number, userId: string) => {
+    const state = authStore.getState();
+    return (
+      generation !== generationAtStart &&
+      Boolean(state.accessToken) &&
+      state.user !== null &&
+      state.user.id !== userId
+    );
+  };
+
+  /** Whether this tab's session ended (signed out, here or by another tab) after `epoch`. */
+  const signedOutSince = (epoch: number) => {
+    const state = authStore.getState();
+    return state.sessionEpoch !== epoch && !state.accessToken;
+  };
+
+  /** A refresh, run while this tab holds the lock that every tab's refreshes and sign-outs share. */
+  const refreshHoldingLock = async (
+    epochAtStart: number,
+    generationAtStart: number,
+    holdsLock: boolean,
+  ): Promise<string | null> => {
+    if (authStore.getState().signedOutForAnotherAccount) {
+      // The browser's cookie is another account's, and this tab signed out for it (#767). It stays
+      // out until a session starts here again, a sign-in: a refresh now could only turn it into
+      // that account. A later 401 of a request still under way with the old account's token would
+      // otherwise refresh again, adopt the other account and replay the request as it. The store
+      // keeps the reason, and a page load starts without it.
+      preserveCurrentSessionFromSdkTeardown();
+      return null;
+    }
+    if (authStore.getState().sessionEpoch !== epochAtStart) {
+      // This tab settled or changed its session while it waited for the lock (a sign-out here or in
+      // another tab, say). A refresh now could only sign it back in.
+      preserveCurrentSessionFromSdkTeardown();
+      return null;
+    }
+
+    if (isSignOutPending()) {
+      // The user signed out and the server has not confirmed it: revoke, never restore.
+      await retryPendingRevoke();
+      return null;
+    }
+
+    try {
+      const result = await authApi.refresh();
+      if (!result.accessToken) {
+        throw new Error('Refresh response did not include an access token.');
+      }
+      // A sign-out, here or in another tab, overlapped this refresh, and the answer just put a newly
+      // rotated cookie in the browser: revoke it, and keep the sign-out pending until that is
+      // confirmed. Without the lock, the sign-out's revoke may have gone out before this answer and
+      // been confirmed already, with the cookie this refresh rotated, which revokes nothing (#735).
+      // Under the lock every revoke waits its turn, so a sign-out that is no longer pending was
+      // ended by a sign-in, whose session must be left alone.
+      const signOutPending = isSignOutPending();
+      if (signOutPending || (!holdsLock && signedOutSince(epochAtStart))) {
+        if (!signOutPending) {
+          markSignOutPending();
+        }
+        await retryPendingRevoke();
+        if (authStore.getState().sessionEpoch !== epochAtStart) {
+          preserveCurrentSessionFromSdkTeardown();
+        }
+        return null;
+      }
+      if (anotherAccountSignedInSince(generationAtStart, result.user.id)) {
+        // Another account signed in while this refresh was in flight, and the answer just put this
+        // refresh's account's cookie in place of the new one (#750). That happens only where the
+        // sign-in could not take its turn (no Web Locks). Revoke the cookie, and keep that pending
+        // until it is confirmed: the new session then ends at its next refresh, instead of turning
+        // into the other account.
+        markSignOutPending();
+        await retryPendingRevoke();
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+
+      const heldUser = authStore.getState().user;
+      if (heldUser && heldUser.id !== result.user.id) {
+        // The browser's refresh cookie holds another account's session now: that account signed in
+        // in another tab (#767). This tab must not turn into it silently, since anything still open
+        // here (a half-filled form, say) would go out as that account. It signs out instead, and stays
+        // out until the visitor signs in again. Only here: the cookie is that other tab's live
+        // session, so it is not revoked, and no other tab is told to sign out. A pending registration
+        // profile stays too, unless it is this account's: it may be the other account's.
+        teardown(false, { forAnotherAccount: true });
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+
+      const restored = authStore
+        .getState()
+        .restoreSession(epochAtStart, result.accessToken, result.user);
+      if (!restored) {
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+      if (getPendingProfileFor(result.user.id)) {
+        authStore.getState().beginProvisioning();
+      }
+      return result.accessToken;
+    } catch (error) {
+      if (authStore.getState().sessionEpoch !== epochAtStart) {
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+
+      if (error instanceof AccountNotActiveError) {
+        authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+      if (error instanceof AccountNotVerifiedError) {
+        authStore.getState().markAccountRestricted('ACCOUNT_NOT_VERIFIED');
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+      if (error instanceof ForbiddenError) {
+        // Authorization failure does not invalidate an otherwise valid session.
+        preserveCurrentSessionFromSdkTeardown();
+        return null;
+      }
+      if (!(error instanceof UnauthorizedError)) {
+        // Offline, timeout, 5xx, 429: the refresh cookie may still be valid. Keep this
+        // session and the other tabs' (#672). The SDK fails the call that needed the refresh
+        // with this error, and the next call refreshes again.
+        throw error;
+      }
+
+      teardown(true);
+      return null;
+    }
+  };
+
   const session: AuthSession = {
     bootstrap(entry) {
       const state = authStore.getState();
       if (!state.bootstrapPending && state.lifecycle !== 'bootstrapping') {
         return Promise.resolve(state.lifecycle);
       }
+      // Once per page load, signed in or not: an expired pending registration profile goes (#688).
+      prunePendingProfile();
 
       if (entry === 'public') {
         authStore.getState().endBootstrap();
         return Promise.resolve(authStore.getState().lifecycle);
       }
 
-      bootstrapPromise ??= refreshSession()
-        .catch(() => null)
-        .then(() => {
-          authStore.getState().endBootstrap();
-          return authStore.getState().lifecycle;
-        })
-        .finally(() => {
-          bootstrapPromise = null;
-        });
-      return bootstrapPromise;
+      restoreEntry = entry;
+      return restore();
     },
 
-    async refreshThroughSdk() {
-      const epochAtStart = authStore.getState().sessionEpoch;
-      preservedRefreshEpoch = null;
-
-      try {
-        const result = await authApi.refresh();
-        if (!result.accessToken) {
-          throw new Error('Refresh response did not include an access token.');
-        }
-
-        const restored = authStore
-          .getState()
-          .restoreSession(epochAtStart, result.accessToken, result.user);
-        if (!restored) {
-          preserveCurrentSessionFromSdkTeardown();
-          return null;
-        }
-        if (getPendingProfileFor(result.user.id)) {
-          authStore.getState().beginProvisioning();
-        }
-        return result.accessToken;
-      } catch (error) {
-        if (authStore.getState().sessionEpoch !== epochAtStart) {
-          preserveCurrentSessionFromSdkTeardown();
-          return null;
-        }
-
-        if (error instanceof AccountNotActiveError) {
-          authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
-          preserveCurrentSessionFromSdkTeardown();
-          return null;
-        }
-        if (error instanceof AccountNotVerifiedError) {
-          authStore.getState().markAccountRestricted('ACCOUNT_NOT_VERIFIED');
-          preserveCurrentSessionFromSdkTeardown();
-          return null;
-        }
-        if (error instanceof ForbiddenError) {
-          // Authorization failure does not invalidate an otherwise valid session.
-          preserveCurrentSessionFromSdkTeardown();
-          return null;
-        }
-
-        teardown(true);
-        return null;
+    retryRestore() {
+      if (!authStore.getState().restorePending) {
+        return Promise.resolve(authStore.getState().lifecycle);
       }
+      return restore();
+    },
+
+    signIn(login, { onWaiting, signal } = {}) {
+      return oneTabAtATime(
+        async () => {
+          const result = await login();
+          // Adopted before the turn ends: a revoke queued for an earlier sign-out then sees the
+          // sign-in and skips, instead of presenting the new session's cookie.
+          if (result.accessToken) {
+            authStore.getState().setSession(result.accessToken, result.user);
+            // A sign-in starts a session, even over one this tab already had (#777).
+            generation += 1;
+          }
+          return result;
+        },
+        { onQueued: onWaiting, signal },
+      );
+    },
+
+    sessionGeneration() {
+      return generation;
+    },
+
+    refreshThroughSdk() {
+      const epochAtStart = authStore.getState().sessionEpoch;
+      const generationAtStart = generation;
+      preservedRefreshEpoch = null;
+      return oneTabAtATime((holdsLock) =>
+        refreshHoldingLock(epochAtStart, generationAtStart, holdsLock),
+      );
     },
 
     handleSdkUnauthorized() {
@@ -168,31 +658,64 @@ export function createAuthSession({
         return Promise.resolve(Object.freeze({ backendSucceeded: true }));
       }
 
-      logoutPromise ??= (async () => {
-        let backendLogout: Promise<void>;
-        try {
-          backendLogout = authApi.logout();
-        } catch {
-          teardown(true);
-          return Object.freeze({ backendSucceeded: false });
-        }
-
+      // A sign-out after a newer sign-in is a sign-out of its own: joining the earlier one would
+      // leave the new session in place, since the sign-in superseded that one's revoke (#735).
+      if (logoutPromise && logoutSignIns === signIns) {
+        return logoutPromise;
+      }
+      const signInsAtSignOut = signIns;
+      logoutSignIns = signIns;
+      const signingOut: Promise<LogoutResult> = (async () => {
+        // Before the request: a tab closed while it waits or is in flight must not restore the
+        // session.
+        const signOut = markSignOutPending();
         // Invalidate synchronously so an already in-flight refresh cannot win the race.
         teardown(true);
         try {
-          await backendLogout;
+          // The revoke takes its turn with every tab's refreshes, so it presents the newest refresh
+          // cookie: one in flight may be rotating the cookie this tab holds now (#735).
+          const revoked = await oneTabAtATime(async () => {
+            // While it waited, a sign-in here or in another tab may have ended this sign-out, and
+            // its revoke would then present the new session's cookie. Or a refresh revoked the
+            // cookie for it already, or a newer sign-out took its place and revokes it next. Where
+            // the flag could not be written, only a sign-in in this tab can tell.
+            if (signIns !== signInsAtSignOut || (signOut !== null && pendingSignOut() !== signOut)) {
+              return false;
+            }
+            await authApi.logout();
+            return true;
+          });
+          // Only this sign-out ends: its answer may arrive after a newer one (#751).
+          if (revoked) {
+            endSignOutPending(signOut);
+          }
           return Object.freeze({ backendSucceeded: true });
-        } catch {
+        } catch (error) {
+          if (error instanceof UnauthorizedError) {
+            // No refresh cookie, or one the server no longer accepts (e.g. after a refused
+            // login): there is no session to revoke, so the sign-out is complete.
+            endSignOutPending(signOut);
+            return Object.freeze({ backendSucceeded: true });
+          }
           return Object.freeze({ backendSucceeded: false });
         }
       })().finally(() => {
-        logoutPromise = null;
+        if (logoutPromise === signingOut) {
+          logoutPromise = null;
+        }
       });
-      return logoutPromise;
+      logoutPromise = signingOut;
+      return signingOut;
     },
 
     dispose() {
+      disposed = true;
       unsubscribeRemoteSessionDestruction();
+      unsubscribeGeneration();
+      unsubscribeSignIn();
+      unsubscribeRestoreSettled();
+      stopRestoreRetries();
+      clearSlowRestoreTimer();
       crossTabSync.dispose();
     },
   };

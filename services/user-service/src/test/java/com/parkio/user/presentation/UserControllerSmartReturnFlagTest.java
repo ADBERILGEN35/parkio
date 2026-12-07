@@ -1,20 +1,27 @@
 package com.parkio.user.presentation;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.user.application.UserApplicationService;
+import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
 import com.parkio.user.domain.UserPreference;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -48,6 +55,47 @@ class UserControllerSmartReturnFlagTest {
                 .andExpect(jsonPath("$.todayStatus").value("UNKNOWN"));
 
         verify(userService).getMySmartReturn(USER_ID);
+    }
+
+    @Test
+    void smartReturnResponseCarriesTheLocalDayOfTodaysPlan() throws Exception {
+        UserPreference preference = UserPreference.createDefault(UUID.randomUUID());
+        preference.updateSmartReturnSettings(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15);
+        // 18:30 on the 30th in Istanbul (#717).
+        preference.answerLeftByCar(Instant.parse("2026-11-30T15:30:00Z"), Instant.parse("2026-11-30T05:00:00Z"),
+                ZoneId.of("Europe/Istanbul"));
+        UserApplicationService userService = mock(UserApplicationService.class);
+        when(userService.getMySmartReturn(USER_ID)).thenReturn(preference);
+
+        mvc(userService, true)
+                .perform(get("/api/v1/users/me/smart-return").header(USER_ID_HEADER, USER_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.todayStatus").value("LEFT_BY_CAR"))
+                .andExpect(jsonPath("$.todayExpectedReturnAt").value("2026-11-30T15:30:00Z"))
+                .andExpect(jsonPath("$.todayDate").value("2026-11-30"));
+    }
+
+    @Test
+    void aReturnMoreThanSevenDaysAheadIsRefusedLikeTheOtherReturnTimeErrors() throws Exception {
+        // The service answers with the real domain, at 07:30 on 1 December in Istanbul (#780).
+        UserApplicationService userService = mock(UserApplicationService.class);
+        when(userService.markSmartReturnLeftByCar(eq(USER_ID), any())).thenAnswer(invocation -> {
+            UserPreference preference = UserPreference.createDefault(UUID.randomUUID());
+            preference.updateSmartReturnSettings(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15);
+            SmartReturnReturnTimeCommand command = invocation.getArgument(1);
+            preference.answerLeftByCar(command.expectedReturnAt(), Instant.parse("2026-12-01T04:30:00Z"),
+                    ZoneId.of("Europe/Istanbul"));
+            return preference;
+        });
+
+        mvc(userService, true)
+                .perform(post("/api/v1/users/me/smart-return/today/left-by-car")
+                        .header(USER_ID_HEADER, USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedReturnAt\":\"2026-12-08T04:30:01Z\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("expectedReturnAt must be at most 7 days ahead"));
     }
 
     private static MockMvc mvc(UserApplicationService userService, boolean enabled) {

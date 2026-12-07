@@ -1,9 +1,14 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import {
+  createTestAppRuntime,
+  createTestQueryClient,
+  renderWithProviders,
+  withLocale,
+} from '@/test/utils';
 import { PublicExplorePage } from './PublicExplorePage';
 
 vi.mock('@/config/env', async (importOriginal) => {
@@ -39,6 +44,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleUnavailable,
     fanOutMunicipalMarkers,
     topOverlayRef,
+    onViewCenterChange,
   }: {
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
@@ -49,6 +55,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleUnavailable?: () => void;
     fanOutMunicipalMarkers?: boolean;
     topOverlayRef?: { current: HTMLElement | null };
+    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
   }) => {
     mapRenders.push({ municipalFacilities, fanOutMunicipalMarkers, topOverlayRef });
     return (
@@ -56,6 +63,14 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       {/* Stands in for MapLibre reporting a style that never loaded (CL-F20). */}
       <button type="button" data-testid="fail-map-style" onClick={() => onStyleUnavailable?.()}>
         Fail style
+      </button>
+      {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
+      <button
+        type="button"
+        data-testid="pan-map-to-ankara"
+        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}
+      >
+        Pan to Ankara
       </button>
       <button
         type="button"
@@ -110,12 +125,22 @@ const farFacility = {
 };
 
 function discoveryResponse(overrides: Record<string, unknown> = {}) {
-  return {
+  const response = {
     facilities: [facility],
     municipalTotalInScope: 1,
     municipalHiddenCount: 0,
     communitySpotCountInScope: null,
     ...overrides,
+  };
+  // Each reading is served 30 s old, as the server publishes it: the page ages cached
+  // occupancy against the clock (#669), so the fixed fixture time would read as minutes old.
+  const observedAt = new Date(Date.now() - 30_000).toISOString();
+  return {
+    ...response,
+    facilities: (response.facilities as Record<string, unknown>[]).map((item) => ({
+      ...item,
+      dataUpdatedAt: observedAt,
+    })),
   };
 }
 
@@ -154,6 +179,127 @@ describe('PublicExplorePage', () => {
         HttpResponse.json({ mode: 'CLOSED' }),
       ),
     );
+  });
+
+  // #739: the waiting page's "Explore without an account" leaves the restore running. When it then
+  // succeeds, this tab is signed in, so the header offers the app, not sign-in.
+  it('offers the map instead of sign-in once the session is back', async () => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse()),
+      ),
+    );
+    const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const header = await screen.findByRole('banner');
+    expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+
+    // What a successful refresh does with the restored session.
+    act(() => {
+      const store = runtime.authStore.getState();
+      store.restoreSession(store.sessionEpoch, 'restored-token', {
+        id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+        email: 'driver@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      });
+    });
+
+    expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
+    expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  // #811: a direct load of /explore restores the session. Until that settles the header offers
+  // neither sign-in nor the map, so a signed-in visitor never sees "Sign in" flash.
+  describe('while a direct load restores the session', () => {
+    const restoredUser = {
+      id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+      email: 'driver@parkio.dev',
+      status: 'ACTIVE',
+      roles: ['USER'],
+    } as const;
+
+    async function renderRestoringExplore() {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse()),
+        ),
+      );
+      const runtime = createTestAppRuntime(createTestQueryClient(), ['/explore'], {
+        bootstrapPending: true,
+      });
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'], runtime });
+      const header = await screen.findByRole('banner');
+      return { runtime, header };
+    }
+
+    it('offers neither sign-in nor the map, then the map once the session is back', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+      expect(within(header).queryByRole('link', { name: 'Go to map' })).not.toBeInTheDocument();
+      // The page itself does not wait for the restore.
+      expect(await screen.findByTestId('public-explore-map')).toBeInTheDocument();
+
+      act(() => {
+        const store = runtime.authStore.getState();
+        store.restoreSession(store.sessionEpoch, 'restored-token', {
+          ...restoredUser,
+          roles: [...restoredUser.roles],
+        });
+        store.endBootstrap();
+      });
+
+      expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
+      expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    });
+
+    it('offers sign-in once the restore finds no session', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+      expect(within(header).queryByRole('link', { name: 'Go to map' })).not.toBeInTheDocument();
+    });
+
+    it('closes a sign-in gate opened during the restore once the session is back', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => {
+        const store = runtime.authStore.getState();
+        store.restoreSession(store.sessionEpoch, 'restored-token', {
+          ...restoredUser,
+          roles: [...restoredUser.roles],
+        });
+      });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument(),
+      );
+    });
+
+    it('keeps the gate open when the restore finds no session', async () => {
+      const { runtime } = await renderRestoringExplore();
+
+      await userEvent.click(await screen.findByTestId('public-explore-contribute-cta'));
+      expect(await screen.findByTestId('auth-gate-dialog')).toBeInTheDocument();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(screen.getByTestId('auth-gate-dialog')).toBeInTheDocument();
+    });
+
+    it('offers sign-in while the restore waits for the server', async () => {
+      const { runtime, header } = await renderRestoringExplore();
+
+      // A slow or failing server: the restore keeps trying, and the visitor can still sign in.
+      act(() => runtime.authStore.getState().markRestorePending());
+
+      expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    });
   });
 
   it('shows contribution CTA that opens AuthGate without private route fetches', async () => {
@@ -542,15 +688,15 @@ describe('PublicExplorePage', () => {
 
       renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
       expect(await screen.findByTestId('public-explore-contribute-cta')).toHaveTextContent(
-        'Park yeri bildir',
+        'Park yeri paylaş',
       );
       expect(screen.getByTestId('public-explore-contribute-support')).toHaveTextContent(
         'Topluluğa katkıda bulun',
       );
       await userEvent.click(screen.getByTestId('public-explore-contribute-cta'));
-      expect(await screen.findByTestId('auth-gate-dialog')).toHaveTextContent('Park yeri bildir');
+      expect(await screen.findByTestId('auth-gate-dialog')).toHaveTextContent('Park yeri paylaş');
       expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent(
-        'Parkio topluluğuna yeni bir park noktası ekleyebilir ve diğer kullanıcıların bildirdiği noktaları görebilirsiniz. Devam etmek için giriş yapın.',
+        'Parkio topluluğuna yeni bir park yeri ekleyebilir ve diğer kullanıcıların paylaştığı yerleri görebilirsiniz. Devam etmek için giriş yapın.',
       );
       expect(screen.getByTestId('auth-gate-login')).toHaveTextContent('Giriş yap');
       expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('Kayıt hakkında bilgi');
@@ -856,10 +1002,37 @@ describe('PublicExplorePage', () => {
     await userEvent.type(input, 'c');
     await waitFor(() => expect(geocodeCalls).toHaveBeenCalled());
     expect(geocodeCalls.mock.calls[0]![0].q).toBe('abc');
-    expect(geocodeCalls.mock.calls[0]![0].limit).toBe('5');
+    // Asks for the public endpoint's maximum (10) so nearby places and the ones left after
+    // dropping repeats can fill the five listed suggestions (#811). Still one request per lookup.
+    expect(geocodeCalls.mock.calls[0]![0].limit).toBe('10');
+    // The map centre (the default, 38.4237, 27.1428), rounded to about 10 km, so the server
+    // prefers places near it (#811).
+    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('38.4');
+    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('27.1');
     expect(privateGeocode).not.toHaveBeenCalled();
     expect(privatePlaces).not.toHaveBeenCalled();
     expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();
+  });
+
+  it('prefers the area the user panned the map to (#811)', async () => {
+    const geocodeCalls = vi.fn();
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      http.get(`${API_BASE}/public/geocoding/search`, ({ request }) => {
+        geocodeCalls(Object.fromEntries(new URL(request.url).searchParams.entries()));
+        return HttpResponse.json({ results: [] });
+      }),
+    );
+
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    // The map opens over İzmir; the user pans it to Ankara.
+    await userEvent.click(await screen.findByTestId('pan-map-to-ankara'));
+
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Kızılay');
+    await waitFor(() => expect(geocodeCalls).toHaveBeenCalled());
+
+    expect(geocodeCalls.mock.calls[0]![0].lat).toBe('39.9');
+    expect(geocodeCalls.mock.calls[0]![0].lng).toBe('32.9');
   });
 
   it('hides discovery chrome while autocomplete is active and restores after select or clear', async () => {

@@ -39,12 +39,18 @@
     admin:
       # Missing broker at startup must not fail the context.
       fail-fast: false
-  jackson:
+  # Jackson 2 (com.fasterxml.jackson) stays the application and HTTP mapper on Spring Boot 4 through
+  # spring-boot-jackson2; its settings live under spring.jackson2 (the Spring Boot 3 spring.jackson keys).
+  jackson2:
     # Event compatibility (event-contracts.md): tolerate unknown fields, ISO-8601 instants.
     deserialization:
       fail-on-unknown-properties: false
     serialization:
       write-dates-as-timestamps: false
+  http:
+    converters:
+      # Spring MVC keeps serializing with the Jackson 2 mapper above.
+      preferred-json-mapper: jackson2
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/parkio_moderation}
     username: ${SPRING_DATASOURCE_USERNAME:parkio_moderation}
@@ -93,14 +99,21 @@ management:
       application: ${spring.application.name}
   tracing:
     # 100% sampling for hosted-beta; tune down to 0.05-0.20 for production via env.
-    enabled: ${PARKIO_TRACING_ENABLED:true}
+    # Spring Boot 4 name; management.tracing.enabled is no longer bound, so PARKIO_TRACING_ENABLED=false
+    # would otherwise stop turning trace export off.
+    export:
+      enabled: ${PARKIO_TRACING_ENABLED:true}
     sampling:
       probability: ${PARKIO_TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  # Spring Boot 4 binds the OTLP span endpoint only under management.opentelemetry.tracing.export.otlp
+  # (management.otlp.tracing.endpoint is no longer bound).
+  opentelemetry:
     tracing:
-      # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
-      # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
-      endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
+          # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
+          endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 
 
 springdoc:
@@ -133,9 +146,26 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
+  moderation:
+    # Safety net (#814): closes, as EXPIRED, the open case of every spot with a recorded review
+    # failure that ParkingSpotReviewFailed did not close
+    # (docs/operations/spot-moderation-lifecycle-runbook.md).
+    review-failure-expiry:
+      enabled: ${PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED:true}
+      initial-delay-ms: 60000
+      fixed-delay-ms: ${PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS:900000}
+      batch-size: ${PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE:200}
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
+  parking:
+    client:
+      # parking-service says whether a moderator submitted a spot (#808): a moderator may not
+      # decide on a spot they submitted. When it cannot answer, the decision is refused with
+      # 503 PARKING_UNAVAILABLE (fail closed).
+      base-url: ${PARKIO_PARKING_SERVICE_URI:http://localhost:8083}
+      connect-timeout: 2s
+      read-timeout: 3s
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.

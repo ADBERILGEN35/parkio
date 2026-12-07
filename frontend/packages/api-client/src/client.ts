@@ -4,15 +4,27 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { CORRELATION_HEADER, createCorrelationId } from './correlation';
-import { AccountNotActiveError, getAxiosParkioError, UnauthorizedError } from './errors';
+import { AccountNotActiveError, getAxiosParkioError, toSdkError, UnauthorizedError } from './errors';
 import type { TokenStorage } from './token-storage';
 
 export interface ApiClientOptions {
   baseURL: string;
   tokenStorage: TokenStorage;
-  /** Called when refresh fails or is not implemented — app should hard-logout. */
+  /**
+   * Called when a 401 cannot be recovered: the refresh handler found the session gone (it
+   * resolved `null` or rejected with a 401). The app should hard-logout. Never called for a
+   * transient refresh failure. Nor, with `sessionGeneration`, for a request whose session had
+   * ended by the time its 401 arrived, or ended while the refresh ran: that request fails with its
+   * own 401 instead (#786).
+   */
   onAuthFailure?: () => void;
-  /** Called on any 403 ACCOUNT_NOT_ACTIVE — app should enter the suspended state. */
+  /**
+   * Called on a 403 for an account that is not active (the gateway's ACCOUNT_NOT_ACTIVE or
+   * auth-service's USER_NOT_ACTIVE) — app should enter the suspended state. With
+   * `sessionGeneration`, not called for a request whose session had ended or been replaced by the
+   * time its 403 arrived, a refresh call included: that request fails with its 403 all the same,
+   * and the session the app has now stays as it is (#801).
+   */
   onAccountNotActive?: () => void;
   /**
    * Static headers stamped on every request. The native app uses this to send
@@ -20,6 +32,23 @@ export interface ApiClientOptions {
    * refresh-token transport. Web omits it and keeps the cookie flow.
    */
   defaultHeaders?: Record<string, string>;
+  /**
+   * The app's session generation: a value that changes whenever its session starts or ends (a
+   * sign-in, a sign-out), and stays when a refresh only rotates the token. A request records it
+   * when it is sent, and a 401 acts only on that session:
+   * - if the value has changed by the time the 401 arrives, the request fails with its own 401,
+   *   with no refresh and no `onAuthFailure` (#786);
+   * - if it changes while the refresh runs, and the refresh then returns a token, `null` or a 401,
+   *   the request also fails with its own 401 and no `onAuthFailure`: it is never replayed under
+   *   another session (#777), and the session the app has now is not ended for it (#786). A
+   *   transient refresh error (offline, timeout, 5xx, 429) still fails it with that error.
+   * A 403 for an account that is not active follows the same rule (#801): when its request's
+   * session has ended or been replaced by the time it arrives, a refresh call's included, the
+   * request fails with its 403 and `onAccountNotActive` is not called (see there).
+   * Without it, a 401 refreshes and the request is replayed under whatever session the refresh
+   * returns, and every such 403 calls `onAccountNotActive`, as before.
+   */
+  sessionGeneration?: () => number;
 }
 
 type RefreshHandler = () => Promise<string | null>;
@@ -29,7 +58,8 @@ type RefreshHandler = () => Promise<string | null>;
  * specific account (e.g. registration-captured profile fields). Unbound
  * requests keep the default behaviour: Authorization is read from token
  * storage when the request interceptor runs, and a 401 is retried once with
- * whatever token the shared refresh returns.
+ * whatever token the shared refresh returns (a 401 `INVALID_CREDENTIALS` is
+ * never refreshed or retried, see `isFailedPasswordCheck`).
  *
  * A bound request instead:
  * - is stamped with `accessToken` (captured when the caller verified the
@@ -45,6 +75,9 @@ export interface RequestAuthBinding {
 
 type AuthBoundConfig = { authBinding?: RequestAuthBinding };
 
+/** The session generation a request was sent under. */
+type SessionBoundConfig = { sessionGenerationAtSend?: number };
+
 /** Axios config carrying a {@link RequestAuthBinding} through the interceptors. */
 export function withAuthBinding(
   config: AxiosRequestConfig,
@@ -56,7 +89,15 @@ export function withAuthBinding(
 let refreshHandler: RefreshHandler | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
-/** Wire the auth refresh implementation from the app layer. */
+/**
+ * Wire the auth refresh implementation from the app layer. The handler:
+ * - resolves the new access token;
+ * - resolves `null` when the session is gone: the refresh endpoint answered 401, no refresh
+ *   token is held, or a sign-out won the race;
+ * - rejects when the refresh could not complete (offline, timeout, 5xx, 429). The refresh token
+ *   may still be valid, so the session is kept: the 401'd call fails with that error, no
+ *   `onAuthFailure`, and the next call refreshes again.
+ */
 export function setRefreshHandler(handler: RefreshHandler | null): void {
   refreshHandler = handler;
 }
@@ -97,23 +138,47 @@ export function isRefreshInFlight(): boolean {
  * 401 means bad credentials, and refresh-token/logout 401 means the refresh
  * token itself is invalid (retrying would loop — or deadlock on the shared
  * in-flight refresh promise).
+ *
+ * Paths match exactly (query and fragment aside): `/auth/logout-all` is not
+ * `/auth/logout`. It is authorized by the access token, so its 401 refreshes and
+ * retries like any other protected call.
  */
-const REFRESH_EXEMPT_PATHS = [
+const REFRESH_EXEMPT_PATHS = new Set([
   '/auth/login',
   '/auth/register',
   '/auth/refresh-token',
   '/auth/logout',
   // The CSRF token read is public at the gateway; a 401 from it must not wait on the refresh promise.
   '/auth/csrf',
-];
+]);
 
 function isRefreshExempt(url: string | undefined): boolean {
-  return Boolean(url && REFRESH_EXEMPT_PATHS.some((path) => url.includes(path)));
+  return Boolean(url && REFRESH_EXEMPT_PATHS.has(url.split(/[?#]/, 1)[0]));
+}
+
+/**
+ * A 401 `INVALID_CREDENTIALS` never triggers a silent refresh, on any path.
+ * auth-service answers a failed password check with it (a wrong current
+ * password on change-password, a wrong password on account deletion), and an
+ * attempt the login throttle refused gets the same answer. On these protected
+ * routes the gateway has already accepted the access token, so a refresh cannot
+ * help, and a resend would check the same password again and count it twice on
+ * the throttle budget it shares with login. The gateway rejects a missing,
+ * invalid, expired or revoked access token with other codes (`MISSING_TOKEN`,
+ * `INVALID_TOKEN`, `TOKEN_REVOKED`), which still refresh and retry once.
+ */
+function isFailedPasswordCheck(error: { readonly code: string }): boolean {
+  return error.code === 'INVALID_CREDENTIALS';
 }
 
 export function createApiClient(options: ApiClientOptions): AxiosInstance {
-  const { tokenStorage, onAuthFailure, onAccountNotActive, defaultHeaders } = options;
+  const { tokenStorage, onAuthFailure, onAccountNotActive, defaultHeaders, sessionGeneration } =
+    options;
   const { baseURL } = options;
+
+  /** Whether the session `config` was sent under has ended or been replaced since. */
+  const isFromEndedSession = (config: SessionBoundConfig): boolean =>
+    sessionGeneration !== undefined && config.sessionGenerationAtSend !== sessionGeneration();
 
   const client = axios.create({
     baseURL,
@@ -123,6 +188,11 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
 
   client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.set(CORRELATION_HEADER, createCorrelationId());
+
+    if (sessionGeneration) {
+      (config as InternalAxiosRequestConfig & SessionBoundConfig).sessionGenerationAtSend =
+        sessionGeneration();
+    }
 
     const binding = (config as InternalAxiosRequestConfig & AuthBoundConfig).authBinding;
     const token = binding ? binding.accessToken : tokenStorage.getAccessToken();
@@ -137,11 +207,16 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     (response) => response,
     async (error) => {
       const original = error.config as InternalAxiosRequestConfig &
-        AuthBoundConfig & { _retry?: boolean };
+        AuthBoundConfig &
+        SessionBoundConfig & { _retry?: boolean };
       const parkioError = getAxiosParkioError(error);
 
       if (parkioError instanceof AccountNotActiveError) {
-        onAccountNotActive?.();
+        // A 403 for a request whose session has ended or been replaced since, its refresh call
+        // included, is that session's: it never restricts the session the app has now (#801).
+        if (!original || !isFromEndedSession(original)) {
+          onAccountNotActive?.();
+        }
         throw parkioError;
       }
 
@@ -150,16 +225,37 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
         original &&
         !original._retry &&
         refreshHandler &&
-        !isRefreshExempt(original.url)
+        !isRefreshExempt(original.url) &&
+        !isFailedPasswordCheck(parkioError)
       ) {
+        if (isFromEndedSession(original)) {
+          // The session this request was sent under has already ended or been replaced (#786). A
+          // refresh would rotate the current session's token for nothing, and a failed one would
+          // end a session the request never belonged to. It fails with its own 401 instead.
+          throw parkioError;
+        }
         original._retry = true;
 
         let newToken: string | null = null;
         try {
           // Shared single-flight: concurrent 401s collapse into one refresh.
           newToken = await refreshSession();
-        } catch {
+        } catch (refreshError) {
+          // Only a definite 401 from the refresh endpoint ends the session. Anything else
+          // (offline, timeout, 5xx, 429) leaves the refresh token usable: keep the session and
+          // fail this call with the refresh's error; the next call refreshes again.
+          if (!(refreshError instanceof UnauthorizedError)) {
+            throw toSdkError(refreshError);
+          }
           newToken = null;
+        }
+
+        if (isFromEndedSession(original)) {
+          // The session this request was sent under ended or was replaced while the refresh ran, by
+          // a sign-in or a sign-out in the app, say. Its payload belongs to that session, so it is
+          // never replayed under another one (#777). Nor does a failed refresh end the session the
+          // app has now (#786). The request fails with its own 401.
+          throw parkioError;
         }
 
         if (newToken) {
@@ -178,8 +274,9 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
           return client(original);
         }
 
-        // Refresh tokens are rotated and reuse-revoked server-side, so any
-        // refresh failure means the session is unrecoverable: hard logout.
+        // The session is gone (the refresh endpoint answered 401, or there is no refresh
+        // token). Refresh tokens are rotated and reuse-revoked server-side, so it cannot be
+        // recovered: hard logout.
         onAuthFailure?.();
         throw new UnauthorizedError({
           code: 'INVALID_TOKEN',

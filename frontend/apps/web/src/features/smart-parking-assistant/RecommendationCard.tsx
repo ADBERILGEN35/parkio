@@ -1,3 +1,8 @@
+import {
+  occupancyPresentationKind,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from '@parkio/geo';
 import { Icon, SoftBadge, cn } from '@parkio/ui';
 import type { ParkingCandidate, RecommendationReasonCode } from '@parkio/types';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +11,7 @@ import {
   MAX_VISIBLE_REASONS,
   RECOMMENDATION_REASON_I18N,
 } from '@/lib/recommendationPresentation';
+import { formatDistance } from '@/lib/spotDiscovery';
 
 export type RecommendationCardProps = {
   candidate: ParkingCandidate;
@@ -14,17 +20,18 @@ export type RecommendationCardProps = {
   onSelect: (candidate: ParkingCandidate) => void;
   /** Offer municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
+  /** Page clock and the recommendations' receive time (#718): ages cached live occupancy. */
+  clock?: MunicipalFreshnessClock;
 };
 
-function formatDistance(
-  meters: number,
-  t: (key: string, options?: Record<string, unknown>) => string,
-): string {
-  if (meters < 1000) {
-    return t('assistant.distanceMeters', { meters: Math.round(meters) });
-  }
-  return t('assistant.distanceKm', { km: (meters / 1000).toFixed(1) });
-}
+/** Label per presentation kind; INVALID has none, and shows no count. */
+const FRESHNESS_LABEL: Record<MunicipalOccupancyPresentationKind, string | null> = {
+  live: 'assistant.freshnessLive',
+  aging: 'assistant.freshnessAging',
+  stale_live: 'assistant.freshnessStale',
+  static: 'assistant.freshnessStatic',
+  invalid: null,
+};
 
 function rankLabel(
   rankIndex: number,
@@ -40,14 +47,20 @@ export function RecommendationCard({
   selected,
   onSelect,
   parkHereEnabled = false,
+  clock,
 }: RecommendationCardProps) {
   const { t } = useTranslation('map');
   const isMunicipal = candidate.channel === 'MUNICIPAL_FACILITY';
   const availability = candidate.availability;
-  const freshness = availability?.freshness;
+  // Classified and aged as the facility it points to (#718, as #713 on mobile): freshness wins
+  // over a retained number, and with the clock a cached answer ages from the time it arrived.
+  const occupancyKind = isMunicipal && availability ? occupancyPresentationKind(availability, clock) : null;
+  const stillLive = occupancyKind === 'live' || occupancyKind === 'aging';
   const reasons = (candidate.reasons ?? [])
     .map((r) => r.code)
     .filter((code): code is RecommendationReasonCode => Boolean(code))
+    // The server ranked a live reading; once it is out of date there is no live occupancy to cite.
+    .filter((code) => code !== 'LIVE_AVAILABILITY' || !isMunicipal || stillLive)
     .slice(0, MAX_VISIBLE_REASONS);
 
   const channelLabel = isMunicipal
@@ -55,12 +68,14 @@ export function RecommendationCard({
     : t('assistant.channelCommunity');
 
   let occupancyText: string | null = null;
-  if (availability?.availableSpaces != null && availability.capacityTotal != null) {
+  // A municipal count shows only while the answer is live or aging, as on the facility.
+  const showCount = !isMunicipal || stillLive;
+  if (showCount && availability?.availableSpaces != null && availability.capacityTotal != null) {
     occupancyText = t('assistant.spacesAvailable', {
       available: availability.availableSpaces,
       capacity: availability.capacityTotal,
     });
-  } else if (availability?.availableSpaces != null) {
+  } else if (showCount && availability?.availableSpaces != null) {
     occupancyText = t('assistant.spacesAvailableOnly', {
       available: availability.availableSpaces,
     });
@@ -68,11 +83,8 @@ export function RecommendationCard({
     occupancyText = availability.communityStatus;
   }
 
-  let freshnessText: string | null = null;
-  if (freshness === 'LIVE') freshnessText = t('assistant.freshnessLive');
-  else if (freshness === 'AGING') freshnessText = t('assistant.freshnessAging');
-  else if (freshness === 'STALE') freshnessText = t('assistant.freshnessStale');
-  else if (freshness === 'UNAVAILABLE') freshnessText = t('assistant.freshnessStatic');
+  const freshnessKey = occupancyKind ? FRESHNESS_LABEL[occupancyKind] : null;
+  const freshnessText = freshnessKey ? t(freshnessKey) : null;
 
   const showParkHere = parkHereEnabled && isMunicipal && Boolean(candidate.refId?.trim());
 
@@ -107,7 +119,7 @@ export function RecommendationCard({
         <div className="flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
           <span className="inline-flex items-center gap-0.5">
             <Icon name="near_me" className="text-[14px] leading-none" />
-            {formatDistance(candidate.distanceMeters, t)}
+            {formatDistance(candidate.distanceMeters)}
           </span>
           {candidate.sourceLabel ? (
             <span className="truncate">{candidate.sourceLabel}</span>

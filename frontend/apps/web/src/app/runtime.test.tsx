@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { User } from '@parkio/types';
 import { QueryClient } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
-import { StrictMode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { StrictMode, Suspense, createElement, lazy, type ComponentType } from 'react';
+import { Outlet, createMemoryRouter, useLocation } from 'react-router-dom';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -17,7 +18,7 @@ import { useParkioSdk } from './AppRuntimeContext';
 import { AppRuntimeProvider } from './AppRuntimeProvider';
 import { createWebAppRuntime, type WebAppRuntime } from './runtime';
 
-const user = {
+const user: User = {
   id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
   email: 'tester@parkio.dev',
   status: 'ACTIVE',
@@ -364,6 +365,61 @@ describe('Web application composition', () => {
     ).toBeInTheDocument();
     expect(createRouter).toHaveBeenCalledTimes(1);
     expect(runtime.router).toBe(ownedRouter);
+  });
+
+  // React Router 7 wraps router updates in `startTransition` unless told not to. Then a navigation
+  // between two lazy routes keeps the previous page on screen while the next chunk loads. App keeps
+  // React Router 6's behavior: the next page's fallback shows at once.
+  it('shows the fallback of the next lazy page while its chunk loads, not the page left behind', async () => {
+    function lazyPage(heading: string) {
+      let deliver: () => void = () => undefined;
+      const chunk = new Promise<{ default: ComponentType }>((resolve) => {
+        deliver = () => resolve({ default: () => <h1>{heading}</h1> });
+      });
+      return {
+        element: (
+          <Suspense fallback={<p>Loading {heading}</p>}>
+            {createElement(lazy(() => chunk))}
+          </Suspense>
+        ),
+        deliver: () =>
+          act(async () => {
+            deliver();
+            await chunk;
+          }),
+      };
+    }
+    const first = lazyPage('First page');
+    const second = lazyPage('Second page');
+    const runtime = createWebAppRuntime({
+      baseURL: 'http://localhost/api/v1',
+      queryClient: new QueryClient(),
+      createRouter: () =>
+        createMemoryRouter(
+          [
+            {
+              path: '/',
+              element: <Outlet />,
+              children: [
+                { path: 'first', element: first.element },
+                { path: 'second', element: second.element },
+              ],
+            },
+          ],
+          { initialEntries: ['/first'] },
+        ),
+    });
+    runtimes.push(runtime);
+    render(<App runtime={runtime} />);
+    await first.deliver();
+    expect(await screen.findByRole('heading', { name: 'First page' })).toBeInTheDocument();
+
+    await act(() => runtime.router.navigate('/second'));
+
+    expect(screen.getByText('Loading Second page')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'First page' })).not.toBeInTheDocument();
+    await second.deliver();
+    expect(await screen.findByRole('heading', { name: 'Second page' })).toBeInTheDocument();
   });
 
   it('disposes its router exactly once through idempotent runtime teardown', () => {

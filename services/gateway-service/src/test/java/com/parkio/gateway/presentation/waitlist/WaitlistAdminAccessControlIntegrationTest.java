@@ -22,16 +22,18 @@ import com.parkio.gateway.infrastructure.client.UserStatusUnavailableException;
 import com.parkio.gateway.infrastructure.security.AuthenticatedUser;
 import com.parkio.gateway.infrastructure.security.JwtTokenValidator;
 import com.parkio.gateway.infrastructure.security.WaitlistAdminSecurityWebFilter;
+import com.parkio.gateway.shared.GatewayHeaders;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -73,22 +75,22 @@ class WaitlistAdminAccessControlIntegrationTest {
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
 
-    @MockBean
+    @MockitoBean
     private WaitlistInterestRepository repository;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenValidator tokenValidator;
 
-    @MockBean
+    @MockitoBean
     private SessionEpochClient sessionEpochClient;
 
-    @MockBean
+    @MockitoBean
     private UserStatusClient userStatusClient;
 
-    @MockBean
+    @MockitoBean
     private WaitlistRateLimiter rateLimiter;
 
-    @MockBean
+    @MockitoBean
     private WaitlistEmailSender emailSender;
 
     @BeforeEach
@@ -303,6 +305,175 @@ class WaitlistAdminAccessControlIntegrationTest {
                 .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN);
     }
 
+    /**
+     * #687: the 401/403 this filter writes itself must carry CORS headers. Without them, the
+     * browser hides a cross-origin 401 as a network error, so after the access token expires the
+     * admin client never sees the 401 and never refreshes.
+     */
+    @Test
+    void crossOriginUnauthorizedAndForbiddenAnswersCarryCorsHeadersAndTheTraceId() {
+        String userToken = token("USER", 0L);
+        String staleUser = UUID.randomUUID().toString();
+        when(sessionEpochClient.fetchCurrentEpoch(staleUser)).thenReturn(Mono.just(2L));
+        String staleToken = token(staleUser, "ADMIN", 1L);
+        for (String path : ADMIN_PATHS) {
+            crossOrigin(path, null, "corr-missing-token")
+                    .expectStatus().isUnauthorized()
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-missing-token")
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("MISSING_TOKEN")
+                    .jsonPath("$.traceId").isEqualTo("corr-missing-token");
+            crossOrigin(path, "expired-token", "corr-expired-token")
+                    .expectStatus().isUnauthorized()
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("INVALID_TOKEN")
+                    .jsonPath("$.traceId").isEqualTo("corr-expired-token");
+            crossOrigin(path, staleToken, "corr-revoked-token")
+                    .expectStatus().isUnauthorized()
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("TOKEN_REVOKED")
+                    .jsonPath("$.traceId").isEqualTo("corr-revoked-token");
+            crossOrigin(path, userToken, "corr-forbidden")
+                    .expectStatus().isForbidden()
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                    .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("FORBIDDEN")
+                    .jsonPath("$.traceId").isEqualTo("corr-forbidden");
+        }
+        assertNoAdminRepositoryCalls();
+    }
+
+    /**
+     * #687: errors the gateway writes itself, outside the routed filter chain, quote the request's
+     * correlation id as {@code traceId}, which the clients' error schema requires. Without a
+     * client-supplied id the gateway generates one and echoes it.
+     */
+    @Test
+    void errorsTheGatewayWritesItselfCarryTheTraceId() {
+        AtomicReference<String> generated = new AtomicReference<>();
+        webTestClient.get().uri("/api/v1/waitlist/admin/summary")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().value(GatewayHeaders.CORRELATION_ID, generated::set)
+                .expectBody()
+                .jsonPath("$.traceId").value(traceId -> assertThat(traceId).isEqualTo(generated.get()));
+        assertThat(generated.get()).isNotBlank();
+
+        // WaitlistExceptionHandler: the export's filter error and a public endpoint's validation error.
+        webTestClient.get()
+                .uri(uri -> uri.path("/api/v1/waitlist/export")
+                        .queryParam("createdFrom", "2000-01-01T00:00:00Z").build())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("ADMIN", 0L))
+                .header(GatewayHeaders.CORRELATION_ID, "corr-export-filter")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-export-filter")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("WAITLIST_EXPORT_FILTER_INVALID")
+                .jsonPath("$.traceId").isEqualTo("corr-export-filter");
+        webTestClient.post().uri("/api/v1/waitlist/confirm")
+                .header(GatewayHeaders.CORRELATION_ID, "corr-confirm-invalid")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("VALIDATION_ERROR")
+                .jsonPath("$.traceId").isEqualTo("corr-confirm-invalid");
+        assertNoAdminRepositoryCalls();
+    }
+
+    /**
+     * #722: an input error that no handler of the gateway answers (a typed query parameter that does
+     * not parse) used to reach Spring Boot's default error handler, whose body has no code and no
+     * traceId. It is now an ApiError like every other error the gateway writes.
+     */
+    @Test
+    void inputErrorsCarryAnApiErrorCodeAndTheTraceId() {
+        String token = token("ADMIN", 0L);
+        for (String uri : List.of(
+                "/api/v1/waitlist/admin?status=BOGUS",
+                "/api/v1/waitlist/admin?createdFrom=yesterday",
+                "/api/v1/waitlist/admin?page=first",
+                "/api/v1/waitlist/export?confirmedFrom=yesterday")) {
+            webTestClient.get().uri(uri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .header(GatewayHeaders.CORRELATION_ID, "corr-input-error")
+                    .exchange()
+                    .expectStatus().isBadRequest()
+                    .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-input-error")
+                    .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("BAD_REQUEST")
+                    .jsonPath("$.message").isEqualTo("Request is malformed or invalid.")
+                    .jsonPath("$.traceId").isEqualTo("corr-input-error")
+                    .jsonPath("$.timestamp").isNotEmpty();
+        }
+        assertNoAdminRepositoryCalls();
+    }
+
+    /** #722: the gateway's own 405 and 404 are ApiErrors with the traceId too. */
+    @Test
+    void aWrongMethodAndAnUnknownPathCarryAnApiErrorCodeAndTheTraceId() {
+        webTestClient.post().uri("/api/v1/waitlist/admin")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("ADMIN", 0L))
+                .header(GatewayHeaders.CORRELATION_ID, "corr-wrong-method")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+                .expectHeader().value(HttpHeaders.ALLOW, allow -> assertThat(allow).contains("GET"))
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("METHOD_NOT_ALLOWED")
+                .jsonPath("$.traceId").isEqualTo("corr-wrong-method");
+        webTestClient.get().uri("/api/v1/no-such-route")
+                .header(GatewayHeaders.CORRELATION_ID, "corr-unknown-path")
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("NOT_FOUND")
+                .jsonPath("$.message").isEqualTo("Resource not found.")
+                .jsonPath("$.traceId").isEqualTo("corr-unknown-path");
+        assertNoAdminRepositoryCalls();
+    }
+
+    /**
+     * #726 review: the gateway's own 400 and 405 keep the CORS headers CorsWebFilter set, so a
+     * browser lets the client read them, and their correlation id.
+     */
+    @Test
+    void crossOriginInputAndMethodErrorsKeepTheirCorsHeaders() {
+        String token = token("ADMIN", 0L);
+        webTestClient.get().uri(GATEWAY_BASE + "/api/v1/waitlist/admin?status=BOGUS")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-input")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("BAD_REQUEST")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-input");
+        webTestClient.post().uri(GATEWAY_BASE + "/api/v1/waitlist/admin")
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN)
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-cors-method")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("METHOD_NOT_ALLOWED")
+                .jsonPath("$.traceId").isEqualTo("corr-cors-method");
+        assertNoAdminRepositoryCalls();
+    }
+
     @Test
     void publicWaitlistFlowsStayAnonymous() {
         webTestClient.post().uri("/api/v1/waitlist/confirm")
@@ -354,6 +525,16 @@ class WaitlistAdminAccessControlIntegrationTest {
 
     private static boolean isProtected(String path) {
         return WaitlistAdminSecurityWebFilter.isProtected(RequestPath.parse(path, null).pathWithinApplication());
+    }
+
+    private WebTestClient.ResponseSpec crossOrigin(String path, String token, String correlationId) {
+        WebTestClient.RequestHeadersSpec<?> spec = webTestClient.get().uri(GATEWAY_BASE + path)
+                .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                .header(GatewayHeaders.CORRELATION_ID, correlationId);
+        if (token != null) {
+            spec = spec.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        }
+        return spec.exchange();
     }
 
     private WebTestClient.ResponseSpec exchange(HttpMethod method, String path, String token) {

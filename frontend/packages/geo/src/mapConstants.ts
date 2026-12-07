@@ -24,3 +24,10 @@ export const DEFAULT_NEARBY_RADIUS_M = 1500;
 
 /** Max spots the nearby endpoint returns (backend hard cap). */
 export const NEARBY_RESULT_LIMIT = 50;
+
+/**
+ * Municipal facilities per nearby request on mobile, the same limit web's map page uses (#683).
+ * Not tied to the gamification level: the level shapes community discovery, not the official
+ * inventory.
+ */
+export const MUNICIPAL_NEARBY_RESULT_LIMIT = 100;

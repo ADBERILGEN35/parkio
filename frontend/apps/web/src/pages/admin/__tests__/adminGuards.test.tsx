@@ -1,3 +1,4 @@
+import type { AuthRoleName } from '@parkio/types';
 import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import {
@@ -17,7 +18,7 @@ import {
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { signInAs } from '@/test/utils';
 
-function renderAdminGuard(authRoles: string[]) {
+function renderAdminGuard(authRoles: AuthRoleName[]) {
   const runtime = createWebAppRuntime({
     baseURL: 'http://api.test/api/v1',
     createRouter: () =>
@@ -56,7 +57,7 @@ function renderAdminGuard(authRoles: string[]) {
     <I18nextProvider i18n={i18n}>
       <AppRuntimeProvider runtime={runtime}>
         <DisposeTestRuntime runtime={runtime} />
-        <RouterProvider router={runtime.router} />
+        <RouterProvider router={runtime.router} useTransitions={false} />
       </AppRuntimeProvider>
     </I18nextProvider>,
   );

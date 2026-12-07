@@ -109,6 +109,7 @@ async function mockApi(page: Page, { signedIn }: { signedIn: boolean }) {
     }
     if (method === 'GET' && path.endsWith('/nearby')) return json([]);
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/public/explore/facilities') return json(EXPLORE_FACILITIES);
     return json({});
   });

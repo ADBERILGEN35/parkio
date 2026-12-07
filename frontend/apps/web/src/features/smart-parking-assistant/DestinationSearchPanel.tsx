@@ -21,6 +21,8 @@ export type DestinationSearchPanelProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  /** What the pick is for, e.g. saving home (#684): shown above the field and used as its label. */
+  purpose?: string;
 };
 
 function sourceSectionKey(source: DestinationSearchSource): string {
@@ -55,7 +57,12 @@ function sourceBadgeKey(item: DestinationSearchItem): string | null {
   return null;
 }
 
-export function DestinationSearchPanel({ open, onClose, onSelect }: DestinationSearchPanelProps) {
+export function DestinationSearchPanel({
+  open,
+  onClose,
+  onSelect,
+  purpose,
+}: DestinationSearchPanelProps) {
   const { t } = useTranslation('map');
   const listboxId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -162,9 +169,14 @@ export function DestinationSearchPanel({ open, onClose, onSelect }: DestinationS
       className="mt-md rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-sm shadow-md"
       data-testid="assistant-destination-search"
     >
+      {purpose ? (
+        <p className="m-0 mb-xs px-xs text-label-md font-semibold text-on-surface" aria-hidden="true">
+          {purpose}
+        </p>
+      ) : null}
       <div className="flex items-center gap-xs">
         <label className="sr-only" htmlFor={listboxId + '-input'}>
-          {t('assistant.searchLabel')}
+          {purpose ?? t('assistant.searchLabel')}
         </label>
         <input
           ref={inputRef}

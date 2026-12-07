@@ -15,6 +15,21 @@ import {
 } from './spaTelemetry';
 import type { ParkingCandidate, RecommendationResponse } from '@parkio/types';
 
+/** The first-ranked candidate, a municipal facility, as the recommend endpoint returns it. */
+function municipalCandidate(): ParkingCandidate {
+  return {
+    id: 'c1',
+    channel: 'MUNICIPAL_FACILITY',
+    refId: 'f1',
+    title: 'A',
+    latitude: 1,
+    longitude: 2,
+    distanceMeters: 10,
+    baselineOrder: 0,
+    reasons: [],
+  };
+}
+
 describe('web spa telemetry', () => {
   beforeEach(async () => {
     resetProductAnalyticsForTests();
@@ -69,18 +84,8 @@ describe('web spa telemetry', () => {
       },
       generatedAt: '2026-01-01T00:00:00Z',
       partial: false,
-      inventoryStatus: 'OK',
-      candidates: [
-        {
-          id: 'c1',
-          channel: 'MUNICIPAL_FACILITY',
-          refId: 'f1',
-          title: 'A',
-          latitude: 1,
-          longitude: 2,
-          distanceMeters: 10,
-        } as ParkingCandidate,
-      ],
+      inventoryStatus: { community: 'AVAILABLE', municipal: 'AVAILABLE' },
+      candidates: [municipalCandidate()],
       rankingStatus: 'APPLIED',
       rankingVersion: 'DETERMINISTIC_V1',
     };
@@ -98,18 +103,7 @@ describe('web spa telemetry', () => {
 
     trackDestinationConfirmed('HOME_QUICK_ACTION');
     trackNavigationStarted('MUNICIPAL_FACILITY');
-    trackRecommendationSelected(
-      {
-        id: 'c1',
-        channel: 'MUNICIPAL_FACILITY',
-        refId: 'f1',
-        title: 'A',
-        latitude: 1,
-        longitude: 2,
-        distanceMeters: 10,
-      } as ParkingCandidate,
-      0,
-    );
+    trackRecommendationSelected(municipalCandidate(), 0);
 
     const buckets = transport.mock.calls.filter((c) => c[0] === 'time_to_confident_choice');
     expect(buckets).toHaveLength(1);

@@ -68,6 +68,7 @@ const populated: Record<string, unknown> = {
   'GET /users/me/stats': { trustScore: 72, trustBand: 'MEDIUM_TRUST', totalPoints: 340, currentLevel: 3 },
   'GET /users/me/preferences': { preferredRadiusMeters: 800, notificationsEnabled: true, preferredLocale: 'tr' },
   'GET /notifications/me': [notification(1, 'POINT_EARNED', false), notification(2, 'LEVEL_UP', true), notification(3, 'SYSTEM', true)],
+  'GET /notifications/me/unread-count': { count: 1 },
   'GET /parking/spots/nearby': [spot(1, 'ACTIVE'), spot(2, 'ACTIVE')],
   'GET /parking/my-spots': [spot(1, 'ACTIVE'), spot(3, 'FILLED'), spot(4, 'EXPIRED')],
   'GET /parking/sessions/lifecycle-config': {
@@ -105,6 +106,12 @@ const populated: Record<string, unknown> = {
       reason: 'FAKE_PHOTO', description: 'The photo shows a different street.', caseId: null, createdAt: NOW },
     { id: '0b8f6c3a-0000-0000-0000-00000000c112', reporterUserId: USER_ID, targetType: 'PARKING_SPOT', targetId: spot(2, 'ACTIVE').id,
       reason: 'DUPLICATE_PHOTO', description: null, caseId: '0b8f6c3a-0000-0000-0000-00000000d111', createdAt: NOW },
+  ],
+  'GET /moderation/cases/me': [
+    { id: '0b8f6c3a-0000-0000-0000-00000000e111', reason: 'SPAM_BEHAVIOR', resolutionAction: 'DEDUCT_POINTS',
+      resolvedAt: NOW, appealable: true, appealStatus: null },
+    { id: '0b8f6c3a-0000-0000-0000-00000000e112', reason: 'ABUSE_REPORT', resolutionAction: 'REDUCE_TRUST',
+      resolvedAt: NOW, appealable: false, appealStatus: 'OPEN' },
   ],
   // Within the explore query's 5 km of its default origin (İzmir centre, 38.4237, 27.1428), as the API
   // returns them, and about 3 km apart. They used to sit in Istanbul, 330 km away, so the map framed
@@ -234,7 +241,7 @@ async function installMocks(
     if (publicProfile) {
       return json({
         userId: publicProfile[1], displayName: `Driver ${publicProfile[1].slice(-2)}`, city: 'Istanbul',
-        trustBand: 'HIGH_TRUST', currentLevel: 4, status: 'ACTIVE', memberSince: '2026-08-01T08:00:00Z',
+        trustBand: 'HIGH_TRUST', currentLevel: 4, memberSince: '2026-08-01T08:00:00Z',
       });
     }
     unmocked.push(`${method} ${path}`);

@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityDetailPage } from './MunicipalFacilityDetailPage';
@@ -103,6 +103,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('loads facility detail from GET /parking/facilities/{id}', async () => {
@@ -146,6 +147,8 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       availabilityObservationTimestamp: '2026-08-05T12:00:00Z',
       sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
     });
+    // The page ages live occupancy against the clock (#669): the observation is 3 minutes old.
+    vi.setSystemTime(new Date('2026-08-05T12:03:00Z'));
 
     renderDetail(`/facilities/${FACILITY_ID}`);
 
@@ -158,6 +161,46 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('Live occupancy is not shared')).not.toBeInTheDocument();
     expect(screen.queryByText('—')).not.toBeInTheDocument();
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
+  });
+
+  it('downgrades live occupancy older than the freshness bound and shows its age (#669)', async () => {
+    stubFacility({
+      contributingSourceKeys: ['istanbul-ispark-parks'],
+      availabilitySource: 'istanbul-ispark-parks',
+      availabilityFreshness: 'LIVE',
+      freshness: 'LIVE',
+      availableSpaces: 45,
+      occupiedSpaces: 55,
+      capacityTotal: 100,
+      lastUpdatedAt: '2026-11-30T10:00:00Z',
+      availabilityObservationTimestamp: '2026-11-30T10:00:00Z',
+      sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
+    });
+    // The server answers LIVE at 10:01; the page then stays open and does not refetch.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-30T10:01:00Z'));
+
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-facility-occupancy')).toBeInTheDocument();
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
+
+    await act(async () => {
+      vi.setSystemTime(new Date('2026-11-30T10:19:40Z'));
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'Live data temporarily out of date',
+    );
+    expect(screen.queryByTestId('municipal-occupancy-available')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
+      'Live data is temporarily out of date',
+    );
+    expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 20m ago');
+    expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
+      'Live data temporarily out of date',
+    );
   });
 
   it('renders OSM static occupancy copy without inventing free spaces', async () => {
@@ -207,12 +250,12 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.getByTestId('municipal-facility-location-distance')).toBeInTheDocument();
   });
 
-  it('renders stale İZUM copy distinct from OSM static wording', async () => {
+  it.each(['izmir-izum-otoparklar', 'istanbul-ispark-parks'])('renders stale %s retained values without live occupancy', async (source) => {
     stubFacility({
-      contributingSourceKeys: ['izmir-izum-otoparklar'],
-      availabilitySource: 'izmir-izum-otoparklar',
-      availableSpaces: null,
-      occupiedSpaces: null,
+      contributingSourceKeys: [source],
+      availabilitySource: source,
+      availableSpaces: 17,
+      occupiedSpaces: 183,
       freshness: 'STALE',
       availabilityFreshness: 'STALE',
       capacityTotal: 200,

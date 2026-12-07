@@ -113,6 +113,35 @@ class UserOutboxRelayTest {
         assertThat(row.isPublished()).isTrue();
     }
 
+    /** #666: the switch goes to notification-service on the profile topic, keyed by the user. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void publishesTheNotificationsSwitchOnTheProfileTopicKeyedByTheUser() {
+        UUID eventId = UUID.randomUUID();
+        UUID authUserId = UUID.randomUUID();
+        String payload = "{\"eventId\":\"" + eventId + "\",\"authUserId\":\"" + authUserId
+                + "\",\"notificationsEnabled\":false,\"occurredAt\":\"2026-06-09T12:00:00Z\"}";
+        OutboxEventEntity row = new OutboxEventEntity(UUID.randomUUID(), eventId, "UserPreference", authUserId,
+                "NotificationsSwitchChanged", payload, OCCURRED_AT, false);
+        when(outbox.findUnpublishedBatchForUpdate(100)).thenReturn(List.of(row));
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.<SendResult<String, Object>>completedFuture(null));
+
+        relay.publishPending();
+
+        ArgumentCaptor<ProducerRecord<String, Object>> captor = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafkaTemplate).send(captor.capture());
+        ProducerRecord<String, Object> sent = captor.getValue();
+        assertThat(sent.topic()).isEqualTo("parkio.user.profile");
+        assertThat(sent.key()).isEqualTo(authUserId.toString());
+        EventEnvelope envelope = (EventEnvelope) sent.value();
+        assertThat(envelope.eventType()).isEqualTo("NotificationsSwitchChanged");
+        assertThat(envelope.aggregateType()).isEqualTo("UserPreference");
+        assertThat(envelope.payload().get("notificationsEnabled").asBoolean()).isFalse();
+        assertThat(headerValue(sent, "eventType")).isEqualTo("NotificationsSwitchChanged");
+        assertThat(row.isPublished()).isTrue();
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void recordsFailureWithoutThrowingWhenSendFails() {

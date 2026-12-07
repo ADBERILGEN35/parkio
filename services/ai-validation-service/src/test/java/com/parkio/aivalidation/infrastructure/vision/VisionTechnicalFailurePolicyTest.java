@@ -152,12 +152,6 @@ class VisionTechnicalFailurePolicyTest {
         public List<AiValidationResult> findByParkingSpotId(UUID parkingSpotId) {
             return List.of();
         }
-
-        @Override
-        public List<AiValidationResult> findByStatusAndCreatedAtBetween(
-                AiValidationStatus status, Instant oldestInclusive, Instant newestExclusive, int limit) {
-            return List.of();
-        }
     }
 
     private static final class FakeFetcher implements MediaContentFetcher {

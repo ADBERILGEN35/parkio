@@ -60,6 +60,8 @@ export interface MapSurfaceHandle {
     silent?: boolean;
   }) => void;
   setUserLocation: (location: LatLng | null) => void;
+  /** Reload the map document after a failure (the error overlay's retry; #683 list fallback). */
+  retry: () => void;
 }
 
 export interface MapMoveEvent extends LatLng {
@@ -191,8 +193,9 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
           silent,
         }),
       setUserLocation: (location) => dispatch({ op: 'setUserLocation', location }),
+      retry: retryMap,
     }),
-    [dispatch],
+    [dispatch, retryMap],
   );
 
   const handleMessage = useCallback(

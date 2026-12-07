@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
+import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushNotificationSender;
@@ -14,6 +15,8 @@ import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationChannel;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
+import com.parkio.notification.domain.NotificationPreference;
+import com.parkio.notification.domain.NotificationStatus;
 import com.parkio.notification.domain.NotificationType;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -48,6 +51,7 @@ class PushDeliveryWorkerTest {
     private FakeAttemptRepository attempts;
     private FakeDeviceTokenRepository deviceTokens;
     private FakeNotificationRepository notifications;
+    private FakePreferenceRepository preferences;
     private SimpleMeterRegistry meterRegistry;
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
@@ -56,7 +60,34 @@ class PushDeliveryWorkerTest {
         attempts = new FakeAttemptRepository();
         deviceTokens = new FakeDeviceTokenRepository();
         notifications = new FakeNotificationRepository();
+        preferences = new FakePreferenceRepository();
         meterRegistry = new SimpleMeterRegistry();
+    }
+
+    /**
+     * #666: a push queued before the user turned the notifications switch off is not sent. The
+     * worker reads the switch from this service's own table before each send.
+     */
+    @Test
+    void anAttemptQueuedBeforeTheSwitchWentOffIsSkippedNotSent() {
+        NotificationDeliveryAttempt attempt = persistPendingAttempt();
+        NotificationPreference preference = NotificationPreference.createDefault(attempt.userId(), NOW);
+        preference.applyNotificationsSwitch(false, NOW, NOW);
+        preferences.save(preference);
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("never");
+        }, 5);
+
+        assertThat(worker.processPendingBatch()).isEqualTo(1);
+
+        assertThat(sends.get()).isZero();
+        NotificationDeliveryAttempt saved = attempts.byId.get(attempt.id());
+        assertThat(saved.status()).isEqualTo(DeliveryStatus.SKIPPED);
+        assertThat(saved.failureReason()).isEqualTo(PushDeliveryWorker.REASON_NOTIFICATIONS_SWITCH_OFF);
+        assertThat(saved.nextAttemptAt()).isNull();
+        assertThat(worker.processPendingBatch()).isZero();
     }
 
     @Test
@@ -71,6 +102,106 @@ class PushDeliveryWorkerTest {
         assertThat(saved.status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(saved.providerMessageId()).startsWith("noop-");
         assertThat(saved.nextAttemptAt()).isNull();
+    }
+
+    @Test
+    void actualExpoTicketIsPersistedAndNeverRetried() {
+        var builder = org.springframework.web.client.RestClient.builder().baseUrl("https://expo.invalid");
+        var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://expo.invalid/push/send"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"data\":{\"status\":\"ok\",\"id\":\"provider-ticket-123\"}}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+        var sender = new ExpoPushNotificationSender(builder.build(),
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+        var attempt = persistPendingAttempt();
+        var worker = worker(sender, 5);
+        assertThat(worker.processPendingBatch()).isEqualTo(1);
+        assertThat(worker.processPendingBatch()).isZero();
+        assertThat(attempts.byId.get(attempt.id()).providerMessageId()).isEqualTo("provider-ticket-123");
+        assertThat(attempts.byId.get(attempt.id()).status()).isEqualTo(DeliveryStatus.SENT);
+        assertThat(meterRegistry.counter("parkio.notification.delivery.retry.count").count()).isZero();
+        server.verify();
+    }
+
+    @Test
+    void actualRefusedConnectionKeepsBoundedRetryAndToken() throws Exception {
+        int closedPort;
+        try (var probe = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            closedPort = probe.getLocalPort();
+        }
+        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        // Windows reports a refused loopback connect only after SYN retries (about 2 s).
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        var sender = new ExpoPushNotificationSender(org.springframework.web.client.RestClient.builder()
+                .baseUrl("http://127.0.0.1:" + closedPort).requestFactory(factory).build(),
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+        var attempt = persistPendingAttempt();
+        var worker = worker(sender, 3);
+
+        worker.processPendingBatch();
+
+        var saved = attempts.byId.get(attempt.id());
+        assertThat(saved.status()).isEqualTo(DeliveryStatus.PENDING);
+        assertThat(saved.failureReason()).isEqualTo("PROVIDER_UNAVAILABLE");
+        assertThat(saved.attemptCount()).isEqualTo(1);
+        assertThat(saved.nextAttemptAt()).isEqualTo(NOW.plusMillis(BASE_BACKOFF_MS));
+        assertThat(deviceTokens.findById(saved.deviceTokenId()).orElseThrow().active()).isTrue();
+        assertThat(meterRegistry.counter("parkio.notification.delivery.retry.count").count()).isEqualTo(1);
+    }
+
+    /** #595: a send whose response never completes ends at the read timeout, and the batch still releases it. */
+    @Test
+    void actualStalledResponseIsTerminalUnknownAndReleasesTheClaim() throws Exception {
+        Duration readTimeout = Duration.ofMillis(800);
+        try (var silentExpo = SilentPeer.start()) {
+            var sender = new ExpoPushNotificationSender(org.springframework.web.client.RestClient.builder()
+                    .baseUrl(silentExpo.baseUrl())
+                    .requestFactory(com.parkio.notification.infrastructure.config.ExpoPushConfig.requestFactory(
+                            org.springframework.boot.http.client.HttpClientSettings.defaults(),
+                            Duration.ofMillis(300), readTimeout))
+                    .build(),
+                    new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+            var attempt = persistPendingAttempt();
+            var worker = worker(sender, 5);
+
+            long started = System.nanoTime();
+            int processed = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    Duration.ofSeconds(10), worker::processPendingBatch);
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+
+            assertThat(processed).isEqualTo(1);
+            assertThat(silentExpo.awaitRequestHead(Duration.ofSeconds(1))).isTrue();
+            assertThat(elapsed).isGreaterThanOrEqualTo(readTimeout);
+            var saved = attempts.byId.get(attempt.id());
+            assertThat(saved.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(saved.failureReason()).isEqualTo("PROVIDER_OUTCOME_UNKNOWN");
+            assertThat(saved.attemptCount()).isEqualTo(1);
+            assertThat(saved.nextAttemptAt()).isNull();
+            assertThat(attempts.claimed).isEmpty();
+            assertThat(worker.processPendingBatch()).isZero();
+            assertThat(silentExpo.connectionCount()).isEqualTo(1);
+            assertThat(deviceTokens.findById(saved.deviceTokenId()).orElseThrow().active()).isTrue();
+            assertThat(meterRegistry.counter("parkio.notification.delivery.retry.count").count()).isZero();
+            assertThat(meterRegistry.counter("parkio.notification.push.outcome_unknown.count").count()).isEqualTo(1);
+            assertThat(meterRegistry.counter("parkio.notification.push.provider_unavailable.count").count()).isZero();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PROVIDER_OUTCOME_UNKNOWN", "PROVIDER_CONFIGURATION_ERROR"})
+    void unresolvedOrConfigurationFailureIsTerminalAndPreservesToken(String reason) {
+        var attempt = persistPendingAttempt();
+        var worker = worker(message -> PushSendResult.failed(reason), 5);
+        worker.processPendingBatch();
+        assertThat(worker.processPendingBatch()).isZero();
+        var saved = attempts.byId.get(attempt.id());
+        assertThat(saved.status()).isEqualTo(DeliveryStatus.FAILED);
+        assertThat(saved.failureReason()).isEqualTo(reason);
+        assertThat(saved.attemptCount()).isEqualTo(1);
+        assertThat(saved.nextAttemptAt()).isNull();
+        assertThat(deviceTokens.findById(saved.deviceTokenId()).orElseThrow().active()).isTrue();
+        assertThat(meterRegistry.counter("parkio.notification.delivery.retry.count").count()).isZero();
     }
 
     @Test
@@ -164,6 +295,126 @@ class PushDeliveryWorkerTest {
         assertThat(processed).isZero();
         assertThat(attempts.byId.get(attempt.id()).status()).isEqualTo(DeliveryStatus.PENDING);
         assertThat(attempts.byId.get(attempt.id()).attemptCount()).isZero();
+    }
+
+    /**
+     * #651: shutdown interrupts a tick that is still sending ({@code shutdownNow()} once the lifecycle stop phase
+     * ends). The send in flight keeps its conservative unknown outcome. Spring's JDK request sets the interrupt flag
+     * again, so every later send of the batch would fail at once as well; the tick leaves the batch instead, and the
+     * attempts it never tried stay due for the next tick.
+     */
+    @Test
+    void interruptedTickLeavesTheAttemptsItNeverTriedForTheNextTick() {
+        List<UUID> batch = List.of(
+                persistPendingAttempt().id(), persistPendingAttempt().id(), persistPendingAttempt().id());
+        AtomicInteger sends = new AtomicInteger();
+        // Like the Expo sender when shutdownNow() interrupts its send: an unknown outcome, the interrupt flag set.
+        PushDeliveryWorker interruptedWorker = worker(message -> {
+            sends.incrementAndGet();
+            Thread.currentThread().interrupt();
+            return PushSendResult.failed(ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN);
+        }, 5);
+
+        int processed;
+        boolean interruptKept;
+        try {
+            processed = interruptedWorker.processPendingBatch();
+        } finally {
+            // Clears the flag, so it cannot leak into the next test.
+            interruptKept = Thread.interrupted();
+        }
+        attempts.endTransaction();
+
+        assertThat(interruptKept).as("the interrupt stays set for the executor").isTrue();
+        assertThat(sends).as("sends").hasValue(1);
+        assertThat(processed).isEqualTo(1);
+        List<NotificationDeliveryAttempt> afterTick = batch.stream().map(attempts.byId::get).toList();
+        assertThat(afterTick).filteredOn(a -> a.status() == DeliveryStatus.FAILED).singleElement().satisfies(a -> {
+            assertThat(a.failureReason()).isEqualTo(ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN);
+            assertThat(a.attemptCount()).isEqualTo(1);
+        });
+        assertThat(afterTick).filteredOn(a -> a.status() == DeliveryStatus.PENDING).hasSize(2).allSatisfy(a -> {
+            assertThat(a.attemptCount()).isZero();
+            assertThat(a.failureReason()).isNull();
+            assertThat(a.nextAttemptAt()).isEqualTo(NOW);
+        });
+
+        // The next tick takes the two attempts that the interrupted one never tried.
+        assertThat(worker(new NoopPushNotificationSender(), 5).processPendingBatch()).isEqualTo(2);
+        assertThat(batch.stream().map(attempts.byId::get).map(NotificationDeliveryAttempt::status))
+                .containsExactlyInAnyOrder(DeliveryStatus.FAILED, DeliveryStatus.SENT, DeliveryStatus.SENT);
+    }
+
+    /**
+     * #659: the interrupt can also land while the tick looks up an attempt's token and notification, after the
+     * check before that attempt. Its send would then start on an interrupted thread and fail at once as a terminal
+     * unknown outcome, although it never reached Expo. The tick leaves that attempt untouched instead.
+     */
+    @Test
+    void interruptDuringTheLookupsLeavesThatAttemptUntouched() {
+        NotificationDeliveryAttempt attempt = persistPendingAttempt();
+        NotificationRepository interruptedLookup = new NotificationRepository() {
+            @Override
+            public Notification save(Notification notification) {
+                return notifications.save(notification);
+            }
+
+            @Override
+            public Optional<Notification> findById(UUID id) {
+                // shutdownNow() lands during the lookup.
+                Thread.currentThread().interrupt();
+                return notifications.findById(id);
+            }
+
+            @Override
+            public List<Notification> findRecentByUserId(UUID userId, int limit) {
+                return notifications.findRecentByUserId(userId, limit);
+            }
+
+            @Override
+            public long countUnreadByUserId(UUID userId) {
+                return notifications.countUnreadByUserId(userId);
+            }
+
+            @Override
+            public int markAllReadByUserId(UUID userId, Instant readAt) {
+                return notifications.markAllReadByUserId(userId, readAt);
+            }
+        };
+        AtomicInteger sends = new AtomicInteger();
+        // Like the Expo sender: a send started on an interrupted thread fails at once as an unknown outcome.
+        PushNotificationSender sender = message -> {
+            sends.incrementAndGet();
+            return Thread.currentThread().isInterrupted()
+                    ? PushSendResult.failed(ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN)
+                    : PushSendResult.sent("synthetic-ticket");
+        };
+        PushDeliveryWorker interruptedWorker = new PushDeliveryWorker(attempts, deviceTokens, interruptedLookup,
+                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS);
+
+        int processed;
+        boolean interruptKept;
+        try {
+            processed = interruptedWorker.processPendingBatch();
+        } finally {
+            // Clears the flag, so it cannot leak into the next test.
+            interruptKept = Thread.interrupted();
+        }
+        attempts.endTransaction();
+
+        assertThat(interruptKept).as("the interrupt stays set for the executor").isTrue();
+        assertThat(sends).as("sends").hasValue(0);
+        assertThat(processed).isZero();
+        NotificationDeliveryAttempt untouched = attempts.byId.get(attempt.id());
+        assertThat(untouched.status()).isEqualTo(DeliveryStatus.PENDING);
+        assertThat(untouched.attemptCount()).isZero();
+        assertThat(untouched.failureReason()).isNull();
+        assertThat(untouched.nextAttemptAt()).isEqualTo(NOW);
+        assertThat(meterRegistry.counter("parkio.notification.delivery.worker.failure.count").count()).isZero();
+
+        // The next tick sends it.
+        assertThat(worker(sender, 5).processPendingBatch()).isEqualTo(1);
+        assertThat(attempts.byId.get(attempt.id()).status()).isEqualTo(DeliveryStatus.SENT);
     }
 
     @Test
@@ -280,8 +531,8 @@ class PushDeliveryWorkerTest {
     }
 
     private PushDeliveryWorker worker(PushNotificationSender sender, int maxAttempts, boolean enabled) {
-        return new PushDeliveryWorker(attempts, deviceTokens, notifications, sender, clock, meterRegistry,
-                enabled, 100, maxAttempts, BASE_BACKOFF_MS);
+        return new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences, sender, clock,
+                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS);
     }
 
     private NotificationDeliveryAttempt persistPendingAttempt() {
@@ -336,6 +587,14 @@ class PushDeliveryWorkerTest {
                                                                      NotificationChannel channel) {
             return byId.values().stream()
                     .anyMatch(a -> a.notificationId().equals(notificationId) && a.channel() == channel);
+        }
+
+        /**
+         * Test helper: the end of the tick's transaction. In production its commit releases the
+         * {@code FOR UPDATE SKIP LOCKED} claims of the rows the tick did not save.
+         */
+        synchronized void endTransaction() {
+            claimed.clear();
         }
 
         /** Test helper: rewrites nextAttemptAt (e.g. to re-arm an attempt as due). */
@@ -396,6 +655,37 @@ class PushDeliveryWorkerTest {
                     .filter(n -> n.userId().equals(userId))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public long countUnreadByUserId(UUID userId) {
+            return byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .count();
+        }
+
+        @Override
+        public int markAllReadByUserId(UUID userId, Instant readAt) {
+            List<Notification> unread = byId.values().stream()
+                    .filter(n -> n.userId().equals(userId) && n.status() != NotificationStatus.READ)
+                    .toList();
+            unread.forEach(n -> n.markRead(readAt));
+            return unread.size();
+        }
+    }
+
+    private static final class FakePreferenceRepository implements NotificationPreferenceRepository {
+        private final Map<UUID, NotificationPreference> byUser = new HashMap<>();
+
+        @Override
+        public NotificationPreference save(NotificationPreference preference) {
+            byUser.put(preference.userId(), preference);
+            return preference;
+        }
+
+        @Override
+        public Optional<NotificationPreference> findByUserId(UUID userId) {
+            return Optional.ofNullable(byUser.get(userId));
         }
     }
 }

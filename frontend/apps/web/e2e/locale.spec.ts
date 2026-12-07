@@ -73,6 +73,7 @@ async function installLocaleMockApi(page: Page) {
     }
     if (method === 'GET' && path === '/auth/me') return json(currentUser ?? user);
     if (method === 'GET' && path === '/notifications/me') return json([]);
+    if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/users/me/vehicle') {
       return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     }
@@ -119,6 +120,7 @@ async function installLocaleMockApi(page: Page) {
     if (method === 'GET' && path === '/analytics/metrics') return json([]);
     if (method === 'GET' && path === '/moderation/cases') return json([]);
     if (method === 'GET' && path === '/moderation/appeals') return json([]);
+    if (method === 'GET' && path === '/parking/review-queue') return json([]);
     if (method === 'GET' && path === '/gamification/me/level') {
       return json({
         userId: USER_ID,
@@ -175,7 +177,6 @@ async function installLocaleMockApi(page: Page) {
         city: 'Izmir',
         trustBand: 'TRUSTED',
         currentLevel: 1,
-        status: 'ACTIVE',
         memberSince: '2026-01-01T00:00:00Z',
       });
     }
@@ -345,7 +346,7 @@ test.describe('Locale flows', () => {
     await expect(page.locator('body')).not.toContainText('SETTINGS');
 
     await spaGoto(page, '/gamification');
-    await expect(page.getByRole('heading', { name: 'Katkılarınız' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Katkılarım' })).toBeVisible();
     await expect(page.getByText('Son etkinlikler')).toBeVisible();
     await expect(page.getByText('Mevcut avantajlarınız')).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Your Impact');
@@ -356,7 +357,7 @@ test.describe('Locale flows', () => {
     await spaGoto(page, '/gamification');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Your Impact' })).toBeVisible();
-    await expect(page.locator('body')).not.toContainText('Katkılarınız');
+    await expect(page.locator('body')).not.toContainText('Katkılarım');
   });
 
 });

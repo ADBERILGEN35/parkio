@@ -76,7 +76,9 @@
     "filterResultsAria": "Filter results",
     "clear": "Clear",
     "noMatchTitle": "No spots match these filters",
-    "noMatchDescription": "Try clearing filters or adjusting status and legal options."
+    "noMatchDescription": "Try clearing filters or adjusting status and legal options.",
+    "refreshFailed": "Couldn't refresh the results. They may be out of date.",
+    "refreshRetry": "Try again"
   },
   "preview": {
     "viewDetails": "View details",
@@ -153,7 +155,7 @@
     "filteredEmptyDescription": "Clear or adjust municipal filters to see official parking facilities again.",
     "resultsOf": "{{visible}} of {{total}} facilities",
     "resultsCount": "{{count}} facilities",
-    "resultsCapped": "Showing the nearest {{limit}} facilities — use the radius control (or Tighten search) to change the API query and reach previously omitted results. Map zoom alone does not change the search.",
+    "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}",
     "filterResultsAria": "Filter municipal facilities",
     "filterStateAria": "{{count}} municipal facilities shown after filters",
@@ -171,6 +173,7 @@
     "capacityOnly": "{{capacity}} spaces",
     "summaryBreakdown": "{{total}} facilities · {{live}} live occupancy · {{staticOnly}} static info only",
     "summaryBreakdownWithStale": "{{total}} facilities · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
+    "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
     "provenance": "Field provenance",
     "provenanceOnly": "Has provenance",
     "viewFacilityDetails": "View facility details",
@@ -278,6 +281,7 @@
       "messageLead": "My parking location:",
       "copied": "Map link copied to clipboard.",
       "failed": "Couldn't share the parked location. Try again.",
+      "copyByHand": "Couldn't share or copy the parked location. Copy this map link yourself:",
       "invalidCoordinates": "Parked location isn't available to share."
     },
     "complete": {
@@ -307,9 +311,9 @@
       "networkError": "Network error. Check your connection and try again."
     },
     "start": {
-      "title": "Park Here",
+      "title": "I parked",
       "lead": "Save your current location as a parking session",
-      "cta": "Park Here",
+      "cta": "I parked",
       "a11y": "Start a parking session with your current location",
       "regionAria": "Start parking session",
       "locating": "Locating…",
@@ -378,8 +382,6 @@
     "rankOption": "Option {{n}}",
     "channelMunicipal": "Municipal",
     "channelCommunity": "Community",
-    "distanceMeters": "{{meters}} m",
-    "distanceKm": "{{km}} km",
     "spacesAvailable": "{{available}} / {{capacity}} free",
     "spacesAvailableOnly": "{{available}} free spaces",
     "freshnessLive": "Live availability",
@@ -412,7 +414,18 @@
       "unavailable": "Unavailable right now",
       "empty": "None yet",
       "loading": "Loading…",
-      "parkingFallback": "Favourite parking"
+      "parkingFallback": "Favourite parking",
+      "pickHome": "Choose your home address",
+      "pickWork": "Choose your work address",
+      "homeSaved": "Your home address is saved.",
+      "workSaved": "Your work address is saved.",
+      "saveFailed": "Couldn't save. Please try again."
     }
+  },
+  "favouriteParking": {
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "failed": "Couldn't update your favourites. Please try again.",
+    "limit": "You've reached the favourites limit. Remove one to add another."
   }
 }

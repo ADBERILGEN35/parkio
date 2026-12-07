@@ -27,6 +27,8 @@
     "PENDING_VERIFICATION": "Doğrulama bekliyor",
     "SUSPENDED": "Askıya alındı",
     "BANNED": "Yasaklandı",
+    "ERASURE_IN_PROGRESS": "Siliniyor",
+    "ERASED": "Silindi",
     "all": "Tüm durumlar"
   },
   "common": {
@@ -49,6 +51,7 @@
     "accounts": "Hesaplar",
     "platformActivity": "Platform etkinliği (analitik)",
     "analyticsUnavailable": "Platform analitiği kullanılamıyor. Yukarıdaki hesap KPI’ları auth-service verisini yansıtmaya devam eder.",
+    "verificationCountsNote": "Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir.",
     "metrics": {
       "totalUsers": "Toplam kullanıcı",
       "verified": "Doğrulanmış",
@@ -58,7 +61,7 @@
       "last7Days": "Son 7 gün",
       "last30Days": "Son 30 gün",
       "verificationRate": "Doğrulama oranı",
-      "spotsCreated": "Oluşturulan noktalar",
+      "spotsCreated": "Oluşturulan park yerleri",
       "claims": "Talepler",
       "rejected": "Reddedilen",
       "pointsEarned": "Kazanılan puan",
@@ -100,32 +103,32 @@
     },
     "revokeSessions": {
       "confirmationTitle": "Tüm oturumları iptal et",
-      "confirmationDescription": "Bu kullanıcı için tüm aktif yenileme jetonlarını geçersiz kıl.",
+      "confirmationDescription": "Bu kullanıcının tüm aktif yenileme jetonları geçersiz kılınır.",
       "confirmLabel": "Oturumları iptal et",
       "button": "Tüm oturumları iptal et"
     },
     "resendVerification": {
       "confirmationTitle": "Doğrulamayı yeniden gönder",
-      "confirmationDescription": "Hesap beklemedeyse yeni bir doğrulama e-postası gönder.",
+      "confirmationDescription": "Hesap beklemedeyse yeni bir doğrulama e-postası gönderilir.",
       "confirmLabel": "Yeniden gönder",
       "button": "Doğrulamayı yeniden gönder"
     },
     "revokeSession": {
       "confirmationTitle": "Oturumu iptal et",
-      "confirmationDescription": "Tek bir yenileme jetonu oturumunu iptal et.",
+      "confirmationDescription": "Bu işlem tek bir yenileme jetonu oturumunu iptal eder.",
       "confirmLabel": "İptal et",
       "button": "İptal et"
     },
     "roleChange": {
       "grantTitle": "{{role}} ver",
       "revokeTitle": "{{role}} kaldır",
-      "description": "{{email}} için {{role}} rolünü {{action}}.",
+      "description": "{{email}} için {{role}} rolü {{action}}",
       "grantConfirmLabel": "Rol ver",
       "revokeConfirmLabel": "Rolü kaldır",
       "grantButton": "{{role}} ver",
       "revokeButton": "{{role}} kaldır",
-      "actionGrant": "Ver",
-      "actionRevoke": "Kaldır"
+      "actionGrant": "verilsin mi?",
+      "actionRevoke": "kaldırılsın mı?"
     },
     "detail": {
       "title": "Kullanıcı",
@@ -145,7 +148,8 @@
       "sessionExpires": "bitiş {{expiresAt}}",
       "auditTitle": "Yönetim geçmişi",
       "auditEmptyTitle": "Denetim olayı yok",
-      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi."
+      "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
+      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",
@@ -171,11 +175,13 @@
     "resultAll": "Tümü",
     "resultSuccess": "Başarılı",
     "resultFailure": "Başarısız",
-    "correlationLabel": "Korelasyon kimliği (görüntüleme filtresi)",
-    "correlationPlaceholder": "İsteğe bağlı istemci tarafı filtre",
+    "correlationLabel": "Korelasyon kimliği",
+    "correlationPlaceholder": "Korelasyon kimliğinin tamamını girin (X-Correlation-Id)",
     "events": "Olaylar",
     "emptyTitle": "Denetim olayı yok",
     "emptyDescription": "Yönetim işlemleri burada görünecek.",
+    "noMatchTitle": "Eşleşen denetim olayı yok",
+    "noMatchDescription": "Filtreleri değiştirmeyi veya temizlemeyi deneyin.",
     "eventActor": "aktör {{actorId}} ({{roles}})",
     "eventTarget": "hedef {{type}}{{id}}"
   },

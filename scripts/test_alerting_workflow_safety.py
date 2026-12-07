@@ -99,7 +99,10 @@ class WorkflowSafetyTest(unittest.TestCase):
         self.assertIn("push", workflow["on"])
         self.assertIn("pull_request", workflow["on"])
         self.assertNotIn("secrets.", str(workflow))
-        steps = str(workflow["jobs"]["validate"]["steps"])
+        # The delivery proof runs in its own job next to the checks. No job has a condition, so every
+        # job runs whenever the workflow does and none of these scripts can be skipped.
+        self.assertEqual([name for name, job in workflow["jobs"].items() if "if" in job], [])
+        steps = str([job["steps"] for job in workflow["jobs"].values()])
         for script in ("test_alerting_workflow_safety.py", "observability-validate.sh", "./scripts/alerting-acceptance.sh"):
             self.assertIn(script, steps)
         self.assertNotIn("./scripts/alerting-operator-acceptance.sh", steps)

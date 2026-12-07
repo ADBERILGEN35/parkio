@@ -14,7 +14,10 @@ import { TrustRing, trustBandOf } from '@/components/ui/TrustRing';
 import { appConfig } from '@/config/env';
 import { myProfileQueryOptions, myStatsQueryOptions } from '@/data/query-options/me';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
+import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { formatDate } from '@/lib/time';
+import { useToast } from '@/providers/ToastProvider';
 import { usersApi } from '@/services/api';
 import { signOut } from '@/services/auth';
 import { unregisterPushToken } from '@/services/pushNotifications';
@@ -29,14 +32,17 @@ export default function ProfileScreen() {
   const { locale, setLocale } = useLocale();
   const appearance = useAppearance();
   const router = useRouter();
+  const toast = useToast();
   const user = useAuthStore((s) => s.user);
   const [signOutAllConfirm, setSignOutAllConfirm] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [languageSheet, setLanguageSheet] = useState(false);
   const [appearanceSheet, setAppearanceSheet] = useState(false);
   const { colors } = theme;
 
   const profile = useQuery(myProfileQueryOptions());
   const stats = useQuery(myStatsQueryOptions());
+  const unread = useUnreadNotificationCount();
 
   const roles = user?.roles ?? [];
   const staff = hasPrivilegedRole(roles);
@@ -45,8 +51,22 @@ export default function ProfileScreen() {
 
   const doSignOut = async (allDevices: boolean) => {
     await unregisterPushToken();
-    await signOut({ allDevices });
+    const { allDevicesRevoked } = await signOut({ allDevices });
+    if (allDevices && !allDevicesRevoked) {
+      toast.show(t('profile.signOutAllFailed'), 'error');
+    }
     router.replace('/(onboarding)/welcome');
+  };
+
+  // The dialog stays open, busy, while the server revokes every session (#665).
+  const signOutAllDevices = async () => {
+    setSigningOutAll(true);
+    try {
+      await doSignOut(true);
+    } finally {
+      setSigningOutAll(false);
+      setSignOutAllConfirm(false);
+    }
   };
 
   return (
@@ -104,6 +124,9 @@ export default function ProfileScreen() {
           <ListRow icon="account-outline" label={t('profile.menu.account')} onPress={() => router.push('/(main)/profile/edit')} />
           <ListRow icon="car-outline" label={t('profile.menu.vehicle')} onPress={() => router.push('/(main)/profile/vehicle')} />
           <ListRow icon="history" label={t('profile.menu.parkingHistory')} onPress={() => router.push('/(main)/profile/parking-history')} />
+          {appConfig.features.smartParkingAssistant && (
+            <ListRow icon="bookmark-outline" label={t('profile.menu.savedPlaces')} onPress={() => router.push('/(main)/profile/saved-places')} />
+          )}
           <ListRow icon="bell-outline" label={t('profile.menu.notifications')} onPress={() => router.push('/(main)/profile/preferences')} />
           {appConfig.features.smartReturn && (
             <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={t('smartReturn.beta')} onPress={() => router.push('/(main)/smart-return')} />
@@ -117,7 +140,17 @@ export default function ProfileScreen() {
             {t('profile.section.app')}
           </AppText>
           <ListRow icon="radar" label={t('profile.menu.impact')} onPress={() => router.push('/(main)/impact')} />
-          <ListRow icon="bell-badge-outline" label={t('notifications.title')} onPress={() => router.push('/(main)/notifications')} />
+          <ListRow
+            icon="bell-badge-outline"
+            label={t('notifications.title')}
+            accessibilityLabel={
+              unread
+                ? `${t('notifications.title')}, ${t('notifications.unreadCount', { count: unread })}`
+                : undefined
+            }
+            trailing={<UnreadCountBadge count={unread} />}
+            onPress={() => router.push('/(main)/notifications')}
+          />
           <ListRow icon="flag-outline" label={t('profile.menu.reports')} onPress={() => router.push('/(main)/reports')} />
           <ListRow
             icon="translate"
@@ -197,10 +230,8 @@ export default function ProfileScreen() {
         confirmLabel={t('profile.signOutAll')}
         cancelLabel={t('common.cancel')}
         confirmVariant="destructive"
-        onConfirm={() => {
-          setSignOutAllConfirm(false);
-          void doSignOut(true);
-        }}
+        loading={signingOutAll}
+        onConfirm={() => void signOutAllDevices()}
         onCancel={() => setSignOutAllConfirm(false)}
       />
     </SafeAreaView>

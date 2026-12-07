@@ -4,12 +4,15 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { isParkioApiError } from '@parkio/api-client';
 import {
-  MODERATION_ACTIONS,
-  hasAdminRole,
+  ADMIN_MODERATION_ACTIONS,
   hasPrivilegedRole,
+  isClosedModerationStatus,
+  moderationActionsFor,
   type ModerationAction,
 } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -23,6 +26,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { describeResolutionError } from '@/features/moderation/moderationError';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -31,13 +35,6 @@ import { moderationApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-
-const ADMIN_ACTIONS: ModerationAction[] = [
-  'REDUCE_TRUST',
-  'DEDUCT_POINTS',
-  'SUSPEND_USER',
-  'RESTORE_USER',
-];
 
 const ACTION_ICONS: Record<ModerationAction, React.ComponentProps<typeof MaterialCommunityIcons>['name']> = {
   APPROVE: 'check-circle-outline',
@@ -68,7 +65,6 @@ export default function ModerationCaseScreen() {
   const { colors } = theme;
 
   const staff = hasPrivilegedRole(user?.roles ?? []);
-  const admin = hasAdminRole(user?.roles ?? []);
 
   const caseQuery = useQuery({
     queryKey: moderationKeys.caseDetail(caseId),
@@ -76,6 +72,7 @@ export default function ModerationCaseScreen() {
     enabled: staff && caseId.length > 0,
   });
   const moderationCase = caseQuery.data ?? null;
+  const caseState = queryScreenState(caseQuery);
 
   const isSpotTarget = moderationCase?.targetType === 'PARKING_SPOT';
   const spotQuery = useQuery({
@@ -106,9 +103,13 @@ export default function ModerationCaseScreen() {
       void queryClient.invalidateQueries({ queryKey: [...moderationKeys.all, 'cases'] });
       setPendingAction(null);
     },
-    onError: (error) => {
+    onError: (error, action) => {
       setPendingAction(null);
-      toast.show(describeApiError(error, t).message, 'error');
+      toast.show(describeResolutionError(error, t, ADMIN_MODERATION_ACTIONS.includes(action)), 'error');
+      // The case closed meanwhile (its spot's review ended, #814): show it as it is now.
+      if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') {
+        void queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) });
+      }
     },
   });
 
@@ -116,16 +117,22 @@ export default function ModerationCaseScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
-  const terminal =
-    moderationCase?.status === 'RESOLVED' || moderationCase?.status === 'REJECTED';
-  const availableActions = MODERATION_ACTIONS.filter((action) =>
-    admin ? true : !ADMIN_ACTIONS.includes(action),
-  );
+  const terminal = moderationCase ? isClosedModerationStatus(moderationCase.status) : false;
+  // Only the actions moderation-service accepts from this caller: no MARK_FILLED, and the
+  // account-level ones for admins only (#678).
+  const availableActions = moderationActionsFor(user?.roles ?? []);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('mod.case.title')} />
-      {caseQuery.isLoading || !moderationCase ? (
+      {caseState === 'offline' || caseState === 'error' ? (
+        <QueryFailureState
+          state={caseState}
+          error={caseQuery.error}
+          title={t('mod.case.loadError')}
+          onRetry={() => void caseQuery.refetch()}
+        />
+      ) : caseState === 'loading' || !moderationCase ? (
         <View style={styles.loading}>
           <Skeleton height={100} radius={16} />
           <Skeleton height={180} radius={16} />
@@ -215,6 +222,12 @@ export default function ModerationCaseScreen() {
                       : t(`mod.filter.${moderationCase.status}`)
                   }
                 />
+                {moderationCase.status === 'EXPIRED' ? (
+                  // #814: the spot's review ended in parking-service before a decision.
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('mod.case.expired')}
+                  </AppText>
+                ) : null}
                 {moderationCase.resolutionNote ? (
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {moderationCase.resolutionNote}

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createIdempotencyKey } from '@parkio/api-client';
 import type { ModerationReason, VerificationResult } from '@parkio/types';
 import { MODERATION_REASONS, VERIFICATION_RESULTS } from '@parkio/types';
+import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
@@ -11,10 +12,12 @@ import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
+import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { moderationApi, parkingApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
+import { useTheme } from '@/theme/ThemeProvider';
 
 export interface SpotActionsProps {
   spotId: string;
@@ -36,11 +39,20 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
  * The three free spot actions (brief §2.1): Verify (result chooser), Claim
  * ("Park ettim" confirm), Report (reason + optional note). Owns its sheets and
  * mutations; invalidates nearby/spot caches on success.
+ *
+ * The owner may neither verify nor claim their own spot (OWNER_CANNOT_VERIFY /
+ * OWNER_CANNOT_CLAIM). The public spot carries no owner id, so, as on the detail
+ * screen, the owner is recognised by the spot being one of their own; they are told
+ * why instead of offered the two actions (#810). Until that list answers, the actions
+ * show and the server's guard still applies.
  */
 export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps) {
   const t = useT();
+  const theme = useTheme();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const mySpots = useQuery({ ...mySpotsQueryOptions(), staleTime: 30_000 });
+  const isOwnSpot = mySpots.data?.some((own) => own.id === spotId) ?? false;
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -110,9 +122,27 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
     setReportNote('');
   };
 
+  const ownSpotNote = (
+    <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.flexGrow}>
+      {t('spot.ownSpotNote')}
+    </AppText>
+  );
+
   return (
     <>
-      {variant === 'peek' ? (
+      {isOwnSpot && variant === 'peek' ? (
+        ownSpotNote
+      ) : isOwnSpot ? (
+        <View style={styles.barRow}>
+          {ownSpotNote}
+          <IconButton
+            icon="flag-outline"
+            variant="destructiveGhost"
+            accessibilityLabel={t('spot.report')}
+            onPress={() => setReportOpen(true)}
+          />
+        </View>
+      ) : variant === 'peek' ? (
         <View style={styles.peekRow}>
           <Button
             label={t('spot.verify')}

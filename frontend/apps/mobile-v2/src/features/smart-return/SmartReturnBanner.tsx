@@ -59,6 +59,52 @@ export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnB
   );
 }
 
+export interface SmartReturnOutcomeBannerProps {
+  onPress: () => void;
+  onDismiss: () => void;
+}
+
+/**
+ * The return outcome over the map, opened from the return notification (#780): parking around the saved
+ * home, ahead of the morning prompt. Dismissing it lets the prompt follow.
+ */
+export function SmartReturnOutcomeBanner({ onPress, onDismiss }: SmartReturnOutcomeBannerProps) {
+  const theme = useTheme();
+  const t = useT();
+  const { colors } = theme;
+
+  return (
+    <Glass radius={16}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={t('smartReturn.title')}
+        style={styles.row}
+        testID="smart-return-outcome"
+      >
+        <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
+          <MaterialCommunityIcons name="home-map-marker" size={18} color={colors.primary} />
+        </View>
+        <View style={styles.labels}>
+          <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
+            {t('smartReturn.title')}
+          </AppText>
+          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
+            {t('smartReturn.outcome.nearHome')}
+          </AppText>
+        </View>
+        <IconButton
+          icon="close"
+          size={30}
+          variant="glassless"
+          accessibilityLabel={t('common.close')}
+          onPress={onDismiss}
+        />
+      </Pressable>
+    </Glass>
+  );
+}
+
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',

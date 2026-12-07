@@ -3,6 +3,7 @@ package com.parkio.user.infrastructure.persistence;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.user.application.port.OutboxEventAppender;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.user.infrastructure.persistence.jpa.OutboxEventJpaRepository;
@@ -35,18 +36,34 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 UserProfileCreatedEvent.AGGREGATE_TYPE,
                 event.userProfileId(),
                 UserProfileCreatedEvent.TYPE,
-                serialize(event),
+                serialize(event, UserProfileCreatedEvent.TYPE),
                 event.occurredAt(),
                 KafkaTraceContextSupport.currentOutboxTraceContext(),
                 false);
         jpa.save(entity);
     }
 
-    private String serialize(UserProfileCreatedEvent event) {
+    /** Keyed by the authUserId (the aggregate id), so one user's switch changes stay in order (#666). */
+    @Override
+    public void append(NotificationsSwitchChangedEvent event) {
+        OutboxEventEntity entity = new OutboxEventEntity(
+                UUID.randomUUID(),
+                event.eventId(),
+                NotificationsSwitchChangedEvent.AGGREGATE_TYPE,
+                event.authUserId(),
+                NotificationsSwitchChangedEvent.TYPE,
+                serialize(event, NotificationsSwitchChangedEvent.TYPE),
+                event.occurredAt(),
+                KafkaTraceContextSupport.currentOutboxTraceContext(),
+                false);
+        jpa.save(entity);
+    }
+
+    private String serialize(Object event, String type) {
         try {
             return objectMapper.writeValueAsString(event);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to serialize " + UserProfileCreatedEvent.TYPE + " event", e);
+            throw new IllegalStateException("Failed to serialize " + type + " event", e);
         }
     }
 }

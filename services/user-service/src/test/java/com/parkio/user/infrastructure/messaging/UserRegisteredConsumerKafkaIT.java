@@ -27,11 +27,13 @@ import com.parkio.user.domain.UserProfile;
 import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -199,7 +201,8 @@ class UserRegisteredConsumerKafkaIT {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnChecks(Instant now, int limit) {
+        public List<UserPreference> claimDueSmartReturnChecks(Instant now, LocalDate today, Instant dayStart,
+                                                              int limit) {
             return List.of();
         }
     }
@@ -254,6 +257,11 @@ class UserRegisteredConsumerKafkaIT {
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         @Override
         public void append(UserProfileCreatedEvent event) {
+            // no-op
+        }
+
+        @Override
+        public void append(NotificationsSwitchChangedEvent event) {
             // no-op
         }
     }

@@ -28,6 +28,10 @@ on:
       - ".github/workflows/frontend-ci.yml"
       - "scripts/ci/detect_path_scope.sh"
       - "scripts/ci/path_filtered_summary_gate.sh"
+      # The web builds and the release policy the mobile flag parity check reads (#679).
+      - "docker/web-hosted-beta.release-bake.env"
+      - "docker/.env.invite-production.example"
+      - "docs/operations/mobile-release-policy.md"
   workflow_dispatch:
 
 permissions:
@@ -61,7 +65,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
+          PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh|docker/web-hosted-beta\.release-bake\.env$|docker/\.env\.invite-production\.example$|docs/operations/mobile-release-policy\.md$)'
         run: bash scripts/ci/detect_path_scope.sh
 
   frontend-build:
@@ -116,6 +120,17 @@ jobs:
 
       - name: OpenAPI comparison lint
         run: pnpm contracts:openapi:lint
+
+      # #679: each mobile build profile enables the same features as the web build of the same
+      # environment, and docs/operations/mobile-release-policy.md lists them.
+      - name: Mobile release flag parity with web
+        run: pnpm release:flags
+
+      - name: Mobile release flag parity tests
+        run: pnpm release:flags:test
+
+      - name: Mobile release flag parity lint
+        run: pnpm release:flags:lint
 
       - name: Backend scope guard
         if: github.event_name == 'pull_request'

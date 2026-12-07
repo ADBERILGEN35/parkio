@@ -60,6 +60,7 @@ Every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status` and
 | `ParkingSpotClaimedEvent` | A user **successfully claimed/parked in** the spot | `parkingSpotId`, `ownerUserId`, `actorUserId` (claimer), `status` (`FILLED`) |
 | `ParkingSpotExpiredEvent` | The validity window elapsed | `parkingSpotId`, `ownerUserId`, `status` (`EXPIRED`) |
 | `ParkingSpotRejectedEvent` | Legacy confirmed-rejection contract; no longer emitted for community verification | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result`, `status` (`REJECTED`) |
+| `ParkingSpotReviewFailedEvent` | A pending spot moves to the terminal `REVIEW_FAILED`; also re-emitted once, by the opt-in `ReviewFailureReemissionRunner` (#814), for spots that failed before moderation-service consumed it (spot moderation runbook); with reason `OWNER_ERASED`, once, in the same runner's `ERASED_OWNER_SPOTS` mode (#841), for every spot the erasure sentinel owns (owner field the sentinel, `occurredAt` and `previousStatus` from the spot's status history, no `mediaId`) | `parkingSpotId`, `ownerUserId`, `mediaId`, `previousStatus`, `reason`, `attempts` |
 
 `ParkingSpotClaimedEvent` is the authoritative "a user took this spot" signal
 (distinct from `ParkingSpotMarkedFilledEvent`, which is driven by community
@@ -76,7 +77,16 @@ Only `ParkingSpotRejectedByModerator` is authoritative for rejection and owner
 penalties. Parking consumes that moderation action idempotently through
 `inbox_events`, changes the spot to `REJECTED`, and records
 `MODERATOR_REJECTED` history without emitting another parking rejection event.
-This prevents a parking-to-moderation event loop. The consumer is controlled by
+This prevents a parking-to-moderation event loop. A moderator decision from the spot
+review queue (#808, `fromReviewQueue: true` on `ParkingSpotApprovedByModerator` /
+`ParkingSpotRejectedByModerator`) applies only to a spot still in `PENDING_REVIEW`: for
+any other spot, or one this service does not know, it is logged and acknowledged without
+a change (processing outcome `NOT_IN_REVIEW` / `UNKNOWN_SPOT`), so it never reaches the
+dead-letter topic. A moderator never decides on a spot they submitted (owner decision, #808):
+moderation-service refuses such a decision, and as a backstop this service ignores any
+approval or rejection whose `moderatorUserId` is the spot's owner (outcome `OWN_SPOT`, logged
+as a warning). Such an approval would publish the spot and emit `ParkingSpotActivated`, which
+earns the owner the upload reward. The consumer is controlled by
 `parkio.kafka.moderation-consumer.enabled` /
 `PARKIO_MODERATION_CONSUMER_ENABLED` (default `true`).
 
@@ -131,6 +141,12 @@ The test profile disables this scheduler unless a test explicitly enables it.
 (`parkio.parking.search.default-*`) and are capped (`max-radius-meters`,
 `max-result-limit`); values `<= 0` or above the cap are rejected with `400`.
 
+Each search writes a `parking_spot_search_logs` row, except a repeat: when the same user searched
+within 100 m of the same center, with at least the same radius, in the last 5 minutes, the search is
+answered but not logged again (#669). A map left open refetches every 30 s, so it adds at most one
+row per area every 5 minutes; a new area or a larger radius is always logged. The server decides; no
+client parameter turns the log off.
+
 ## Public vs. owner views
 
 `GET /spots/{id}` and `GET /spots/nearby` (and the verify/claim responses) return a
@@ -144,6 +160,19 @@ is publicly visible: status `ACTIVE` or `VERIFIED`, `expiresAt` in the future, a
 not `ILLEGAL_OR_RISKY`. Hidden, expired, filled, suspicious, rejected or unknown
 spots answer `404 SPOT_NOT_FOUND` so callers cannot distinguish "not found" from
 "not visible".
+
+## Spot review queue (#808)
+
+`GET /review-queue` (`MODERATOR` or `ADMIN`) lists the spots waiting in `PENDING_REVIEW`
+that can still be published, oldest first, with `createdAt` and `publishableUntil` and without
+owner ids. `submittedByYou` is `true` for a spot the calling moderator submitted: they may not
+decide on it, and the web queue offers them no decision.
+
+moderation-service asks `GET /internal/parking/spots/{spotId}/submitter-check` (the shared
+`X-Gateway-Auth` secret, with the moderator in `X-User-Id`) before it records a review-queue
+decision, or a decision on a spot case that does not carry the owner's id. It answers
+`{ "spotId", "submittedByUser": true|false }`, never the owner id, and `404 SPOT_NOT_FOUND` for
+an unknown spot. Like every `/internal/**` path, the gateway does not route it.
 
 ## Spot photo access (parking-mediated signed URLs)
 

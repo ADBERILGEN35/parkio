@@ -1,6 +1,7 @@
 import type { AppNotification, PublicSpot, Spot } from '@parkio/types';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { formatInstant } from '@/lib/format';
 import { renderWithProviders } from '@/test/utils';
 import { NotificationItemCard, MarkReadButton } from './NotificationItemCard';
@@ -53,6 +54,19 @@ const readNotification: AppNotification = {
   readAt: '2026-06-11T10:30:00Z',
 };
 
+/** Feeds SpotResultCard a clock the test advances, as MapPage's ticking clock does. */
+function TickingSpotResultCard({ spot, startMs }: { spot: PublicSpot; startMs: number }) {
+  const [nowMs, setNowMs] = useState(startMs);
+  return (
+    <>
+      <button type="button" onClick={() => setNowMs((value) => value + 2 * 60_000)}>
+        advance two minutes
+      </button>
+      <SpotResultCard spot={spot} nowMs={nowMs} />
+    </>
+  );
+}
+
 describe('product card components', () => {
   it('applies selected and interactive states consistently', () => {
     render(
@@ -98,6 +112,50 @@ describe('product card components', () => {
 
     expect(screen.getByText('Fits your Sedan')).toBeInTheDocument();
     expect(screen.getByText('Not listed for Sedan')).toBeInTheDocument();
+  });
+
+  // #811: the profile and the spot use two vocabularies; the shared mapping in @parkio/types
+  // decides the badge (SMALL_CAR ↔ HATCHBACK, a truck fits only a spot marked All vehicles).
+  it('judges vehicle fit through the shared profile-to-spot mapping (#811)', () => {
+    renderWithProviders(
+      <div>
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'hatch', addressText: 'Hatch Bay', suitableVehicleTypes: ['HATCHBACK'] }}
+          userVehicleType="SMALL_CAR"
+        />
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'van', addressText: 'Van Bay', suitableVehicleTypes: ['VAN', 'SUV'] }}
+          userVehicleType="TRUCK"
+        />
+        <SpotResultCard
+          spot={{ ...publicSpot, id: 'any', addressText: 'Open Bay', suitableVehicleTypes: ['ANY'] }}
+          userVehicleType="TRUCK"
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('Fits your Small car')).toBeInTheDocument();
+    expect(screen.getByText('Not listed for Truck')).toBeInTheDocument();
+    expect(screen.getByText('Fits your Truck')).toBeInTheDocument();
+  });
+
+  it('ticks the remaining time from the clock it is given (#669)', () => {
+    const startMs = Date.parse('2026-11-30T10:00:00Z');
+    vi.setSystemTime(startMs);
+    try {
+      renderWithProviders(
+        <TickingSpotResultCard
+          spot={{ ...publicSpot, expiresAt: '2026-11-30T10:05:30Z', updatedAt: '2026-11-30T09:59:00Z' }}
+          startMs={startMs}
+        />,
+      );
+      expect(screen.getByText(/5m left/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'advance two minutes' }));
+      expect(screen.getByText(/3m left/)).toBeInTheDocument();
+      expect(screen.queryByText(/5m left/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders owner spot metrics only when requested and available', () => {

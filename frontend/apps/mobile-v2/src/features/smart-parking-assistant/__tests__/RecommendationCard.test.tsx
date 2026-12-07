@@ -108,4 +108,80 @@ describe('RecommendationCard', () => {
     );
     expect(getByText('Option 3')).toBeTruthy();
   });
+
+  // #679 review: the card checked STALE_LIVE and STATIC, which the server never sends.
+  describe('occupancy freshness', () => {
+    function cardFor(freshness: 'LIVE' | 'AGING' | 'STALE' | 'UNAVAILABLE' | 'INVALID') {
+      return render(
+        <RecommendationCard
+          candidate={{
+            ...municipalCandidate,
+            availability: { ...municipalCandidate.availability!, freshness },
+          }}
+          rankIndex={0}
+          selected={false}
+          onSelect={jest.fn()}
+        />,
+      );
+    }
+
+    it.each([
+      ['LIVE', 'Live'],
+      ['AGING', 'map.municipal.occupancy.aging'],
+    ] as const)('labels %s as live data and shows its count', (freshness, label) => {
+      const { getByText } = cardFor(freshness);
+      expect(getByText(new RegExp(` · ${label} · 12 free · 80 capacity · `))).toBeTruthy();
+    });
+
+    it.each([
+      ['STALE', 'map.municipal.occupancy.staleLive'],
+      ['UNAVAILABLE', 'map.municipal.occupancy.static'],
+      ['INVALID', 'map.municipal.occupancy.invalid'],
+    ] as const)('labels %s and shows no count as current', (freshness, label) => {
+      const { getByText, queryByText } = cardFor(freshness);
+      expect(getByText(new RegExp(` · ${label} · `))).toBeTruthy();
+      expect(queryByText(/12 free/)).toBeNull();
+    });
+  });
+
+  // #669: a cached answer ages on the screen clock, as the same facility does on the map.
+  describe('occupancy ageing', () => {
+    const OBSERVED_AT = '2026-11-30T10:00:00Z';
+    const OBSERVED_MS = Date.parse(OBSERVED_AT);
+    const observed = {
+      ...municipalCandidate,
+      availability: { ...municipalCandidate.availability!, observationTimestamp: OBSERVED_AT },
+    };
+
+    function cardAt(elapsedMs: number) {
+      return render(
+        <RecommendationCard
+          candidate={observed}
+          rankIndex={0}
+          selected={false}
+          onSelect={jest.fn()}
+          clock={{ nowMs: OBSERVED_MS + elapsedMs, receivedAtMs: OBSERVED_MS }}
+        />,
+      );
+    }
+
+    it('keeps a fresh answer live, with its count and reason', () => {
+      const { getByText } = cardAt(60_000);
+      expect(getByText(/ · Live · 12 free · 80 capacity · /)).toBeTruthy();
+      expect(getByText(/Live occupancy available/)).toBeTruthy();
+    });
+
+    it('reads aging past the aging bound, still with its count', () => {
+      const { getByText } = cardAt(6 * 60_000);
+      expect(getByText(/ · map\.municipal\.occupancy\.aging · 12 free · /)).toBeTruthy();
+    });
+
+    it('stops showing the count and the live reason once the answer is out of date', () => {
+      const { getByText, queryByText } = cardAt(16 * 60_000);
+      expect(getByText(/ · map\.municipal\.occupancy\.staleLive · /)).toBeTruthy();
+      expect(queryByText(/12 free/)).toBeNull();
+      expect(queryByText(/Live occupancy available/)).toBeNull();
+      expect(getByText(/Close to destination/)).toBeTruthy();
+    });
+  });
 });

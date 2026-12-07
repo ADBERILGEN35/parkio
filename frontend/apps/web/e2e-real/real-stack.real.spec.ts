@@ -382,7 +382,7 @@ async function fillCreateSpotWizard(
   await page.getByLabel('Description (optional)').fill('Real-stack E2E validation spot.');
   await page.getByText('Sedan', { exact: true }).click();
   await page.getByLabel('Parking context').selectOption('STREET_PARKING');
-  await page.getByText('Legal', { exact: true }).click();
+  await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 

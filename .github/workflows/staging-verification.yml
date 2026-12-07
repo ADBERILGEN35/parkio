@@ -100,6 +100,29 @@ jobs:
             -f docker/docker-compose.restored-application-verification.yml config --format json \
             | python3 scripts/staging/assert-loopback-published-ports.py
 
+      # The build toolchain is Java 21 without auto-provisioning, and Gradle 8.11.1 cannot run on
+      # the runner image's default JDK (25 on ubuntu-26.04, #486).
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # No `cache: gradle` (#653): setup-java saves its entry in a post step whenever no entry it can
+      # read has the key, on pull requests too, and it has no restore-only mode, so a pull request that
+      # changed a build file saved about 0.5 GB that only it could read. This job restores Backend CI's
+      # dependency entry instead, which only api saves (backend-ci.yml), and saves none.
+      - name: Restore Backend CI's Gradle dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-deps-backend-ci-${{ runner.os }}-
+
       - name: Run WP-06.2 governance tests
         run: |
           ./gradlew :services:parking-service:test --tests "com.parkio.parking.infrastructure.metrics.StagingVerificationGovernanceTest" \

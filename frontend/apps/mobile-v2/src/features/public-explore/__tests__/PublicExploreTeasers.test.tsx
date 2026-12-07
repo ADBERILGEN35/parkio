@@ -23,8 +23,8 @@ describe('PublicExploreTeasers', () => {
         onCommunityPress={onCommunity}
       />,
     );
-    expect(getByText(/12 topluluk park noktası/)).toBeTruthy();
-    fireEvent.press(getByText(/12 topluluk park noktası/));
+    expect(getByText(/12 topluluk park yeri/)).toBeTruthy();
+    fireEvent.press(getByText(/12 topluluk park yeri/));
     expect(onCommunity).toHaveBeenCalledTimes(1);
 
     rerender(

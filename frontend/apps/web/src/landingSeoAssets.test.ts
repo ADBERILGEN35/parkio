@@ -10,7 +10,7 @@ describe('app SEO assets', () => {
   it('keeps SPA shell metadata non-indexable while describing public Explore truthfully', () => {
     const indexHtml = readFileSync(resolve(appDir, 'index.html'), 'utf8');
 
-    expect(indexHtml).toContain('<title>Parkio — Public Parking Explore</title>');
+    expect(indexHtml).toContain('<title>Parkio</title>');
     expect(indexHtml).toContain('lang="en"');
     expect(indexHtml).toContain('content="noindex,follow"');
     expect(indexHtml).toContain('https://app.parkio.dev/explore');

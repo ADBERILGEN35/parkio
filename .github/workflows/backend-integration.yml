@@ -16,6 +16,15 @@
 # reporting a false-green build. ubuntu-latest ships Docker out of the box.
 # With that flag the tasks also always execute: no build-cache restore and no
 # up-to-date skip can stand in for a run (checked after the run below).
+#
+# Shards: on pull requests the tasks run in three parallel jobs (about 9 min instead of
+# 20, CI merge throughput S2), each still with --max-workers=1 (#411 / N-19). The full
+# set is what `./gradlew integrationTest` schedules, read from its dry run; parking-user
+# and auth-media-ai name their tasks and rest takes every other one, so a new module
+# lands in rest by itself (scripts/ci/integration_shards.py). The summary fails unless
+# the shards together executed every task exactly once. The run on api that may save
+# the Gradle dependency cache runs every task in one job (shard "all"), so that entry
+# still holds every module's classpaths (#608, #638).
 
 name: Backend integration tests
 
@@ -39,6 +48,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      shards: ${{ steps.shards.outputs.shards }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,15 +61,32 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           # ManagedParkingPublicCensusIT runs scripts/azure/sql/managed-parking-public-census.sql (CI audit N6).
-          PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|docker/|scripts/ci/check-integration-test-not-reused\.sh|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
+          # NotificationsSwitchResyncPostgresIT runs scripts/notifications-switch-resync.sh (#721).
+          PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|scripts/notifications-switch-resync\.sh|docker/|scripts/ci/check-integration-test-not-reused\.sh|scripts/ci/integration_shards\.py|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
         run: bash scripts/ci/detect_path_scope.sh
 
+      # The matrix of this run: the shards, or one full run where the dependency cache may be saved.
+      - name: Plan the integration test shards
+        id: shards
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/integration_shards.py plan --event "$EVENT_NAME" --ref "$REF" | tee -a "$GITHUB_OUTPUT"
+
   integration-test:
-    name: Integration tests (Testcontainers)
+    name: Integration tests (Testcontainers, ${{ matrix.shard }})
     needs: detect
     if: needs.detect.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      # A failing shard does not cancel the others: each reports its own modules, and a re-run of the
+      # failed jobs repeats only that shard.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect.outputs.shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -82,19 +109,62 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+
+      # This job's own Gradle dependency cache (#608), for the reasons given in backend-ci.yml: the
+      # shared setup-java entry holds no test classpaths, so every run downloaded them. The nightly
+      # dispatch on api saves the entry that pull requests restore. The local build cache
+      # (build-cache-1) stays out, so no task output carries over between runs. Pull requests only
+      # restore it (#638): see the save step below.
+      - name: Restore Gradle dependencies
+        id: gradle-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: gradle-deps-backend-integration-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-deps-backend-integration-${{ runner.os }}-
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Run Testcontainers integration tests
-        run: ./gradlew --no-daemon integrationTest -Pparkio.integrationTest.requireDocker=true --max-workers=1
+      # The full set is what the unsharded command schedules; this shard takes its part of it.
+      - name: Select this shard's integration tests
+        id: select
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          record="$RUNNER_TEMP/integration-shard"
+          mkdir -p "$record"
+          if ! ./gradlew --no-daemon --console=plain --dry-run integrationTest -Pparkio.integrationTest.requireDocker=true --max-workers=1 > "$record/dry-run.log" 2>&1; then
+            cat "$record/dry-run.log"
+            exit 1
+          fi
+          python3 scripts/ci/integration_shards.py select --shard "$SHARD" --dry-run "$record/dry-run.log" --record "$record"
 
-      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green run that ran no tests fails there.
+      - name: Run Testcontainers integration tests
+        run: |
+          set -euo pipefail
+          record="$RUNNER_TEMP/integration-shard"
+          mapfile -t tasks < "$record/tasks.txt"
+          if [ "${#tasks[@]}" -eq 0 ]; then
+            echo "::error::This shard selected no integrationTest task."
+            exit 1
+          fi
+          ./gradlew --no-daemon --console=plain "${tasks[@]}" -Pparkio.integrationTest.requireDocker=true --max-workers=1 | tee "$record/gradle.log"
+
+      # Fails unless Gradle executed exactly this shard's tasks; the summary checks the shards together.
+      - name: Record the integration tests this shard ran
+        run: python3 scripts/ci/integration_shards.py record --gradle-log "$RUNNER_TEMP/integration-shard/gradle.log" --record "$RUNNER_TEMP/integration-shard"
+
+      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard that ran no tests fails there.
       - name: Integration test evidence
         run: python3 scripts/ci/junit_summary.py --label "Integration test" --task integrationTest
 
@@ -102,19 +172,48 @@ jobs:
       # each integrationTest definition (the buildSrc convention, the platform's own and the
       # dlt-redrive tool's own) is run again with a docker stub that always fails; the task must
       # execute and fail closed. Without the flag, caching must still work (platform, last).
+      # It runs once per run, in the shard that ran those three modules' tests (select's
+      # reuse-check output); the summary fails unless exactly that shard passed it.
       - name: Integration tests are never reused without running
+        if: steps.select.outputs.reuse-check == 'true'
         run: |
           set -euo pipefail
           ./scripts/ci/check-integration-test-not-reused.sh --module :services:analytics-service
           ./scripts/ci/check-integration-test-not-reused.sh --module :platform:parkio-platform
           ./scripts/ci/check-integration-test-not-reused.sh --module :tools:dlt-redrive
           ./scripts/ci/check-integration-test-not-reused.sh --module :platform:parkio-platform --without-flag
+          echo passed > "$RUNNER_TEMP/integration-shard/reuse-check"
+
+      - name: Upload this shard's record
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-shard-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/integration-shard/plan.json
+            ${{ runner.temp }}/integration-shard/reuse-check
+          retention-days: 7
+          if-no-files-found: error
+          # A re-run of this shard replaces the record of its earlier attempt.
+          overwrite: true
+
+      # Only api itself saves (its nightly dispatch and other runs on api), after a green run, and only
+      # when the exact key missed: pull requests restore api's entry and never write one (#638). There
+      # the matrix is the one full run (shard "all"), so one job saves, with every module's classpaths.
+      - name: Save Gradle dependencies
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/api' && matrix.shard == 'all' && steps.gradle-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
 
       - name: Upload integration test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-test-reports
+          name: integration-test-reports-${{ matrix.shard }}
           path: |
             **/build/reports/tests/**
             **/build/test-results/**
@@ -124,6 +223,8 @@ jobs:
   # Always reports on every PR so it can become a required check after #368's
   # scheduled streak without blocking frontend-/docs-only PRs (#418). Failures
   # in the Testcontainers job propagate; intentional path skips are success.
+  # needs.integration-test.result covers the whole matrix: success only when every
+  # shard succeeded, skipped only when the job was skipped out of scope.
   summary:
     name: Backend integration summary
     if: always()
@@ -140,3 +241,19 @@ jobs:
           RUN: ${{ needs.detect.outputs.run }}
           WORK_RESULTS: ${{ needs.integration-test.result }}
         run: bash scripts/ci/path_filtered_summary_gate.sh
+
+      # In scope, every shard succeeded. Each left a record of the tasks it executed.
+      - name: Download the shard records
+        if: needs.detect.outputs.run == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: integration-shard-*
+          path: ${{ runner.temp }}/integration-shards
+
+      # Fails closed: a shard of the matrix without a record, a task that ran in no shard or in
+      # two, or a reuse check that did not pass in exactly one shard.
+      - name: The shards ran every integration test task once
+        if: needs.detect.outputs.run == 'true'
+        env:
+          SHARDS: ${{ needs.detect.outputs.shards }}
+        run: python3 scripts/ci/integration_shards.py verify --shards "$SHARDS" --records "$RUNNER_TEMP/integration-shards"

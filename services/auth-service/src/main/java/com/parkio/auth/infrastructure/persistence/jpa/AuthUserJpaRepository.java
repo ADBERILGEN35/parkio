@@ -4,6 +4,7 @@ import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.infrastructure.persistence.entity.AuthUserEntity;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.LockModeType;
@@ -28,7 +29,7 @@ public interface AuthUserJpaRepository
 
     long countByStatus(AuthUserStatus status);
 
-    long countByEmailVerified(boolean emailVerified);
+    long countByEmailVerifiedAndStatusNotIn(boolean emailVerified, Collection<AuthUserStatus> statuses);
 
     long countByCreatedAtGreaterThanEqual(Instant since);
 

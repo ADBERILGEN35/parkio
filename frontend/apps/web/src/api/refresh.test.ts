@@ -1,4 +1,11 @@
-import { refreshSession, UnauthorizedError } from '@parkio/api-client';
+import {
+  NetworkError,
+  RateLimitError,
+  refreshSession,
+  ServerError,
+  UnauthorizedError,
+} from '@parkio/api-client';
+import type { AuthResponse, User } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWebAppRuntime, type WebAppRuntime } from '@/app/runtime';
@@ -9,20 +16,20 @@ const REFRESH_URL = `${API_BASE}/auth/refresh-token`;
 const ME_URL = `${API_BASE}/auth/me`;
 let runtime: WebAppRuntime;
 
-const primaryUser = {
+const primaryUser: User = {
   id: 'u1',
   email: 'tester@parkio.dev',
   status: 'ACTIVE',
   roles: ['USER'],
 };
-const replacementUser = {
+const replacementUser: User = {
   id: 'u2',
   email: 'replacement@parkio.dev',
   status: 'ACTIVE',
   roles: ['ADMIN'],
 };
 
-function authResponse(accessToken: string, user = primaryUser) {
+function authResponse(accessToken: string, user = primaryUser): AuthResponse {
   return {
     accessToken,
     tokenType: 'Bearer',
@@ -229,10 +236,44 @@ describe('refresh handler (real coordinator + store)', () => {
     expect(runtime.authStore.getState().sessionEpoch).toBe(epochBefore + 1);
   });
 
-  it('settles ACCOUNT_NOT_ACTIVE without converting it to anonymous', async () => {
+  // #672 (AUTH-06): through the real interceptor, a transient refresh failure keeps the session.
+  it.each([
+    ['a 5xx', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 503 }), ServerError],
+    ['a 429', () => HttpResponse.json(apiErrorBody('RATE_LIMITED', 'slow down'), { status: 429 }), RateLimitError],
+    ['an offline network', () => HttpResponse.error(), NetworkError],
+  ])('keeps the session when the refresh fails with %s, and the next call refreshes again', async (_label, failure, errorType) => {
+    runtime.authStore.getState().setSession('stale-token', primaryUser);
+    const epochBefore = runtime.authStore.getState().sessionEpoch;
+    let refreshCalls = 0;
+    server.use(
+      http.get(ME_URL, ({ request }) =>
+        request.headers.get('authorization') === 'Bearer fresh-token'
+          ? HttpResponse.json(primaryUser)
+          : HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired'), { status: 401 }),
+      ),
+      http.post(REFRESH_URL, () => {
+        refreshCalls += 1;
+        return refreshCalls === 1 ? failure() : HttpResponse.json(authResponse('fresh-token'));
+      }),
+    );
+
+    await expect(runtime.sdk.authApi.me()).rejects.toBeInstanceOf(errorType);
+
+    expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
+    expect(runtime.authStore.getState().accessToken).toBe('stale-token');
+    expect(runtime.authStore.getState().sessionEpoch).toBe(epochBefore);
+
+    await expect(runtime.sdk.authApi.me()).resolves.toMatchObject({ id: 'u1' });
+    expect(refreshCalls).toBe(2);
+    expect(runtime.authStore.getState().accessToken).toBe('fresh-token');
+  });
+
+  // auth-service refuses a suspended account's refresh with USER_NOT_ACTIVE (#670); the gateway's
+  // ACCOUNT_NOT_ACTIVE never reaches this public route.
+  it('settles USER_NOT_ACTIVE as the account-not-active restriction, not anonymous', async () => {
     server.use(
       http.post(REFRESH_URL, () =>
-        HttpResponse.json(apiErrorBody('ACCOUNT_NOT_ACTIVE', 'inactive'), { status: 403 }),
+        HttpResponse.json(apiErrorBody('USER_NOT_ACTIVE', 'Account is not active.'), { status: 403 }),
       ),
     );
 

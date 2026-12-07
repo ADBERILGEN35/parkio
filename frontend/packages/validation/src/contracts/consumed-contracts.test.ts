@@ -37,6 +37,7 @@ import {
 import { geocodeSearchResponseSchema } from './geocoding';
 import { uploadMediaResponseSchema } from './media';
 import {
+  caseAboutMeListResponseSchema,
   createAppealRequestSchema,
   createReportRequestSchema,
   moderationAppealListResponseSchema,
@@ -44,17 +45,21 @@ import {
   moderationReportListResponseSchema,
   resolveAppealRequestSchema,
   resolveCaseRequestSchema,
+  spotReviewDecisionRequestSchema,
 } from './moderation';
 import {
   deviceTokenResponseSchema,
+  markAllNotificationsReadResponseSchema,
   notificationListResponseSchema,
   registerDeviceTokenRequestSchema,
+  unreadNotificationCountResponseSchema,
 } from './notification';
 import {
   createSpotRequestSchema,
   nearbySearchParamsContractSchema,
   spotListResponseSchema,
   spotMediaAccessUrlResponseSchema,
+  spotReviewQueueResponseSchema,
   verifySpotRequestSchema,
 } from './parking';
 import {
@@ -134,6 +139,7 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
       todayExpectedReturnAt: null,
       todayReturnCheckCompletedAt: null,
       todayNotificationSentAt: null,
+      todayDate: null,
     },
   },
   {
@@ -155,7 +161,6 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
       city: 'Istanbul',
       trustBand: 'HIGH_TRUST',
       currentLevel: 2,
-      status: 'ACTIVE',
       memberSince: instant,
     },
   },
@@ -186,6 +191,16 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
         readAt: null,
       },
     ],
+  },
+  {
+    name: 'unread notification count',
+    schema: unreadNotificationCountResponseSchema,
+    payload: { count: 120 },
+  },
+  {
+    name: 'mark all notifications read',
+    schema: markAllNotificationsReadResponseSchema,
+    payload: { markedRead: 120 },
   },
   {
     name: 'device token',
@@ -294,6 +309,28 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     ],
   },
   {
+    name: 'moderation cases about me',
+    schema: caseAboutMeListResponseSchema,
+    payload: [
+      {
+        id,
+        reason: 'SPAM_BEHAVIOR',
+        resolutionAction: 'DEDUCT_POINTS',
+        resolvedAt: instant,
+        appealable: true,
+        appealStatus: null,
+      },
+      {
+        id: otherId,
+        reason: 'ABUSE_REPORT',
+        resolutionAction: 'REDUCE_TRUST',
+        resolvedAt: instant,
+        appealable: false,
+        appealStatus: 'OPEN',
+      },
+    ],
+  },
+  {
     name: 'moderation case',
     schema: moderationCaseResponseSchema,
     payload: {
@@ -311,6 +348,70 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
       updatedAt: instant,
       resolvedAt: null,
     },
+  },
+  {
+    // #808: a decision taken from the spot review queue is recorded on an AI_UNCERTAIN case.
+    name: 'moderation case recorded from the spot review queue',
+    schema: moderationCaseResponseSchema,
+    payload: {
+      id,
+      targetType: 'PARKING_SPOT',
+      targetId: otherId,
+      reason: 'AI_UNCERTAIN',
+      severity: 'LOW',
+      status: 'REJECTED',
+      assignedModeratorId: otherId,
+      reportCount: 0,
+      resolutionAction: 'APPROVE',
+      resolutionNote: null,
+      openedAt: instant,
+      updatedAt: instant,
+      resolvedAt: instant,
+    },
+  },
+  {
+    // #814: the spot's review ended in parking-service first; the case closed without a decision.
+    name: 'moderation case expired because the spot review ended',
+    schema: moderationCaseResponseSchema,
+    payload: {
+      id,
+      targetType: 'PARKING_SPOT',
+      targetId: otherId,
+      reason: 'ILLEGAL_OR_RISKY',
+      severity: 'MEDIUM',
+      status: 'EXPIRED',
+      assignedModeratorId: null,
+      reportCount: 1,
+      resolutionAction: null,
+      resolutionNote: null,
+      openedAt: instant,
+      updatedAt: instant,
+      resolvedAt: instant,
+      expiryReason: 'STALE_BEFORE_PUBLICATION',
+    },
+  },
+  {
+    name: 'spot review queue',
+    schema: spotReviewQueueResponseSchema,
+    payload: [
+      {
+        id,
+        mediaId: otherId,
+        latitude: 41.0082,
+        longitude: 28.9784,
+        addressText: null,
+        description: null,
+        manualLocationEdited: false,
+        suitableVehicleTypes: ['SEDAN'],
+        parkingContext: 'STREET_PARKING',
+        legalStatus: 'UNCERTAIN',
+        violationReasons: [],
+        status: 'PENDING_REVIEW',
+        createdAt: instant,
+        publishableUntil: instant,
+        submittedByYou: false,
+      },
+    ],
   },
   {
     name: 'analytics overview',
@@ -511,6 +612,11 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
   { name: 'resolve case', schema: resolveCaseRequestSchema, payload: { action: 'APPROVE' } },
   { name: 'resolve appeal', schema: resolveAppealRequestSchema, payload: { accepted: true } },
   {
+    name: 'spot review decision',
+    schema: spotReviewDecisionRequestSchema,
+    payload: { decision: 'APPROVE', note: 'Sign is readable' },
+  },
+  {
     name: 'nearby search',
     schema: nearbySearchParamsContractSchema,
     payload: { lat: 41.0082, lng: 28.9784 },
@@ -530,6 +636,12 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
   { name: 'verify spot', schema: verifySpotRequestSchema, payload: { result: 'AVAILABLE' } },
   { name: 'admin user list', schema: adminUserListParamsSchema, payload: { page: 0 } },
   { name: 'admin audit list', schema: adminAuditListParamsSchema, payload: { page: 0 } },
+  {
+    // #803: the audit log is searchable by correlation id (AdminAuditListParams).
+    name: 'admin audit list by correlation id',
+    schema: adminAuditListParamsSchema,
+    payload: { correlationId: 'corr-audit-search', page: 0 },
+  },
   { name: 'admin reason', schema: adminReasonBodySchema, payload: { reason: 'approved reason' } },
   {
     name: 'admin role change',
@@ -566,5 +678,28 @@ describe('strict request coverage', () => {
   it.each(strictRequests)('rejects unknown properties for $name', ({ schema, payload }) => {
     expect(schema.safeParse(payload).success).toBe(true);
     expect(schema.safeParse({ ...payload, unexpectedContractField: true }).success).toBe(false);
+  });
+});
+
+describe('spot review contracts (#808)', () => {
+  it('keeps AI_UNCERTAIN out of what a user can report', () => {
+    expect(
+      createReportRequestSchema.safeParse({
+        targetType: 'PARKING_SPOT',
+        targetId: id,
+        reason: 'AI_UNCERTAIN',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('decides a spot review only by approving or rejecting it, with a note of 1000 characters at most', () => {
+    expect(spotReviewDecisionRequestSchema.safeParse({ decision: 'REJECT', note: null }).success).toBe(true);
+    expect(spotReviewDecisionRequestSchema.safeParse({ decision: 'MARK_RISKY' }).success).toBe(false);
+    expect(
+      spotReviewDecisionRequestSchema.safeParse({ decision: 'APPROVE', note: 'x'.repeat(1000) }).success,
+    ).toBe(true);
+    expect(
+      spotReviewDecisionRequestSchema.safeParse({ decision: 'APPROVE', note: 'x'.repeat(1001) }).success,
+    ).toBe(false);
   });
 });

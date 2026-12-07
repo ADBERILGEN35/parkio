@@ -17,10 +17,14 @@ password randomized) after **all** participant acks.
 
 After the erasure request commits, auth-service also removes the account's login-throttle state from
 Redis (failure counters, waits and known-client markers; CL-F15 v2, `docs/architecture/login-throttling.md`),
-best effort: the counters expire within 24 h and the markers within 14 days on their own. Failed logins
-during the pending window can recreate failure counters (at most 24 h); they cannot recreate known-client
-markers, because a login is refused before the success is recorded and a reset is refused for a
-non-active account.
+best effort: the counters expire within 24 h and the markers within 14 days on their own. The request's own
+password check runs on that throttle (#563): while Redis is unavailable, `DELETE /api/v1/account` fails closed
+(500) before any erasure starts, as login and change-password do. Failed logins and repeated `DELETE` requests
+during the pending window can recreate failure counters and waits (at most 24 h); they cannot recreate
+known-client markers. Of the marker's four writers (`docs/architecture/login-throttling.md`), a login, a
+change-password and a refresh-token rotation are refused for a non-active account before the marker is
+written (the erasure request has also revoked the account's refresh tokens), and a password reset is
+refused for a non-active account; a deletion request never marks a client known.
 
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
@@ -62,9 +66,10 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Auth credentials / refresh / reset tokens | Hard delete / revoke; user row retained as ERASED tombstone without recoverable email |
 | User profile, Saved Places, favourites, recents, preferences, vehicle | Hard delete |
 | ParkingSession | Hard delete (including active) |
-| Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001` |
+| Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |
 | User-owned media | Delete metadata + object storage |
-| Moderation cases | Retain; identities → sentinel |
+| Moderation cases | Retain; identities → sentinel. Before that, the moderation of the owner's spots is closed: their open cases, whoever opened them, and their linked photo cases close as `EXPIRED`, reason `OWNER_ERASED`, each spot recorded as ended, stamped only with times moderation already had (a case's own times, the spot's creation), never the erasure time (#841). The spots of erased owners created before moderation V20, which the erasure cannot find, are closed the same way by a one-off operator re-emission from parking-service (`ParkingSpotReviewFailed`, reason `OWNER_ERASED`, owner field the sentinel only, `occurredAt` the end the spot's own status history records, never the clock or the erasure time) |
+| Moderation spot owners (`spot_owners`: spot id → owner id, spot creation time; kept from `ParkingSpotCreated` only so erasure can find the owner's spots) | Hard delete, once the erasure has used them. Not retained with the sentinel: they are a lookup, not audit, and the spots' end is kept in `spot_review_failures` without a user id. A `ParkingSpotCreated` that arrives after the owner's erasure writes no row (#841) |
 | Gamification progress | Delete / de-identify |
 | Notification tokens/prefs | Hard delete |
 | Analytics rows with `user_id` | Delete |
@@ -120,9 +125,9 @@ them.
 | Service | Group | Local action |
 |---------|-------|----------------|
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |
-| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
+| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
 | media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object, confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
-| moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Staff `moderator_id` on decisions left as audit |
+| moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Before that, the owner's spots (from `spot_owners` and the owner's own cases) are all locked, recorded in `spot_review_failures` (`OWNER_ERASED`) and their open cases closed as `EXPIRED`, no event, no erasure time written; then the owner's `spot_owners` rows are deleted (#841). A spot created before moderation V20 whose case carries no owner id is closed afterwards, the same way, by parking-service's one-off `OWNER_ERASED` re-emission for the sentinel's spots (operator-run, spot moderation lifecycle runbook; it carries no user id and no erasure time). Staff `moderator_id` on decisions left as audit |
 | gamification | `parkio.gamification.erasure` | Delete progress/trust/contribution snapshots; anonymize `point_transactions` |
 | notification | `parkio.notification.erasure` | Delete tokens, prefs, notifications, delivery attempts |
 | analytics | `parkio.analytics.erasure` | Delete `analytics_events` and `user_analytics_snapshots`; daily/parking aggregates untouched |

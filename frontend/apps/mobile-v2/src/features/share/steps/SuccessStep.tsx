@@ -20,8 +20,10 @@ export interface SuccessStepProps {
 const UPLOAD_POINTS = 5;
 
 /**
- * Publish success (pen `RL6Sn`): celebration gradient (+5 puan) — the ONLY
- * blue-glow moment — then the honest pending-validation state.
+ * Publish success (pen `RL6Sn`): celebration gradient — the ONLY blue-glow
+ * moment — then the honest pending-validation state. The upload reward is only
+ * awarded once the spot is ACTIVE (gamification `handleParkingSpotActivated`),
+ * so a spot still under validation shows the points as conditional on approval.
  */
 export function SuccessStep({ spot, onGoMySpots, onBackToMap }: SuccessStepProps) {
   const theme = useTheme();
@@ -40,7 +42,7 @@ export function SuccessStep({ spot, onGoMySpots, onBackToMap }: SuccessStepProps
         >
           <PulseMotif size={190} rings={3} color="#FFFFFF" core={false} style={styles.bannerPulse} />
           <AppText variant="headlineMd" color="#FFFFFF">
-            {t('share.success.title', { points: UPLOAD_POINTS })}
+            {t('share.success.title')}
           </AppText>
           <AppText variant="bodyMd" color="rgba(255,255,255,0.85)">
             {t('share.success.subtitle')}
@@ -48,7 +50,9 @@ export function SuccessStep({ spot, onGoMySpots, onBackToMap }: SuccessStepProps
           <View style={styles.pointsChip}>
             <MaterialCommunityIcons name="star-four-points" size={13} color="#FFFFFF" />
             <AppText variant="labelSm" color="#FFFFFF">
-              +{UPLOAD_POINTS} {t('common.points')}
+              {spot.status === 'ACTIVE'
+                ? `+${UPLOAD_POINTS} ${t('common.points')}`
+                : t('share.success.pointsOnApproval', { points: UPLOAD_POINTS })}
             </AppText>
           </View>
         </LinearGradient>

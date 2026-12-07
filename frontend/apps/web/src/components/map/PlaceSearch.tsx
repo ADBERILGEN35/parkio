@@ -1,3 +1,4 @@
+import type { LatLng } from '@parkio/geo';
 import { Button, Icon, Input, SkeletonBlock, cn } from '@parkio/ui';
 import {
   useEffect,
@@ -36,6 +37,12 @@ export interface PlaceSearchProps {
   /** When false, disables transient retries (preferred for public rate-limited search). */
   retry?: boolean;
   /**
+   * The centre of the map beside the search, as the user sees it (`useVisibleMapCenter`).
+   * The server prefers places around it and suggestions near it are listed first (#811); without
+   * it they keep the provider's order. Repeated suggestions are dropped either way.
+   */
+  near?: LatLng | null;
+  /**
    * Fired when the query is cleared (empty input / clear control). Consumers use
    * this to drop selectedDestination without requiring a separate control.
    */
@@ -69,6 +76,7 @@ export function PlaceSearch({
   searchFn,
   debounceMs,
   retry,
+  near,
   onClear,
   showClear = false,
   clearLabel,
@@ -86,7 +94,7 @@ export function PlaceSearch({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const autocomplete = usePlaceAutocomplete({ searchFn, debounceMs, retry });
+  const autocomplete = usePlaceAutocomplete({ searchFn, debounceMs, retry, near });
   const suggestions = autocomplete.results;
   const showDropdown = dropdownOpen && autocomplete.status !== 'idle';
 

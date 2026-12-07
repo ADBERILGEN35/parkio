@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -14,8 +15,15 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { notificationsKeys } from '@/data/keys';
-import { myNotificationsQueryOptions } from '@/data/query-options/notifications';
+import {
+  NOTIFICATIONS_REFRESH_MS,
+  myNotificationsQueryOptions,
+} from '@/data/query-options/notifications';
+import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
+import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { describeApiError } from '@/lib/apiErrors';
 import { formatRelative } from '@/lib/time';
 import { notificationsApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -39,7 +47,14 @@ const TYPE_ICON: Record<NotificationType, React.ComponentProps<typeof MaterialCo
 
 /** In-app deep link per type/metadata (backend also sends `metadata.deeplink`). */
 function routeFor(notification: AppNotification): string {
+  // A decision about the user names its case: open that case's appeal (#667).
+  const appealRoute = appealRouteFor(notification.metadata?.caseId);
+  if (appealRoute) return appealRoute;
   const deeplink = notification.metadata?.deeplink ?? '';
+  // The return notification opens the map on the return outcome, ahead of the morning prompt (#780).
+  if (isSmartReturnOutcome(notification.type, deeplink)) {
+    return SMART_RETURN_OUTCOME_ROUTE;
+  }
   if (deeplink.includes('parkingSession=active') || deeplink.startsWith('/map')) {
     return '/(main)/(tabs)/map';
   }
@@ -75,8 +90,10 @@ export default function NotificationsScreen() {
 
   const query = useQuery({
     ...myNotificationsQueryOptions(),
-    refetchInterval: 60_000,
+    refetchInterval: NOTIFICATIONS_REFRESH_MS,
   });
+  // The badge's count, fetched with the list. It also covers notifications older than the list's 50.
+  const unreadCount = useUnreadNotificationCount({ withList: true });
 
   const markRead = useMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
@@ -84,9 +101,24 @@ export default function NotificationsScreen() {
       queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
+      // The count comes from the server, which now counts one fewer.
+      void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
     },
   });
 
+  /**
+   * One request marks every unread notification read on the server, the older ones beyond the
+   * list's 50 included, so the count reaches zero. Then the list and the count are fetched again.
+   * When it fails, the screen says why under the action, which stays to try again (#753).
+   */
+  const markAllRead = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
+  });
+  /** Why mark all read failed, with the trace id support asks for, as on the sign-in form (#771). */
+  const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
+
+  const state = queryScreenState(query);
   const notifications = useMemo(() => query.data ?? [], [query.data]);
   const unread = useMemo(() => notifications.filter(isUnreadNotification), [notifications]);
 
@@ -101,17 +133,19 @@ export default function NotificationsScreen() {
     }
   }, [notifications, unread, filter]);
 
-  const markAllRead = () => {
-    for (const item of unread) {
-      markRead.mutate(item.id);
-    }
-  };
+  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  const canMarkAllRead = (unreadCount ?? 0) > 0 || unread.length > 0;
 
   const open = (notification: AppNotification) => {
     if (isUnreadNotification(notification)) {
       markRead.mutate(notification.id);
     }
     router.push(routeFor(notification));
+  };
+
+  const refresh = () => {
+    void query.refetch();
+    void queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() });
   };
 
   const filters: { key: Filter; label: string }[] = [
@@ -135,24 +169,54 @@ export default function NotificationsScreen() {
           />
         ))}
       </View>
-      {unread.length > 0 && (
+      {canMarkAllRead && (
         <View style={styles.markAll}>
           <Button
             label={t('notifications.markAllRead')}
             variant="ghost"
             size="sm"
             block={false}
-            onPress={markAllRead}
+            loading={markAllRead.isPending}
+            onPress={() => markAllRead.mutate()}
           />
+          {markAllReadFailure ? (
+            <>
+              <AppText
+                variant="bodySm"
+                color={colors.error}
+                accessibilityRole="alert"
+                style={styles.markAllError}
+              >
+                {`${t('notifications.markAllReadError')} ${markAllReadFailure.message}`.trim()}
+              </AppText>
+              {markAllReadFailure.traceId ? (
+                <AppText
+                  variant="labelSm"
+                  color={colors.outline}
+                  numberOfLines={1}
+                  style={styles.markAllTrace}
+                >
+                  {t('common.error.trace', { id: markAllReadFailure.traceId })}
+                </AppText>
+              ) : null}
+            </>
+          ) : null}
         </View>
       )}
 
-      {query.isLoading ? (
+      {state === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={14} />
           <Skeleton height={72} radius={14} />
           <Skeleton height={72} radius={14} />
         </View>
+      ) : state !== 'ready' ? (
+        <QueryFailureState
+          state={state}
+          error={query.error}
+          title={t('notifications.loadError')}
+          onRetry={() => void query.refetch()}
+        />
       ) : filtered.length === 0 ? (
         <EmptyState title={filter === 'unread' ? t('notifications.emptyUnread') : t('notifications.empty')} />
       ) : (
@@ -161,7 +225,7 @@ export default function NotificationsScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
           refreshing={query.isRefetching}
-          onRefresh={() => void query.refetch()}
+          onRefresh={refresh}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);
             return (
@@ -211,7 +275,10 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 6 },
-  markAll: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 14 },
+  markAll: { alignItems: 'flex-end', paddingHorizontal: 14 },
+  markAllError: { paddingHorizontal: 6, paddingBottom: 4, textAlign: 'right' },
+  // As the sign-in form shows a trace id (TextField).
+  markAllTrace: { paddingHorizontal: 6, paddingBottom: 4, fontFamily: 'Courier' },
   loading: { padding: 20, gap: 10 },
   list: { padding: 20, paddingTop: 8, gap: 10 },
   card: {

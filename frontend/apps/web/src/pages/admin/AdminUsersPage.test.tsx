@@ -1,0 +1,89 @@
+import type { AdminPage, AdminUserSummary } from '@parkio/types';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { API_BASE, server } from '@/test/server';
+import { renderWithProviders, withLocale } from '@/test/utils';
+import { AdminUsersPage } from './AdminUsersPage';
+
+const ERASED_USER: AdminUserSummary = {
+  id: '22222222-0000-0000-0000-000000000009',
+  email: 'erased-22222222-0000-0000-0000-000000000009@invalid.localhost',
+  status: 'ERASED',
+  emailVerified: false,
+  roles: ['USER'],
+  createdAt: '2026-11-20T09:00:00Z',
+  activeSessionCount: 0,
+};
+
+const ERASING_USER: AdminUserSummary = {
+  ...ERASED_USER,
+  id: '22222222-0000-0000-0000-000000000010',
+  email: 'leaving@example.test',
+  status: 'ERASURE_IN_PROGRESS',
+};
+
+function page(content: AdminUserSummary[]): AdminPage<AdminUserSummary> {
+  return { content, page: 0, size: 20, totalElements: content.length, totalPages: 1 };
+}
+
+/** Answers the user list and records the `status` filter of each request. */
+function useUserListHandler(content: AdminUserSummary[]) {
+  const statusFilters: Array<string | null> = [];
+  server.use(
+    http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+    http.get(`${API_BASE}/admin/users`, ({ request }) => {
+      statusFilters.push(new URL(request.url).searchParams.get('status'));
+      return HttpResponse.json(page(content));
+    }),
+  );
+  return statusFilters;
+}
+
+function renderPage() {
+  return renderWithProviders(<AdminUsersPage />, {
+    authRoles: ['ADMIN'],
+    initialEntries: ['/admin/users'],
+  });
+}
+
+// #809: erased accounts showed the raw key `status.ERASED`, and the filter could not select them.
+describe('AdminUsersPage account status', () => {
+  it('labels erased and erasing accounts in English, never with a raw key', async () => {
+    useUserListHandler([ERASED_USER, ERASING_USER]);
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Deleted')).toBeInTheDocument();
+    expect(within(table).getByText('Deletion in progress')).toBeInTheDocument();
+    expect(within(table).queryByText(/status\./)).not.toBeInTheDocument();
+  });
+
+  it('labels erased and erasing accounts in Turkish', async () => {
+    await withLocale('tr');
+    useUserListHandler([ERASED_USER, ERASING_USER]);
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Silindi')).toBeInTheDocument();
+    expect(within(table).getByText('Siliniyor')).toBeInTheDocument();
+    expect(within(table).queryByText(/status\./)).not.toBeInTheDocument();
+  });
+
+  it('filters the list by the erased status', async () => {
+    const statusFilters = useUserListHandler([ERASED_USER]);
+    renderPage();
+    const user = userEvent.setup();
+    await screen.findByRole('table');
+
+    const filter = screen.getByRole('combobox', { name: /^Status/ });
+    expect(within(filter).getByRole('option', { name: 'Deleted' })).toHaveValue('ERASED');
+    expect(within(filter).getByRole('option', { name: 'Deletion in progress' })).toHaveValue(
+      'ERASURE_IN_PROGRESS',
+    );
+    await user.selectOptions(filter, 'ERASED');
+
+    await waitFor(() => expect(statusFilters.at(-1)).toBe('ERASED'));
+  });
+});

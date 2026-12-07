@@ -13,17 +13,27 @@ State machine for a spot submission:
 | `DRAFT`         | Created locally, not yet submitted.                            |
 | `SUBMITTED`     | Uploaded; awaiting AI advisory + moderation.                   |
 | `AI_REVIEWED`   | AI advisory attached (still not final).                        |
+| `PENDING_VALIDATION` | Submitted; waiting for the AI publication gate. Not visible, no lifetime yet. |
+| `PENDING_REVIEW` | The AI was uncertain; waiting for a human moderator. Not visible, no lifetime yet. |
 | `VERIFIED`      | Accepted as a valid, available spot.                           |
 | `CLAIMED`       | A user announced intent to take the spot.                      |
 | `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
-| `EXPIRED`       | Validity window elapsed without claim.                         |
+| `EXPIRED`       | Validity window elapsed without claim, or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
 | `REJECTED`      | Failed moderation / invalid.                                   |
+| `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, the AI-gate retries ran out, or the owner's account was erased while the spot waited on moderation (history reason `OWNER_ERASED`). Never published; not a penalty. |
 | `WITHDRAWN`     | Removed by the contributor.                                    |
 
 Allowed transitions (high level):
 `DRAFT → SUBMITTED → AI_REVIEWED → VERIFIED → CLAIMED → CLAIM_CONFIRMED`,
 with `SUBMITTED/AI_REVIEWED → REJECTED`, `VERIFIED/CLAIMED → EXPIRED`,
 and `* → WITHDRAWN` by owner before claim.
+
+parking-service names the two waiting steps `PENDING_VALIDATION` (AI gate) and
+`PENDING_REVIEW` (human review). Either one ends in `ACTIVE` (published), `REJECTED`, or
+the terminal `REVIEW_FAILED` when no verdict arrives before `max-publishable-age` or the
+AI-gate retries run out (see [Spot review deadline](#spot-review-deadline)). The
+implemented states and transitions are in the
+[spot moderation lifecycle runbook](../operations/spot-moderation-lifecycle-runbook.md#states).
 
 ## Parking validity duration
 
@@ -37,10 +47,45 @@ A spot is only useful while likely still empty.
 
 ## Vehicle types (vehicle fit)
 
-A spot declares which vehicle sizes fit. Larger sizes imply smaller ones fit unless
-stated otherwise:
+Two vocabularies describe vehicles, and they stay separate (#811; unifying them would
+need migrations in three services):
 
-`MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **The user's vehicle** (user-service `VehicleType`, the profile's "Vehicle type"):
+  `MOTORCYCLE`, `SMALL_CAR`, `SEDAN`, `SUV`, `VAN`, `TRUCK`.
+- **A spot's fit** (parking-service `VehicleType`, the share form's "Suitable vehicle
+  types"; ai-validation-service keeps the same values): `SEDAN`, `HATCHBACK`, `SUV`, `VAN`,
+  `MOTORCYCLE`, `ANY`. The sharer selects every size that fits; `ANY` means no size
+  restriction.
+
+A spot fits a user's vehicle when it is marked `ANY`, or when it lists the spot size
+that the vehicle maps to:
+
+| User's vehicle | Spot sizes that fit | Why |
+|---|---|---|
+| `MOTORCYCLE` | `MOTORCYCLE`, `ANY` | Same class in both lists. |
+| `SMALL_CAR` | `HATCHBACK`, `ANY` | The profile names the hatchback class "small car"; the share form names it by body type. |
+| `SEDAN` | `SEDAN`, `ANY` | Same class in both lists. |
+| `SUV` | `SUV`, `ANY` | Same class in both lists. |
+| `VAN` | `VAN`, `ANY` | Same class in both lists. |
+| `TRUCK` | `ANY` only | The share form has no truck size, so only a spot with no size restriction fits a truck. |
+
+- A larger size does not imply a smaller one: a spot fits the sizes its sharer listed.
+  The share form asks for every size that fits, on web and on mobile.
+- Every spot size except `ANY` belongs to exactly one user vehicle, so the forms can
+  name each option's counterpart in the other list, and the profile warns a truck owner
+  that only `ANY` spots fit. The wording lives in the
+  [glossary](../../frontend/apps/web/src/i18n/TERMINOLOGY.md#vehicle-types).
+- A spot reads as "all vehicles" only when it is marked `ANY`, because a truck fits no
+  listed size. A spot that lists sizes shows them: spot details name every one; compact
+  views such as mobile cards and the map sheet show two and "+N".
+- `SPOT_VEHICLE_TYPES_FOR_VEHICLE` and `spotFitsVehicle` in
+  `frontend/packages/types/src/vehicle-fit.ts`, with its tests, are the frontend's single
+  copy of this mapping. Its only consumer today is the web app's "Fits your …" badge.
+- No backend service compares the two enums yet. parking-service's exposure engine has an
+  unused vehicle-match slot (`ExposureVehicleMatch` in `ExposureEngine`, always
+  `NOT_REQUESTED` today). Any backend matching must follow this table and keep its own
+  copy of it, since services share no domain module
+  ([01-architecture-rules.md](01-architecture-rules.md)).
 
 ## Parking context
 
@@ -113,6 +158,17 @@ Penalized/suspended users are excluded from public ranking.
   suspension, ban. Repeated violations escalate.
 - Moderation actions emit events consumed by `gamification`, `user`, and
   `notification` services.
+
+### Spot review deadline
+
+- A submitted spot is published only while its report is fresh: until
+  `max-publishable-age` _(tunable, default 30m from submission)_.
+- A spot still waiting on the AI gate or on human review at that age ends in the
+  terminal `REVIEW_FAILED` state with reason `STALE_BEFORE_PUBLICATION`, the same
+  outcome as an approval that arrives after that age. Exceeding the human review SLA
+  _(tunable, default 15m)_ only records a breach (owner decision 2026-12-02, #807).
+- `REVIEW_FAILED` is the platform's failure, not a penalty: no points or Trust Score
+  are lost, and the owner sees why and may share the spot again.
 
 ## AI validation = advisor, not decider
 

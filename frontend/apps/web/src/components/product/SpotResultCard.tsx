@@ -1,4 +1,12 @@
-import type { LegalStatus, PublicSpot, Spot, SpotVehicleType, VehicleType } from '@parkio/types';
+import {
+  isPendingModeration,
+  spotFitsVehicle,
+  type LegalStatus,
+  type PublicSpot,
+  type Spot,
+  type SpotVehicleType,
+  type VehicleType,
+} from '@parkio/types';
 import {
   Icon,
   IconButton,
@@ -46,6 +54,11 @@ export interface SpotResultCardProps {
   selected?: boolean;
   /** When provided, renders a "Show on map" control that selects this spot. */
   onSelect?: () => void;
+  /**
+   * Clock for the remaining-time and freshness labels (#669). Discovery passes a ticking
+   * clock so "4 dk kaldı" counts down; without it the labels use the time of render.
+   */
+  nowMs?: number;
 }
 
 function SpotResultCardImpl({
@@ -57,9 +70,15 @@ function SpotResultCardImpl({
   distanceMeters = null,
   selected = false,
   onSelect,
+  nowMs,
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
+  const now = nowMs === undefined ? new Date() : new Date(nowMs);
+  // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
+  // it has no freshness: it shows its real age, the time since it was submitted (#808).
+  const awaitingReview = isPendingModeration(spot.status);
+  const showsSubmissionAge = awaitingReview || spot.status === 'REVIEW_FAILED';
+  const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
   const discovery = typeof onSelect === 'function';
@@ -96,15 +115,28 @@ function SpotResultCardImpl({
         </div>
       </div>
 
-      <p className={cn('m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold', freshness.className)}>
-        <Icon name={freshness.icon} className="text-[14px] leading-none" />
-        {freshnessLabel(freshness.freshness, t)} ·{' '}
-        {t('spotDetail.updatedAgo', { ns: 'parking', time: formatRelativeAgo(spot.updatedAt) })}
-      </p>
+      {showsSubmissionAge ? (
+        <p className="m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold text-on-surface-variant">
+          <Icon name={awaitingReview ? 'hourglass_top' : 'history'} className="text-[14px] leading-none" />
+          {t('spotDetail.submittedAgo', {
+            ns: 'parking',
+            time: formatRelativeAgo(spot.createdAt, undefined, now),
+          })}
+        </p>
+      ) : (
+        <p className={cn('m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold', freshness.className)}>
+          <Icon name={freshness.icon} className="text-[14px] leading-none" />
+          {freshnessLabel(freshness.freshness, t)} ·{' '}
+          {t('spotDetail.updatedAgo', {
+            ns: 'parking',
+            time: formatRelativeAgo(spot.updatedAt, undefined, now),
+          })}
+        </p>
+      )}
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
-        {spot.expiresAt ? formatRemaining(spot.expiresAt) : '—'} ·{' '}
+        {spot.expiresAt ? formatRemaining(spot.expiresAt, undefined, now) : '—'} ·{' '}
         {t('spotDetail.expiresAt', {
           ns: 'parking',
           time: spot.expiresAt ? formatInstant(spot.expiresAt) : '—',
@@ -209,24 +241,14 @@ function SpotResultCardImpl({
 /** Memoized: discovery lists re-render on sort/filter; only changed cards repaint. */
 export const SpotResultCard = memo(SpotResultCardImpl);
 
-const USER_TO_SPOT_VEHICLE: Record<VehicleType, SpotVehicleType[]> = {
-  MOTORCYCLE: ['MOTORCYCLE'],
-  SMALL_CAR: ['HATCHBACK'],
-  SEDAN: ['SEDAN'],
-  SUV: ['SUV'],
-  VAN: ['VAN'],
-  TRUCK: [],
-};
-
+/** The badge for the saved vehicle; the fit itself is the shared mapping in `@parkio/types` (#811). */
 function getVehicleCompatibility(
   spotTypes: SpotVehicleType[],
   userVehicleType: VehicleType | null,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): { compatible: boolean; label: string } | null {
   if (!userVehicleType) return null;
-  const compatible =
-    spotTypes.includes('ANY') ||
-    USER_TO_SPOT_VEHICLE[userVehicleType].some((spotType) => spotTypes.includes(spotType));
+  const compatible = spotFitsVehicle(spotTypes, userVehicleType);
   const vehicle = enumLabel(userVehicleType, t);
   return {
     compatible,

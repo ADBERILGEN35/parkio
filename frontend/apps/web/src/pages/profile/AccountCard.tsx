@@ -30,7 +30,7 @@ export function AccountCard() {
     authSession,
     sdk: { authApi },
   } = useAppRuntime();
-  const { t } = useTranslation(['settings', 'common', 'validation']);
+  const { t } = useTranslation(['settings', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const roles = useAuthStore((s) => s.roles);
@@ -76,11 +76,15 @@ export function AccountCard() {
     setLoggingOutAll(true);
     try {
       await authApi.logoutAll();
+      authSession.destroyLocalSession();
     } catch {
       showWarning(t('account.logoutAllOffline'));
-      // The local session is still cleared so this browser cannot keep using a stale token.
+      // This browser's refresh cookie is still valid: sign it out the way "Sign out" does, so the
+      // cookie is revoked, or the next visit does not restore the session (#672). The tab signs out
+      // at once; the revoke can wait for a refresh in any tab, so the page does not wait for it
+      // (#752). The warning above is the only one: a failed revoke is retried on the next visit.
+      void authSession.logout();
     } finally {
-      authSession.destroyLocalSession();
       setLoggingOutAll(false);
       navigate('/login', { replace: true });
     }
@@ -100,7 +104,7 @@ export function AccountCard() {
       authSession.destroyLocalSession();
       navigate('/login', { replace: true });
     } catch (error) {
-      const friendly = describeAuthError(error, t('account.passwordFailed'));
+      const friendly = describeAuthError(error, t('account.passwordFailed'), t);
       setPasswordError(friendly.message);
       showError(friendly.message);
     }

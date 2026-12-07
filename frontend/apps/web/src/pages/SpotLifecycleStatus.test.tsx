@@ -1,11 +1,17 @@
-import { PARKING_STATUSES, type ParkingStatus, type PublicSpot, type Spot } from '@parkio/types';
+import {
+  PARKING_STATUSES,
+  type ParkingStatus,
+  type PublicSpot,
+  type Spot,
+  type SpotRejection,
+} from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
 import { SpotDetailPage } from './SpotDetailPage';
 
@@ -42,6 +48,20 @@ function pendingSpot(status: ParkingStatus): PublicSpot {
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * #808: a spot submitted 73 days ago whose `updatedAt` some bookkeeping moved a minute ago —
+ * a change the owner cannot see, which must not make the submission look new.
+ */
+function agedInReview(): Pick<PublicSpot, 'createdAt' | 'updatedAt'> {
+  const now = Date.now();
+  return {
+    createdAt: new Date(now - 73 * DAY_MS).toISOString(),
+    updatedAt: new Date(now - 60_000).toISOString(),
+  };
+}
+
 function ownedSpot(status: ParkingStatus): Spot {
   return {
     ...pendingSpot(status),
@@ -52,7 +72,34 @@ function ownedSpot(status: ParkingStatus): Spot {
   };
 }
 
+function rejectedBy(source: string, code: string): SpotRejection {
+  return {
+    code,
+    message: null,
+    source,
+    rejectedAt: '2026-06-11T09:05:00Z',
+    rejectedBy: null,
+    policyVersion: null,
+  };
+}
+
+function serveSpot(spot: PublicSpot) {
+  server.use(
+    http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
+    http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+      HttpResponse.json({
+        spotId: SPOT_ID,
+        mediaId: MEDIA_ID,
+        accessUrl: 'https://signed.example/photo.jpg',
+        expiresAt: '2026-06-11T10:05:00Z',
+      }),
+    ),
+  );
+}
+
 function renderDetail() {
+  // The action card asks which spots are the viewer's own (#810); here, none are.
+  server.use(http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([])));
   return renderWithProviders(
     <Routes>
       <Route path="/spots/:spotId" element={<SpotDetailPage />} />
@@ -105,6 +152,39 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(screen.queryByText('Under review')).not.toBeInTheDocument();
   });
 
+  it('tells the owner why a review-failed spot was not published', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        HttpResponse.json(pendingSpot('REVIEW_FAILED')),
+      ),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json({
+          spotId: SPOT_ID,
+          mediaId: MEDIA_ID,
+          accessUrl: 'https://signed.example/photo.jpg',
+          expiresAt: '2026-06-11T10:05:00Z',
+        }),
+      ),
+    );
+
+    renderDetail();
+
+    expect(await screen.findByText('Review could not be completed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.',
+      ),
+    ).toBeInTheDocument();
+    // The review ended, so the lifetime will never start: no "after review" promise.
+    expect(screen.queryByText('Starts after review')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not published')).not.toHaveLength(0);
+    // The terminal note names the status the way the badge does, never the raw code.
+    expect(
+      screen.getByText('Status: Review failed. This spot can no longer be verified or claimed.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/review_failed/i)).not.toBeInTheDocument();
+  });
+
   it('does not present a countdown while under review when expiresAt is null', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
@@ -126,6 +206,94 @@ describe('SpotDetailPage lifecycle states', () => {
     // The lifetime has not started, so the expiry tile says so instead of counting down.
     expect(await screen.findAllByText('Starts after review')).not.toHaveLength(0);
   });
+
+  it('shows a spot under review with the age of its submission, not as fresh', async () => {
+    serveSpot({ ...pendingSpot('PENDING_REVIEW'), ...agedInReview() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Under review')).toBeInTheDocument();
+    expect(screen.getByText(/submitted 73d ago/)).toBeInTheDocument();
+    // No freshness badge: nobody has confirmed the spot yet.
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
+  });
+
+  it('shows a review-failed spot with the age of its submission, not as fresh', async () => {
+    // The failure moved `updatedAt`, but nobody ever confirmed the spot.
+    serveSpot({ ...pendingSpot('REVIEW_FAILED'), ...agedInReview() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Review failed')).toBeInTheDocument();
+    expect(screen.getByText(/submitted 73d ago/)).toBeInTheDocument();
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the freshness of a published spot on its last update', async () => {
+    serveSpot({ ...pendingSpot('ACTIVE'), ...agedInReview(), expiresAt: new Date(Date.now() + DAY_MS).toISOString() });
+
+    renderDetail();
+
+    expect(await screen.findByText('Fresh')).toBeInTheDocument();
+    expect(screen.getByText(/updated 1m ago/)).toBeInTheDocument();
+    expect(screen.queryByText(/submitted/)).not.toBeInTheDocument();
+  });
+});
+
+describe('SpotDetailPage terminal note', () => {
+  // Every status that ends verification and claiming names itself in the note the way its
+  // badge does, in the reader's language, never as the raw status code.
+  const cases: ReadonlyArray<{ name: string; spot: PublicSpot; en: string; tr: string }> = [
+    { name: 'FILLED', spot: pendingSpot('FILLED'), en: 'Filled', tr: 'Dolu' },
+    { name: 'EXPIRED', spot: pendingSpot('EXPIRED'), en: 'Expired', tr: 'Süresi doldu' },
+    {
+      name: 'REJECTED',
+      spot: { ...pendingSpot('REJECTED'), rejection: rejectedBy('AI_POLICY', 'INDOOR_SCENE') },
+      en: 'Rejected',
+      tr: 'Reddedildi',
+    },
+    {
+      // The legacy policy migration keeps the REJECTED status but reads differently.
+      name: 'REJECTED by the legacy policy migration',
+      spot: {
+        ...pendingSpot('REJECTED'),
+        rejection: rejectedBy('SYSTEM_MIGRATION', 'LEGACY_POLICY_RESET'),
+      },
+      en: 'Rejected — System policy migration',
+      tr: 'Reddedildi — Sistem politika geçişi',
+    },
+    {
+      name: 'REVIEW_FAILED',
+      spot: pendingSpot('REVIEW_FAILED'),
+      en: 'Review failed',
+      tr: 'İnceleme başarısız',
+    },
+  ];
+
+  it.each(cases)('names a $name spot by its badge label in English', async ({ spot, en }) => {
+    serveSpot(spot);
+
+    renderDetail();
+
+    expect(
+      await screen.findByText(`Status: ${en}. This spot can no longer be verified or claimed.`),
+    ).toBeInTheDocument();
+  });
+
+  it.each(cases)('names a $name spot by its badge label in Turkish', async ({ spot, tr }) => {
+    await withLocale('tr');
+    serveSpot(spot);
+
+    renderDetail();
+
+    expect(
+      await screen.findByText(
+        `Durum: ${tr}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.`,
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('MySpotsPage lifecycle consistency', () => {
@@ -141,5 +309,36 @@ describe('MySpotsPage lifecycle consistency', () => {
     // Same label the detail page renders for the same status — list and detail can never
     // disagree because both read the single status → visual map.
     expect(await screen.findByText('Review failed')).toBeInTheDocument();
+  });
+
+  // #808: the live test saw a months-old spot in review shown as "Yeni", then "Yakın".
+  it('shows a spot in review with the age of its submission, never as new', async () => {
+    await withLocale('tr');
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots`, () =>
+        HttpResponse.json([{ ...ownedSpot('PENDING_REVIEW'), ...agedInReview() }]),
+      ),
+    );
+
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
+
+    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
+  });
+
+  it('shows a review-failed spot with the age of its submission, never as new', async () => {
+    await withLocale('tr');
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots`, () =>
+        HttpResponse.json([{ ...ownedSpot('REVIEW_FAILED'), ...agedInReview() }]),
+      ),
+    );
+
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
+
+    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });
 });

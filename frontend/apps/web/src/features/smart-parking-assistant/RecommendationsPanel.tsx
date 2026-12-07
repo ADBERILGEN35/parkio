@@ -1,8 +1,11 @@
-import { Button, EmptyState, ErrorMessage, Icon, MapSearchSkeleton } from '@parkio/ui';
+import { Button, EmptyState, Icon, MapSearchSkeleton } from '@parkio/ui';
+import { useMemo } from 'react';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import type { Destination, ParkingCandidate } from '@parkio/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { RecommendationResponse } from '@parkio/types';
 import { useTranslation } from 'react-i18next';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { RecommendationCard } from './RecommendationCard';
 
 export type RecommendationsPanelProps = {
@@ -29,6 +32,12 @@ export function RecommendationsPanel({
   const candidates = data?.candidates ?? [];
   const isLoading = recommendations.isFetching && !data;
   const isError = recommendations.isError && !data;
+  // Page clock (#718): the cards age cached live occupancy from the time the answer arrived.
+  const nowMs = useDiscoveryClock();
+  const clock = useMemo(
+    () => ({ nowMs, receivedAtMs: recommendations.dataUpdatedAt }),
+    [nowMs, recommendations.dataUpdatedAt],
+  );
 
   return (
     <section
@@ -108,6 +117,7 @@ export function RecommendationsPanel({
                 selected={candidate.id === selectedCandidateId}
                 onSelect={onSelectCandidate}
                 parkHereEnabled={parkHereEnabled}
+                clock={clock}
               />
             </li>
           ))}

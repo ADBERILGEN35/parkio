@@ -40,7 +40,7 @@
   },
   "userLookup": {
     "title": "User analytics lookup",
-    "info": "The backend only allows viewing your own analytics — other ids return 403, even for moderators/admins.",
+    "info": "You can only view your own analytics. Another user's id is refused, even for moderators and admins.",
     "userIdLabel": "User id",
     "userIdPlaceholder": "00000000-0000-0000-0000-000000000000",
     "fetch": "Fetch analytics",
@@ -52,13 +52,19 @@
       "events": "Events",
       "sum": "Sum"
     },
-    "errorForbidden": "You may only view your own analytics — the backend rejects other user ids."
+    "errorForbidden": "You may only view your own analytics; other user ids are refused."
   },
   "metricType": {
     "PARKING_CREATED": "Parking created",
     "PARKING_VERIFIED": "Parking verified",
     "PARKING_CLAIMED": "Parking claimed",
     "PARKING_REJECTED": "Parking rejected",
+    "PARKING_SESSION_STARTED_MANUAL": "Parking session started (manual)",
+    "PARKING_SESSION_STARTED_COMMUNITY": "Parking session started (community spot)",
+    "PARKING_SESSION_STARTED_OTHER": "Parking session started (other)",
+    "PARKING_SESSION_COMPLETED": "Parking session completed",
+    "PARKING_SESSION_CANCELLED": "Parking session cancelled",
+    "PARKING_SESSION_HISTORY_DELETED": "Parking history deleted",
     "POINTS_EARNED": "Points earned",
     "LEVEL_UP": "Level up",
     "NOTIFICATION_CREATED": "Notification created"

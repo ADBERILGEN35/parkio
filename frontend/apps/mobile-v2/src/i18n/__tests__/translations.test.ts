@@ -38,3 +38,101 @@ describe('interpolate', () => {
     expect(interpolate('missing {x}', {})).toBe('missing {x}');
   });
 });
+
+// #680: both apps address the user as "siz" and name each feature as the shared glossary does
+// (frontend/apps/web/src/i18n/TERMINOLOGY.md).
+describe('Turkish voice and glossary (#680)', () => {
+  // Unambiguous "sen" forms: the pronoun, and second-person singular endings whose "siz" forms
+  // add -iz / -ız / -uz / -üz ("edebilirsin" / "edebilirsiniz", "musun" / "musunuz").
+  const SEN_FORMS =
+    /(?<!\p{L})(?:sen|sana|seni|senin|sende|senden)(?!\p{L})|(?:abilir|ebilir|malı|meli)s[iı]n(?!\p{L})|[ıiuü]yorsun(?!\p{L})|(?:acak|ecek)s[ıi]n(?!\p{L})|(?<!\p{L})m[ıiuü]s[ıiuü]n(?!\p{L})/iu;
+
+  it('addresses the user as siz', () => {
+    const senStrings = Object.entries(tr).filter(([, value]) => SEN_FORMS.test(value));
+    expect(senStrings).toEqual([]);
+  });
+
+  // The en table showed English users 11 Turkish values, three of them in "sen".
+  it('keeps Turkish out of the en table', () => {
+    const turkishLetters = /[çğıöşüâÇĞİÖŞÜÂ]/u;
+    // Turkish written in plain ASCII letters passes the letter check: "Park oturumunu bitir?" once
+    // sat in this table. Function words and the commonest such words in Parkio's Turkish count too.
+    const turkishWords =
+      /(?<![\p{L}'’])(?:ve|veya|bir|bu|ile|mi|mu|evet|olarak|daha|sonra|tekrar|deneyin|iptal|yeri\p{L}*|konum\p{L}*|oturum\p{L}*|otopark\p{L}*|tamam\p{L}*)(?![\p{L}'’])/iu;
+    // English copy that names something Turkish on purpose: the language, a city, a provider,
+    // the letters themselves, and the Turkish half of the first-run language line.
+    const namesTurkish = new Set([
+      'onboarding.language.subtitle',
+      'onboarding.language.tr',
+      'publicExplore.location.denied',
+      'auth.passwordTooLong',
+      'apiError.PASSWORD_TOO_LONG',
+      'map.municipal.filters.hint',
+    ]);
+    // Words that read the same in both languages: the brand, vehicle classes and loanwords.
+    // Units and initialisms ("{km} km", "AI") are shorter than three letters.
+    const sameInBoth = new Set([
+      'Parkio',
+      'Sedan',
+      'Hatchback',
+      'SUV',
+      'English',
+      'Model',
+      'Spam',
+      'Beta',
+      '35 ABC 123',
+    ]);
+    const turkish = Object.entries(en).filter(([key, value]) => {
+      if (SEN_FORMS.test(value)) return true;
+      if (namesTurkish.has(key)) return false;
+      const copied =
+        value === tr[key as keyof typeof tr] && /\p{L}{3}/u.test(value.replace(/\{\w+\}/g, ''));
+      return (
+        turkishLetters.test(value) ||
+        turkishWords.test(value) ||
+        (copied && !sameInBoth.has(value))
+      );
+    });
+    expect(turkish).toEqual([]);
+  });
+
+  it('shows the first-run language line in both languages, in "siz"', () => {
+    expect(tr['onboarding.language.title']).toBe('Dilinizi seçin');
+    expect(en['onboarding.language.subtitle']).toBe(tr['onboarding.language.title']);
+    expect(tr['onboarding.language.subtitle']).toBe(en['onboarding.language.title']);
+  });
+
+  it.each([
+    ['tabs.leaderboard', 'Sıralama'],
+    ['leaderboard.title', 'Sıralama'],
+    ['leaderboard.you', 'Siz'],
+    ['profile.menu.impact', 'Katkılarım'],
+    ['impact.title', 'Katkılarım'],
+    ['share.title', 'Park yeri paylaş'],
+    ['map.empty.cta', 'Park yeri paylaş'],
+    ['parkingSession.start.cta', 'Park ettim'],
+    ['spot.claim', 'Park ettim'],
+    ['spot.claim.confirmCta', 'Buraya park ettim'],
+    ['parkedCar.parkHere.cta', 'Buraya park ettim'],
+    ['tabs.mySpots', 'Yerlerim'],
+    ['mySpots.title', 'Yerlerim'],
+    ['notifications.title', 'Bildirimler'],
+    ['profile.menu.reports', 'Raporlarım'],
+    ['reports.title', 'Raporlarım'],
+    ['profile.menu.analytics', 'Analitik'],
+    ['mod.analytics.title', 'Analitik'],
+    ['status.PENDING_VALIDATION', 'Doğrulanıyor'],
+    ['status.FILLED', 'Dolu'],
+    ['legal.LEGAL', 'Yasal görünüyor'],
+    ['share.details.legal.LEGAL', 'Yasal görünüyor'],
+    ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
+  ] as const)('names %s "%s"', (key, term) => {
+    expect(tr[key]).toBe(term);
+  });
+
+  it('uses none of the retired names', () => {
+    const retired =
+      /Bildirimlerim|Liderlik|Katkıların(?!\p{L})|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|(?<!\p{L})Yer paylaş|Doluldu|Doğrulama bekliyor|İlk katkıçı/u;
+    expect(Object.entries(tr).filter(([, value]) => retired.test(value))).toEqual([]);
+  });
+});

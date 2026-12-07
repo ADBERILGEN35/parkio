@@ -49,6 +49,41 @@ describe('AnalyticsPage', () => {
     expect(await screen.findByText('No daily snapshots yet')).toBeInTheDocument();
   });
 
+  // #809: the six ParkingSession metrics showed "Bilinmiyor"/"Unknown" in the metrics table.
+  it('labels the parking session metrics', async () => {
+    useAnalyticsHandlers();
+    server.use(
+      http.get(`${API_BASE}/analytics/metrics`, () =>
+        HttpResponse.json(
+          [
+            'PARKING_SESSION_STARTED_MANUAL',
+            'PARKING_SESSION_STARTED_COMMUNITY',
+            'PARKING_SESSION_STARTED_OTHER',
+            'PARKING_SESSION_COMPLETED',
+            'PARKING_SESSION_CANCELLED',
+            'PARKING_SESSION_HISTORY_DELETED',
+          ].map((metricType) => ({ metricType, totalCount: 1, totalValue: 1 })),
+        ),
+      ),
+    );
+    renderWithProviders(<AnalyticsPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/analytics'],
+    });
+
+    expect(await screen.findByText('Parking session started (manual)')).toBeInTheDocument();
+    for (const label of [
+      'Parking session started (community spot)',
+      'Parking session started (other)',
+      'Parking session completed',
+      'Parking session cancelled',
+      'Parking history deleted',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
+  });
+
   it('shows the friendly 403 message when looking up another user', async () => {
     useAnalyticsHandlers();
     server.use(

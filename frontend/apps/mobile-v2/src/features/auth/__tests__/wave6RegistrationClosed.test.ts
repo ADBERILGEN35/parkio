@@ -81,7 +81,7 @@ describe('MOBILE-V2-PUBLIC-DISCOVERY-W6 registration closed + public entry', () 
   });
 
   it('login title is neutral (no welcome-back assumption)', () => {
-    expect(tr['auth.login.title']).toBe("Parkio'ya giriş yap");
+    expect(tr['auth.login.title']).toBe("Parkio'ya giriş yapın");
     expect(en['auth.login.title']).toBe('Sign in to Parkio');
   });
 

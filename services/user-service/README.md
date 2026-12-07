@@ -41,6 +41,20 @@ This service follows clean architecture. Source lives under
   reachable only on the internal network and must never be exposed publicly
   (ai-context/07).
 
+## Published events
+
+user-service writes its events to the transactional outbox in the same transaction as the
+change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`):
+
+- `UserProfileCreated` → `parkio.user.profile`.
+- `NotificationsSwitchChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
+  whenever `notificationsEnabled` changes (`PATCH /api/v1/users/me/preferences`), and
+  notification-service gates every push on it (#666). The one-time migration
+  `V22__backfill_notifications_switch_off.sql` queued one for each user who had already turned
+  the switch off. When notification-service's copy lags the switch, the operator command
+  `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
+  user (#721; `docs/operations/disaster-recovery-runbook.md`).
+
 ## Moderation account status (suspend / restore)
 
 user-service consumes `UserSuspended` / `UserRestored` from
@@ -65,6 +79,28 @@ README); the gateway's per-request status check uses this service's
 `/internal/users/{authUserId}/status` endpoint.
 
 ## Run locally
+
+Profile creation, profile/preference commands and reads (read-only transactions
+included), late status/projection events, and every saved places, favourites and
+recents method keyed by the caller join a service-local PostgreSQL
+transaction-scoped owner fence before reading profile state. Erasure takes the
+exclusive fence before writing the tombstone and deleting the graph; its ACK outbox
+row commits only after admitted writers finish. A saved place, favourite or recent
+write that arrives during an erasure waits and then gets `PROFILE_NOT_FOUND`; one
+that was admitted first makes the erasure wait and is deleted with the graph,
+instead of failing the erasure on the `REFERENCES user_profiles` foreign key
+(#597). Only the one-off saved-places HOME backfill, which is keyed by profile id,
+relies on that foreign key. A fenced call waits behind an erasure for at most
+`parkio.privacy.erasure-fence.lock-timeout` (`PARKIO_USER_ERASURE_FENCE_LOCK_TIMEOUT`,
+default `PT2S`, the gateway's status-check budget) and then fails with
+`PROFILE_BUSY`. The API returns that as 503, so the gateway's status check fails
+closed. A Kafka listener rethrows it, so the event is retried and then
+dead-lettered like any other failure, with its inbox claim rolled back. Only this
+wait is bounded; the erasure's own wait for the exclusive lock is not. Late
+registration/status events are inbox-consumed without recreating a profile or
+pending-status row. H2 tests do not prove this ordering; `UserErasureFencePostgresIT`
+uses real PostgreSQL transactions and deterministic barriers (PA30-S01 / #524,
+#597). Production erasure remains disabled pending separate recovery acceptance.
 
 From the repository root:
 

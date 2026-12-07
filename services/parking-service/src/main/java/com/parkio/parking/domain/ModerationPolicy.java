@@ -18,13 +18,15 @@ import java.time.Instant;
  *   <li>{@code validationTimeout} — how long the AI publication gate may take before the
  *       spot is re-requested. Bounded by {@code maxValidationAttempts}; each retry backs
  *       off by {@code validationRetryBackoff} multiplied by the attempt number.</li>
- *   <li>{@code reviewTimeout} — how long a human moderator has once the spot lands in
- *       {@code PENDING_REVIEW}. Retrying cannot help here, so breaching it moves to
- *       {@code REVIEW_FAILED}.</li>
+ *   <li>{@code reviewTimeout} — the human-review SLA once the spot lands in
+ *       {@code PENDING_REVIEW}. Breaching it is recorded for observability and re-arms the
+ *       window; it decides nothing on its own.</li>
  *   <li>{@code maxPublishableAge} — hard ceiling from {@code createdAt}. A spot whose
- *       underlying availability report is older than this is never published, even if a
- *       late approval would otherwise grant a fresh TTL. Required invariant for
- *       time-sensitive parking.</li>
+ *       underlying availability report is this old is never published, even if a late
+ *       approval would otherwise grant a fresh TTL, and a spot still pending (AI gate or
+ *       human review) at this age fails as {@code REVIEW_FAILED} instead of waiting. Every
+ *       pending deadline is capped at {@link #publishableUntil}. Required invariant for
+ *       time-sensitive parking (owner decision 2026-12-02, #807).</li>
  * </ul>
  */
 public record ModerationPolicy(
@@ -60,9 +62,27 @@ public record ModerationPolicy(
         return createdAt != null && now != null && now.isBefore(createdAt.plus(maxPublishableAge));
     }
 
-    /** Instant after which publication is refused for a spot created at {@code createdAt}. */
+    /**
+     * First instant at which publication is refused for a spot created at {@code createdAt}
+     * (the report is publishable strictly before it).
+     */
     public Instant publishableUntil(Instant createdAt) {
         return createdAt.plus(maxPublishableAge);
+    }
+
+    /**
+     * The latest creation instant that is no longer publishable at {@code now}: exactly the
+     * spots with {@code createdAt <= now - maxPublishableAge}, the complement of
+     * {@link #isStillPublishable}. Lets a store select them without a lower age bound.
+     */
+    public Instant unpublishableCreatedAtOrBefore(Instant now) {
+        return now.minus(maxPublishableAge);
+    }
+
+    /** {@code deadline}, or {@link #publishableUntil} when that comes first. */
+    public Instant capAtPublishableAge(Instant deadline, Instant createdAt) {
+        Instant limit = publishableUntil(createdAt);
+        return deadline.isAfter(limit) ? limit : deadline;
     }
 
     /** The deadline for the {@code n}-th validation attempt, measured from {@code now}. */

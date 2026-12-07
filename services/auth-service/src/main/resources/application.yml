@@ -39,12 +39,18 @@ spring:
     admin:
       # Missing broker at startup must not fail the context.
       fail-fast: false
-  jackson:
+  # Jackson 2 (com.fasterxml.jackson) stays the application and HTTP mapper on Spring Boot 4 through
+  # spring-boot-jackson2; its settings live under spring.jackson2 (the Spring Boot 3 spring.jackson keys).
+  jackson2:
     # Event compatibility (event-contracts.md): tolerate unknown fields, ISO-8601 instants.
     deserialization:
       fail-on-unknown-properties: false
     serialization:
       write-dates-as-timestamps: false
+  http:
+    converters:
+      # Spring MVC keeps serializing with the Jackson 2 mapper above.
+      preferred-json-mapper: jackson2
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/parkio_auth}
     username: ${SPRING_DATASOURCE_USERNAME:parkio_auth}
@@ -99,14 +105,21 @@ management:
       application: ${spring.application.name}
   tracing:
     # 100% sampling for hosted-beta; tune down to 0.05-0.20 for production via env.
-    enabled: ${PARKIO_TRACING_ENABLED:true}
+    # Spring Boot 4 name; management.tracing.enabled is no longer bound, so PARKIO_TRACING_ENABLED=false
+    # would otherwise stop turning trace export off.
+    export:
+      enabled: ${PARKIO_TRACING_ENABLED:true}
     sampling:
       probability: ${PARKIO_TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  # Spring Boot 4 binds the OTLP span endpoint only under management.opentelemetry.tracing.export.otlp
+  # (management.otlp.tracing.endpoint is no longer bound).
+  opentelemetry:
     tracing:
-      # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
-      # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
-      endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          # OTLP/HTTP span export to Tempo. The localhost default is for IDE-only dev; the
+          # docker-compose apps overlay sets this to http://tempo:4318/v1/traces.
+          endpoint: ${PARKIO_TRACING_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 
 
 springdoc:
@@ -279,6 +292,13 @@ parkio:
           retention: ${PARKIO_ERASURE_STORE_GCS_RETENTION:}
           trust-file: ${PARKIO_ERASURE_STORE_GCS_TRUST_FILE:}
           producer-key-id: ${PARKIO_ERASURE_STORE_GCS_PRODUCER_KEY_ID:}
+          # Bounds of one bucket listing (#493, #616): at most list-max-pages pages of 100 generations
+          # (1 to 10000), within list-deadline, a page in flight included (a duration such as 30s; a
+          # bare number is seconds; at most 5m). Past either bound, or on a repeated page token, the
+          # listing fails closed (DURABLE_RECORDING_UNAVAILABLE); past half of either it logs a warning,
+          # as it does while the store's history passes half of what one listing can hold.
+          list-max-pages: ${PARKIO_ERASURE_STORE_GCS_LIST_MAX_PAGES:1000}
+          list-deadline: ${PARKIO_ERASURE_STORE_GCS_LIST_DEADLINE:30s}
         # Signed SHARE-lock checkpoints of erased_user_tombstones (contract stage 2), published
         # to the active durable evidence store above. Off by default and nothing calls the producer: the
         # cadence is an operator decision. The timeouts bound the capture transaction.

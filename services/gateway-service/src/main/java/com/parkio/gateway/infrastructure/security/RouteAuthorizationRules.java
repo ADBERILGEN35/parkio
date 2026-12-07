@@ -65,12 +65,19 @@ public class RouteAuthorizationRules {
                 // must precede the broad moderation rule below (first match wins).
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/moderation/reports"), Type.AUTHENTICATED, Set.of()),
                 new Rule(HttpMethod.GET, parser.parse("/api/v1/moderation/reports/me"), Type.AUTHENTICATED, Set.of()),
+                // The caller's own resolved cases (the decisions they can appeal); the service
+                // reads the caller from X-User-Id, so no other user's case is reachable here.
+                new Rule(HttpMethod.GET, parser.parse("/api/v1/moderation/cases/me"), Type.AUTHENTICATED, Set.of()),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/moderation/appeals"), Type.AUTHENTICATED, Set.of()),
                 // Everything else under moderation (cases, appeal resolution, assignment).
                 // Account-level actions (suspend/restore/trust/score, appeal resolution)
                 // are further restricted to ADMIN inside moderation-service (the gateway
                 // cannot inspect the request body), so MODERATOR is allowed through here.
                 new Rule(null, parser.parse("/api/v1/moderation/**"), Type.REQUIRE_ROLES, PRIVILEGED_ROLES),
+                // The spot review queue lists spots no one else can see yet (#808): a moderator
+                // surface, gated here as well as inside parking-service.
+                new Rule(HttpMethod.GET, parser.parse("/api/v1/parking/review-queue"), Type.REQUIRE_ROLES,
+                        PRIVILEGED_ROLES),
                 // A user may read their own analytics; this carve-out must precede the
                 // admin-only platform-analytics rule (first match wins). Ownership is
                 // enforced in analytics-service.

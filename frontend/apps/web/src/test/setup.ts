@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { toHaveNoViolations } from 'jest-axe';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
+import { stopFollowingRouteFocus } from '@/components/routeFocus';
 import i18n, { initI18n } from '@/i18n';
 import { server } from './server';
 
@@ -32,6 +33,8 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  // A page's focus follower must not move focus in the next test's DOM (#740).
+  stopFollowingRouteFocus();
   server.resetHandlers();
   localStorage.clear();
   // PreferencesCard / setLocale can switch the shared singleton mid-suite.

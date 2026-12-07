@@ -5,6 +5,7 @@ import type { Destination, ParkingCandidate, RecommendationResponse } from '@par
 import type { UseQueryResult } from '@tanstack/react-query';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { useNowTick } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -39,6 +40,13 @@ export function RecommendationsSheet({
   const { colors } = theme;
   const sheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => [PEEK, '58%'], []);
+
+  // Screen clock (#669): the cards age cached live occupancy from the time the answer arrived.
+  const nowMs = useNowTick(30_000);
+  const clock = useMemo(
+    () => ({ nowMs, receivedAtMs: recommendations.dataUpdatedAt }),
+    [nowMs, recommendations.dataUpdatedAt],
+  );
 
   const candidates = recommendations.data?.candidates ?? [];
   const loading = recommendations.isFetching && !recommendations.data;
@@ -154,6 +162,7 @@ export function RecommendationsSheet({
               selected={item.id === selectedCandidateId}
               onSelect={onSelectCandidate}
               parkHereEnabled={parkHereEnabled}
+              clock={clock}
             />
           )}
         />

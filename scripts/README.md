@@ -26,6 +26,8 @@ Developer and CI helper scripts.
 | `smart-return-smoke.sh` | Real-stack Smart Return release-gate smoke. Uses normal gateway APIs, requires an existing real nearby spot, verifies exactly one notification row and no exact coordinate leak in logs. |
 | `outbox-deadletter-recovery.sh` | Private operator tool to inspect, retry, bulk retry, or acknowledge outbox dead-letter rows with durable DB audit rows. |
 | `kafka-dlt-redrive.sh` | Private operator wrapper for the Java Kafka DLT redrive tool. Dry-run by default; preserves Kafka headers and caps redrive batches. |
+| `notifications-switch-resync.sh` | Private operator tool to re-queue the current notifications switch, for all users or one user, through user-service's outbox, when notification-service's copy lags (#721). All users go in batches of 500 with a pause between them; `preview` rolls back; `queue` writes one audit row per event. See the disaster-recovery runbook. |
+| `probe-ispark-access-windows.sh` | Run on a candidate VPS: one GET of the İSPARK feed every 5 minutes through one evening and one night access window, with a summary per window (#523). See the municipal source runbook. |
 | `chaos-compose-validation.sh` | Guarded local/CI Docker Compose chaos drill: stop/restart Kafka, Redis, representative Postgres, MinIO, gateway, notification-service, and analytics-service, then verify recovery to healthy. |
 | `../benchmarks/scripts/collect-prometheus-baseline.sh` | Snapshot Prometheus HTTP, JVM, Hikari, Kafka and outbox metrics during a performance run. |
 

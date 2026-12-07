@@ -18,8 +18,8 @@ import reactor.core.publisher.Mono;
  * with the configured value — a client must never control it.
  *
  * <p>Applies to <strong>all</strong> routes (public and protected alike), since every
- * downstream API/internal endpoint requires the header. Runs just after
- * {@code CorrelationIdGlobalFilter} and before authentication. The secret is externalized
+ * downstream API/internal endpoint requires the header. Runs before authentication.
+ * The secret is externalized
  * ({@code PARKIO_GATEWAY_INTERNAL_SECRET}); the context fails to start without it
  * (fail closed, ai-context/07).
  */
@@ -49,7 +49,7 @@ public class GatewayAuthHeaderGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // After CorrelationId (HIGHEST_PRECEDENCE), before authentication (+10).
+        // Before authentication (+10). The correlation id is already set (CorrelationIdWebFilter).
         return Ordered.HIGHEST_PRECEDENCE + 5;
     }
 }

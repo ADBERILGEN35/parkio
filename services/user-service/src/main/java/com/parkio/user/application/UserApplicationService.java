@@ -14,6 +14,7 @@ import com.parkio.user.application.event.UserRegisteredEvent;
 import com.parkio.user.application.event.UserRestoredEvent;
 import com.parkio.user.application.event.UserSuspendedEvent;
 import com.parkio.user.application.port.InboxEventRepository;
+import com.parkio.user.application.port.UserOwnerFence;
 import com.parkio.user.application.port.OutboxEventAppender;
 import com.parkio.user.application.port.PendingUserStatusEventRepository;
 import com.parkio.user.application.port.UserPreferenceRepository;
@@ -35,12 +36,14 @@ import com.parkio.user.domain.UserStatus;
 import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
+import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +51,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +70,8 @@ public class UserApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(UserApplicationService.class);
     private static final long SMART_RETURN_CLAIM_TTL_SECONDS = 300;
+    /** Default zone of the Smart Return day, as notification-service's scheduler zone (#717). */
+    static final String DEFAULT_SMART_RETURN_ZONE = "Europe/Istanbul";
 
     private final UserProfileRepository profiles;
     private final UserPreferenceRepository preferences;
@@ -79,6 +85,8 @@ public class UserApplicationService {
     private final SmartReturnMetrics smartReturnMetrics;
     private final SavedPlaceApplicationService savedPlaces;
     private final ErasedUserTombstoneJpaRepository erasureTombstones;
+    private final UserOwnerFence ownerFence;
+    private final ZoneId smartReturnZone;
 
     public UserApplicationService(UserProfileRepository profiles,
                                   UserPreferenceRepository preferences,
@@ -91,7 +99,7 @@ public class UserApplicationService {
                                   Clock clock,
                                   SmartReturnMetrics smartReturnMetrics) {
         this(profiles, preferences, vehicles, trustProfiles, trustHistory, outbox, inbox,
-                pendingStatusEvents, clock, smartReturnMetrics, null, null);
+                pendingStatusEvents, clock, smartReturnMetrics, null, null, null, DEFAULT_SMART_RETURN_ZONE);
     }
 
     @Autowired
@@ -106,7 +114,10 @@ public class UserApplicationService {
                                   Clock clock,
                                   SmartReturnMetrics smartReturnMetrics,
                                   SavedPlaceApplicationService savedPlaces,
-                                  ErasedUserTombstoneJpaRepository erasureTombstones) {
+                                  ErasedUserTombstoneJpaRepository erasureTombstones,
+                                  UserOwnerFence ownerFence,
+                                  @Value("${parkio.smart-return.zone:" + DEFAULT_SMART_RETURN_ZONE + "}")
+                                  String smartReturnZone) {
         this.profiles = profiles;
         this.preferences = preferences;
         this.vehicles = vehicles;
@@ -119,6 +130,8 @@ public class UserApplicationService {
         this.smartReturnMetrics = smartReturnMetrics;
         this.savedPlaces = savedPlaces;
         this.erasureTombstones = erasureTombstones;
+        this.ownerFence = ownerFence;
+        this.smartReturnZone = ZoneId.of(smartReturnZone);
     }
 
     /**
@@ -129,7 +142,7 @@ public class UserApplicationService {
      * provisioned after a suspension starts {@code SUSPENDED}, not {@code ACTIVE}.
      */
     public UserProfile createProfile(CreateProfileCommand command) {
-        if (erasureTombstones != null && erasureTombstones.existsById(command.authUserId())) {
+        if (!admitWrite(command.authUserId())) {
             throw new UserException(UserErrorCode.PROFILE_NOT_FOUND);
         }
         if (profiles.existsByAuthUserId(command.authUserId())) {
@@ -164,7 +177,7 @@ public class UserApplicationService {
         if (!claimEvent(event.eventId(), UserRegisteredEvent.TYPE)) {
             return; // already processed; skip redelivery
         }
-        if (erasureTombstones != null && erasureTombstones.existsById(event.userId())) {
+        if (!admitWrite(event.userId())) {
             return;
         }
         if (!profiles.existsByAuthUserId(event.userId())) {
@@ -278,6 +291,9 @@ public class UserApplicationService {
      * yet; snapshots are absolute and versioned, so a later event brings the projection up to date.
      */
     private Optional<UUID> profileIdFor(UUID authUserId, UUID eventId) {
+        if (!admitWrite(authUserId)) {
+            return Optional.empty();
+        }
         Optional<UserProfile> profile = profiles.findByAuthUserId(authUserId);
         if (profile.isEmpty()) {
             log.warn("Skipping gamification event {} for not-yet-provisioned user {}", eventId, authUserId);
@@ -294,6 +310,9 @@ public class UserApplicationService {
      */
     private void applyOrParkStatusEvent(UUID eventId, UUID authUserId, UserStatus targetStatus,
                                         Instant occurredAt, UUID caseId) {
+        if (!admitWrite(authUserId)) {
+            return;
+        }
         Optional<UserProfile> existing = profiles.findByAuthUserId(authUserId);
         if (existing.isPresent()) {
             UserProfile profile = existing.get();
@@ -367,15 +386,36 @@ public class UserApplicationService {
 
     public UserPreference updateMyPreferences(UUID authUserId, UpdatePreferencesCommand command) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
+        boolean notificationsWereEnabled = preference.notificationsEnabled();
         preference.update(command.preferredRadiusMeters(), command.notificationsEnabled(), command.preferredLocale());
-        return preferences.save(preference);
+        UserPreference saved = preferences.save(preference);
+        if (saved.notificationsEnabled() != notificationsWereEnabled) {
+            // notification-service gates every push on this switch (#666): tell it, in this transaction.
+            outbox.append(NotificationsSwitchChangedEvent.of(authUserId, saved.notificationsEnabled(), clock.instant()));
+        }
+        return saved;
     }
 
     @Transactional(readOnly = true)
     public UserPreference getMySmartReturn(UUID authUserId) {
         UserProfile profile = requireProfile(authUserId);
         UserPreference preference = requirePreferences(profile.id());
-        return applyDualReadHome(profile.id(), preference);
+        return todayView(applyDualReadHome(profile.id(), preference));
+    }
+
+    /** The local day of the Smart Return zone that {@code clock} is in now (#717). */
+    private LocalDate smartReturnToday() {
+        return LocalDate.ofInstant(clock.instant(), smartReturnZone);
+    }
+
+    /**
+     * What the user sees on today's local day: {@link UserPreference#rollOverToday}, which keeps today's
+     * answer or plan only if the user has answered for today by {@link UserPreference#answersFor} (#717,
+     * #770). The morning-prompt claim applies the same rule, so the apps ask on the days the push does.
+     */
+    private UserPreference todayView(UserPreference preference) {
+        preference.rollOverToday(smartReturnToday());
+        return preference;
     }
 
     public UserPreference updateMySmartReturnSettings(UUID authUserId, UpdateSmartReturnSettingsCommand command) {
@@ -392,34 +432,34 @@ public class UserApplicationService {
             savedPlaces.mirrorLegacyHomeToSavedPlace(
                     profile.id(), saved.homeLatitude(), saved.homeLongitude(), saved.homeLabel());
         }
-        return applyDualReadHome(profile.id(), saved);
+        return todayView(applyDualReadHome(profile.id(), saved));
     }
 
     public UserPreference markSmartReturnLeftByCar(UUID authUserId, SmartReturnReturnTimeCommand command) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.answerLeftByCar(command.expectedReturnAt(), clock.instant());
+        preference.answerLeftByCar(command.expectedReturnAt(), clock.instant(), smartReturnZone);
         smartReturnMetrics.recordPromptAnswer("left_by_car");
-        return preferences.save(preference);
+        return todayView(preferences.save(preference));
     }
 
     public UserPreference markSmartReturnNotByCar(UUID authUserId) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.answerNotByCar();
+        preference.answerNotByCar(clock.instant(), smartReturnZone);
         smartReturnMetrics.recordPromptAnswer("not_by_car");
-        return preferences.save(preference);
+        return todayView(preferences.save(preference));
     }
 
     public UserPreference updateSmartReturnTime(UUID authUserId, SmartReturnReturnTimeCommand command) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.editReturnTime(command.expectedReturnAt(), clock.instant());
-        return preferences.save(preference);
+        preference.editReturnTime(command.expectedReturnAt(), clock.instant(), smartReturnZone);
+        return todayView(preferences.save(preference));
     }
 
     public UserPreference cancelSmartReturnToday(UUID authUserId) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.cancelToday();
+        preference.cancelToday(clock.instant(), smartReturnZone);
         smartReturnMetrics.recordPromptAnswer("cancelled");
-        return preferences.save(preference);
+        return todayView(preferences.save(preference));
     }
 
     public List<SmartReturnPromptCandidate> claimDueSmartReturnPrompts(LocalDate promptDate, int limit) {
@@ -439,7 +479,10 @@ public class UserApplicationService {
         if (limit < 1 || limit > 500) {
             throw new IllegalArgumentException("limit must be between 1 and 500");
         }
-        return preferences.claimDueSmartReturnChecks(now, limit).stream()
+        // Never a plan of a local day before the one `now` is in: an earlier day's plan is never checked (#717).
+        LocalDate today = LocalDate.ofInstant(now, smartReturnZone);
+        Instant dayStart = today.atStartOfDay(smartReturnZone).toInstant();
+        return preferences.claimDueSmartReturnChecks(now, today, dayStart, limit).stream()
                 .map(preference -> {
                     boolean claimRetried =
                             preference.smartReturnTodayStatus() == SmartReturnTodayStatus.RETURN_CHECK_IN_PROGRESS;
@@ -459,20 +502,24 @@ public class UserApplicationService {
                     }
                     return new SmartReturnCheckCandidate(profile.authUserId(), homeLat,
                             homeLng, homeLabel, saved.preferredRadiusMeters(),
-                            saved.todayExpectedReturnAt(), claimRetried);
+                            saved.todayExpectedReturnAt(), claimRetried, saved.todayReturnCheckClaimedAt());
                 })
                 .toList();
     }
 
-    public void markSmartReturnNotificationSent(UUID authUserId, Instant sentAt) {
+    /**
+     * Completes the return check claimed at {@code claimedAt}, the instant its candidate carried. It applies
+     * only while that claim is still the plan's current claim, by {@link UserPreference#completeReturnCheck}
+     * (#787); otherwise nothing changes. Without {@code claimedAt}, from an older notification-service, it
+     * applies as before.
+     */
+    public void completeSmartReturnCheck(UUID authUserId, Instant claimedAt, boolean notificationSent,
+                                         Instant completedAt) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.completeReturnCheck(true, sentAt);
-        preferences.save(preference);
-    }
-
-    public void completeSmartReturnCheck(UUID authUserId, boolean notificationSent, Instant completedAt) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
-        preference.completeReturnCheck(notificationSent, completedAt);
+        if (!preference.completeReturnCheck(claimedAt, notificationSent, completedAt)) {
+            log.info("Ignored a Smart Return check completion: its claim is no longer the plan's current claim");
+            return;
+        }
         preferences.save(preference);
     }
 
@@ -509,7 +556,18 @@ public class UserApplicationService {
         return PublicProfileView.of(profile, requireTrustProfile(profile.id()));
     }
 
+    private boolean admitWrite(UUID authUserId) {
+        if (ownerFence != null) {
+            return ownerFence.admitWrite(authUserId);
+        }
+        // Framework-free constructor is used only by unit tests.
+        return erasureTombstones == null || !erasureTombstones.existsById(authUserId);
+    }
+
     private UserProfile requireProfile(UUID authUserId) {
+        if (!admitWrite(authUserId)) {
+            throw new UserException(UserErrorCode.PROFILE_NOT_FOUND);
+        }
         return profiles.findByAuthUserId(authUserId)
                 .orElseThrow(() -> new UserException(UserErrorCode.PROFILE_NOT_FOUND));
     }

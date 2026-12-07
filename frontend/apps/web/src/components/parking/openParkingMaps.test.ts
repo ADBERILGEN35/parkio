@@ -9,7 +9,7 @@ afterEach(() => {
 describe('openParkingLocationInMaps', () => {
   it('opens a safe HTTPS maps URL with noopener features', () => {
     const opened = { opener: {} as Window | null };
-    const open = vi.fn(() => opened as unknown as Window);
+    const open = vi.fn<typeof window.open>(() => opened as unknown as Window);
     vi.stubGlobal('open', open);
 
     expect(openParkingLocationInMaps(38.42, 27.14)).toBe(true);

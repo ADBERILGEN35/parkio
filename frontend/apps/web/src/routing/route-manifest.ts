@@ -88,9 +88,17 @@ export type RouteComponentKey =
   (typeof ROUTE_COMPONENT_KEYS)[keyof typeof ROUTE_COMPONENT_KEYS];
 export type RoutePathKind = 'path' | 'index' | 'pathless';
 export type RouteAccessPolicy = 'inherit' | 'public' | 'protected';
+/**
+ * What a direct load of the route does with the session in the browser's refresh cookie:
+ * - `public-immediate`: nothing; the page load settles signed out.
+ * - `public-restore`: restores it through the SDK coordinator, without waiting for it or
+ *   redirecting; for the public pages that show who is signed in (#811).
+ * - `protected-await`: restores it, and the route waits for that before it decides.
+ */
 export type RouteBootstrapPolicy =
   | 'inherit'
   | 'public-immediate'
+  | 'public-restore'
   | 'protected-await';
 export type RouteLifecyclePolicy =
   | 'inherit'
@@ -449,7 +457,8 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '/explore',
     componentKey: ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    // Its header offers sign-in or the way into the app (#811).
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',
@@ -1013,7 +1022,8 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '*',
     componentKey: ROUTE_COMPONENT_KEYS.NOT_FOUND_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    // It offers the map or sign-in (#811).
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',
@@ -1465,7 +1475,8 @@ export function validateRouteManifest(
 
     if (
       entry.access === 'public' &&
-      (entry.bootstrap !== 'public-immediate' ||
+      ((entry.bootstrap !== 'public-immediate' &&
+        entry.bootstrap !== 'public-restore') ||
         entry.lifecycle !== 'public' ||
         entry.role !== 'none' ||
         entry.redirectEligible)

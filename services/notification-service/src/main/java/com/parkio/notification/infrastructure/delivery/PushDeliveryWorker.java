@@ -2,6 +2,7 @@ package com.parkio.notification.infrastructure.delivery;
 
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
+import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.PushMessage;
 import com.parkio.notification.application.port.PushNotificationSender;
@@ -10,6 +11,8 @@ import com.parkio.notification.domain.DeliveryStatus;
 import com.parkio.notification.domain.DeviceToken;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
+import com.parkio.notification.domain.NotificationPreference;
+import com.parkio.notification.infrastructure.config.PushDeliverySchedulingConfig;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -41,6 +44,15 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code max-attempts} is reached, then it is marked FAILED (terminal). A failing
  * attempt never throws, so one bad attempt cannot roll back the rest of the batch.
  *
+ * <p><b>Scheduler:</b> the tick runs on its own scheduler ({@link PushDeliverySchedulingConfig}), not on Spring
+ * Boot's single shared thread. While Expo does not answer, a tick waits out the read timeout once per attempt, and
+ * the outbox relay, retention and Smart Return jobs must not wait with it (#641).
+ *
+ * <p><b>Notifications switch:</b> before each send the worker reads the user's push preference, which
+ * follows the notifications switch (#666), from this service's own table. An attempt queued before the
+ * user turned the switch off ends {@code SKIPPED} ({@value #REASON_NOTIFICATIONS_SWITCH_OFF}) instead of
+ * being sent.
+ *
  * <p>Disabled by default in tests via {@code parkio.notification.delivery.push.enabled}.
  * Never logs device tokens or other secrets (ai-context/07).
  */
@@ -51,10 +63,13 @@ public class PushDeliveryWorker {
 
     /** Sanitised reason recorded when the sender throws; never the raw exception message. */
     static final String REASON_PROVIDER_ERROR = "PROVIDER_ERROR";
+    /** Recorded when the user turned the notifications switch off after the attempt was queued (#666). */
+    static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
 
     private final NotificationDeliveryAttemptRepository attempts;
     private final DeviceTokenRepository deviceTokens;
     private final NotificationRepository notifications;
+    private final NotificationPreferenceRepository preferences;
     private final PushNotificationSender sender;
     private final Clock clock;
     private final boolean enabled;
@@ -69,6 +84,7 @@ public class PushDeliveryWorker {
             NotificationDeliveryAttemptRepository attempts,
             DeviceTokenRepository deviceTokens,
             NotificationRepository notifications,
+            NotificationPreferenceRepository preferences,
             PushNotificationSender sender,
             Clock clock,
             MeterRegistry meterRegistry,
@@ -79,6 +95,7 @@ public class PushDeliveryWorker {
         this.attempts = attempts;
         this.deviceTokens = deviceTokens;
         this.notifications = notifications;
+        this.preferences = preferences;
         this.sender = sender;
         this.clock = clock;
         this.enabled = enabled;
@@ -101,7 +118,8 @@ public class PushDeliveryWorker {
      * row locks for the whole batch. Unexpected (DB-level) errors roll back the batch and
      * are logged by the scheduler; the claimed rows simply become due again.
      */
-    @Scheduled(fixedDelayString = "${parkio.notification.delivery.push.fixed-delay-ms:30000}")
+    @Scheduled(fixedDelayString = "${parkio.notification.delivery.push.fixed-delay-ms:30000}",
+            scheduler = PushDeliverySchedulingConfig.PUSH_DELIVERY_SCHEDULER)
     @Transactional
     public void tick() {
         if (!enabled) {
@@ -118,6 +136,13 @@ public class PushDeliveryWorker {
      * handled. Must run inside a transaction (see {@link #tick()}); send failures are
      * recorded as attempt state, never thrown, so a single failed attempt does not roll
      * back the whole batch.
+     *
+     * <p>An interrupted tick (shutdown calls {@code shutdownNow()} once the lifecycle stop
+     * phase ends) keeps the interrupt flag and sends nothing more (#651, #659). It stops
+     * before its next attempt, or before the send of an attempt whose lookups the
+     * interrupt caught. Every later send would fail at once and be recorded as a terminal
+     * unknown outcome. The attempts it has not sent stay untouched, the commit releases
+     * their claims, and the next tick takes them.
      */
     @Transactional
     public int processPendingBatch() {
@@ -126,26 +151,47 @@ public class PushDeliveryWorker {
         }
         Instant now = clock.instant();
         List<NotificationDeliveryAttempt> claimed = attempts.claimDue(now, batchSize);
+        int handled = 0;
         for (NotificationDeliveryAttempt attempt : claimed) {
-            deliver(attempt);
+            if (Thread.currentThread().isInterrupted() || !deliver(attempt)) {
+                log.warn("Push delivery tick interrupted; leaving {} of {} claimed attempt(s) for the next tick",
+                        claimed.size() - handled, claimed.size());
+                break;
+            }
+            handled++;
         }
-        return claimed.size();
+        return handled;
     }
 
-    private void deliver(NotificationDeliveryAttempt attempt) {
+    /**
+     * Delivers one claimed attempt and records its outcome. Returns false, and leaves the
+     * attempt untouched, when the tick was interrupted before the send started.
+     */
+    private boolean deliver(NotificationDeliveryAttempt attempt) {
+        if (!pushAllowed(attempt)) {
+            // The user turned the notifications switch off after this push was queued (#666).
+            attempt.markSkipped(REASON_NOTIFICATIONS_SWITCH_OFF, clock.instant());
+            attempts.save(attempt);
+            log.debug("Push attempt {} skipped: notifications switch off", attempt.id());
+            return true;
+        }
         if (attempt.deviceTokenId() == null) {
             fail(attempt, "MISSING_DEVICE_TOKEN");
-            return;
+            return true;
         }
         Optional<DeviceToken> token = deviceTokens.findById(attempt.deviceTokenId());
         if (token.isEmpty() || !token.get().active()) {
             fail(attempt, "DEVICE_TOKEN_INACTIVE");
-            return;
+            return true;
         }
         Optional<Notification> notification = notifications.findById(attempt.notificationId());
         if (notification.isEmpty()) {
             fail(attempt, "NOTIFICATION_NOT_FOUND");
-            return;
+            return true;
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            // The interrupt landed during the lookups (#659): a send now would fail at once.
+            return false;
         }
         DeviceToken target = token.get();
         Notification n = notification.get();
@@ -160,7 +206,7 @@ public class PushDeliveryWorker {
         } catch (RuntimeException ex) {
             log.warn("Push sender threw for attempt {}", attempt.id(), ex);
             fail(attempt, REASON_PROVIDER_ERROR, null);
-            return;
+            return true;
         }
         if (result.delivered()) {
             attempt.markSent(result.providerMessageId(), clock.instant());
@@ -170,6 +216,12 @@ public class PushDeliveryWorker {
         } else {
             fail(attempt, result.failureReason(), target);
         }
+        return true;
+    }
+
+    /** The push preference as the attempt is sent; no row means the switch was never turned off. */
+    private boolean pushAllowed(NotificationDeliveryAttempt attempt) {
+        return preferences.findByUserId(attempt.userId()).map(NotificationPreference::pushEnabled).orElse(true);
     }
 
     private void fail(NotificationDeliveryAttempt attempt, String reason, DeviceToken deviceToken) {
@@ -178,8 +230,13 @@ public class PushDeliveryWorker {
             deviceTokens.save(deviceToken);
             log.info("Deactivated invalid device token id={}", deviceToken.id());
         }
-        boolean willRetry = attempt.attemptCount() + 1 < maxAttempts;
-        attempt.recordFailure(reason, maxAttempts, baseBackoff, clock.instant());
+        // Unknown acceptance must not create another delivery. FAILED + this reason
+        // means unresolved outcome, not proof that the provider rejected the message.
+        boolean terminal = ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN.equals(reason)
+                || ExpoPushNotificationSender.FAILURE_CONFIGURATION.equals(reason)
+                || ExpoPushNotificationSender.FAILURE_INVALID_DEVICE_TOKEN.equals(reason);
+        boolean willRetry = !terminal && attempt.attemptCount() + 1 < maxAttempts;
+        attempt.recordFailure(reason, terminal ? 1 : maxAttempts, baseBackoff, clock.instant());
         attempts.save(attempt);
         workerFailure.increment();
         if (willRetry && attempt.status() == DeliveryStatus.PENDING) {

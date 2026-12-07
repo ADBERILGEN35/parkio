@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { AccountNotVerifiedError } from '@parkio/api-client';
 import { loginSchema } from '@parkio/validation';
+import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
@@ -133,11 +134,13 @@ export default function LoginScreen() {
         </Link>
       </View>
       <Button label={t('auth.login.cta')} onPress={submit} loading={submitting} />
-      <Button
-        label={t('auth.login.exploreWithoutAccount')}
-        variant="ghost"
-        onPress={() => escapeToPublicExplore(router)}
-      />
+      {appConfig.features.publicExplore ? (
+        <Button
+          label={t('auth.login.exploreWithoutAccount')}
+          variant="ghost"
+          onPress={() => escapeToPublicExplore(router)}
+        />
+      ) : null}
       {signupAllowed ? (
         <View style={styles.footerRow}>
           <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>

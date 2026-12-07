@@ -1,4 +1,12 @@
+import {
+  ADMIN_MODERATION_ACTIONS,
+  MODERATION_ACTIONS,
+  UNSUPPORTED_MODERATION_ACTIONS,
+  type ModerationAction,
+} from './moderation';
+
 export * from './api-error';
+export * from './api-error-catalogue';
 export * from './locale';
 export * from './auth';
 export * from './parking';
@@ -8,6 +16,7 @@ export * from './public-explore';
 export * from './parking-session-lifecycle';
 export * from './media';
 export * from './user';
+export * from './vehicle-fit';
 export * from './notification';
 export * from './gamification';
 export * from './moderation';
@@ -40,4 +49,17 @@ export function hasAdminRole(roles: string[]): boolean {
 
 export function hasSuperAdminRole(roles: string[]): boolean {
   return roles.includes('SUPER_ADMIN');
+}
+
+/**
+ * The actions a caller with `roles` can resolve a moderation case with: never an unsupported
+ * one, and an admin-only one only for ADMIN or SUPER_ADMIN, as moderation-service decides.
+ */
+export function moderationActionsFor(roles: string[]): ModerationAction[] {
+  const admin = hasAdminRole(roles);
+  return MODERATION_ACTIONS.filter(
+    (action) =>
+      !UNSUPPORTED_MODERATION_ACTIONS.includes(action) &&
+      (admin || !ADMIN_MODERATION_ACTIONS.includes(action)),
+  );
 }
