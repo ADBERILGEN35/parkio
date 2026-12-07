@@ -72,7 +72,7 @@ jobs:
           echo "sha12=${SHA:0:12}" >> "$GITHUB_ENV"
 
       - name: Checkout api (history for the ancestry check)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: api
           fetch-depth: 0
@@ -277,7 +277,7 @@ jobs:
 
       - name: Upload the publication record
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-published-${{ env.sha12 }}
           path: published/

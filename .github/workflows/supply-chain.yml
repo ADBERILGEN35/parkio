@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -65,7 +65,7 @@ jobs:
           cat provenance.json
 
       - name: Upload provenance manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: provenance-manifest
           path: provenance.json
@@ -77,7 +77,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -107,7 +107,7 @@ jobs:
           echo "Collected:"; ls -1 sbom/backend
 
       - name: Upload backend SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-backend
           path: sbom/backend/*.cdx.json
@@ -128,7 +128,7 @@ jobs:
       TRIVY_IMAGE: aquasec/trivy:0.64.1
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -152,7 +152,7 @@ jobs:
           echo "Components:"; grep -c '"bom-ref"' sbom/frontend.cdx.json || true
 
       - name: Upload frontend SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-frontend
           path: sbom/frontend.cdx.json

@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -130,7 +130,7 @@ jobs:
 
       - name: Upload evidence on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: staging-verification-logs
           path: build/operational-evidence/
@@ -152,7 +152,7 @@ jobs:
       PARKIO_STAGING_RUN_JOURNEYS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_journeys && 'yes' || 'no' }}
       PARKIO_STAGING_RUN_RESTORED_APIS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_restored_apis && 'yes' || 'no' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -205,7 +205,7 @@ jobs:
 
       - name: Upload operational evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wp062-operational-evidence-${{ github.run_id }}
           path: build/operational-evidence/
