@@ -143,6 +143,13 @@ PARKING_FEED_DEFAULTS = {
     "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME": "30s",
 }
 PARKING_ALLOWED |= set(PARKING_FEED_DEFAULTS)
+# #523: the optional CONNECT proxy of the İSPARK source. The check below pins both keys to exactly these
+# defaults; an empty host means a direct connection, so no deploy turns the proxy on by default.
+PARKING_ISPARK_PROXY_DEFAULTS = {
+    "PARKIO_MUNICIPAL_ISPARK_PROXY_HOST": "",
+    "PARKIO_MUNICIPAL_ISPARK_PROXY_PORT": "3128",
+}
+PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -349,6 +356,9 @@ feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.g
 check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s by example/default",
       not feed_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
+proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
+check("parking İSPARK proxy off (no host, port 3128) by example/default",
+      not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})
 check("notification Expo push bounds 2s/5s by example/default",
       nenv.get("PARKIO_EXPO_PUSH_CONNECT_TIMEOUT") == "2s" and nenv.get("PARKIO_EXPO_PUSH_READ_TIMEOUT") == "5s",
