@@ -2,6 +2,8 @@ package com.parkio.parking.infrastructure.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,6 +17,10 @@ import org.springframework.web.client.RestClientResponseException;
 /**
  * Read-only İSPARK facility list client. Base URL and path come from configuration only
  * (no user-controlled URLs). Does not call ParkDetay (list-only v1 strategy).
+ *
+ * <p>With {@code proxy-host} set (#523), the HTTPS request goes through an HTTP CONNECT tunnel. TLS, with
+ * its certificate and hostname checks, still runs between this client and the İBB host, the same timeouts
+ * apply, and a failing proxy never falls back to a direct connection.
  */
 @Component
 public class IsparkParkingClient {
@@ -26,6 +32,11 @@ public class IsparkParkingClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(config.getConnectTimeout());
         factory.setReadTimeout(config.getReadTimeout());
+        if (!config.getProxyHost().isEmpty()) {
+            // Unresolved, so the proxy's name is looked up per connection, not once at startup.
+            factory.setProxy(new Proxy(Proxy.Type.HTTP,
+                    InetSocketAddress.createUnresolved(config.getProxyHost(), config.getProxyPort())));
+        }
         this.client = builder.baseUrl(config.getBaseUrl())
                 .requestFactory(factory)
                 .requestInterceptor(BoundedFeedResponses.interceptor(
