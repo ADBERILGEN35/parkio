@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -723,6 +724,26 @@ class AccountErasureApplicationServiceTest {
         assertThat(event.getValue().erasureRequestId()).isEqualTo(request.getValue().getId());
         assertThat(event.getValue().authUserId()).isEqualTo(user.id());
         verify(refreshTokens).revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, NOW);
+    }
+
+    /** #365: the script locks only ACTIVE accounts; a tombstoned account restored in another status is erased too. */
+    @Test
+    void replayRequestsTheErasureOfAccountsThatWereNotActiveInTheBackup() {
+        AuthUser pending = AuthUser.register("pending@example.com", "hash", "vhash2", NOW.plusSeconds(3600), NOW,
+                EmailLocale.TR, Set.of(), NOW);
+        user.suspend(NOW);
+        when(tombstones.findAll()).thenReturn(List.of(
+                new ErasedUserTombstoneEntity(pending.id(), NOW), new ErasedUserTombstoneEntity(user.id(), NOW)));
+        when(users.findById(pending.id())).thenReturn(Optional.of(pending));
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+
+        assertThat(service.replayTombstones()).isEqualTo(2);
+
+        assertThat(List.of(pending.status(), user.status())).containsOnly(AuthUserStatus.ERASURE_IN_PROGRESS);
+        ArgumentCaptor<UserErasureRequestedEvent> events = ArgumentCaptor.forClass(UserErasureRequestedEvent.class);
+        verify(outbox, times(2)).append(events.capture());
+        assertThat(events.getAllValues()).extracting(UserErasureRequestedEvent::authUserId)
+                .containsExactly(pending.id(), user.id());
     }
 
     @Test

@@ -396,7 +396,9 @@ public class AccountErasureApplicationService {
             if (user == null) {
                 continue;
             }
-            if (user.status().canAuthenticate() || lockedWithoutRequest(user)) {
+            // A live erasure commits the tombstone and the lock together, so an unlocked account with a tombstone
+            // comes from a restored backup, whatever its status was there.
+            if (!user.status().isErasureLocked() || lockedWithoutRequest(user)) {
                 user.beginErasure(now);
                 users.save(user);
                 refreshTokens.revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, now);

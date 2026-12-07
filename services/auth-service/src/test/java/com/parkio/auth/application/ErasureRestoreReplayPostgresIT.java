@@ -37,6 +37,8 @@ import java.util.stream.IntStream;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -366,9 +368,10 @@ class ErasureRestoreReplayPostgresIT {
      * The older restore order (docs/operations/backup-restore.md, "Restore Order" steps 3 and 6): the script's SQL on the
      * restored database, then {@code POST /internal/erasure/replay}. Separate from the restore replay above.
      */
-    @Test
-    void theTombstoneReplayAfterTheScriptErasesTheRestoredAccountEverywhere() {
-        UUID user = restoredAccountLockedByTheScript();
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ACTIVE", "PENDING_VERIFICATION", "SUSPENDED", "BANNED"})
+    void theTombstoneReplayAfterTheScriptErasesTheRestoredAccountEverywhere(AuthUserStatus inBackup) {
+        UUID user = restoredAccountAfterTheScript(inBackup);
 
         accountErasure.replayTombstones();
         accountErasure.replayTombstones();
@@ -391,7 +394,7 @@ class ErasureRestoreReplayPostgresIT {
     /** An operator repeats the call while the first one still runs, for example after a client timeout. */
     @Test
     void twoTombstoneReplaysAtTheSameTimeRequestOneErasure() throws Exception {
-        UUID user = restoredAccountLockedByTheScript();
+        UUID user = restoredAccountAfterTheScript(AuthUserStatus.ACTIVE);
         CompletableFuture<Integer> second = new TransactionTemplate(transactionManager).execute(tx -> {
             accountErasure.replayTombstones();
             CompletableFuture<Integer> running = CompletableFuture.supplyAsync(accountErasure::replayTombstones);
@@ -404,14 +407,18 @@ class ErasureRestoreReplayPostgresIT {
         assertThat(requestedEvents(user)).hasSize(1);
     }
 
-    /** An ACTIVE account from a backup older than its erasure, after {@code parkio_replay_erasure_tombstones}. */
-    private UUID restoredAccountLockedByTheScript() {
+    /**
+     * An account from a backup older than its erasure, after {@code parkio_replay_erasure_tombstones}, which locks
+     * it only if it was ACTIVE.
+     */
+    private UUID restoredAccountAfterTheScript(AuthUserStatus inBackup) {
         Instant registeredAt = Instant.parse("2026-09-29T07:16:00Z");
         AuthUser restored = AuthUser.register("restore-" + UUID.randomUUID() + "@example.test", "hash",
                 "verification-" + UUID.randomUUID(), registeredAt.plusSeconds(86_400), registeredAt, EmailLocale.TR,
                 Set.of(), registeredAt);
         restored.verifyEmail(registeredAt);
         UUID user = users.save(restored).id();
+        jdbc.update("UPDATE auth_users SET status = ? WHERE id = ?", inBackup.name(), user);
         // The two statements of scripts/lib/erasure-tombstones.sh, for this account.
         jdbc.update("""
                 INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, now())
@@ -424,7 +431,7 @@ class ErasureRestoreReplayPostgresIT {
                     session_epoch = COALESCE(session_epoch, 0) + 1
                 WHERE u.status = 'ACTIVE'
                   AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = u.id)
-                """)).isEqualTo(1);
+                """)).isEqualTo(inBackup == AuthUserStatus.ACTIVE ? 1 : 0);
         return user;
     }
 
