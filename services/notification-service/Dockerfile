@@ -8,7 +8,7 @@
 FROM scratch AS gradle-ro-dep-cache
 
 # ---- build stage ----
-FROM eclipse-temurin@sha256:f9bf7e9fe2f9bc4657537c1a7e20c768f0c3bafca41598263be4714783dd62eb AS build
+FROM eclipse-temurin:21-jdk@sha256:c861c938f5ca89b5f2c22ac53d1dc270a1b029bace4fbccb6aa7966d569656d0 AS build
 WORKDIR /workspace
 COPY . .
 RUN chmod +x ./gradlew
@@ -17,7 +17,7 @@ RUN --mount=type=bind,from=gradle-ro-dep-cache,target=/gradle-ro-dep-cache \
  && ./gradlew :services:notification-service:bootJar --no-daemon
 
 # ---- runtime stage ----
-FROM eclipse-temurin@sha256:ccbad9e7cb84c27092b12c40a4143e5733e050db9c3784d84f632dcf423fb2ef AS runtime
+FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7 AS runtime
 WORKDIR /app
 
 # curl is the ONLY added runtime package: the HEALTHCHECK below (and the compose apps
