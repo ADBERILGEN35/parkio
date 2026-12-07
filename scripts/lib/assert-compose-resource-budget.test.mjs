@@ -51,7 +51,7 @@ const azureMemory = {
   kafka: '1g',
   prometheus: '576m',
   grafana: '224m',
-  'minio-setup': '64m',
+  'minio-setup': '128m',
   'postgres-auth': '320m',
   'postgres-gateway': '256m',
   'postgres-user': '256m',
@@ -158,13 +158,13 @@ test('rejects the proven TEMPO_MEMORY_LIMIT_DEFECT 512 MiB limit even when total
   assert.match(result.stderr, /tempo mem_limit must be at least 1024 MiB, got 512 MiB/);
 });
 
-test('keeps the hosted-beta 15872 MiB contract in its own merged-model profile', () => {
+test('keeps the hosted-beta 15936 MiB contract in its own merged-model profile', () => {
   const evidence = evaluateResourceBudget(
     modelFromMemory(azureMemory),
     'azure-hosted-beta',
     profiles['azure-hosted-beta'].runtimeTargets,
   );
-  assert.equal(evidence.configuredMemoryMiB, 15872);
+  assert.equal(evidence.configuredMemoryMiB, 15936);
   assert.equal(evidence.resourceCeilingMiB, 16384);
   assert.equal(evidence.oneShotServiceCount, 1);
 });

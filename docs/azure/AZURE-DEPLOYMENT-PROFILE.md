@@ -115,7 +115,7 @@ The template uses quoted placeholders so shell sourcing is valid. It intentional
 | web | 128 MiB | 64 MiB | static nginx only; verify under asset concurrency |
 | Caddy | 256 MiB | 96 MiB | three low-traffic hosts; TLS issuance spike must be observed |
 | Kafka | 1280 MiB, heap 768 | 1024 MiB, heap 640 | closed-beta event rate and bounded retention; RF=1 remains a risk |
-| MinIO setup | no limit | 64 MiB | one-shot bucket policy job; fails deploy if cap is insufficient |
+| MinIO setup | no limit | 128 MiB | one-shot bucket and media-service account job (measured peak 76 MiB); fails deploy if cap is insufficient |
 | Prometheus | 1024 MiB, 15d | 576 MiB, 7d | reduced retention and beta cardinality; monitor RSS/TSDB |
 | Grafana | 384 MiB | 224 MiB | single SSH-tunnel operator; measured prior run was about 71 MiB |
 | Alertmanager/Loki/Promtail/Tempo | 128/512/128/512 MiB | disabled | no alerts/log aggregation/traces; use bounded Docker logs and daily checks |

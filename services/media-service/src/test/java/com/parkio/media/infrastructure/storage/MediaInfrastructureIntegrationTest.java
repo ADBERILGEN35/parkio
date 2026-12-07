@@ -8,9 +8,7 @@ import com.parkio.media.application.port.MediaStoragePort.StoredObject;
 import com.parkio.media.domain.MediaFile;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
 import com.parkio.media.infrastructure.persistence.mapper.MediaPersistenceMapper;
-import io.minio.BucketExistsArgs;
 import io.minio.ListObjectsArgs;
-import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import io.minio.messages.Item;
@@ -21,8 +19,9 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,8 +79,8 @@ class MediaInfrastructureIntegrationTest {
                 () -> "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000));
         registry.add("parkio.media.storage.public-endpoint",
                 () -> "http://localhost:" + MINIO.getMappedPort(9000));
-        registry.add("parkio.media.storage.access-key", () -> ACCESS_KEY);
-        registry.add("parkio.media.storage.secret-key", () -> SECRET_KEY);
+        registry.add("parkio.media.storage.access-key", () -> MediaStorageAccount.ACCESS_KEY);
+        registry.add("parkio.media.storage.secret-key", () -> MediaStorageAccount.SECRET_KEY);
         registry.add("parkio.media.storage.region", () -> "us-east-1");
         registry.add("parkio.kafka.provision-topics", () -> "false");
         registry.add("parkio.kafka.relay.enabled", () -> "false");
@@ -95,9 +94,6 @@ class MediaInfrastructureIntegrationTest {
     private MinioMediaStorageAdapter storage;
 
     @Autowired
-    private MinioClient minio;
-
-    @Autowired
     private JdbcTemplate jdbc;
 
     @Autowired
@@ -106,11 +102,14 @@ class MediaInfrastructureIntegrationTest {
     @Autowired
     private MediaFileJpaRepository mediaFiles;
 
-    @BeforeEach
-    void ensureBucketExists() throws Exception {
-        if (!minio.bucketExists(BucketExistsArgs.builder().bucket(BUCKET).build())) {
-            minio.makeBucket(MakeBucketArgs.builder().bucket(BUCKET).build());
-        }
+    /** The root account: prepares and inspects the store, never used by the service. */
+    private static MinioClient minio;
+
+    @BeforeAll
+    static void createBucketAndAccount() throws Exception {
+        minio = MinioClient.builder().endpoint("http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000))
+                .credentials(ACCESS_KEY, SECRET_KEY).build();
+        MediaStorageAccount.create(MINIO, BUCKET);
     }
 
     @Test
@@ -150,6 +149,8 @@ class MediaInfrastructureIntegrationTest {
                     assertThat(stat.size()).isEqualTo(PNG.length);
                     assertThat(stat.contentType()).isEqualTo("image/png");
                 });
+
+        assertThat(storage.load(objectKey)).isEqualTo(PNG);
 
         storage.delete(objectKey);
 
@@ -201,6 +202,40 @@ class MediaInfrastructureIntegrationTest {
                 SELECT COUNT(*) FROM outbox_events
                 WHERE aggregate_type = 'AccountErasure' AND aggregate_id = ?
                 """, Long.class, event.erasureRequestId())).isEqualTo(1);
+    }
+
+    @Test
+    void storageAccountReachesOnlyTheObjectsOfTheMediaBucket() {
+        Map<String, String> env = Map.of("ROOT_USER", ACCESS_KEY, "ROOT_PASSWORD", SECRET_KEY, "BUCKET", BUCKET,
+                "MEDIA_USER", MediaStorageAccount.ACCESS_KEY, "MEDIA_PASSWORD", MediaStorageAccount.SECRET_KEY);
+
+        String output = MediaStorageAccount.mc(MINIO, env, """
+                set -eu
+                printf '%s\\n%s\\n' "$ROOT_USER" "$ROOT_PASSWORD" | mc alias set root http://minio:9000
+                printf '%s\\n%s\\n' "$MEDIA_USER" "$MEDIA_PASSWORD" | mc alias set media http://minio:9000
+                mc mb root/another-bucket
+                echo content | mc pipe root/another-bucket/key
+                denied() {
+                  if out="$(mc "$@" </dev/null 2>&1)"; then echo "ALLOWED: mc $*"; exit 1; fi
+                  case "$out" in *"Access Denied"*|*"Insufficient permissions"*) ;; *) echo "mc $*: $out"; exit 1 ;; esac
+                }
+                denied cat media/another-bucket/key
+                denied ls media/another-bucket
+                denied pipe media/another-bucket/new
+                denied rm media/another-bucket/key
+                denied mb media/new-bucket
+                denied anonymous set download "media/$BUCKET"
+                denied admin info media
+                denied admin user list media
+                denied admin policy list media
+                denied admin config get media api
+                # On the account itself MinIO allows these unless a policy denies them.
+                denied admin user svcacct add media "$MEDIA_USER"
+                denied admin user add media "$MEDIA_USER" another-password
+                echo "all denied"
+                """);
+
+        assertThat(output).contains("all denied");
     }
 
     private java.util.List<String> listObjectNames() throws Exception {

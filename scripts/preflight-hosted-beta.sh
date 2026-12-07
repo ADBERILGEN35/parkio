@@ -350,6 +350,17 @@ done
 
 require_secret REDIS_PASSWORD 16 "openssl rand -base64 24 (required in hosted beta; empty disables Redis auth)"
 require_secret MINIO_ROOT_PASSWORD 16 "openssl rand -base64 24"
+# media-service's own MinIO account (docs/operations/media-storage-account.md).
+require_secret MINIO_MEDIA_PASSWORD 16 "openssl rand -base64 24"
+MINIO_ROOT_NAME=$(env_get MINIO_ROOT_USER)
+MINIO_MEDIA_NAME=$(env_get MINIO_MEDIA_USER)
+if [ "${MINIO_MEDIA_NAME:-parkio-media}" = "${MINIO_ROOT_NAME:-parkio}" ]; then
+  fail "MINIO_MEDIA_USER" "must be distinct from MINIO_ROOT_USER" "leave it empty for the default, parkio-media"
+fi
+if [ -n "$(env_get MINIO_MEDIA_PASSWORD)" ] \
+  && [ "$(env_get MINIO_MEDIA_PASSWORD)" = "$(env_get MINIO_ROOT_PASSWORD)" ]; then
+  fail "MINIO_MEDIA_PASSWORD" "must be distinct from MINIO_ROOT_PASSWORD" "generate an independent password"
+fi
 require_secret GRAFANA_ADMIN_PASSWORD 12 "openssl rand -base64 24"
 
 KAFKA_ID=$(env_get KAFKA_CLUSTER_ID)

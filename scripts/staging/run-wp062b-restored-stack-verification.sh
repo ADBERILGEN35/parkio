@@ -341,6 +341,9 @@ COMPOSE_R=(docker compose --project-name "${COMPOSE_PROJECT_NAME}" --env-file "$
   -f "${ROOT_DIR}/docker/docker-compose.apps.yml"
   -f "${ROOT_DIR}/docker/docker-compose.restored-application-verification.yml")
 
+# media-service's storage account is limited to one bucket: point it at the restored one.
+"${COMPOSE_R[@]}" run --rm --no-deps -T minio-setup >>"${EVID}/logs/minio-restore.log" 2>&1
+
 "${COMPOSE_R[@]}" up -d --no-build --no-deps --force-recreate \
   auth-service user-service parking-service media-service gateway-service \
   >"${EVID}/logs/compose-repoint.log" 2>&1
