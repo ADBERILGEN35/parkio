@@ -51,6 +51,7 @@ SECRET_KEYS = {
     "REDIS_PASSWORD": "redis-password",
     "KAFKA_CLUSTER_ID": "kafka-cluster-id",
     "MINIO_ROOT_PASSWORD": "minio-root-password",
+    "MINIO_MEDIA_PASSWORD": "minio-media-password",
     "GRAFANA_ADMIN_PASSWORD": "grafana-admin-password",
     "BACKUP_ENCRYPT_PASSPHRASE": "backup-encryption-passphrase",
     # Operator-provided third-party/contact values. Mobile/Expo is intentionally

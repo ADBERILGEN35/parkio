@@ -21,6 +21,8 @@
 #      Also accepted once (#617, app_healthcheck_moves.py): one of the ten app
 #      services goes from healthcheck start_period 1m0s to exactly 3m0s; only
 #      that key is then left out of the comparison.
+#      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
+#      account to the account minio-setup creates for it.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -292,6 +294,7 @@ from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_mov
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
 except OSError:
@@ -310,6 +313,10 @@ start_period_moves = accepted_start_period_moves(base["services"], dis["services
 for svc, (old, new) in sorted(start_period_moves.items()):
     print(f"      accepted #617 healthcheck start_period: {svc} {old} -> {new}")
 
+media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
+if media_account_move:
+    print("      accepted media storage account: media-service root -> the account minio-setup creates")
+
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
       f"{len(dis['services'])} services")
@@ -321,6 +328,9 @@ for svc in infra_moves:
     dis_cmp["services"][svc].pop("image", None)
 base_cmp["services"] = without_start_period(base_cmp["services"], start_period_moves)
 dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_moves)
+if media_account_move:
+    base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
+    dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):

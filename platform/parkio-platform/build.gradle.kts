@@ -31,7 +31,7 @@ dependencies {
         api("at.yawk.lz4:lz4-java:1.15.0")
         // kafka-clients 4.2.2 pins snappy-java 1.1.10.7 (runtime): CVE-2026-108106 and CVE-2026-93451 (both HIGH, #501)
         // are fixed in 1.1.10.9. Drop it once kafka-clients itself requires >= 1.1.10.9.
-        api("org.xerial.snappy:snappy-java:1.1.10.9")
+        api("org.xerial.snappy:snappy-java:1.1.10.12")
         // The GCS client (auth) and the MinIO client (media) pull guava 33.5.0/33.4.8: CVE-2026-102554 (HIGH, #501)
         // is fixed in 33.7.2. A constraint adds no dependency to the services that have no guava.
         api("com.google.guava:guava:33.8.0-jre")

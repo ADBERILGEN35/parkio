@@ -90,6 +90,7 @@ PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh
 | `POSTGRES_<SVC>_PASSWORD` (×9) | ≥ 16 chars each, distinct, no `*_local_dev_pw` | `openssl rand -base64 24` |
 | `REDIS_PASSWORD` | ≥ 16 chars (empty disables Redis auth) | `openssl rand -base64 24` |
 | `MINIO_ROOT_PASSWORD` | ≥ 16 chars | `openssl rand -base64 24` |
+| `MINIO_MEDIA_PASSWORD` | ≥ 16 chars, different from `MINIO_ROOT_PASSWORD` | `openssl rand -base64 24` |
 | `GRAFANA_ADMIN_PASSWORD` | ≥ 12 chars, not `admin` | `openssl rand -base64 24` |
 | `KAFKA_CLUSTER_ID` | exactly 22 chars, not the committed dev id | `docker run --rm confluentinc/cp-kafka:7.7.1 kafka-storage random-uuid` |
 | `PARKIO_RESEND_API_KEY` | `re_` prefix | Resend dashboard |

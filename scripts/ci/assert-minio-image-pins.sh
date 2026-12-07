@@ -52,6 +52,10 @@ require_contains \
   "$ROOT/services/media-service/src/test/java/com/parkio/media/infrastructure/storage/MediaInfrastructureIntegrationTest.java" \
   "$EXPECTED_SERVER" \
   "Testcontainers MinIO"
+require_contains \
+  "$ROOT/services/media-service/src/test/java/com/parkio/media/infrastructure/storage/MediaStorageAccount.java" \
+  "$EXPECTED_MC" \
+  "Testcontainers mc"
 
 for f in \
   scripts/backup-minio.sh \

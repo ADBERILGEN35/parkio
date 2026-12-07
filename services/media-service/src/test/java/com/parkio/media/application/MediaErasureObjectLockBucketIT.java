@@ -8,6 +8,7 @@ import com.parkio.media.application.event.UserErasureRequestedEvent;
 import com.parkio.media.application.port.MediaValidationResultRepository;
 import com.parkio.media.application.port.OutboxEventAppender;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
+import com.parkio.media.infrastructure.storage.MediaStorageAccount;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.SetObjectRetentionArgs;
@@ -76,8 +77,8 @@ class MediaErasureObjectLockBucketIT {
         registry.add("parkio.media.storage.bucket", () -> BUCKET);
         registry.add("parkio.media.storage.endpoint", MediaErasureObjectLockBucketIT::minioEndpoint);
         registry.add("parkio.media.storage.public-endpoint", () -> "http://localhost:" + MINIO.getMappedPort(9000));
-        registry.add("parkio.media.storage.access-key", () -> ACCESS_KEY);
-        registry.add("parkio.media.storage.secret-key", () -> SECRET_KEY);
+        registry.add("parkio.media.storage.access-key", () -> MediaStorageAccount.ACCESS_KEY);
+        registry.add("parkio.media.storage.secret-key", () -> MediaStorageAccount.SECRET_KEY);
         registry.add("parkio.media.storage.region", () -> "us-east-1");
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
@@ -97,6 +98,7 @@ class MediaErasureObjectLockBucketIT {
     static void lockedBucket() throws Exception {
         MediaErasureFixture.minioClient(minioEndpoint(), ACCESS_KEY, SECRET_KEY)
                 .makeBucket(MakeBucketArgs.builder().bucket(BUCKET).objectLock(true).build());
+        MediaStorageAccount.create(MINIO, BUCKET);
     }
 
     @BeforeEach
