@@ -6,6 +6,7 @@ import com.parkio.auth.application.durable.DurableEvidenceException;
 import com.parkio.auth.application.durable.EvidenceTrust;
 import com.parkio.auth.application.durable.TrustedKey;
 import com.parkio.auth.infrastructure.persistence.PostgresDatabaseIdentity;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,15 +55,26 @@ class GcsDurableStoreConfig {
             throw new IllegalStateException(PREFIX + ": the trust document is pinned to "
                     + trust.databaseIdentity() + ", but this service uses " + database);
         }
+        GcsObjectRetentionBucket bucket = bucket(properties, transport(properties));
+        bucket.requireRetentionFeature();
+        return new ObjectLockDurableErasureRecordStore(bucket, trust, signingKey.keyId(),
+                EvidenceRetentionMode.parse(properties.getRetentionMode()), properties.getRetention(), clock);
+    }
+
+    /** Repeats the startup check of the bucket's features while the service runs (#365 finding 7). */
+    @Bean
+    GcsBucketFeatureCheck gcsBucketFeatureCheck(ObjectLockDurableErasureRecordStore store, MeterRegistry registry,
+                                                Clock clock) {
+        return new GcsBucketFeatureCheck(store::requireRetentionFeature, registry, clock);
+    }
+
+    /** Cloud Storage with Application Default Credentials; a test replaces it with a stub. */
+    GcsObjectRetentionTransport transport(GcsDurableStoreProperties properties) {
         Storage storage = StorageOptions.newBuilder()
                 .setProjectId(properties.getProjectId())
                 .build()
                 .getService();
-        GcsObjectRetentionBucket bucket = bucket(properties, new GoogleCloudStorageTransport(storage,
-                properties.getBucket()));
-        bucket.requireRetentionFeature();
-        return new ObjectLockDurableErasureRecordStore(bucket, trust, signingKey.keyId(),
-                EvidenceRetentionMode.parse(properties.getRetentionMode()), properties.getRetention(), clock);
+        return new GoogleCloudStorageTransport(storage, properties.getBucket());
     }
 
     /** The adapter over {@code transport}, with the configured listing bounds (#616). */

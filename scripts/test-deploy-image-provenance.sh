@@ -346,13 +346,36 @@ for i, line in enumerate(images):
         if "pull_policy:" not in window:
             errors.append(f"images.yml:{i+1}: image without nearby pull_policy")
 
-# Dockerfiles: Temurin digests
+# Dockerfiles: every Temurin reference is a Java 21 tag together with a digest. The digest fixes the
+# image. The tag tells Dependabot which line to follow: without one it follows `latest`, a newer Java
+# with the JDK in both stages.
+temurin_re = re.compile(r"eclipse-temurin[^\s\"']*")
+temurin_pin_re = re.compile(r"eclipse-temurin:21-(?:jdk|jre)@sha256:[0-9a-f]{64}")
+
+
+def temurin_errors(text):
+    refs = temurin_re.findall(text)
+    if not refs:
+        return ["missing temurin digest pin"]
+    return [f"temurin reference is not a 21-jdk or 21-jre tag with a digest: {ref}"
+            for ref in refs if not temurin_pin_re.fullmatch(ref)]
+
+
+digest = "@sha256:" + "a" * 64
+pinned = f"FROM eclipse-temurin:21-jre{digest}"
+if temurin_errors(pinned):
+    errors.append(f"self-check: refuses {pinned}")
+for image in ("eclipse-temurin", "eclipse-temurin:21-jre", f"eclipse-temurin{digest}",
+              f"eclipse-temurin:21-jre{digest[:-1]}", f"eclipse-temurin:25-jre{digest}"):
+    # Alone, and next to a pinned stage: one good reference does not excuse another one.
+    for text in (f"FROM {image}", f"{pinned} AS build\nFROM {image}"):
+        if not temurin_errors(text):
+            errors.append(f"self-check: accepts {text!r}")
+if not temurin_errors(f"FROM other{digest}"):
+    errors.append("self-check: accepts a Dockerfile without temurin")
+
 for df in (root / "services").glob("*/Dockerfile"):
-    text = df.read_text()
-    if "eclipse-temurin:21-" in text:
-        errors.append(f"{df}: still uses mutable temurin tag")
-    if "eclipse-temurin@sha256:" not in text:
-        errors.append(f"{df}: missing temurin digest pin")
+    errors.extend(f"{df}: {problem}" for problem in temurin_errors(df.read_text()))
 
 # Base compose defaults digest-pinned
 base = (root / "docker/docker-compose.yml").read_text()
