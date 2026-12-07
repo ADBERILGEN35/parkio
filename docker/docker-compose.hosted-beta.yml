@@ -146,6 +146,8 @@ services:
       PARKIO_MAP_CONNECT_SRC: ${PARKIO_MAP_CONNECT_SRC:-https://api.maptiler.com}
       # Public media hostname -> reverse-proxied to the PRIVATE MinIO (presigned GETs only).
       PARKIO_MEDIA_DOMAIN: ${PARKIO_MEDIA_DOMAIN:?set PARKIO_MEDIA_DOMAIN in .env}
+      # The only bucket the media host serves; the same value media-service writes to.
+      MINIO_BUCKET: ${MINIO_BUCKET:-parkio-media}
       # Upload size cap for the API site (matches the media-service multipart limit).
       PARKIO_MAX_UPLOAD_SIZE: ${PARKIO_MAX_UPLOAD_SIZE:-25MB}
     volumes:

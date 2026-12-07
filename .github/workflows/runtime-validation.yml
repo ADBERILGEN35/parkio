@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -435,6 +435,30 @@ jobs:
           grep -i '^content-security-policy:' "$headers" | grep -qF "$expected"
           grep -i '^content-security-policy:' "$headers" | grep -qF "$expected_img"
 
+      - name: Verify the media host is read-only at the edge
+        run: |
+          set -euo pipefail
+          env_value() { grep -E "^$1=" "$COMPOSE_ENV_FILE" | tail -n1 | cut -d= -f2- | tr -d '"'; }
+          bucket="$(env_value MINIO_BUCKET)"
+          media=https://media.runtime-validation.localhost
+          body=runtime-validation-artifacts/media-edge-body.txt
+          edge() { curl -sS -k --resolve media.runtime-validation.localhost:443:127.0.0.1 -o "$body" -w '%{http_code}' "$@"; }
+          # A signed read reaches MinIO with the Host header it was signed for.
+          test "$(edge --aws-sigv4 aws:amz:us-east-1:s3 --user "$(env_value MINIO_ROOT_USER):$(env_value MINIO_ROOT_PASSWORD)" \
+            "$media/$bucket/?location=")" = 200
+          # An unsigned read is refused by MinIO, whose error body is XML.
+          test "$(edge "$media/$bucket/none.jpg")" = 403
+          grep -q '<Code>AccessDenied</Code>' "$body"
+          # Everything else is answered by Caddy, with an empty body.
+          for request in "PUT /$bucket/none.jpg" "POST /$bucket/none.jpg" "DELETE /$bucket/none.jpg" \
+            "GET /" "GET /$bucket" "GET /minio/health/live" "GET /other-bucket/none.jpg"; do
+            : > "$body"
+            status="$(edge -X "${request%% *}" "$media${request#* }")"
+            echo "$request -> $status"
+            test "$status" = 403
+            test ! -s "$body"
+          done
+
       - name: Validate runtime resource limits
         run: |
           set -euo pipefail
@@ -515,7 +539,7 @@ jobs:
 
       - name: Upload runtime artifacts on failure
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-validation-artifacts
           path: runtime-validation-artifacts/**

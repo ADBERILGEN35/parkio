@@ -98,5 +98,17 @@
 		-Server
 	}
 
-	reverse_proxy minio:9000
+	# Browsers only read objects of the media bucket here. Uploads go through the API, and
+	# media-service, backups and probes reach MinIO on the private network, so every other
+	# method and path is answered at the edge.
+	@media_read {
+		method GET HEAD
+		path /{$MINIO_BUCKET:parkio-media}/*
+	}
+	handle @media_read {
+		reverse_proxy minio:9000
+	}
+	handle {
+		respond 403
+	}
 }

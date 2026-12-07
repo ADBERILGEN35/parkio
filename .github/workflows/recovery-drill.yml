@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Fail closed on fork PRs needing private MinIO
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -116,7 +116,7 @@ jobs:
 
       - name: Keep the drill evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: recovery-drill-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/recovery-drill

@@ -396,7 +396,9 @@ public class AccountErasureApplicationService {
             if (user == null) {
                 continue;
             }
-            if (user.status().canAuthenticate()) {
+            // A live erasure commits the tombstone and the lock together, so an unlocked account with a tombstone
+            // comes from a restored backup, whatever its status was there.
+            if (!user.status().isErasureLocked() || lockedWithoutRequest(user)) {
                 user.beginErasure(now);
                 users.save(user);
                 refreshTokens.revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, now);
@@ -424,6 +426,21 @@ public class AccountErasureApplicationService {
             }
         }
         return replayed;
+    }
+
+    /**
+     * True for an account that {@code parkio_replay_erasure_tombstones} (scripts/lib/erasure-tombstones.sh) locked
+     * in a restored database whose backup is older than the erasure request. A live erasure commits its lock,
+     * tombstone and request together, so it never matches. The row lock makes a second replay running at the same
+     * time wait, and then find the first one's request.
+     */
+    private boolean lockedWithoutRequest(AuthUser user) {
+        if (user.status() != AuthUserStatus.ERASURE_IN_PROGRESS
+                || requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id()).isPresent()) {
+            return false;
+        }
+        users.findByIdForUpdate(user.id());
+        return requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id()).isEmpty();
     }
 
     /**

@@ -83,7 +83,7 @@ A value outside its range stops startup when the store is enabled. The upper lim
   then reads every version it listed, one GET each (only the versions this process wrote or read are
   cached), outside the listing deadline and under the store's lock: at 30,000 versions and 30 to 50 ms a
   GET, about 15 to 25 minutes after a restart. Before enablement the fallback needs a per-operation
-  budget, as the write pauses do (#365, #492).
+  budget, as the write pauses have (#365).
 - **Early warning.** Two warnings at WARN leave time to raise the bounds (up to 10,000 pages and
   5 minutes) before such listings fail closed and new erasures wait in `PENDING_DURABLE`:
   - on the normal path: after each frontier read or write the store reports its history, about the
@@ -110,6 +110,18 @@ A value outside its range stops startup when the store is enabled. The upper lim
   `allVersions`, `versionCount`). A store operation that lists several times can hold the store's lock
   for several deadlines. A tool built with an adapter constructor that takes no bounds gets the
   defaults; a recovery tool that reads a longer history must pass its own `ListBounds`.
+
+### Bucket settings while the service runs (#365 finding 7)
+
+- Every 5 minutes (`bucket-check-interval-ms`) the enabled store checks again what startup checks: Object
+  Retention Lock and Object Versioning are on. It costs one bucket metadata read.
+- The gauge `parkio_erasure_store_bucket_check_age_seconds` is the time since the last check that passed.
+  `ErasureEvidenceBucketCheckFailing` fires about 20 minutes after it, whether a setting is off, the
+  provider does not answer or no check runs.
+- The check only reports. It neither changes the bucket nor makes the store refuse more than before.
+- **Not checked,** at startup or later: the bucket's other settings (#365 decision memo, D3.5), such as "no
+  lifecycle rule" and "soft delete off". A lifecycle rule added later could delete evidence whose lock
+  has expired.
 
 ## Local vs real evidence
 
