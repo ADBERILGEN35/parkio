@@ -185,7 +185,7 @@ is BLOCKED for that window.**
 
 ## 6. Operational state recovery
 
-> **Reconciliation record (F-25 / #376):** see [f25-operational-state-backup-gap-matrix.md](f25-operational-state-backup-gap-matrix.md). Open #101/#104 are not live backup coverage; #104 HOLD preserved.
+> **Reconciliation record (F-25 / #376):** see [f25-operational-state-backup-gap-matrix.md](f25-operational-state-backup-gap-matrix.md). #101 and #104 were closed unmerged on 2026-12-07 with their branches kept; they are not live backup coverage.
 
 ### 6.1 Consistent SQLite backups
 
