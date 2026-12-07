@@ -149,9 +149,13 @@ verdicts. It costs one write per bucket.
     50 s budget, before each of the adapter's resends.
   - The adapter resends a write refused with 429 after each of `RATE_LIMIT_PAUSES`. Any other
     failure fails the call at once, to the retry worker.
-  - One write therefore makes at most five sends, each within the client's request timeouts, and
-    pauses at most 16.5 s while the store's lock is held. `LiveGcsAcceptanceProviderRequestShapeTest`
-    pins this for both conditional writes.
+  - One store operation (a record or a checkpoint) pauses at most 5 s in total, over all its writes,
+    while the store's lock is held (#365 finding 2). A resend whose pause would pass that fails the
+    call instead, to the retry worker. The requests themselves keep the client's timeouts and are not
+    part of the 5 s (`GcsObjectRetentionBucketTest`).
+  - A write outside a store operation, as the #483 acceptance tool makes, makes at most five sends and
+    pauses at most 16.5 s. `LiveGcsAcceptanceProviderRequestShapeTest` pins this for both conditional
+    writes.
   - On S3 the adapter sends each write once, but the client can send it again. OkHttp follows a 503
     that carries `Retry-After: 0` with one resend. Its retry after a connection failure, which applies
     to a connection it had used before, stays off for these PUTs: `ObjectLockDurableStoreConfig` keeps

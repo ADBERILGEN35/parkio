@@ -174,7 +174,7 @@ In an emergency with a known uncovered window, the copy can be restored
 database. It then requires that no account in the set is ACTIVE, before anything else may touch the data.
 
 **Remaining limit.** The DB-level replay blocks authentication. Purging PII in other services
-needs the application path (`POST /internal/erasure/replay` or Kafka republish). Drill 01
+needs the application path (`POST /internal/erasure/replay`). Drill 01
 starts no services, so that step is **not exercised**. For a real recovery, no service may
 serve traffic until that path completes (drill 03).
 
@@ -185,7 +185,7 @@ is BLOCKED for that window.**
 
 ## 6. Operational state recovery
 
-> **Reconciliation record (F-25 / #376):** see [f25-operational-state-backup-gap-matrix.md](f25-operational-state-backup-gap-matrix.md). Open #101/#104 are not live backup coverage; #104 HOLD preserved.
+> **Reconciliation record (F-25 / #376):** see [f25-operational-state-backup-gap-matrix.md](f25-operational-state-backup-gap-matrix.md). #101 and #104 were closed unmerged on 2026-12-07 with their branches kept; they are not live backup coverage.
 
 ### 6.1 Consistent SQLite backups
 

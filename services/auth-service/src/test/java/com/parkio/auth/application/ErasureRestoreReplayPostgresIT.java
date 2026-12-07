@@ -2,6 +2,7 @@ package com.parkio.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,27 +16,36 @@ import com.parkio.auth.application.port.OutboxEventAppender;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.EmailLocale;
+import com.parkio.auth.domain.event.UserErasureAcknowledgedEvent;
+import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.infrastructure.messaging.ErasureAckKafkaConsumer;
 import com.parkio.platform.messaging.EventEnvelope;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -92,6 +102,7 @@ class ErasureRestoreReplayPostgresIT {
     @Autowired private InboxEventRepository inbox;
     @Autowired private AccountErasureApplicationService accountErasure;
     @Autowired private Clock clock;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @Test
     void startingAReplayRecordsTheAttemptAndQueuesOneCommandPerUser() throws Exception {
@@ -351,6 +362,93 @@ class ErasureRestoreReplayPostgresIT {
                 SELECT status FROM erasure_restore_acks
                 WHERE recovery_attempt_id = ? AND auth_user_id = ? AND service_name = 'auth'
                 """, String.class, attemptId, set.get(0).authUserId())).isEqualTo("SUCCESS");
+    }
+
+    /**
+     * The older restore order (docs/operations/backup-restore.md, "Restore Order" steps 3 and 6): the script's SQL on the
+     * restored database, then {@code POST /internal/erasure/replay}. Separate from the restore replay above.
+     */
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"ACTIVE", "PENDING_VERIFICATION", "SUSPENDED", "BANNED"})
+    void theTombstoneReplayAfterTheScriptErasesTheRestoredAccountEverywhere(AuthUserStatus inBackup) {
+        UUID user = restoredAccountAfterTheScript(inBackup);
+
+        accountErasure.replayTombstones();
+        accountErasure.replayTombstones();
+
+        List<UUID> requestIds = erasureRequests(user);
+        assertThat(requestIds).hasSize(1);
+        assertThat(requestedEvents(user)).containsExactly(requestIds.get(0).toString());
+
+        for (String participant : PARTICIPANTS) {
+            accountErasure.handleAcknowledgement(new UserErasureAcknowledgedEvent(
+                    UUID.randomUUID(), requestIds.get(0), user, participant, "SUCCESS", Instant.now()));
+        }
+        assertThat(users.findById(user).orElseThrow().status()).isEqualTo(AuthUserStatus.ERASED);
+
+        accountErasure.replayTombstones();
+        assertThat(erasureRequests(user)).hasSize(1);
+        assertThat(requestedEvents(user)).hasSize(1);
+    }
+
+    /** An operator repeats the call while the first one still runs, for example after a client timeout. */
+    @Test
+    void twoTombstoneReplaysAtTheSameTimeRequestOneErasure() throws Exception {
+        UUID user = restoredAccountAfterTheScript(AuthUserStatus.ACTIVE);
+        CompletableFuture<Integer> second = new TransactionTemplate(transactionManager).execute(tx -> {
+            accountErasure.replayTombstones();
+            CompletableFuture<Integer> running = CompletableFuture.supplyAsync(accountErasure::replayTombstones);
+            await().atMost(Duration.ofSeconds(30)).until(() -> running.isDone() || lockWaits() > 0);
+            return running;
+        });
+        second.get(30, TimeUnit.SECONDS);
+
+        assertThat(erasureRequests(user)).hasSize(1);
+        assertThat(requestedEvents(user)).hasSize(1);
+    }
+
+    /**
+     * An account from a backup older than its erasure, after {@code parkio_replay_erasure_tombstones}, which locks
+     * it only if it was ACTIVE.
+     */
+    private UUID restoredAccountAfterTheScript(AuthUserStatus inBackup) {
+        Instant registeredAt = Instant.parse("2026-09-29T07:16:00Z");
+        AuthUser restored = AuthUser.register("restore-" + UUID.randomUUID() + "@example.test", "hash",
+                "verification-" + UUID.randomUUID(), registeredAt.plusSeconds(86_400), registeredAt, EmailLocale.TR,
+                Set.of(), registeredAt);
+        restored.verifyEmail(registeredAt);
+        UUID user = users.save(restored).id();
+        jdbc.update("UPDATE auth_users SET status = ? WHERE id = ?", inBackup.name(), user);
+        // The two statements of scripts/lib/erasure-tombstones.sh, for this account.
+        jdbc.update("""
+                INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, now())
+                ON CONFLICT (auth_user_id) DO NOTHING
+                """, user);
+        assertThat(jdbc.update("""
+                UPDATE auth_users u
+                SET status = 'ERASURE_IN_PROGRESS',
+                    status_changed_at = now(),
+                    session_epoch = COALESCE(session_epoch, 0) + 1
+                WHERE u.status = 'ACTIVE'
+                  AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = u.id)
+                """)).isEqualTo(inBackup == AuthUserStatus.ACTIVE ? 1 : 0);
+        return user;
+    }
+
+    private List<UUID> erasureRequests(UUID user) {
+        return jdbc.queryForList("SELECT id FROM erasure_requests WHERE auth_user_id = ?", UUID.class, user);
+    }
+
+    /** The erasure request ids of the account's queued {@code UserErasureRequested} events. */
+    private List<String> requestedEvents(UUID user) {
+        return jdbc.queryForList("""
+                SELECT payload::jsonb ->> 'erasureRequestId' FROM outbox_events
+                WHERE event_type = ? AND payload::jsonb ->> 'authUserId' = ?
+                """, String.class, UserErasureRequestedEvent.TYPE, user.toString());
+    }
+
+    private int lockWaits() {
+        return jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class);
     }
 
     private void deliver(RestoreAttempt attempt, UUID user, String service, String status) throws Exception {

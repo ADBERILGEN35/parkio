@@ -52,6 +52,28 @@ Paging architecture, secrets, silences, and the synthetic probe:
   [Erasure messages](dlq-redrive-runbook.md#erasure-messages). Retry them; never acknowledge them.
 - For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first).
 
+## ErasureEvidenceBucketCheckFailing
+
+auth-service has not confirmed the erasure evidence bucket's settings (Object Retention Lock and Object Versioning) for 15 minutes or more. It checks every 5 minutes (#365 finding 7). The metric exists only while the GCS evidence store is enabled, and it is off by default.
+
+- **Do not restart or redeploy auth-service before the cause is fixed.** Startup makes the same check and stops the service when it fails, so logins would stop too.
+- Read the cause in the log:
+
+  ```bash
+  docker logs parkio-auth-service-1 --since 1h 2>&1 | grep 'erasure evidence bucket check failed'
+  ```
+
+  - `does not have Object Versioning enabled`: someone suspended versioning. Find out who and why, then have the bucket's owner turn it back on.
+  - `does not have Object Retention Lock enabled`: it cannot be turned off on a bucket that has it, so the service points at another bucket. Check the configured project and bucket.
+  - `StorageException`: the provider did not answer, or the service account may no longer read the bucket's settings.
+  - No such line: no check is running. Check auth-service's scheduled jobs.
+- Never delete or rewrite evidence objects to clear the alert.
+- Meanwhile new erasures can wait in `PENDING_DURABLE`. The retry worker keeps trying, at most about 15 minutes apart, and records them once the bucket is back. `AccountErasureStuck` fires for a request still open after about 1 h 15 min.
+
+```promql
+parkio_erasure_store_bucket_check_age_seconds{service="auth-service"}
+```
+
 ## Infra: Postgres / Redis / MinIO / ClamAV {#postgresdown}
 
 | Alert | Check |
@@ -183,7 +205,7 @@ Not covered: the waitlist consumer stopping while the worker runs (its backlog s
 
 ## NrBudgetGateExhausted
 
-Textfile probe of NR budget-gate `/health` reported failure (HTTP 507 exhaustion or probe error while the gate container is running). Silent when the NR pilot/gate is absent. Check `/stats`. Do not edit `budget_gate.py` without coordinating #104. Host timer: `parkio-nr-gate-probe.timer`.
+Textfile probe of NR budget-gate `/health` reported failure (HTTP 507 exhaustion or probe error while the gate container is running). Silent when the NR pilot/gate is absent. Check `/stats`. Host timer: `parkio-nr-gate-probe.timer`.
 
 Install or re-install the probe timer from the NR continuous release tree (review the dry run, then apply):
 
