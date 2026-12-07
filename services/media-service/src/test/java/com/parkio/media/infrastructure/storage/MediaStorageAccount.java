@@ -1,6 +1,5 @@
 package com.parkio.media.infrastructure.storage;
 
-import com.github.dockerjava.api.model.ContainerNetwork;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -8,7 +7,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.Network;
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.utility.DockerImageName;
 import org.yaml.snakeyaml.Yaml;
@@ -43,23 +41,19 @@ public final class MediaStorageAccount {
         mc(minio, env, script);
     }
 
-    /** The output of a shell script in the mc image, which reaches the server as {@code minio:9000}. */
+    /**
+     * The output of a shell script in the mc image, which reaches the server as {@code minio:9000}. The server
+     * keeps its networks: on Linux, connecting it to another one can break its published port.
+     */
     static String mc(GenericContainer<?> minio, Map<String, String> env, String script) {
-        try (Network network = Network.newNetwork()) {
-            var docker = minio.getDockerClient();
-            docker.connectToNetworkCmd().withContainerId(minio.getContainerId()).withNetworkId(network.getId())
-                    .withContainerNetwork(new ContainerNetwork().withAliases("minio")).exec();
-            try (GenericContainer<?> mc = new GenericContainer<>(MC_IMAGE)) {
-                mc.withNetwork(network)
-                        .withEnv(env)
-                        .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("/bin/sh", "-c", script))
-                        .withStartupCheckStrategy(new OneShotStartupCheckStrategy())
-                        .start();
-                return mc.getLogs();
-            } finally {
-                docker.disconnectFromNetworkCmd().withContainerId(minio.getContainerId())
-                        .withNetworkId(network.getId()).exec();
-            }
+        String address = minio.getContainerInfo().getNetworkSettings().getNetworks().get("bridge").getIpAddress();
+        try (GenericContainer<?> mc = new GenericContainer<>(MC_IMAGE)) {
+            mc.withExtraHost("minio", address)
+                    .withEnv(env)
+                    .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("/bin/sh", "-c", script))
+                    .withStartupCheckStrategy(new OneShotStartupCheckStrategy())
+                    .start();
+            return mc.getLogs();
         }
     }
 
