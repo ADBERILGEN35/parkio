@@ -109,7 +109,8 @@ updates:
       - dependency-name: "react-native-*"
       - dependency-name: "@react-native-community/netinfo"
       # Expo's own packages take patches within SDK 56; a minor or major belongs to
-      # another SDK (#274). `expo-*` also covers expo-doctor, which is fine: it only checks.
+      # another SDK (#274). `expo-*` also covers expo-doctor: 1.21 fails on SDK 56, because
+      # it reports a Hermes memory regression that SDK 57 fixes.
       - dependency-name: "expo"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "expo-*"
