@@ -25,7 +25,9 @@ job that ran zero tests. The gate does.
    - a required workflow has no run;
    - a required job is missing, failed, cancelled or timed out;
    - a required job was skipped and `.github/ci-gate-policy.json` allows no skip for it;
-   - a job's test evidence is missing or below its minimum.
+   - a job's test evidence is missing or below its minimum;
+   - the log that holds the evidence cannot be read. Transient download errors are retried first,
+     for at most 4 minutes over all logs.
 
    Jobs with `continue-on-error: true` are advisory: they are reported, not judged.
 

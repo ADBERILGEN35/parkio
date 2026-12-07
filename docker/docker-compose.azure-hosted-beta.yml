@@ -248,7 +248,8 @@ services:
     platform: linux/amd64
   minio-setup:
     platform: linux/amd64
-    mem_limit: 64m
+    # Creating media-service's account peaks at 76 MiB (measured); 64m gets mc killed.
+    mem_limit: 128m
     cpus: "0.25"
     pids_limit: 128
   clamav:

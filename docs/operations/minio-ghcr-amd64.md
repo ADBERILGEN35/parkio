@@ -1,5 +1,8 @@
 # Private GHCR linux/amd64 MinIO pins
 
+These September 2024 images get no more fixes. Their replacement is prepared in
+[minio-upgrade-runbook.md](minio-upgrade-runbook.md).
+
 Upstream attribution: MinIO is AGPLv3. The server image license extracted from
 layer `sha256:7eb10b7b511b26d3be66c93054882f00f38464bebba2026a18fed0d37af6a3f0`
 is at `docs/third-party/minio/LICENSE`. CREDITS live in layer

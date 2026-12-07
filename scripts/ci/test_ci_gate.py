@@ -2,6 +2,7 @@
 """Unit tests for scripts/ci/ci_gate.py on synthetic workflows, runs and job logs."""
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
@@ -199,6 +201,18 @@ class Judge(unittest.TestCase):
         failures, _ = self.judge(req, runs, jobs, {11: "no evidence line at all"})
         self.assertIn("unit tests 0, below 1", failures[0])
 
+    def test_an_unreadable_log_fails_the_gate_and_says_so(self):
+        req = required(["services/a/B.java"])
+        runs = {"backend-ci.yml": run(1), "security-ci.yml": run(2), "mobile-ci.yml": run(3)}
+        jobs = {1: [job(11, "Build & unit tests")], 2: [job(21, "Secret scan"), job(22, "Container scan (a)")],
+                3: [job(31, "Legacy mobile (advisory)")]}
+        error = ci_gate.urllib.error.HTTPError("u", 503, "Egress is over the account limit.", {}, None)
+        failures, report = ci_gate.judge(req, runs, jobs, mock.Mock(side_effect=error))
+        self.assertEqual(failures, [
+            "backend-ci.yml / Build & unit tests: could not read the log of job 11, so its test evidence is unknown "
+            "(HTTP Error 503: Egress is over the account limit.)"])
+        self.assertIn("backend-ci.yml / Build & unit tests: success (log not read)", report)
+
     def test_a_missing_run_job_or_matrix_job_fails_the_gate(self):
         req = required(["services/a/B.java"])
         runs = {"security-ci.yml": run(2), "mobile-ci.yml": run(3)}
@@ -247,42 +261,84 @@ class Judge(unittest.TestCase):
 
 
 class JobLogDownload(unittest.TestCase):
-    def test_the_storage_redirect_is_followed_without_the_token(self):
-        seen = []
+    """GitHub.job_log against a fake logs endpoint and fake storage, on a clock that only sleep() moves."""
 
-        class FakeResponse:
-            def __init__(self, body):
-                self.body = body
+    def setUp(self):
+        self.now = 0
+        self.api_requests, self.storage_requests = [], []
+        self.api_errors, self.storage_errors = [], []  # raised in order, one per request; then requests succeed
 
-            def read(self):
-                return self.body
+        def api_open(request, timeout):
+            self.api_requests.append(request)
+            if self.api_errors:
+                raise self.api_errors.pop(0)
+            location = f"https://storage.example/log?sig={len(self.api_requests)}"
+            raise ci_gate.urllib.error.HTTPError(request.full_url, 302, "Found", {"Location": location}, None)
 
-            def __enter__(self):
-                return self
+        def storage_open(request, timeout):
+            self.storage_requests.append(request)
+            if self.storage_errors:
+                raise self.storage_errors.pop(0)
+            return io.BytesIO(b"Unit test evidence: 5 tests")
 
-            def __exit__(self, *exc):
-                return False
+        def sleep(seconds):
+            self.now += seconds
 
-        class FakeOpener:
-            def open(self, request, timeout):
-                seen.append(dict(request.header_items()))
-                raise ci_gate.urllib.error.HTTPError(request.full_url, 302, "Found",
-                                                     {"Location": "https://storage.example/log?sig=1"}, None)
+        for target, name, fake in (
+            (ci_gate.urllib.request, "build_opener", lambda *handlers: mock.Mock(open=api_open)),
+            (ci_gate.urllib.request, "urlopen", storage_open),
+            (ci_gate.time, "sleep", sleep),
+            (ci_gate.time, "monotonic", lambda: self.now),
+            (ci_gate, "print", lambda *args, **kwargs: None),
+        ):
+            patcher = mock.patch.object(target, name, fake, create=name == "print")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.github = ci_gate.GitHub("o/r", "secret-token")
 
-        def fake_urlopen(request, timeout):
-            seen.append(dict(request.header_items()))
-            return FakeResponse(b"Unit test evidence: 5 tests")
+    @staticmethod
+    def http_error(code, reason="Egress is over the account limit."):
+        return ci_gate.urllib.error.HTTPError("u", code, reason, {}, None)
 
-        original = (ci_gate.urllib.request.build_opener, ci_gate.urllib.request.urlopen)
-        ci_gate.urllib.request.build_opener = lambda *handlers: FakeOpener()
-        ci_gate.urllib.request.urlopen = fake_urlopen
-        try:
-            text = ci_gate.GitHub("o/r", "secret-token").job_log(7)
-        finally:
-            ci_gate.urllib.request.build_opener, ci_gate.urllib.request.urlopen = original
-        self.assertEqual(text, "Unit test evidence: 5 tests")
-        self.assertIn("Authorization", seen[0])
-        self.assertNotIn("Authorization", seen[1])
+    def test_a_503_from_storage_is_retried_with_a_new_url_and_without_the_token(self):
+        self.storage_errors = [self.http_error(503)]
+        self.assertEqual(self.github.job_log(7), "Unit test evidence: 5 tests")
+        self.assertEqual([request.full_url for request in self.storage_requests],
+                         ["https://storage.example/log?sig=1", "https://storage.example/log?sig=2"])
+        for request in self.api_requests:
+            self.assertEqual(request.get_header("Authorization"), "Bearer secret-token")
+        for request in self.storage_requests:
+            self.assertNotIn("secret-token", str(request.header_items()) + request.full_url)
+
+    def test_other_transient_errors_are_retried(self):
+        self.api_errors = [self.http_error(429), self.http_error(502)]
+        self.storage_errors = [TimeoutError("timed out"), ConnectionResetError("reset"),
+                               ci_gate.http.client.IncompleteRead(b"Unit")]
+        self.assertEqual(self.github.job_log(7), "Unit test evidence: 5 tests")
+        self.assertEqual((len(self.api_requests), len(self.storage_requests)), (6, 4))
+
+    def test_the_last_error_is_raised_after_all_attempts(self):
+        self.storage_errors = [self.http_error(503) for _ in range(20)]
+        with self.assertRaisesRegex(ci_gate.urllib.error.HTTPError, "503"):
+            self.github.job_log(7)
+        self.assertEqual(len(self.storage_requests), len(ci_gate.LOG_PAUSES) + 1)
+        self.assertEqual(self.now, sum(ci_gate.LOG_PAUSES))
+
+    def test_all_logs_share_one_retry_limit(self):
+        self.storage_errors = [self.http_error(503) for _ in range(60)]
+        for job_id in range(10):
+            with self.assertRaises(ci_gate.urllib.error.HTTPError):
+                self.github.job_log(job_id)
+        self.assertLessEqual(self.now, ci_gate.LOG_RETRY_SECONDS)
+
+    def test_a_permanent_error_is_not_retried(self):
+        self.api_errors = [self.http_error(404, "Not Found")]
+        with self.assertRaisesRegex(ci_gate.urllib.error.HTTPError, "404"):
+            self.github.job_log(7)
+        self.storage_errors = [self.http_error(404, "Not Found")]
+        with self.assertRaisesRegex(ci_gate.urllib.error.HTTPError, "404"):
+            self.github.job_log(7)
+        self.assertEqual((len(self.api_requests), len(self.storage_requests), self.now), (2, 1, 0))
 
 
 class TransientErrors(unittest.TestCase):

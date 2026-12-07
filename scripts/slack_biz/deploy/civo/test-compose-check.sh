@@ -9,6 +9,8 @@
 #      app services from build-only to exactly its digest pin in the app pin file.
 #   4. app_healthcheck_moves.py (#617): the only accepted healthcheck change is one of the ten app
 #      services going from start_period 1m0s to exactly 3m0s, and only that key is compared away.
+#   5. media_storage_account_move.py: the only accepted change of media-service's storage account is
+#      the one from MinIO's root account to the account minio-setup creates.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${COMPOSE_CHECK_SCRIPT:-$HERE/validate-compose-integration.sh}"
@@ -260,6 +262,62 @@ then
   pass "#617 app healthcheck start period: accepted only for 1m0s -> 3m0s on the ten app services"
 else
   bad "#617 app healthcheck start period"
+fi
+
+echo "=== media-service storage account (media_storage_account_move.py) ==="
+if python3 -B - "$HERE" <<'PY'
+import copy, sys
+sys.path.insert(0, sys.argv[1])
+from media_storage_account_move import accepted, without_move
+
+def stack(media, setup, mem_limit, script):
+    root = {"MINIO_ROOT_USER": "root", "MINIO_ROOT_PASSWORD": "root-pw"}
+    return {
+        "minio": {"environment": dict(root)},
+        "minio-setup": {"environment": {**root, **setup}, "entrypoint": ["/bin/sh", "-c", script],
+                        "mem_limit": str(mem_limit << 20), "read_only": True},
+        "media-service": {"environment": {"PARKIO_MEDIA_STORAGE_ACCESS_KEY": media[0],
+                                          "PARKIO_MEDIA_STORAGE_SECRET_KEY": media[1],
+                                          "PARKIO_MEDIA_BUCKET": "parkio-media"}},
+    }
+
+def changed(services, service, key, value):
+    services = copy.deepcopy(services)
+    target = services[service]["environment"] if key.isupper() else services[service]
+    target[key] = value
+    return services
+
+base = stack(("root", "root-pw"), {}, 64, "old")
+head = stack(("media", "media-pw"), {"MINIO_MEDIA_USER": "media", "MINIO_MEDIA_PASSWORD": "media-pw"}, 128, "new")
+results = []
+def case(name, got, want):
+    results.append(got == want)
+    print(("PASS " if got == want else "FAIL ") + name)
+
+case("root to the account minio-setup creates is accepted", accepted(base, head), True)
+case("an accepted move compares equal without its keys", without_move(base) == without_move(head), True)
+case("leaving out the keys does not change the input", base["minio-setup"]["mem_limit"], str(64 << 20))
+case("a later change (the base knows the account) is not accepted", accepted(head, head), False)
+case("the way back to root is not accepted", accepted(head, base), False)
+case("a pair minio-setup does not create is not accepted",
+     accepted(base, changed(head, "media-service", "PARKIO_MEDIA_STORAGE_SECRET_KEY", "other")), False)
+case("root's name for the new account is not accepted",
+     accepted(base, changed(changed(head, "media-service", "PARKIO_MEDIA_STORAGE_ACCESS_KEY", "root"),
+                            "minio-setup", "MINIO_MEDIA_USER", "root")), False)
+case("another memory limit is not accepted",
+     accepted(base, changed(head, "minio-setup", "mem_limit", str(256 << 20))), False)
+for service, key, value in (("media-service", "PARKIO_MEDIA_BUCKET", "other"),
+                            ("minio-setup", "MINIO_ROOT_PASSWORD", "other"),
+                            ("minio-setup", "read_only", False)):
+    other = changed(head, service, key, value)
+    case(f"another change with the move still differs: {service} {key}",
+         accepted(base, other) and without_move(base) != without_move(other), True)
+sys.exit(0 if all(results) else 1)
+PY
+then
+  pass "media-service storage account: accepted only from root to the account minio-setup creates"
+else
+  bad "media-service storage account"
 fi
 
 if [ "$fails" -ne 0 ]; then
