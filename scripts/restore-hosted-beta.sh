@@ -403,7 +403,7 @@ replay_erasure_ledger() {
       "${auth_ref}" \
       "${auth_user}" \
       "${auth_db}"
-  echo "Erasure ledger replayed; do not serve traffic until auth POST /internal/erasure/replay (or Kafka) finishes participant erase."
+  echo "Erasure ledger replayed; do not serve traffic until auth POST /internal/erasure/replay, called after the MinIO restore, finishes participant erase."
 }
 
 case "${ONLY}" in

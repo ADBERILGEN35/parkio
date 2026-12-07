@@ -3,12 +3,16 @@ package com.parkio.platform.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.module.ModuleDescriptor.Version;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.jar.JarFile;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.jpountz.lz4.LZ4Compressor;
 import net.jpountz.lz4.LZ4Factory;
 import net.jpountz.lz4.LZ4FastDecompressor;
@@ -21,20 +25,26 @@ import org.apache.kafka.common.record.SimpleRecord;
 import org.junit.jupiter.api.Test;
 
 /**
- * The platform pins lz4-java to 1.11.4 (CVE-2026-106451 and five lower CVEs in the 1.10.1 that kafka-clients 3.9.2
- * pulls in). These tests prove that the resolved artifact is the fixed one and that Kafka's LZ4 codec and the
- * native LZ4/xxHash implementations still work with it.
+ * The platform constrains lz4-java because kafka-clients 4.2.2 pulls in 1.11.2: CVE-2026-106451 and five lower CVEs
+ * are fixed in 1.11.4. These tests prove that the resolved artifact is that release or a later one, and that Kafka's
+ * LZ4 codec and the native LZ4/xxHash implementations work with it.
  */
 class Lz4CompressionCompatibilityTest {
 
+    private static final Version FIRST_FIXED_RELEASE = Version.parse("1.11.4");
+    private static final Pattern JAR_NAME = Pattern.compile("lz4-java-([0-9]+[.][0-9]+[.][0-9]+)[.]jar");
+
     @Test
-    void theResolvedLz4JavaIsTheFixedRelease() throws Exception {
-        String location = LZ4Factory.class.getProtectionDomain().getCodeSource().getLocation().getPath();
-        assertThat(location).contains("lz4-java-1.11.4");
-        try (JarFile jar = new JarFile(location)) {
+    void theResolvedLz4JavaIsAFixedRelease() throws Exception {
+        Path location = Path.of(LZ4Factory.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Matcher name = JAR_NAME.matcher(location.getFileName().toString());
+        assertThat(name.matches()).as("a released lz4-java jar: %s", location).isTrue();
+        Version resolved = Version.parse(name.group(1));
+        assertThat(resolved).isGreaterThanOrEqualTo(FIRST_FIXED_RELEASE);
+        try (JarFile jar = new JarFile(location.toFile())) {
             String version = jar.getManifest().getMainAttributes().getValue("Bundle-Version");
             if (version != null) {
-                assertThat(version).startsWith("1.11.4");
+                assertThat(version).startsWith(name.group(1));
             }
         }
     }
