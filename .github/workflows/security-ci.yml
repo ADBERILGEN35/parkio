@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
           fetch-depth: 0
@@ -85,7 +85,7 @@ jobs:
 
       - name: Upload gitleaks report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gitleaks-sarif
           path: |
@@ -112,7 +112,7 @@ jobs:
             build-mode: none
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -161,7 +161,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -275,7 +275,7 @@ jobs:
 
       - name: Upload dependency report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: trivy-dependencies-reports
           path: |
@@ -293,7 +293,7 @@ jobs:
       any: ${{ steps.select.outputs.any }}
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
@@ -322,7 +322,7 @@ jobs:
         service: ${{ fromJSON(needs.select.outputs.images) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
@@ -534,7 +534,7 @@ jobs:
 
       - name: Upload image report artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: trivy-image-${{ matrix.service }}-reports
           path: |

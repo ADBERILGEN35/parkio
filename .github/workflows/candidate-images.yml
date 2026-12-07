@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Run the helper script tests
@@ -100,7 +100,7 @@ jobs:
       selected_csv: ${{ steps.resolve.outputs.selected_csv }}
     steps:
       - name: Checkout api history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: api
           fetch-depth: 0
@@ -171,13 +171,13 @@ jobs:
         include: ${{ fromJSON(needs.resolve.outputs.service_matrix) }}
     steps:
       - name: Checkout this workflow's tooling (workspace root)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Checkout the pinned revision (source/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: source
@@ -212,13 +212,13 @@ jobs:
       packages: read
     steps:
       - name: Checkout this workflow's tooling (workspace root)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Checkout the pinned revision (source/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: source
@@ -283,13 +283,13 @@ jobs:
         -f docker/docker-compose.hosted-beta.yml
     steps:
       - name: Checkout this workflow's tooling (workspace root)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Checkout the pinned revision (source/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: source
@@ -303,7 +303,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download the candidate images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: candidate-image-*-${{ needs.resolve.outputs.sha12 }}
           path: candidates
@@ -365,7 +365,7 @@ jobs:
 
       - name: Upload the stack acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-acceptance-stack
           path: acceptance-stack/
@@ -387,13 +387,13 @@ jobs:
       COMPOSE_FILE: scripts/ci/candidate-acceptance/docker-compose.yml
     steps:
       - name: Checkout this workflow's tooling
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download the auth and gateway candidates
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: candidate-image-{auth-service,gateway-service}-${{ needs.resolve.outputs.sha12 }}
           path: candidates
@@ -448,7 +448,7 @@ jobs:
 
       - name: Upload the auth+gateway acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-acceptance-auth-gateway
           path: acceptance-auth-gateway/
@@ -467,13 +467,13 @@ jobs:
       WEB_IMAGE: parkio/web:candidate-${{ needs.resolve.outputs.sha12 }}
     steps:
       - name: Checkout this workflow's tooling (workspace root)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Checkout the pinned revision (source/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: source
@@ -499,7 +499,7 @@ jobs:
         run: pnpm --dir source/frontend --filter @parkio/web exec playwright install --with-deps chromium
 
       - name: Download the web candidate
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: candidate-image-web-${{ needs.resolve.outputs.sha12 }}
           path: candidates/web
@@ -539,7 +539,7 @@ jobs:
 
       - name: Upload the web acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-acceptance-web
           path: acceptance-web/
@@ -554,13 +554,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout this workflow's tooling
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download the identity records and acceptance results
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: candidate-{image-*-${{ needs.resolve.outputs.sha12 }}-meta,acceptance-*}
           path: records
@@ -585,7 +585,7 @@ jobs:
 
       - name: Upload the manifest
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: candidate-manifest-${{ needs.resolve.outputs.sha12 }}
           path: manifest/
