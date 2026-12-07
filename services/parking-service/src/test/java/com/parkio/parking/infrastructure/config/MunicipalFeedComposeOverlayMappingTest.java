@@ -54,7 +54,8 @@ class MunicipalFeedComposeOverlayMappingTest {
             Matcher row = rowPattern.matcher(line.strip());
             if (row.matches()) {
                 assertThat(row.group(2)).as("env name of %s", row.group(1)).isEqualTo(envName(row.group(1)));
-                assertThat(runbook.put(row.group(2), row.group(3))).as("second row for %s", row.group(1)).isNull();
+                String value = row.group(3).equals("(empty)") ? "" : row.group(3);
+                assertThat(runbook.put(row.group(2), value)).as("second row for %s", row.group(1)).isNull();
             }
         }
 

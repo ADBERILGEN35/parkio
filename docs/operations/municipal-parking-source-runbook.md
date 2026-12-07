@@ -29,6 +29,8 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.ispark.max-retries` | `PARKIO_MUNICIPAL_ISPARK_MAX_RETRIES` | 1 |
 | `parkio.municipal.ispark.max-response-size` | `PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.ispark.max-response-time` | `PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.ispark.proxy-host` | `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` | (empty) |
+| `parkio.municipal.ispark.proxy-port` | `PARKIO_MUNICIPAL_ISPARK_PROXY_PORT` | 3128 |
 | `parkio.municipal.anpark.enabled` | `PARKIO_MUNICIPAL_ANPARK_ENABLED` | false |
 | `parkio.municipal.anpark.scheduler-enabled` | `PARKIO_MUNICIPAL_ANPARK_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.anpark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ANPARK_FIXED_DELAY_MS` | 21600000 |
@@ -190,6 +192,94 @@ egress policy. Before setting `PARKIO_MUNICIPAL_KONYA_ENABLED` or
    slowest first byte (24.9s). Then run `scripts/preflight-hosted-beta.sh` on the env file: it refuses
    a pair that would stop parking-service at startup.
 4. Then enable the feed and the scheduler, and check that the first sync completes.
+
+## İSPARK egress through a VPS (#523, owner option b)
+
+`api.ibb.gov.tr` refuses the production host in the
+[known access windows](#alert-meanings). With `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` set,
+parking-service sends İSPARK requests, and no other source's, through an HTTP CONNECT proxy on a
+Turkish VPS. Option b (owner, 2026-12-04) is the one exception to the no-relay rule in
+[municipal-open-data-egress.md](municipal-open-data-egress.md). If İBB allowlists the production host
+(option a), skip this section. If İBB objects to the VPS, roll back.
+
+- TLS runs between parking-service and `api.ibb.gov.tr`; the VPS sees only the host name and
+  encrypted bytes. Certificate and hostname checks, timeouts and response bounds are unchanged.
+- There are no proxy credentials. The VPS admits the production host by its address.
+- A failing proxy is a failed run: the last known facilities stay, occupancy goes stale, and there is
+  no fallback to a direct connection. The VPS is then needed all day, not only in the windows.
+- `error_category`: `connect_timeout` or `connection_refused` when the VPS is unreachable,
+  `read_timeout` when the proxy does not answer, and `unknown` when the proxy refuses the tunnel or
+  cannot reach İBB. Only `connect_timeout` is held back inside a window; the others page critical.
+
+**1. Probe first.** On the new VPS, before installing anything else, copy
+`scripts/probe-ispark-access-windows.sh` there and run:
+
+```bash
+nohup bash probe-ispark-access-windows.sh > ispark-probe.log 2>&1 &
+```
+
+It ends after one whole evening and one whole night window, at most 32 hours later. Continue only if
+`tail -n 3 ispark-probe.log` shows `result=PASS` for `evening` (about 24 samples) and `night` (about
+96 or more), and production's İSPARK runs failed in the same windows. If production did not fail, the
+block was not active and the probe proves nothing. On `FAIL`, cancel the VPS.
+
+**2. Set up the proxy (Ubuntu or Debian).** Use the VPS for nothing else. `<PRODUCTION_IP>` is the
+production host's static outbound IPv4 address and `<ADMIN_IP>` is where you use SSH from. Keep both
+out of the repository.
+
+```bash
+sudo apt-get update && sudo apt-get install -y squid ufw
+sudo ufw default deny incoming
+sudo ufw allow from <ADMIN_IP> to any port 22 proto tcp
+sudo ufw allow from <PRODUCTION_IP> to any port 3128 proto tcp
+sudo ufw enable
+```
+
+Replace the whole of `/etc/squid/squid.conf` with:
+
+```text
+http_port 3128
+acl production src <PRODUCTION_IP>/32
+acl tunnel method CONNECT
+acl ibb_host dstdomain -n api.ibb.gov.tr
+acl ibb_port port 443
+http_access allow production tunnel ibb_host ibb_port
+http_access deny all
+cache deny all
+# Shorter than İSPARK's 10s read timeout, so a blocked VPS is reported by the proxy.
+connect_timeout 4 seconds
+forward_timeout 8 seconds
+```
+
+Then run `sudo squid -k parse && sudo systemctl restart squid`.
+
+**3. Check the proxy.** On the production host, from the repo root, with the VPS address:
+
+```bash
+for url in https://api.ibb.gov.tr/ispark/Park https://example.com/ http://api.ibb.gov.tr/; do
+  ./scripts/parkio-prod-compose.sh exec -T parking-service curl -sS -o /dev/null --max-time 15 \
+    -x http://<VPS_IP>:3128 -w "$url connect=%{http_connect} http=%{http_code}\n" "$url" || true
+done
+```
+
+The first line must show `connect=200 http=200`, the second `connect=403` and the third `http=403`.
+From any other machine, `curl -m 10 -x http://<VPS_IP>:3128 https://api.ibb.gov.tr/` must time out.
+
+**4. Enable.** This needs a release that contains the setting. In the production env file set
+`PARKIO_MUNICIPAL_ISPARK_PROXY_HOST=<VPS_IP>` (no scheme), then run
+`./scripts/parkio-prod-compose.sh up -d --no-build --no-deps parking-service`. The next İSPARK run
+must succeed and appear in `/var/log/squid/access.log` on the VPS.
+
+**5. Check one evening and one night window.** İSPARK runs keep ending with `status=SUCCESS` every 2
+minutes, no İSPARK warning arrives, and the app shows İSPARK occupancy as live.
+
+**Rollback.** Empty `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` and recreate parking-service with the same
+command. İSPARK connects directly again and the windows return. Then stop Squid or cancel the VPS.
+
+**Removing the alert hold (#827).** Keep it until every window has stayed healthy for 7 days in a row.
+Then remove these together in one PR: the `parkio:municipal_source:ispark_known_access_window` rule,
+the `unless on(source_key)` clause in both İSPARK critical alerts and their descriptions, its promtool
+cases, and the "İSPARK known access windows" entry below.
 
 ## Manual sync (hosted-beta / staging)
 
@@ -379,7 +469,7 @@ nothing that is published. They are made visible instead:
   - **Still pages critical:** an outage that began before the window, any other failure category, and
     an outage still failing 5 minutes after the window closes.
   - **Check:** a warning inside a window needs no action. Remove the hold once İBB allowlists the host
-    or İSPARK uses an allowed egress; if the window hours change, change the rule and its promtool
+    or İSPARK uses an allowed egress (see "İSPARK egress through a VPS"); if the window hours change, change the rule and its promtool
     tests together.
 
 Disabled sources must not page. Scheduler kill switch remains `izum.scheduler-enabled=false` (and/or `izum.enabled=false`).

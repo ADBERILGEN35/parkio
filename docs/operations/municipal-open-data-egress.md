@@ -41,7 +41,8 @@ Do **not**:
 - raise connect timeouts to hide unreachable hosts
 - rotate User-Agent / headers to evade bot protection
 - disable TLS verification
-- use residential/proxy/VPN relays
+- use residential/proxy/VPN relays (one exception, İSPARK only: option b of #523, chosen by the owner on 2026-12-04;
+  see [the runbook](municipal-parking-source-runbook.md))
 - hardcode unofficial mirrors
 
 ## Hosted-beta topology (unchanged)

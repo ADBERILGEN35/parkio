@@ -507,6 +507,12 @@ public class MunicipalSourceProperties implements Validator {
         private boolean enabled;
         private String baseUrl = "https://api.ibb.gov.tr";
         private String path = "/ispark/Park";
+        /**
+         * Optional HTTP CONNECT proxy for this source only (#523). Empty means a direct connection.
+         * There are no proxy credentials: the proxy admits the production host by its address.
+         */
+        private String proxyHost = "";
+        private int proxyPort = 3128;
         private Duration connectTimeout = Duration.ofSeconds(2);
         private Duration readTimeout = Duration.ofSeconds(10);
         private int maxRetries = 1;
@@ -541,6 +547,10 @@ public class MunicipalSourceProperties implements Validator {
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public String getPath() { return path; }
         public void setPath(String path) { this.path = path; }
+        public String getProxyHost() { return proxyHost; }
+        public void setProxyHost(String proxyHost) { this.proxyHost = proxyHost == null ? "" : proxyHost.strip(); }
+        public int getProxyPort() { return proxyPort; }
+        public void setProxyPort(int proxyPort) { this.proxyPort = proxyPort; }
         public Duration getConnectTimeout() { return connectTimeout; }
         public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }
         public Duration getReadTimeout() { return readTimeout; }

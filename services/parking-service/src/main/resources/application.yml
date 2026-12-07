@@ -203,6 +203,9 @@ parkio:
       operating-mode: ${PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE:SCHEDULED}
       base-url: https://api.ibb.gov.tr
       path: /ispark/Park
+      # #523: optional HTTP CONNECT proxy for İSPARK only. An empty host means a direct connection.
+      proxy-host: ""
+      proxy-port: 3128
       connect-timeout: 2s
       read-timeout: 10s
       max-retries: 1

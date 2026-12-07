@@ -56,6 +56,8 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/probe-ispark-access-windows.sh"
+      - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
       - "scripts/preflight-fixtures/**"
       - "docs/operations/**"
@@ -117,6 +119,8 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/probe-ispark-access-windows.sh"
+      - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
       - "scripts/preflight-fixtures/**"
       - "docs/operations/**"
@@ -321,6 +325,7 @@ jobs:
           ./scripts/test-production-recovery-evidence.sh
           bash scripts/test-preflight-cosign-pin.sh
           bash scripts/test-preflight-hosted-beta.sh
+          bash scripts/test-probe-ispark-access-windows.sh
           bash scripts/ops/test-r01-target-override.sh
 
       - name: Live backup-stale acceptance tooling (fake Prometheus and Alertmanager, no host)
