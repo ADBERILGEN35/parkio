@@ -84,7 +84,7 @@ RUN set -e; \
 # linux/amd64 digest of nginx:1.30.8-alpine3.24 (Alpine 3.24.4). nginx 1.30.8 fixes
 # CVE-2026-132779 (TLS 1.3 ssl_early_data; this server listens on plain HTTP only), and
 # 1.30.7 fixed CVE-2026-121810, -123007 and -123633 (CRITICAL in nginx 1.30.5-r1).
-FROM nginx:1.30.8-alpine3.24@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5 AS runtime
+FROM nginx:1.31-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae AS runtime
 
 ARG IMAGE_VERSION=0.0.1-SNAPSHOT
 ARG IMAGE_REVISION=unknown
