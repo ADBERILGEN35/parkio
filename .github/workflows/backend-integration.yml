@@ -121,7 +121,7 @@ jobs:
       # restore it (#638): see the save step below.
       - name: Restore Gradle dependencies
         id: gradle-deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches/*
@@ -201,7 +201,7 @@ jobs:
       # the matrix is the one full run (shard "all"), so one job saves, with every module's classpaths.
       - name: Save Gradle dependencies
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/api' && matrix.shard == 'all' && steps.gradle-deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.gradle/caches/*

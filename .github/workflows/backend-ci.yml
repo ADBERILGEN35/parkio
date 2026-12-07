@@ -51,7 +51,7 @@ jobs:
       # (scripts/ci/gradle_ro_dep_cache.py).
       - name: Restore Gradle dependencies
         id: gradle-deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches/*
@@ -81,7 +81,7 @@ jobs:
       # master saves no gradle-deps-* entry, by design: its pushes and PRs into master download the graph.
       - name: Save Gradle dependencies
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/api' && steps.gradle-deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.gradle/caches/*

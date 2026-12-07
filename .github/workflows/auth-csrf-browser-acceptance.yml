@@ -38,7 +38,7 @@ jobs:
       # changed a build file saved about 0.5 GB that only it could read. This job restores Backend CI's
       # dependency entry instead, which only api saves (backend-ci.yml), and saves none.
       - name: Restore Backend CI's Gradle dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches/*
