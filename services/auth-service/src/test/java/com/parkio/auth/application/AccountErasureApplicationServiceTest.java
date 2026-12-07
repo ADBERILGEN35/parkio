@@ -704,6 +704,42 @@ class AccountErasureApplicationServiceTest {
         assertThat(request.getValue().getRequestedAt()).isEqualTo(NANOSECOND_NOW.truncatedTo(ChronoUnit.MICROS));
     }
 
+    /** #365: {@code parkio_replay_erasure_tombstones} locks a restored account whose request is newer than the backup. */
+    @Test
+    void replayRequestsTheErasureOfALockedAccountWithoutARequest() {
+        user.beginErasure(NOW);
+        when(tombstones.findAll()).thenReturn(List.of(new ErasedUserTombstoneEntity(user.id(), NOW)));
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.empty());
+
+        assertThat(service.replayTombstones()).isEqualTo(1);
+
+        ArgumentCaptor<ErasureRequestEntity> request = ArgumentCaptor.forClass(ErasureRequestEntity.class);
+        verify(requests).save(request.capture());
+        assertThat(request.getValue().getAuthUserId()).isEqualTo(user.id());
+        assertThat(request.getValue().getStatus()).isEqualTo("IN_PROGRESS");
+        ArgumentCaptor<UserErasureRequestedEvent> event = ArgumentCaptor.forClass(UserErasureRequestedEvent.class);
+        verify(outbox).append(event.capture());
+        assertThat(event.getValue().erasureRequestId()).isEqualTo(request.getValue().getId());
+        assertThat(event.getValue().authUserId()).isEqualTo(user.id());
+        verify(refreshTokens).revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, NOW);
+    }
+
+    @Test
+    void replayLeavesARunningErasureAlone() {
+        user.beginErasure(NOW);
+        when(tombstones.findAll()).thenReturn(List.of(new ErasedUserTombstoneEntity(user.id(), NOW)));
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.of(
+                new ErasureRequestEntity(UUID.randomUUID(), user.id(), "IN_PROGRESS", NOW)));
+
+        assertThat(service.replayTombstones()).isZero();
+
+        verify(requests, never()).save(any());
+        verify(outbox, never()).append(any(UserErasureRequestedEvent.class));
+        assertThat(user.status()).isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
+    }
+
     private AccountErasureApplicationService serviceWithClock(Clock clock) {
         return new AccountErasureApplicationService(
                 users, refreshTokens, passwordResets, passwordHasher, outbox, inbox,

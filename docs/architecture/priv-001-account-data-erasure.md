@@ -181,8 +181,9 @@ backup retention (14d) so a restored dump can be locked again.
 `scripts/backup-databases.sh` exports `erasure-tombstones.json`.
 `scripts/lib/erasure-tombstones.sh` `parkio_replay_erasure_tombstones` applies
 the ledger onto a restore target and sets matching `ACTIVE` auth users to
-`ERASURE_IN_PROGRESS`. Operators then rely on auth `POST /internal/erasure/replay`
-(or Kafka republish) to finish downstream erase.
+`ERASURE_IN_PROGRESS`. Auth `POST /internal/erasure/replay` then creates the erasure
+request and event for each of those accounts that has no request in the restored database.
+Its order and limits: [backup-restore.md](../operations/backup-restore.md), "Restore Order".
 
 Same email may register **after** `ERASED` as a **new UUID**. Tombstones prevent
 `UserRegistered` from recreating the old profile.

@@ -174,7 +174,7 @@ In an emergency with a known uncovered window, the copy can be restored
 database. It then requires that no account in the set is ACTIVE, before anything else may touch the data.
 
 **Remaining limit.** The DB-level replay blocks authentication. Purging PII in other services
-needs the application path (`POST /internal/erasure/replay` or Kafka republish). Drill 01
+needs the application path (`POST /internal/erasure/replay`). Drill 01
 starts no services, so that step is **not exercised**. For a real recovery, no service may
 serve traffic until that path completes (drill 03).
 
