@@ -8,6 +8,7 @@ import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.TrustLedgerPort;
 import com.parkio.parking.application.port.TrustSnapshotReadPort;
 import com.parkio.parking.application.port.TrustSnapshotWritePort;
+import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
 import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
@@ -64,6 +65,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -126,6 +129,12 @@ class TrustShadowPersistencePostgresIT {
     private TrustSnapshotReadPort snapshotReadPort;
 
     @Autowired
+    private ValidatedOutcomeForTrustReadPort outcomes;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
@@ -154,6 +163,48 @@ class TrustShadowPersistencePostgresIT {
         assertThat(trustLedgerJpa.count()).isEqualTo(1);
         assertThat(trustSnapshotJpa.count()).isEqualTo(1);
         assertThat(snapshot(candidate).effectiveEvidenceCount()).isEqualTo(1);
+    }
+
+    /**
+     * TrustShadowJob claims its batch in one transaction and appends each row in a new one, so the
+     * claim must not block the ledger's foreign key checks or the spots' own updates.
+     */
+    @Test
+    void claimedOutcomeIsAppendedWhileTheClaimTransactionIsOpen() {
+        candidate(
+                fixedReporter(),
+                OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED,
+                95,
+                Instant.parse("2026-07-28T10:00:00Z"));
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            TrustShadowProcessingResult.Status status = transactions.execute(claim -> {
+                List<ValidatedOutcomeForTrust> batch = outcomes.claimPendingReporterOutcomes(10);
+                assertThat(batch).hasSize(1);
+                try {
+                    // A second instance skips the claimed row.
+                    assertThat(pool.submit(() -> transactions.execute(
+                                    other -> outcomes.claimPendingReporterOutcomes(10)))
+                            .get(15, TimeUnit.SECONDS)).isEmpty();
+                    TrustShadowProcessingResult result =
+                            pool.submit(() -> processor.process(batch.get(0))).get(15, TimeUnit.SECONDS);
+                    assertThat(pool.submit(() -> jdbc.queryForList(
+                                    "SELECT id FROM parking_spots FOR UPDATE NOWAIT", UUID.class))
+                            .get(15, TimeUnit.SECONDS)).hasSize(1);
+                    return result.status();
+                } catch (Exception ex) {
+                    // Leaving the claim transaction releases the lock the other thread waits for.
+                    throw new AssertionError("Blocked by the open claim transaction", ex);
+                }
+            });
+
+            assertThat(status).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+            assertThat(trustLedgerJpa.count()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

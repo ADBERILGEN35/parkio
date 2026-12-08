@@ -21,6 +21,15 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
 
     List<OutcomeHistoryEntity> findByParkingSpotIdOrderByEvaluatedAtAscIdAsc(UUID parkingSpotId);
 
+    /*
+     * Claim queries for the shadow jobs (trust, reward, fraud). A job holds its claim open while each
+     * row is appended to a ledger in a new transaction, so the lock must leave two things free:
+     *  - NO KEY: the ledger's foreign key check on the claimed outcome_history row. FOR UPDATE blocks
+     *    it, and the job then waits for itself; PostgreSQL cannot detect that.
+     *  - OF oh: the parking_spots rows, which users update while a batch runs.
+     * A second instance still skips claimed rows.
+     */
+
     @Query(
             value = """
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
@@ -37,7 +46,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
-                    FOR UPDATE SKIP LOCKED
+                    FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(@Param("limit") int limit);
@@ -59,7 +68,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                       )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
-                    FOR UPDATE SKIP LOCKED
+                    FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForRewardRow> claimPendingReporterRewards(@Param("limit") int limit);
@@ -80,7 +89,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
-                    FOR UPDATE SKIP LOCKED
+                    FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterFraudCandidates(@Param("limit") int limit);
