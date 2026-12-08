@@ -79,6 +79,8 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
     onError: (error) => {
       setVerifyOpen(false);
       toast.show(describeApiError(error, t).message, 'error');
+      // The refusal usually means the spot changed (taken, expired), so load its current state.
+      invalidate();
     },
   });
 
@@ -93,6 +95,7 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
     onError: (error) => {
       setClaimOpen(false);
       toast.show(describeApiError(error, t).message, 'error');
+      invalidate();
     },
   });
 

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,7 +20,11 @@ import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { DecisionCard } from '@/features/moderation/decision';
-import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import {
+  discoveryFailureCopyKey,
+  discoveryFailureKind,
+  discoveryLoadState,
+} from '@/features/map/discoveryQueryState';
 import { MapSurface } from '@/features/map/MapSurface';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
@@ -64,14 +68,26 @@ export default function SpotDetailScreen() {
     [mySpots.data, spotId],
   );
 
+  // A 404 on a later poll means the spot was taken, expired or removed while it was open. The
+  // query keeps its last data, which must not be shown as a free spot. Other errors keep it.
+  const gone = spotQuery.isError && discoveryFailureKind(spotQuery.error) === 'not_found';
+  const isOwnSpot = ownSpot !== null;
+  const refetchMySpots = mySpots.refetch;
+  useEffect(() => {
+    if (gone && isOwnSpot) {
+      void refetchMySpots();
+    }
+  }, [gone, isOwnSpot, refetchMySpots]);
+
   // Owner view falls back to /my-spots data when the public endpoint hides
   // non-discoverable states (pending/rejected are 404 for the public view).
-  const spot: PublicSpot | null = spotQuery.data ?? ownSpot;
+  const spot: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
   const photo = useSpotPhoto(spot ? spotId : null);
 
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
-  const loadState = spotId.length === 0 ? 'invalid_link' : discoveryLoadState(spotQuery);
+  const loadState =
+    spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : discoveryLoadState(spotQuery);
 
   if (!spot) {
     if (loadState === 'loading') {
@@ -119,7 +135,7 @@ export default function SpotDetailScreen() {
   const visual = statusVisual(spot.status, theme);
   // #811: the detail is where a driver checks the fit, so it names every size (no "+N").
   const chips = spotChips(spot, t, { allSizes: true });
-  const isOwner = ownSpot !== null;
+  const isOwner = isOwnSpot;
   const dimmed = spot.status === 'FILLED' || spot.status === 'EXPIRED';
   const showActions = !isOwner && live;
   const rejection = ownSpot?.rejection ?? spot.rejection ?? null;
