@@ -11,6 +11,8 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockParams = jest.fn(() => ({ id: mockSpotId }));
 const mockSpotQuery = jest.fn();
+const mockRefetchMySpots = jest.fn();
+const mockMySpots = jest.fn((): unknown[] => []);
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 const mockCanGoBack = jest.fn(() => true);
@@ -27,7 +29,7 @@ jest.mock('@tanstack/react-query', () => {
     useQuery: (options: { queryKey: readonly unknown[] }) => {
       const key = options.queryKey.join('/');
       if (key.endsWith('media-access-url')) return { data: undefined };
-      if (key.includes('my-spots')) return { data: [] };
+      if (key.includes('my-spots')) return { data: mockMySpots(), refetch: mockRefetchMySpots };
       return mockSpotQuery(options);
     },
   };
@@ -130,6 +132,59 @@ describe('SpotDetailScreen load states', () => {
     });
     const { getByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Bu bağlantı geçersiz.')).toBeTruthy();
+  });
+
+  // The query keeps its last data when a later poll fails.
+  describe('after the spot was shown', () => {
+    const shown = {
+      id: mockSpotId,
+      mediaId: '0b8f6c3a-0000-4000-8000-000000000002',
+      latitude: 38.4192,
+      longitude: 27.1287,
+      addressText: 'Konak',
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      violationReasons: [],
+      status: 'ACTIVE',
+      expiresAt: '2099-12-04T12:00:00Z',
+      createdAt: '2026-12-04T10:00:00Z',
+      updatedAt: '2026-12-04T10:00:00Z',
+    };
+    const failedPoll = (error: unknown) => ({ ...failed(error), data: shown });
+    afterEach(() => {
+      mockMySpots.mockReturnValue([]);
+      mockRefetchMySpots.mockClear();
+    });
+
+    it('stops showing it as free once it is gone', () => {
+      mockSpotQuery.mockReturnValue(failedPoll(new NotFoundError(body('SPOT_NOT_FOUND'))));
+      const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+      expect(getByText('Bu yer artık mevcut değil.')).toBeTruthy();
+      expect(queryByText('Aktif')).toBeNull();
+    });
+
+    it.each([
+      ['a server error', new ServerError(503, body('SERVICE_UNAVAILABLE'))],
+      ['no connection', new NetworkError()],
+    ])('keeps it after %s', (_reason, error) => {
+      mockSpotQuery.mockReturnValue(failedPoll(error));
+      const { getByText } = renderWithProviders(<SpotDetailScreen />);
+      expect(getByText('Aktif')).toBeTruthy();
+    });
+
+    it('shows the owner their own record, and loads it again', () => {
+      mockMySpots.mockReturnValue([
+        { ...shown, status: 'FILLED', confidenceScore: 50, verificationCount: 0, filledReportCount: 0 },
+      ]);
+      mockSpotQuery.mockReturnValue(failedPoll(new NotFoundError(body('SPOT_NOT_FOUND'))));
+      const { queryByText } = renderWithProviders(<SpotDetailScreen />);
+      expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
+      expect(queryByText('Aktif')).toBeNull();
+      expect(mockRefetchMySpots).toHaveBeenCalledTimes(1);
+    });
   });
 
   // #683 review: the error states offer a retry, and a way back.

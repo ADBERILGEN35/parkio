@@ -49,7 +49,7 @@ WP-07 already lists offline mutation queues as a **non-goal** (`frontend/archite
 | Banner / timer | `ActiveParkingSessionBanner.tsx` + `useNowTicker` — elapsed from server `startedAt`; no offline mutation |
 | Claim → COMMUNITY session | `SpotActions.tsx` `claimMutation` — React Query mutation; **new** `createIdempotencyKey()` per press; invalidates `activeSession` |
 | Shared API client | `@parkio/api-client` start/active/complete/cancel/history — no offline queue |
-| Query defaults | `query-client.ts` — `networkMode: 'online'`; mutations `retry: false` |
+| Query defaults | `query-client.ts` — `networkMode: 'online'`; mutations `networkMode: 'always'`, `retry: false` (an offline tap fails at once and is never sent later) |
 | Online wiring | `QueryProvider.tsx` NetInfo → `onlineManager`; AppState → `focusManager` |
 | Connectivity hook | `useOnlineStatus.ts` — optimistic `true` until NetInfo; `isConnected !== false` |
 | Session cache isolation | `sessionQueryCache.ts` + `SessionQueryCacheSync.tsx` — clears `parkingKeys.sessionsRoot()` on userId change |

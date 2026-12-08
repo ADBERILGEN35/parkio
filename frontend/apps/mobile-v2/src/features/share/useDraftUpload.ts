@@ -5,11 +5,24 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { mediaApi } from '@/services/api';
 import { useShareDraftStore } from './state/shareDraftStore';
 
+interface UploadRun {
+  photoKey: string;
+  abort: AbortController;
+  cancelledByUser: boolean;
+}
+
+/** One picked photo. A retry keeps it; another pick, also into the same file, changes it. */
+function draftPhotoKey(): string | null {
+  const { generation, photo } = useShareDraftStore.getState();
+  return photo ? `${generation}:${photo.revision ?? 0}:${photo.uri}` : null;
+}
+
 /**
  * Background upload for the share draft: starts when a prepared photo exists,
  * reports progress into the store, survives step navigation, queues offline
  * (auto-retries on reconnect), and reuses one idempotency key per photo so
- * retries dedupe server-side instead of duplicating uploads.
+ * retries dedupe server-side instead of duplicating uploads. A replaced photo
+ * aborts its upload, so the new photo starts at once.
  */
 export function useDraftUpload() {
   const online = useOnlineStatus();
@@ -21,18 +34,24 @@ export function useDraftUpload() {
   const photo = useShareDraftStore((s) => s.photo);
   const mediaId = useShareDraftStore((s) => s.mediaId);
   const phase = useShareDraftStore((s) => s.uploadPhase);
-  const abortRef = useRef<AbortController | null>(null);
-  const keyByUriRef = useRef<{ uri: string; key: string } | null>(null);
-  const inFlightRef = useRef(false);
-  const cancelledByUserRef = useRef(false);
+  const activeRef = useRef<UploadRun | null>(null);
+  const idempotencyRef = useRef<{ photoKey: string; key: string } | null>(null);
 
   const run = useCallback(async () => {
     const state = useShareDraftStore.getState();
     const currentPhoto = state.photo;
     const region = currentPhoto?.claimedRegion ?? null;
     const optionalRegion = isValidClaimedRegion(region) ? region : undefined;
-    if (!currentPhoto || state.mediaId || inFlightRef.current) {
+    const photoKey = draftPhotoKey();
+    if (!currentPhoto || !photoKey || state.mediaId) {
       return;
+    }
+    if (activeRef.current) {
+      if (activeRef.current.photoKey === photoKey) {
+        return;
+      }
+      activeRef.current.abort.abort();
+      activeRef.current = null;
     }
     if (!onlineRef.current) {
       state.setUpload('offline');
@@ -40,8 +59,8 @@ export function useDraftUpload() {
     }
 
     // One idempotency key per photo: retries dedupe server-side.
-    if (keyByUriRef.current?.uri !== currentPhoto.uri) {
-      keyByUriRef.current = { uri: currentPhoto.uri, key: createIdempotencyKey() };
+    if (idempotencyRef.current?.photoKey !== photoKey) {
+      idempotencyRef.current = { photoKey, key: createIdempotencyKey() };
     }
 
     const filePart: MediaFilePart = {
@@ -50,37 +69,37 @@ export function useDraftUpload() {
       type: 'image/jpeg',
     };
 
-    inFlightRef.current = true;
-    cancelledByUserRef.current = false;
     const abort = new AbortController();
-    abortRef.current = abort;
+    const upload: UploadRun = { photoKey, abort, cancelledByUser: false };
+    activeRef.current = upload;
+    // False once the photo is replaced or removed: a late result must not touch the new one.
+    const isCurrent = () => activeRef.current === upload && draftPhotoKey() === photoKey;
     state.setUpload('uploading', 0);
     try {
-      const response = await mediaApi.uploadMedia(filePart, keyByUriRef.current.key, {
+      const response = await mediaApi.uploadMedia(filePart, idempotencyRef.current.key, {
         signal: abort.signal,
         claimedRegion: optionalRegion,
         onUploadProgress: (event) => {
           const total = event.total ?? 0;
-          if (total > 0) {
+          if (total > 0 && isCurrent()) {
             useShareDraftStore.getState().setUpload('uploading', event.loaded / total);
           }
         },
       });
-      const store = useShareDraftStore.getState();
-      // Photo replaced mid-flight → discard the stale result.
-      if (store.photo?.uri !== currentPhoto.uri) {
+      if (!isCurrent()) {
         return;
       }
+      const store = useShareDraftStore.getState();
       store.setMediaId(response.mediaId);
       store.setUpload(response.status === 'READY' ? 'ready' : 'scanning', 1);
     } catch (error) {
-      const store = useShareDraftStore.getState();
-      if (store.photo?.uri !== currentPhoto.uri) {
+      if (!isCurrent()) {
         return;
       }
+      const store = useShareDraftStore.getState();
       if (abort.signal.aborted) {
         // 'idle' would auto-start the same upload again; only a wizard leave resumes later.
-        store.setUpload(cancelledByUserRef.current ? 'cancelled' : 'idle', 0);
+        store.setUpload(upload.cancelledByUser ? 'cancelled' : 'idle', 0);
       } else if (!onlineRef.current) {
         store.setUpload('offline');
       } else {
@@ -88,8 +107,9 @@ export function useDraftUpload() {
         store.setUpload('failed');
       }
     } finally {
-      inFlightRef.current = false;
-      abortRef.current = null;
+      if (activeRef.current === upload) {
+        activeRef.current = null;
+      }
     }
   }, []);
 
@@ -108,19 +128,19 @@ export function useDraftUpload() {
   // Abort in-flight upload when the hook unmounts (wizard leave / cancel).
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
+      activeRef.current?.abort.abort();
     };
   }, []);
 
   const cancel = useCallback(() => {
-    if (abortRef.current) {
-      cancelledByUserRef.current = true;
-      abortRef.current.abort();
+    if (activeRef.current) {
+      activeRef.current.cancelledByUser = true;
+      activeRef.current.abort.abort();
     }
   }, []);
 
   const retry = useCallback(() => {
-    if (!inFlightRef.current) {
+    if (!activeRef.current) {
       useShareDraftStore.getState().setUpload('idle', 0);
       void run();
     }

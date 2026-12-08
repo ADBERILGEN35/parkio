@@ -42,7 +42,8 @@ export function ConfirmModal({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onCancel}
+      // Back, like the scrim and the cancel button, does not close a running action.
+      onRequestClose={loading ? () => undefined : onCancel}
     >
       <View style={styles.host}>
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
