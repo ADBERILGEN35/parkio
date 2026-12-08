@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.parking.application.RewardShadowRowProcessor;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.RewardLedgerPort;
+import com.parkio.parking.application.port.ValidatedOutcomeForRewardReadPort;
 import com.parkio.parking.application.reward.RewardShadowProcessingResult;
 import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
 import com.parkio.parking.domain.LegalStatus;
@@ -47,6 +48,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -104,6 +107,12 @@ class RewardShadowPersistencePostgresIT {
     private PendingRewardLedgerJpaRepository jpa;
 
     @Autowired
+    private ValidatedOutcomeForRewardReadPort outcomes;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -128,6 +137,49 @@ class RewardShadowPersistencePostgresIT {
         assertThat(result.status()).isEqualTo(RewardShadowProcessingResult.Status.APPENDED);
         assertThat(jpa.count()).isEqualTo(1);
         assertThat(latest(candidate).calculatedAmount().value()).isGreaterThan(0);
+    }
+
+    /**
+     * RewardShadowJob claims its batch in one transaction and appends each row in a new one, so the
+     * claim must not block the ledger's foreign key checks or the spots' own updates.
+     */
+    @Test
+    void claimedOutcomeIsAppendedWhileTheClaimTransactionIsOpen() {
+        candidate(
+                fixedReporter(),
+                UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS,
+                95,
+                Instant.parse("2026-07-28T10:00:00Z"));
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            RewardShadowProcessingResult.Status status = transactions.execute(claim -> {
+                List<ValidatedOutcomeForReward> batch = outcomes.claimPendingReporterOutcomes(10);
+                assertThat(batch).hasSize(1);
+                try {
+                    // A second instance skips the claimed row.
+                    assertThat(pool.submit(() -> transactions.execute(
+                                    other -> outcomes.claimPendingReporterOutcomes(10)))
+                            .get(15, TimeUnit.SECONDS)).isEmpty();
+                    RewardShadowProcessingResult result =
+                            pool.submit(() -> processor.process(batch.get(0))).get(15, TimeUnit.SECONDS);
+                    assertThat(pool.submit(() -> jdbc.queryForList(
+                                    "SELECT id FROM parking_spots FOR UPDATE NOWAIT", UUID.class))
+                            .get(15, TimeUnit.SECONDS)).hasSize(1);
+                    return result.status();
+                } catch (Exception ex) {
+                    // Leaving the claim transaction releases the lock the other thread waits for.
+                    throw new AssertionError("Blocked by the open claim transaction", ex);
+                }
+            });
+
+            assertThat(status).isEqualTo(RewardShadowProcessingResult.Status.APPENDED);
+            assertThat(jpa.count()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
