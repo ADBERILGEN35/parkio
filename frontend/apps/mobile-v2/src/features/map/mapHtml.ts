@@ -143,7 +143,9 @@ export function buildMapHtml(options: MapHtmlOptions): string {
     .maplibregl-ctrl-attrib { font-size: 9px; opacity: 0.75; }
     .maplibregl-ctrl-bottom-left { display: none; }
 
-    .pk-marker { position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+    /* Marker roots (.pk-marker, .pk-dest, .pk-parked, .pk-muni, .pk-user) must not set position:
+       MapLibre needs its own absolute, or each marker moves down by the height of those before it. */
+    .pk-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
     /* Community = BLUE P (primary); freshness ring is secondary chrome. */
     .pk-spot-pin {
       position: relative;
@@ -198,7 +200,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       .pk-selected .pk-spot-pin { transform: none; }
     }
     .pk-dest {
-      position: relative; display: flex; flex-direction: column; align-items: center;
+      display: flex; flex-direction: column; align-items: center;
       pointer-events: none;
     }
     .pk-dest-pin {
@@ -215,7 +217,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       box-shadow: 0 1px 4px rgba(0,0,0,0.18);
     }
     .pk-parked {
-      position: relative; display: flex; flex-direction: column; align-items: center;
+      display: flex; flex-direction: column; align-items: center;
       pointer-events: none; z-index: 14;
     }
     .pk-parked-pin {
@@ -239,7 +241,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
     /* Municipal = GREEN P (category); occupancy kind only adjusts secondary opacity. */
     .pk-muni {
-      position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; cursor: pointer;
       --muni-accent: ${colors.municipal};
     }
     .pk-muni-pin {
@@ -483,7 +485,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
                 .replace(/"/g, '&quot;') +
               '</div>'
             : '');
-        destinationMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        // The middle of the 32px pin marks the place, not the middle of pin and label.
+        destinationMarker = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -16] })
           .setLngLat([marker.lng, marker.lat])
           .addTo(map);
       }
@@ -511,7 +514,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
                 .replace(/"/g, '&quot;') +
               '</div>'
             : '');
-        parkedCarMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        // The middle of the 34px pin, as above.
+        parkedCarMarker = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -17] })
           .setLngLat([marker.lng, marker.lat])
           .addTo(map);
       }
