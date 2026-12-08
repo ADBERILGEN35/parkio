@@ -7,6 +7,7 @@ import com.parkio.parking.application.fraud.FraudShadowProcessingResult;
 import com.parkio.parking.application.fraud.ValidatedOutcomeForFraud;
 import com.parkio.parking.application.port.FraudLedgerPort;
 import com.parkio.parking.application.port.ParkingSpotRepository;
+import com.parkio.parking.application.port.ValidatedOutcomeForFraudReadPort;
 import com.parkio.parking.domain.LegalStatus;
 import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSpot;
@@ -48,6 +49,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -107,6 +110,12 @@ class FraudShadowPersistencePostgresIT {
     private FraudLedgerJpaRepository jpa;
 
     @Autowired
+    private ValidatedOutcomeForFraudReadPort outcomes;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -131,6 +140,49 @@ class FraudShadowPersistencePostgresIT {
         assertThat(result.status()).isEqualTo(FraudShadowProcessingResult.Status.APPENDED);
         assertThat(jpa.count()).isEqualTo(1);
         assertThat(latest(candidate).riskScoreBasisPoints()).isGreaterThanOrEqualTo(0);
+    }
+
+    /**
+     * FraudShadowJob claims its batch in one transaction and appends each row in a new one, so the
+     * claim must not block the ledger's foreign key checks or the spots' own updates.
+     */
+    @Test
+    void claimedOutcomeIsAppendedWhileTheClaimTransactionIsOpen() {
+        candidate(
+                fixedReporter(),
+                UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_INCORRECT,
+                OutcomeReason.NEGATIVE_VERIFICATION,
+                95,
+                Instant.parse("2026-07-28T10:00:00Z"));
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            FraudShadowProcessingResult.Status status = transactions.execute(claim -> {
+                List<ValidatedOutcomeForFraud> batch = outcomes.claimPendingReporterFraudCandidates(10);
+                assertThat(batch).hasSize(1);
+                try {
+                    // A second instance skips the claimed row.
+                    assertThat(pool.submit(() -> transactions.execute(
+                                    other -> outcomes.claimPendingReporterFraudCandidates(10)))
+                            .get(15, TimeUnit.SECONDS)).isEmpty();
+                    FraudShadowProcessingResult result =
+                            pool.submit(() -> processor.process(batch.get(0))).get(15, TimeUnit.SECONDS);
+                    assertThat(pool.submit(() -> jdbc.queryForList(
+                                    "SELECT id FROM parking_spots FOR UPDATE NOWAIT", UUID.class))
+                            .get(15, TimeUnit.SECONDS)).hasSize(1);
+                    return result.status();
+                } catch (Exception ex) {
+                    // Leaving the claim transaction releases the lock the other thread waits for.
+                    throw new AssertionError("Blocked by the open claim transaction", ex);
+                }
+            });
+
+            assertThat(status).isEqualTo(FraudShadowProcessingResult.Status.APPENDED);
+            assertThat(jpa.count()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
