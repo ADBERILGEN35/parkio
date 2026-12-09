@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type GeocodeResult } from '@/lib/geocoding';
+import { GEOCODING_QUERY_MAX_LENGTH, type GeocodeResult } from '@/lib/geocoding';
 import {
   usePlaceAutocomplete,
   type AutocompleteStatus,
@@ -93,6 +93,7 @@ export function PlaceSearch({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const autocomplete = usePlaceAutocomplete({ searchFn, debounceMs, retry, near });
   const suggestions = autocomplete.results;
@@ -143,6 +144,9 @@ export function PlaceSearch({
     event.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+    // The submit button took the focus. Back in the field, the blur timer no longer closes the
+    // list this search shows, and the arrow keys reach the matches.
+    inputRef.current?.focus();
     setDropdownOpen(true);
     const results = await autocomplete.flush(trimmed);
     // A single unambiguous match is selected immediately on submit.
@@ -196,9 +200,11 @@ export function PlaceSearch({
       <div className={cn('flex gap-sm', compact ? 'items-center' : 'items-end')}>
         <div className="relative min-w-0 flex-1">
           <Input
+            ref={inputRef}
             label={compact ? undefined : resolvedLabel}
             type={showClear ? 'text' : 'search'}
             autoComplete="off"
+            maxLength={GEOCODING_QUERY_MAX_LENGTH}
             placeholder={resolvedPlaceholder}
             value={query}
             onChange={(event) => onChange(event.target.value)}
@@ -290,9 +296,9 @@ function SuggestionsDropdown({
       {status === 'error' ? (
         <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
       ) : null}
-      {status === 'rateLimited' ? (
+      {status === 'rateLimited' || status === 'busy' ? (
         <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
-          {t('placeSearchRateLimited')}
+          {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
         </p>
       ) : null}
       {showEmpty ? (

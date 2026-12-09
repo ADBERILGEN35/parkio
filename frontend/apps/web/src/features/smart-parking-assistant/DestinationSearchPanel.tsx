@@ -157,7 +157,8 @@ export function DestinationSearchPanel({
   const showGeocodeLoading =
     query.trim().length >= AUTOCOMPLETE_MIN_CHARS && autocomplete.status === 'loading';
   const showGeocodeError =
-    query.trim().length >= AUTOCOMPLETE_MIN_CHARS && autocomplete.status === 'error';
+    query.trim().length >= AUTOCOMPLETE_MIN_CHARS &&
+    (autocomplete.status === 'error' || autocomplete.status === 'busy');
   const showEmpty =
     flatItems.length === 0 &&
     !showGeocodeLoading &&

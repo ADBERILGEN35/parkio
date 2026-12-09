@@ -128,6 +128,7 @@
   "placeSearchSearching": "Aranıyor…",
   "placeSearchError": "Öneriler yüklenemedi",
   "placeSearchRateLimited": "Biraz bekleyip tekrar deneyin.",
+  "placeSearchBusy": "Arama şu an yoğun. Birazdan yeniden deneyin.",
   "placeSearchEmpty": "Yer bulunamadı",
   "marker": {
     "parkingSpot": "Topluluk park yeri, {{status}}",

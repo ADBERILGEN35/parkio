@@ -20,7 +20,7 @@ import {
 } from '@/components/map/mapConfig';
 import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
-import { GEOCODING_FETCH_LIMIT, type GeocodeResult } from '@/lib/geocoding';
+import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -127,7 +127,9 @@ export function PublicExplorePage() {
 
   const publicSearchFn = useCallback(
     (query: string, signal: AbortSignal, near?: LatLng | null) =>
-      publicGeocodingApi.searchPlaces(query, GEOCODING_FETCH_LIMIT, signal, near),
+      publicGeocodingApi
+        .searchPlacesResponse(query, GEOCODING_FETCH_LIMIT, signal, near)
+        .then(placesFromSearchResponse),
     [publicGeocodingApi],
   );
 
