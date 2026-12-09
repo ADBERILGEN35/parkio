@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { ParkioLocale, UserPreference } from '@parkio/types';
+import type { UserPreference } from '@parkio/types';
 import { Button, Icon, Input, LoadingState } from '@parkio/ui';
 import {
   PREFERRED_RADIUS_MAX_METERS,
@@ -12,7 +12,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
@@ -51,8 +50,6 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const setLocale = useLocaleStore((s) => s.setLocale);
   const syncFromServer = useLocaleStore((s) => s.syncFromServer);
   const locale = useLocaleStore((s) => s.locale);
 
@@ -68,13 +65,6 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
       queryClient.setQueryData(meKeys.preferences(), next);
       showSuccess(t('preferences.savedToast'));
     },
-    onError: () => showError(t('preferences.saveError')),
-  });
-  // The language applies at once and is saved on its own, so it must not report the rest of the
-  // form as saved.
-  const localeMutation = useMutation({
-    mutationFn: usersApi.updateMyPreferences,
-    onSuccess: (next) => queryClient.setQueryData(meKeys.preferences(), next),
     onError: () => showError(t('preferences.saveError')),
   });
 
@@ -103,18 +93,9 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
   useFollowServerValues({ getValues, reset, setValue }, serverValues);
 
-  const preferredLocale = watch('preferredLocale') ?? locale;
   const [analyticsOptIn, setAnalyticsOptIn] = useState(
     () => getProductAnalyticsConsent() === 'granted',
   );
-
-  const onLocaleChange = (next: ParkioLocale) => {
-    setValue('preferredLocale', next, { shouldDirty: true, shouldValidate: true });
-    setLocale(next);
-    if (isAuthenticated) {
-      localeMutation.mutate({ preferredLocale: next });
-    }
-  };
 
   const onAnalyticsConsentChange = (checked: boolean) => {
     setAnalyticsOptIn(checked);
@@ -139,41 +120,6 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     // The schema explains a refused radius in the app language; the browser would use its own.
     <form onSubmit={onSubmit} noValidate>
       <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
-        <div className="flex flex-col gap-xs">
-          <span className="text-label-md font-semibold text-on-surface">{t('language.label')}</span>
-          <p className="m-0 text-label-sm text-on-surface-variant">{t('language.description')}</p>
-          <div
-            role="radiogroup"
-            aria-label={t('language.aria')}
-            className="mt-xs flex flex-wrap gap-sm"
-          >
-            {(
-              [
-                { value: 'tr' as const, label: t('language.turkish') },
-                { value: 'en' as const, label: t('language.english') },
-              ] as const
-            ).map((option) => {
-              const selected = preferredLocale === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => onLocaleChange(option.value)}
-                  className={
-                    selected
-                      ? 'rounded-full bg-primary-container px-md py-sm text-label-md font-semibold text-on-primary-container'
-                      : 'rounded-full bg-surface-container px-md py-sm text-label-md font-medium text-on-surface hover:bg-surface-container-high'
-                  }
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         <div className="flex flex-col gap-xs">
           <div className="flex items-baseline justify-between gap-sm">
             <span className="text-label-md font-semibold text-on-surface">

@@ -265,10 +265,10 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Private by design');
-    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
     await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
 
-    expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Profil ve hesap' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('writes the avatar initial with the Turkish capital İ', async () => {
@@ -687,6 +687,33 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
   });
 
+  it('offers the language in the first profile section, once, and saves only the language', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        bodies.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Preferred language' });
+    expect(within(group).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(group).getByRole('radio', { name: 'Türkçe' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
+    expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
   it('does not show "Saved." again for an unsaved radius after a language switch', async () => {
     useProfileHandlers();
     let stored: UserPreference = { ...preferences };
@@ -709,10 +736,13 @@ describe('ProfilePage', () => {
     await user.clear(radius);
     await user.type(radius, '3000');
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    // The language lives in the first section now (E2E-WA-40).
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
 
     await waitFor(() => expect(stored.preferredLocale).toBe('tr'));
-    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(3000);
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(2000);
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
     expect(stored.preferredRadiusMeters).toBe(2000);
   });
@@ -720,11 +750,14 @@ describe('ProfilePage', () => {
   it('saves only the language when it is switched and does not call the other edits saved', async () => {
     useProfileHandlers();
     const bodies: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
     server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
       http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
         const body = (await request.json()) as Partial<UserPreference>;
         bodies.push(body);
-        return HttpResponse.json({ ...preferences, ...body });
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
       }),
     );
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
@@ -733,12 +766,14 @@ describe('ProfilePage', () => {
     const radius = await screen.findByLabelText('Radius in meters');
     await user.clear(radius);
     await user.type(radius, '5000');
-    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
 
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Yarıçap (metre)')).toHaveValue(5000);
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(1500);
   });
 
   it('shows a saved confirmation after saving preferences', async () => {
