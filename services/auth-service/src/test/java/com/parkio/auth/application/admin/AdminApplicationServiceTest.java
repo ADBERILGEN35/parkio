@@ -522,7 +522,8 @@ class AdminApplicationServiceTest {
                 Duration.ofHours(24),
                 Duration.ofHours(1),
                 raw -> "next-" + raw,
-                Duration.ZERO);
+                Duration.ZERO,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     private static RegistrationGateService openRegistrationGate() {

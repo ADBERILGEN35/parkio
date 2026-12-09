@@ -168,6 +168,23 @@ operator or an earlier reuse detection, receive the same generic response withou
 triggering family revocation or a new session epoch. A refused cookie refresh also
 expires the refresh cookies, so the browser does not present the token again.
 
+**Grace replay.** A rotated token presented again within
+`parkio.security.jwt.refresh-reuse-grace` (default `PT10S`, `PT0S` turns it off, more than `PT60S`
+stops the start) while its successor is unused is answered once with that same successor and a new
+access token: a lost answer, an immediate retry or a second tab does not end the session. A second
+replay, a replay after the window, after the successor was used or ended, or of a token whose account can
+no longer sign in is reuse as above. Two rotations of one token at the same moment end the same way: the
+second gets the first one's successor through this replay (with the window off it gets the plain
+`401 INVALID_REFRESH_TOKEN` and the cookie stays). The successor is derived from the presented token with
+HMAC-SHA256 under a key derived from the JWT signing key (HKDF-SHA256), so every instance finds the same
+one. During a signing-key rollout an honest replay that reaches an instance holding the other key derives
+another successor and ends the family as reuse: it fails closed. Each granted replay counts in
+`auth_refresh_grace_replay_total` at `/actuator/prometheus`; the log line names only the user and family ID.
+
+A rotated token of a family that has no active token any more (its owner signed out, it already ended as
+reuse, it expired) is refused like an ended token, with nothing written: replaying an old token cannot end
+the account's other sessions again and again.
+
 Optimistic locking prevents two concurrent refreshes of the same token from
 creating two valid children. `logout` remains idempotent and revokes only the
 presented token with reason `LOGOUT` (per-device); `logout-all` (below) revokes

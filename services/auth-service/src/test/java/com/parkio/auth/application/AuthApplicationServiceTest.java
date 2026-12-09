@@ -48,6 +48,7 @@ import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import java.net.SocketTimeoutException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -82,6 +83,7 @@ class AuthApplicationServiceTest {
     private static final Role USER_ROLE =
             new Role(UUID.fromString("00000000-0000-0000-0000-000000000001"), RoleName.USER);
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private FakeAuthUserRepository authUsers;
     private FakeRefreshTokenRepository refreshTokens;
     private FakePasswordResetRepository passwordResetTokens;
@@ -147,7 +149,7 @@ class AuthApplicationServiceTest {
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
                 new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
-                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE);
+                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE, meters);
     }
 
     @Test
@@ -1192,6 +1194,8 @@ class AuthApplicationServiceTest {
 
         assertThat(replayed.refreshToken()).isEqualTo(rotated.refreshToken());
         assertThat(replayed.refreshTokenExpiresAt()).isEqualTo(rotated.refreshTokenExpiresAt());
+        // Exported as auth_refresh_grace_replay_total.
+        assertThat(meters.get("auth.refresh.grace.replay").counter().count()).isEqualTo(1.0);
         assertThat(replayed.accessToken()).isNotBlank();
         assertThat(refreshTokens.countActiveForUser(userId, clock.instant())).isEqualTo(1);
         assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
@@ -1210,6 +1214,7 @@ class AuthApplicationServiceTest {
         long epoch = service.sessionEpoch(userId);
 
         assertReuse(initial.refreshToken(), userId, epoch);
+        assertThat(meters.get("auth.refresh.grace.replay").counter().count()).isEqualTo(1.0);
         assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(rotated.refreshToken())).orElseThrow()
                 .revokedReason()).isEqualTo(RefreshTokenRevocationReason.REUSE_DETECTED);
     }
@@ -1295,7 +1300,7 @@ class AuthApplicationServiceTest {
                 emailVerificationSender, passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
                 clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
-                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO);
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO, new SimpleMeterRegistry());
         AuthResult initial = registerVerifiedAndLogin("grace-off@example.com");
         UUID userId = initial.user().id();
         service.refresh(new RefreshTokenCommand(initial.refreshToken()));
@@ -1313,7 +1318,7 @@ class AuthApplicationServiceTest {
                 passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
                 clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
-                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61)))
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61), new SimpleMeterRegistry()))
                 .isInstanceOf(IllegalStateException.class);
     }
 

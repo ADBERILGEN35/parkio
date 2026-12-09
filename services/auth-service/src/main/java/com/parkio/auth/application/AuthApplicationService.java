@@ -46,6 +46,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -99,6 +101,7 @@ public class AuthApplicationService {
     private final Duration emailVerificationTtl;
     private final Duration passwordResetTtl;
     private final Duration refreshReuseGrace;
+    private final Counter graceReplays;
 
     public AuthApplicationService(AuthUserRepository authUsers,
                                   RoleRepository roles,
@@ -128,7 +131,8 @@ public class AuthApplicationService {
                                           Duration passwordResetTtl,
                                   RefreshTokenSuccessors successors,
                                   @Value("${parkio.security.jwt.refresh-reuse-grace:PT10S}")
-                                          Duration refreshReuseGrace) {
+                                          Duration refreshReuseGrace,
+                                  MeterRegistry meterRegistry) {
         this.authUsers = authUsers;
         this.roles = roles;
         this.refreshTokens = refreshTokens;
@@ -159,6 +163,9 @@ public class AuthApplicationService {
                     + MAX_REFRESH_REUSE_GRACE);
         }
         this.refreshReuseGrace = refreshReuseGrace;
+        this.graceReplays = Counter.builder("auth.refresh.grace.replay")
+                .description("Rotated refresh tokens answered once with their unused successor (grace window)")
+                .register(meterRegistry);
     }
 
     /**
@@ -677,6 +684,7 @@ public class AuthApplicationService {
             return null;
         }
         IssuedAccessToken access = accessTokenIssuer.issue(user);
+        graceReplays.increment();
         log.info("Rotated refresh token replayed within its grace window; userId={}, tokenFamilyId={}",
                 user.id(), rotated.tokenFamilyId());
         return new AuthResult(user, access.token(), access.expiresAt(), rawSuccessor, successor.expiresAt());
