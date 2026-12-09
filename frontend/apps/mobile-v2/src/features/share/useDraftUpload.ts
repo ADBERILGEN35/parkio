@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { mediaApi } from '@/services/api';
 import { useShareDraftStore } from './state/shareDraftStore';
+import { uploadDraftPhoto } from './uploadDraftPhoto';
 
 interface UploadRun {
   photoKey: string;
@@ -78,7 +78,7 @@ export function useDraftUpload() {
     const isCurrent = () => activeRef.current === upload && draftPhotoKey() === photoKey;
     state.setUpload('uploading', 0);
     try {
-      const response = await mediaApi.uploadMedia(filePart, uploadKey, {
+      const response = await uploadDraftPhoto(filePart, uploadKey, {
         signal: abort.signal,
         claimedRegion: optionalRegion,
         onUploadProgress: (event) => {
