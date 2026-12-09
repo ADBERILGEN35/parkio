@@ -585,6 +585,31 @@ describe('MapScreen framing under the cards', () => {
     );
   });
 
+  it('frames a picked place without the search panel that closes with the pick', () => {
+    renderWithProviders(<MapScreen />);
+    // The open panel (300 dp) is still part of the measured overlay when the pick moves the map.
+    act(() => (mockOverlayProps.current.onPanelSpaceChange as (space: number) => void)(308));
+    fireEvent(screen.getByTestId('map-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 708 } },
+    });
+    mockMap.flyTo.mockClear();
+
+    act(() =>
+      (mockOverlayProps.current.onPickPlace as (place: unknown) => void)({
+        id: 'place-x',
+        displayName: 'Sentetik Yer, İzmir',
+        primary: 'Sentetik Yer',
+        secondary: 'İzmir',
+        lat: 38.44,
+        lng: 27.14,
+      }),
+    );
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ padding: { top: 47 + 8 + 400 + 16, bottom: 0 } }),
+    );
+  });
+
   it('does not cut the first fly to the user short when the map boots with it queued', () => {
     renderWithProviders(<MapScreen />);
     expect(mockMap.flyTo).toHaveBeenCalledWith(expect.objectContaining(HERE));

@@ -130,6 +130,30 @@ describe('MapSearchOverlay panel and chosen place', () => {
     expect(handlers).toHaveLength(0);
   });
 
+  it('reports the space its open panel takes, and none once it closes', () => {
+    mockPlaceSearch.mockReturnValue(search({ data: [place] }));
+    const onPanelSpaceChange = jest.fn();
+    const view = renderWithProviders(
+      <MapSearchOverlay
+        radiusChip={null}
+        onRadiusChipPress={jest.fn()}
+        showSearchArea={false}
+        onSearchArea={jest.fn()}
+        onLocate={jest.fn()}
+        onPickPlace={jest.fn()}
+        onPanelSpaceChange={onPanelSpaceChange}
+      />,
+    );
+    fireEvent(view.getByLabelText('Nereye park edeceksiniz?'), 'focus');
+    fireEvent(view.getByTestId('map-search-panel'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } },
+    });
+    expect(onPanelSpaceChange).toHaveBeenLastCalledWith(308);
+
+    fireEvent.press(view.getByLabelText('Kapat'));
+    expect(onPanelSpaceChange).toHaveBeenLastCalledWith(0);
+  });
+
   it('names the chosen place in the box and clears it on request', () => {
     mockPlaceSearch.mockReturnValue(search({}));
     const onClearPlace = jest.fn();

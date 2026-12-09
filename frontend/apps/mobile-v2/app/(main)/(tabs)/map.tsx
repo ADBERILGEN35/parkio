@@ -213,10 +213,13 @@ export default function MapScreen() {
   // below send everything again (#683 review).
   const [mapRevision, setMapRevision] = useState(0);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // The search results panel closes as a place is picked: it is not space the cards keep.
+  const [searchPanelSpace, setSearchPanelSpace] = useState(0);
   // Kept in the layout phase, so a camera move in the same commit's effects already uses it.
   useLayoutEffect(() => {
-    framePaddingRef.current = { top: insets.top + 8 + topOverlayHeight + 16, bottom: 0 };
-  }, [insets.top, topOverlayHeight]);
+    const cards = Math.max(0, topOverlayHeight - searchPanelSpace);
+    framePaddingRef.current = { top: insets.top + 8 + cards + 16, bottom: 0 };
+  }, [insets.top, topOverlayHeight, searchPanelSpace]);
 
   const assistant = useSmartParkingAssistant({
     enabled: spaEnabled,
@@ -897,6 +900,7 @@ export default function MapScreen() {
           selectedPlace={pickedPlace}
           onClearPlace={clearPickedPlace}
           closeOnBack={focused}
+          onPanelSpaceChange={setSearchPanelSpace}
         />
         {spaEnabled ? (
           <AssistantEntryControl
