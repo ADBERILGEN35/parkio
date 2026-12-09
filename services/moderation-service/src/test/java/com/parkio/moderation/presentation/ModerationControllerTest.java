@@ -345,4 +345,85 @@ class ModerationControllerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PARKING_UNAVAILABLE"));
     }
+
+    // --- Text limits match the stored columns (1000 characters) ---
+
+    @Test
+    void textLongerThanItsColumnIsRefusedBeforeTheServiceIsCalled() throws Exception {
+        String tooLong = "x".repeat(1001);
+        UUID user = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", user.toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"REJECT\",\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/appeals/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", user.toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accepted\":true,\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/appeals")
+                        .header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + UUID.randomUUID() + "\",\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"PARKING_SPOT\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"OLD_PHOTO\",\"description\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(service, never()).resolveCase(any());
+        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean());
+        verify(service, never()).createAppeal(any(), any(), any());
+        verify(service, never()).createReport(any());
+    }
+
+    @Test
+    void aNoteAtTheColumnLimitIsAccepted() throws Exception {
+        Instant now = CLOCK.instant();
+        ModerationCase resolved = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID(), null, ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.CRITICAL,
+                ModerationStatus.RESOLVED, null, 1, ModerationAction.REJECT, "x".repeat(1000), now, now, now, 1L);
+        when(service.resolveCase(any())).thenReturn(resolved);
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + resolved.id() + "/resolve")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"REJECT\",\"note\":\"" + "x".repeat(1000) + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    // --- A malformed request is the client's error, not a server error ---
+
+    @Test
+    void anUnknownStatusOrAMalformedIdIsABadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/moderation/cases").param("status", "FOO")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mockMvc.perform(get("/api/v1/moderation/cases/not-a-uuid")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void anUnsupportedMethodIsMethodNotAllowed() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/moderation/cases")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    }
 }
