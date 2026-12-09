@@ -3,7 +3,7 @@ import { buildMapHtml } from '../mapHtml';
 type Handler = (event?: unknown) => void;
 
 /** Runs the page script of the map document against a recording stand-in for MapLibre. */
-function loadPage() {
+function loadPage({ reducedMotion = false }: { reducedMotion?: boolean } = {}) {
   const html = buildMapHtml({
     center: { lat: 38.42, lng: 27.14 },
     zoom: 12,
@@ -28,8 +28,9 @@ function loadPage() {
   const pageScript = scripts.at(-1) ?? '';
 
   const handlers: Record<string, Handler[]> = {};
-  const calls: { op: string; options: Record<string, unknown> }[] = [];
-  const record = (op: string) => (options: Record<string, unknown>) => calls.push({ op, options });
+  const calls: { op: string; options: Record<string, unknown>; eventData?: unknown }[] = [];
+  const record = (op: string) => (options: Record<string, unknown>, eventData?: unknown) =>
+    calls.push({ op, options, eventData });
   const fakeMap = {
     on: (name: string, handler: Handler) => {
       (handlers[name] ??= []).push(handler);
@@ -38,7 +39,8 @@ function loadPage() {
     flyTo: record('flyTo'),
     jumpTo: record('jumpTo'),
     easeTo: record('easeTo'),
-    fitBounds: (_bounds: unknown, options: Record<string, unknown>) => calls.push({ op: 'fitBounds', options }),
+    fitBounds: (_bounds: unknown, options: Record<string, unknown>, eventData?: unknown) =>
+      calls.push({ op: 'fitBounds', options, eventData }),
     getCenter: () => ({ lat: 38.5, lng: 27.2 }),
     getZoom: () => 14,
     getContainer: () => ({ clientHeight: 800 }),
@@ -60,14 +62,19 @@ function loadPage() {
     documentElement: { style: { setProperty: () => undefined } },
     createElement: () => ({ getContext: () => ({}) }),
   };
-  const run = new Function('window', 'document', 'maplibregl', 'setInterval', pageScript);
-  run(window, document, maplibregl, () => 0);
+  const matchMedia = (query: string) => ({
+    matches: reducedMotion && query === '(prefers-reduced-motion: reduce)',
+  });
+  const run = new Function('window', 'document', 'maplibregl', 'setInterval', 'matchMedia', pageScript);
+  run(window, document, maplibregl, () => 0, matchMedia);
 
   const dispatch = (message: Record<string, unknown>) =>
     (window.__parkio_dispatch as (json: string) => void)(JSON.stringify(message));
   const fire = (name: string, event: unknown = {}) => handlers[name]?.forEach((handler) => handler(event));
+  /** The moveend MapLibre fires for a command: its event data, as given to the command. */
+  const endOf = (index: number) => fire('moveend', { ...(calls[index]?.eventData as object) });
   const moveEnds = () => posted.filter((message) => message.type === 'moveEnd');
-  return { dispatch, fire, calls, moveEnds };
+  return { dispatch, fire, endOf, calls, moveEnds };
 }
 
 describe('map document camera commands', () => {
@@ -86,6 +93,18 @@ describe('map document camera commands', () => {
     });
   });
 
+  it('keeps the offset when the system asks for less motion', () => {
+    const page = loadPage({ reducedMotion: true });
+    page.dispatch({ op: 'flyTo', lat: 38.4, lng: 27.1, zoom: 15, padding: { top: 300, bottom: 0 } });
+
+    // MapLibre would turn a fly into a jump that drops the offset.
+    expect(page.calls[0]).toEqual({
+      op: 'easeTo',
+      options: expect.objectContaining({ center: [27.1, 38.4], offset: [0, 150], duration: 0 }),
+      eventData: undefined,
+    });
+  });
+
   it('keeps the target on screen when the cards cover most of it', () => {
     const page = loadPage();
     page.dispatch({ op: 'flyTo', lat: 38.4, lng: 27.1, zoom: 15, padding: { top: 2000, bottom: 0 } });
@@ -97,11 +116,21 @@ describe('map document camera commands', () => {
     const page = loadPage();
     page.dispatch({ op: 'flyTo', lat: 38.4, lng: 27.1, zoom: 15, silent: true });
     page.dispatch({ op: 'jumpTo', lat: 38.41, lng: 27.11, zoom: 15, silent: true });
-    // The stopped fly and the jump each end with a moveend.
-    page.fire('moveend', {});
-    page.fire('moveend', {});
+    page.dispatch({ op: 'fitBounds', west: 27, south: 38, east: 27.2, north: 38.5, silent: true });
+    // The stopped fly, the jump and the fit each end with a moveend.
+    page.endOf(0);
+    page.endOf(1);
+    page.endOf(2);
 
     expect(page.moveEnds()).toHaveLength(0);
+  });
+
+  it('reports a programmatic move that was not asked to be silent', () => {
+    const page = loadPage();
+    page.dispatch({ op: 'flyTo', lat: 38.4, lng: 27.1, zoom: 15 });
+    page.endOf(0);
+
+    expect(page.moveEnds()).toEqual([expect.objectContaining({ byGesture: false })]);
   });
 
   it('always reports a move made by the user', () => {
@@ -110,7 +139,8 @@ describe('map document camera commands', () => {
     page.fire('moveend', { originalEvent: {} });
 
     expect(page.moveEnds()).toEqual([expect.objectContaining({ byGesture: true })]);
-    page.fire('moveend', {});
+    // The fly's own end, stopped by the gesture, stays silent.
+    page.endOf(0);
     expect(page.moveEnds()).toHaveLength(1);
   });
 });
