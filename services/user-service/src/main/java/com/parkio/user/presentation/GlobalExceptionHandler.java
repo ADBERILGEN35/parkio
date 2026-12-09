@@ -5,11 +5,13 @@ import com.parkio.user.domain.exception.UserException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -86,7 +88,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiError> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        Set<HttpMethod> supported = ex.getSupportedHttpMethods();
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .allow(supported == null ? new HttpMethod[0] : supported.toArray(HttpMethod[]::new))
                 .body(ApiError.of("METHOD_NOT_ALLOWED", "HTTP method not allowed for this resource.",
                         clock.instant()));
     }
