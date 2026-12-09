@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import tailwindConfig from '../../tailwind.config.js';
 
 const CSS = readFileSync(resolve(__dirname, './index.css'), 'utf8');
 
@@ -55,7 +55,14 @@ function usages(pattern: RegExp): Map<string, string[]> {
   return found;
 }
 
-const theme = tailwindConfig.theme.extend;
+interface ThemeExtension {
+  fontSize: Record<string, unknown>;
+  boxShadow: Record<string, unknown>;
+}
+// The config is plain JavaScript without type declarations; a computed specifier keeps it untyped.
+const configUrl = pathToFileURL(resolve(__dirname, '../../tailwind.config.js')).href;
+const theme = ((await import(/* @vite-ignore */ configUrl)) as { default: { theme: { extend: ThemeExtension } } })
+  .default.theme.extend;
 
 describe('Tailwind theme tokens', () => {
   it('defines every type-scale class the app uses', () => {
