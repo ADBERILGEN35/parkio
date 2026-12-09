@@ -214,7 +214,8 @@ export function PlaceSearch({
             onFocus={onFocus}
             onBlur={onBlur}
             role="combobox"
-            aria-expanded={showDropdown}
+            // Expanded only while there is a listbox to point at, not for loading, empty or error.
+            aria-expanded={listShown}
             // Points at the list only while there is one: an id that names nothing breaks the pattern.
             aria-controls={listShown ? listboxId : undefined}
             aria-autocomplete="list"
@@ -291,11 +292,6 @@ function SuggestionsDropdown({
   const showEmpty = status === 'success' && results.length === 0;
   return (
     <div className="absolute left-0 right-0 top-full z-[1200] mt-xs overflow-hidden rounded-xl border border-outline-variant/30 bg-surface shadow-deep">
-      <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {status === 'success' && results.length > 0
-          ? t('placeSearchCount', { count: results.length })
-          : ''}
-      </span>
       {status === 'loading' ? (
         <div
           className="flex flex-col gap-xs px-md py-sm"
@@ -307,17 +303,24 @@ function SuggestionsDropdown({
           <SkeletonBlock className="h-3 w-1/2" rounded="full" />
         </div>
       ) : null}
-      {status === 'error' ? (
-        <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
-      ) : null}
-      {status === 'rateLimited' || status === 'busy' ? (
-        <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
-          {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
-        </p>
-      ) : null}
-      {showEmpty ? (
-        <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
-      ) : null}
+      {/* One polite region, there from the first key press and empty while loading, says each
+          answer once: the count, nothing found, or a failure. */}
+      <div aria-live="polite" aria-atomic="true">
+        {status === 'success' && results.length > 0 ? (
+          <span className="sr-only">{t('placeSearchCount', { count: results.length })}</span>
+        ) : null}
+        {status === 'error' ? (
+          <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
+        ) : null}
+        {status === 'rateLimited' || status === 'busy' ? (
+          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
+            {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
+          </p>
+        ) : null}
+        {showEmpty ? (
+          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
+        ) : null}
+      </div>
       {results.length > 0 ? (
         <ul
           id={listboxId}

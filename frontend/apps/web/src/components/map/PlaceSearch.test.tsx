@@ -180,8 +180,7 @@ describe('PlaceSearch', () => {
       // A second line equal to the first is not read twice.
       expect(options[1]).toHaveAccessibleName('Alsancak');
       expect(within(options[1]).queryByRole('button')).not.toBeInTheDocument();
-      const announced = screen.getByText('2 places found');
-      expect(announced).toHaveAttribute('aria-live', 'polite');
+      expect(screen.getByText('2 places found').closest('[aria-live="polite"]')).not.toBeNull();
 
       fireEvent.keyDown(input, { key: 'ArrowDown' });
       expect(options[0]).toHaveAttribute('aria-selected', 'true');
@@ -194,14 +193,37 @@ describe('PlaceSearch', () => {
       expect(input).not.toHaveAttribute('aria-activedescendant');
     });
 
-    it('points at no list while there is none', async () => {
-      serveSearch({ results: [] });
+    it('points at no list, and says it is collapsed, while there is none', async () => {
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, async () => {
+          await delay(150);
+          return HttpResponse.json({ results: [] });
+        }),
+      );
       renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
       const input = await typeKonak();
-      await screen.findByText('No places found');
 
+      // Loading: the region that will speak the answer is already there, and empty.
+      await screen.findByRole('status', { name: 'Searching places' });
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      const region = document.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
+
+      await screen.findByText('No places found');
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(input).not.toHaveAttribute('aria-controls');
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(region).toHaveTextContent('No places found');
+    });
+
+    it('says a failed lookup in the same polite region', async () => {
+      server.use(http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({}, { status: 500 })));
+      renderWithProviders(<PlaceSearch onSelect={() => undefined} retry={false} />);
+      const input = await typeKonak();
+
+      const failure = await screen.findByText('Could not load suggestions');
+      expect(failure.closest('[aria-live="polite"]')).not.toBeNull();
+      expect(input).toHaveAttribute('aria-expanded', 'false');
     });
   });
 });
