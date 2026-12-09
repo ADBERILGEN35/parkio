@@ -295,6 +295,10 @@
     "tr": "Kendi paylaştığınız yeri doğrulayamazsınız.",
     "en": "You cannot verify a spot you shared."
   },
+  "OWN_CASE_DECISION": {
+    "tr": "Kendi hesabınızla ilgili bir vakada veya itirazda karar veremezsiniz.",
+    "en": "You cannot decide a case or an appeal about your own account."
+  },
   "OWN_SPOT_DECISION": {
     "tr": "Kendi paylaştığınız yer hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
     "en": "You cannot decide on a spot you shared; another moderator decides."

@@ -7,5 +7,5 @@ import jakarta.validation.constraints.Size;
 /** Moderator's request to resolve a case with a decisive action. */
 public record ResolveCaseRequest(
         @NotNull ModerationAction action,
-        @Size(max = 2000) String note) {
+        @Size(max = 1000) String note) {
 }

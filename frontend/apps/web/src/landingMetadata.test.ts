@@ -20,11 +20,14 @@ describe('app metadata and crawler surface', () => {
     expect(html).toContain('<meta property="og:title" content="Parkio" />');
     expect(html).toContain('<meta name="twitter:title" content="Parkio" />');
     expect(html).not.toContain('Public Parking Explore');
-    expect(html).toContain('lang="en"');
+    // Until the app sets the visitor's language, the page is in the product's first language,
+    // and so is the description that link previews and crawlers read.
+    expect(html).toContain('<html lang="tr">');
     expect(html).toContain('<link rel="canonical" href="https://app.parkio.dev/explore" />');
     expect(html).toContain('<meta name="robots" content="noindex,follow" />');
     expect(html).toContain('<meta property="og:url" content="https://app.parkio.dev/explore" />');
-    expect(html).toContain('Explore is available at /explore without an account');
+    expect(html).toContain('Keşfet sayfası hesap gerektirmez');
+    expect(html).not.toContain('without an account');
     expect(html).not.toMatch(/read-only|salt okunur/i);
     expect(html).not.toContain('Sign in to access authenticated parking tools.');
     expect(html).toContain(

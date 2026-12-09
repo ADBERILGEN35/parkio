@@ -358,6 +358,29 @@ describe('AccountPreparingPage', () => {
     expect(runtime.authStore.getState().suspended).toBe(false);
   });
 
+  // A refused refresh that is not a sign-out keeps the session, and each call then fails as
+  // expired. The page must not wait on that for ever without a way out.
+  it('shows retry + sign out when the session is kept but every call fails as expired', async () => {
+    vi.useFakeTimers();
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () =>
+        HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'Unauthorized'), { status: 401 }),
+      ),
+      http.post(`${API_BASE}/auth/refresh-token`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Forbidden'), { status: 403 }),
+      ),
+    );
+
+    const { runtime } = renderPreparing();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(13_500);
+    });
+
+    expect(runtime.authStore.getState().lifecycle).not.toBe('anonymous');
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument();
+  });
+
   it('retries from the timed-out state and forwards when ready', async () => {
     vi.useFakeTimers();
     let ready = false;

@@ -32,7 +32,8 @@ class SmartReturnUserClientTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new SmartReturnUserClient(builder, BASE_URL, "gateway-test");
+        client = new SmartReturnUserClient(
+                builder.baseUrl(BASE_URL).defaultHeader("X-Gateway-Auth", "gateway-test").build());
     }
 
     @Test

@@ -983,6 +983,36 @@ class ErasedOwnerSpotCasesPostgresIT {
         }
     }
 
+    /** The owner known from ParkingSpotCreated cannot report or take the spot; one reporter counts once on its case. */
+    @Test
+    void theSpotsOwnerCannotReportItAndAReporterFeedsItsCaseOnce() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        jdbc.update("INSERT INTO spot_owners (parking_spot_id, owner_user_id, created_at) VALUES (?, ?, ?)",
+                spot, owner, Timestamp.from(CREATED));
+
+        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(owner,
+                ModerationTargetType.PARKING_SPOT, spot, ModerationReason.ILLEGAL_OR_RISKY, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+
+        UUID reporter = UUID.randomUUID();
+        UUID caseId = service.createReport(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                spot, ModerationReason.ILLEGAL_OR_RISKY, "x".repeat(1000))).caseId();
+        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(reporter,
+                ModerationTargetType.PARKING_SPOT, spot, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.DUPLICATE_REPORT);
+        assertThat(count("SELECT report_count FROM moderation_cases WHERE id = ?", caseId)).isEqualTo(1);
+        // The owner row answers before parking-service is asked.
+        assertThatThrownBy(() -> service.assignCase(caseId, owner))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.OWN_SPOT_DECISION);
+    }
+
     private void inTransaction(Runnable work) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
     }

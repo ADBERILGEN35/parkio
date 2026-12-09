@@ -15,7 +15,8 @@ public interface AppealRepository {
 
     boolean existsByCaseIdAndAppealUserId(UUID caseId, UUID appealUserId);
 
-    List<Appeal> findRecent();
+    /** One page of every appeal: the OPEN ones first, then the rest; newest first within each group. */
+    List<Appeal> findRecent(int page, int size);
 
     /** The user's appeals against the given cases. */
     List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, Collection<UUID> caseIds);
