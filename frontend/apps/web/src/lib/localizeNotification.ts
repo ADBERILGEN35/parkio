@@ -21,6 +21,17 @@ export function localizeNotification(notification: AppNotification): LocalizedNo
       break;
     }
     case 'POINT_EARNED': {
+      // A trust increase is filed with the gains; it carries scores, not points.
+      if (meta.messageKey === 'trustIncreased') {
+        if (meta.previousScore == null || meta.newScore == null) break;
+        return {
+          title: t('parking:notifications.content.trustIncreased.title'),
+          body: t('parking:notifications.content.trustIncreased.body', {
+            previousScore: meta.previousScore,
+            newScore: meta.newScore,
+          }),
+        };
+      }
       if (meta.points) {
         return {
           title: t('parking:notifications.content.pointEarned.title'),
@@ -134,7 +145,41 @@ function localizeSystem(
         title: t('parking:notifications.content.system.moderationCaseResolved.title'),
         body: t('parking:notifications.content.system.moderationCaseResolved.body'),
       };
+    case 'spotRejected':
+      return localizeSpotRejected(meta, t);
+    case 'spotReviewFailed':
+    case 'parkingSessionReminder1':
+    case 'parkingSessionReminder2':
+      return {
+        title: t(`parking:notifications.content.system.${meta.messageKey}.title`),
+        body: t(`parking:notifications.content.system.${meta.messageKey}.body`),
+      };
     default:
       return null;
   }
+}
+
+const SPOT_REJECTION_BODY_KEYS: Readonly<Record<string, string>> = {
+  AI: 'parking:notifications.content.system.spotRejected.bodyAi',
+  MODERATOR: 'parking:notifications.content.system.spotRejected.bodyModerator',
+};
+
+/**
+ * A rejection that ended the owner's share: who decided and, where the app knows the code, why.
+ * A decider or code this build does not know keeps the server's own text.
+ */
+function localizeSpotRejected(
+  meta: Record<string, string>,
+  t: typeof i18n.t,
+): LocalizedNotificationCopy | null {
+  const bodyKey = meta.source ? SPOT_REJECTION_BODY_KEYS[meta.source] : undefined;
+  const reasonKey = `parking:rejection.codes.${meta.reasonCode ?? ''}`;
+  if (!bodyKey || !meta.reasonCode || !i18n.exists(reasonKey)) return null;
+  const lead = t(bodyKey);
+  // The moderator code only repeats the lead sentence.
+  const body =
+    meta.reasonCode === 'MANUAL_MODERATOR_REJECTION'
+      ? lead
+      : `${lead} ${t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) })}`;
+  return { title: t('parking:notifications.content.system.spotRejected.title'), body };
 }

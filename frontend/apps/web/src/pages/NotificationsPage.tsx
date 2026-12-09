@@ -241,10 +241,12 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
 
   const smartReturnAction = smartReturnNotificationAction(notification, navigate, roles, t);
   const decisionAction = decisionNotificationAction(notification, navigate, t);
-  const action = smartReturnAction || decisionAction || unread ? (
+  const followUpAction = followUpNotificationAction(notification, navigate, roles, t);
+  const action = smartReturnAction || decisionAction || followUpAction || unread ? (
     <div className="flex flex-wrap gap-sm">
       {smartReturnAction}
       {decisionAction}
+      {followUpAction}
       {unread ? (
         <MarkReadButton onClick={() => markRead.mutate()} pending={markRead.isPending} />
       ) : null}
@@ -282,6 +284,35 @@ function decisionNotificationAction(
     >
       <Icon name="balance" className="text-[18px] leading-none" />
       {t('notifications.viewDecision')}
+    </Button>
+  );
+}
+
+/** Rows that ask for something elsewhere: a share that was not published, a session to confirm. */
+const FOLLOW_UPS: Readonly<Record<string, { fallback: string; icon: string; labelKey: string }>> = {
+  spotRejected: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
+  spotReviewFailed: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
+  parkingSessionReminder1: { fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
+  parkingSessionReminder2: { fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
+};
+
+function followUpNotificationAction(
+  notification: AppNotification,
+  navigate: (to: string) => void,
+  roles: string[],
+  t: (key: string) => string,
+): ReactNode {
+  const followUp = FOLLOW_UPS[notification.metadata?.messageKey ?? ''];
+  if (!followUp || notification.type !== 'SYSTEM') return null;
+  const target = resolveNotificationNavigation(
+    notification.metadata?.deeplink ?? followUp.fallback,
+    notification.type,
+    roles,
+  );
+  return (
+    <Button variant="outline" onClick={() => navigate(target)}>
+      <Icon name={followUp.icon} className="text-[18px] leading-none" />
+      {t(followUp.labelKey)}
     </Button>
   );
 }
