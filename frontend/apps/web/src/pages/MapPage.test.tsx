@@ -848,7 +848,7 @@ describe('MapPage', () => {
       const user = userEvent.setup();
 
       await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
-      await user.type(screen.getByLabelText('Enlem'), '38,42');
+      await user.type(screen.getByLabelText('Enlem'), '38,4,2');
       await user.type(screen.getByLabelText('Boylam'), '190');
       await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
       await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
@@ -878,6 +878,45 @@ describe('MapPage', () => {
     expect(
       screen.getByText('Longitude: enter a number with a decimal point, for example 38.42.'),
     ).toBeInTheDocument();
+  });
+
+  it('takes one decimal comma in the coordinates and the radius, as a Turkish keyboard types it', async () => {
+    let nearbyUrl: URL | undefined;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        nearbyUrl = new URL(request.url);
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '38,4192');
+    await user.type(screen.getByLabelText('Longitude'), '27,1287');
+    await user.type(screen.getByLabelText('Radius (m, default 1000)'), '0,5');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    await waitFor(() => expect(nearbyUrl?.searchParams.get('radius')).toBe('0.5'));
+    expect(nearbyUrl?.searchParams.get('lat')).toBe('38.4192');
+    expect(nearbyUrl?.searchParams.get('lng')).toBe('27.1287');
+  });
+
+  it.each([
+    ['0,5,1', 'Radius (m, default 1000): enter a number.'],
+    ['abc', 'Radius (m, default 1000): enter a number.'],
+    ['0,0', 'Radius (m, default 1000): more than 0 and at most 50000.'],
+  ])('refuses the radius %s', async (typed, sentence) => {
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
 
   it.each([

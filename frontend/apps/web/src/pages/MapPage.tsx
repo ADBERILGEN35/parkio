@@ -1316,6 +1316,12 @@ export function MapPage({
       -limit,
     );
   };
+  // A Turkish keyboard types a decimal comma: one comma between digits is read as the point.
+  // Anything else ("0,5,1", "abc") reaches the schema unchanged and is refused there.
+  const decimalComma = {
+    setValueAs: (value: unknown) =>
+      typeof value === 'string' ? value.replace(/^(\s*-?\d+),(\d+\s*)$/, '$1.$2') : value,
+  };
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
@@ -1327,13 +1333,13 @@ export function MapPage({
             label={t('latitude')}
             inputMode="decimal"
             error={coordinateError('lat', t('latitude'), 90)}
-            {...register('lat')}
+            {...register('lat', decimalComma)}
           />
           <Input
             label={t('longitude')}
             inputMode="decimal"
             error={coordinateError('lng', t('longitude'), 180)}
-            {...register('lng')}
+            {...register('lng', decimalComma)}
           />
         </div>
         <div className="grid grid-cols-2 gap-sm">
@@ -1346,7 +1352,7 @@ export function MapPage({
               too_small: 'advancedErrors.radiusRange',
               too_big: 'advancedErrors.radiusRange',
             })}
-            {...register('radius')}
+            {...register('radius', decimalComma)}
           />
           <Input
             label={t('limit')}
