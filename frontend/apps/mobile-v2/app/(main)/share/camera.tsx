@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
-import { prepareImage } from '@/features/share/prepareImage';
+import { deleteAppOwnedDraftPhoto, prepareImage } from '@/features/share/prepareImage';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
@@ -102,10 +102,13 @@ export default function ShareCameraScreen() {
     const selection = beginMediaSelection();
     try {
       const prepared = await prepareImage(captured);
-      if (!useShareDraftStore.getState().isGenerationCurrent(generation)) {
-        return;
-      }
-      if (!isLatestMediaSelection(selection) || !mountedRef.current) {
+      if (
+        !useShareDraftStore.getState().isGenerationCurrent(generation) ||
+        !isLatestMediaSelection(selection) ||
+        !mountedRef.current
+      ) {
+        // The result is dropped: remove the copy prepared in the draft folder.
+        deleteAppOwnedDraftPhoto(prepared.uri);
         return;
       }
       useShareDraftStore.getState().setPhoto(prepared);

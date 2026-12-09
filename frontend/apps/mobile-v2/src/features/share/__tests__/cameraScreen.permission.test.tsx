@@ -41,14 +41,19 @@ jest.mock('@/features/share/pickMedia', () => ({
   pickImageFromGallery: () => mockPickImage(),
 }));
 
+const mockPrepareImage = jest.fn();
+const mockDeleteDraftPhoto = jest.fn();
+
 jest.mock('@/features/share/prepareImage', () => ({
-  prepareImage: jest.fn(async () => ({ uri: 'file:///prepared.jpg', width: 800, height: 600 })),
+  prepareImage: (...args: unknown[]) => mockPrepareImage(...args),
+  deleteAppOwnedDraftPhoto: (uri: string) => mockDeleteDraftPhoto(uri),
 }));
 
 describe('share camera screen without the camera permission', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPermission.current = { granted: false, canAskAgain: false };
+    mockPrepareImage.mockResolvedValue({ uri: 'file:///prepared.jpg', width: 800, height: 600 });
   });
 
   it('opens Settings when the system will not ask again', () => {
@@ -99,6 +104,7 @@ describe('share camera screen shutter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPermission.current = { granted: true, canAskAgain: true };
+    mockPrepareImage.mockResolvedValue({ uri: 'file:///prepared.jpg', width: 800, height: 600 });
   });
 
   it('takes one picture for a double tap', async () => {
@@ -116,5 +122,27 @@ describe('share camera screen shutter', () => {
       finish({ uri: 'file:///shot.jpg', width: 4000, height: 3000 });
     });
     expect(mockTakePicture).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes the prepared copy when the screen closed while it was being prepared', async () => {
+    mockTakePicture.mockResolvedValue({ uri: 'file:///shot.jpg', width: 4000, height: 3000 });
+    let finish: (value: unknown) => void = () => undefined;
+    mockPrepareImage.mockImplementation(
+      () => new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const view = renderWithProviders(<ShareCameraScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['share.source.camera'] }));
+    });
+    fireEvent.press(screen.getByRole('button', { name: tr['share.camera.use'] }));
+    // Android Back closes the screen while the photo is prepared.
+    view.unmount();
+    await act(async () => {
+      finish({ uri: 'file:///draft/prepared.jpg', width: 800, height: 600 });
+    });
+    expect(mockDeleteDraftPhoto).toHaveBeenCalledWith('file:///draft/prepared.jpg');
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });
