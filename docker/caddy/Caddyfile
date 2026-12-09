@@ -43,10 +43,12 @@
 {$PARKIO_DOMAIN} {
 	encode zstd gzip
 
-	# Request body caps, counted while Caddy streams the body (chunked bodies too). The photo
-	# upload is the only large body; it keeps the upload cap, which stays above media-service's
-	# 15 MB multipart limit. Every other path carries small JSON (a report or appeal note is at
-	# most about 12 KB), so a large body there is refused before it reaches a service's heap.
+	# Request body caps, counted while Caddy streams the body to the gateway (chunked bodies too).
+	# The photo upload is the only large body; it keeps the upload cap, which stays above
+	# media-service's 15 MB multipart limit. Every other path carries small JSON (a report or appeal
+	# note is at most about 12 KB). A body over its cap is not refused up front: Caddy stops it
+	# part-way, so up to the cap can reach the gateway first, and answers 413 with an empty body,
+	# not the JSON error envelope the apps parse.
 	@upload_body path /api/v1/media/upload
 	request_body @upload_body {
 		max_size {$PARKIO_MAX_UPLOAD_SIZE:25MB}
