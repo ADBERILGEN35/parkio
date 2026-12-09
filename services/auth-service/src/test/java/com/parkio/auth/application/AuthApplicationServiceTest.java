@@ -1236,15 +1236,53 @@ class AuthApplicationServiceTest {
         assertReuse(initial.refreshToken(), userId, epoch);
     }
 
+    /** The session was ended by its owner: no successor is handed out, and nothing else is ended either. */
     @Test
-    void aReplayAfterTheSuccessorWasSignedOutIsReuse() {
+    void aReplayAfterTheSuccessorWasSignedOutIsRefusedAndSignsNobodyOut() {
         AuthResult initial = registerVerifiedAndLogin("grace-out@example.com");
         UUID userId = initial.user().id();
         AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
         service.logout(new LogoutCommand(rotated.refreshToken()));
+        AuthResult other = service.login(new LoginCommand("grace-out@example.com", VALID_PASSWORD, CLIENT));
         long epoch = service.sessionEpoch(userId);
 
-        assertReuse(initial.refreshToken(), userId, epoch);
+        assertRefusedWithoutReuse(initial.refreshToken(), userId, epoch);
+        assertThat(service.refresh(new RefreshTokenCommand(other.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    /**
+     * Reuse ends the family once. Replaying the same old token (or another one of that family) afterwards
+     * finds nothing left to protect: it must not sign the user out of their new sessions again and again.
+     */
+    @Test
+    void anOldTokenReplayedAfterItsFamilyEndedSignsNobodyOutAgain() {
+        AuthResult initial = registerVerifiedAndLogin("replayed-often@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(rotated.refreshToken()));
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
+        assertReuse(initial.refreshToken(), userId, service.sessionEpoch(userId));
+        AuthResult newSession = service.login(new LoginCommand("replayed-often@example.com", VALID_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(userId);
+
+        for (int i = 0; i < 3; i++) {
+            assertRefusedWithoutReuse(initial.refreshToken(), userId, epoch);
+            assertRefusedWithoutReuse(rotated.refreshToken(), userId, epoch);
+        }
+
+        assertThat(service.refresh(new RefreshTokenCommand(newSession.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    private void assertRefusedWithoutReuse(String presented, UUID userId, long epochBefore) {
+        boolean reusedBefore = refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected();
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presented)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected()).isEqualTo(reusedBefore);
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epochBefore);
     }
 
     @Test

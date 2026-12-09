@@ -582,12 +582,19 @@ public class AuthApplicationService {
             if (replayed != null) {
                 return replayed;
             }
-            existing.markReuseDetected();
-            refreshTokens.save(existing);
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),
                     RefreshTokenRevocationReason.REUSE_DETECTED,
                     now);
+            if (revokedCount == 0) {
+                // The family has already ended (its owner signed out, an operator ended it, or an earlier
+                // replay was detected): nothing is left to protect. Refused like an ended token, with nothing
+                // written, so replaying an old token cannot sign the user out of their other sessions again
+                // and again.
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
+            existing.markReuseDetected();
+            refreshTokens.save(existing);
             // Reuse means the family is compromised: also bump the session epoch so any
             // access token already minted from this session is rejected at the gateway
             // within its cache TTL, not left valid until its 15-minute expiry. Tolerant of a

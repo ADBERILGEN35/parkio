@@ -236,6 +236,44 @@ class RefreshTokenSecurityIntegrationTest {
                 .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
     }
 
+    /**
+     * A rotated token of a family that has already ended (here by an earlier reuse detection) is refused, its
+     * cookie dropped, and no other session of the account is ended: replaying it again and again signs nobody out.
+     */
+    @Test
+    void anOldRotatedCookieOfAnEndedFamilyIsDroppedAndSignsNobodyOut() throws Exception {
+        String email = "ended-family-" + UUID.randomUUID() + "@example.com";
+        AuthResult initial = registerVerifiedAndLogin(email);
+        UUID userId = initial.user().id();
+        authService.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        authService.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenCommand(initial.refreshToken())))
+                .isInstanceOf(AuthException.class);
+        AuthResult newSession = authService.login(new com.parkio.auth.application.command.LoginCommand(
+                email, "StrongerPass123", null));
+        long epoch = authService.sessionEpoch(userId);
+
+        for (int i = 0; i < 2; i++) {
+            Csrf csrf = csrf();
+            mockMvc.perform(post("/api/v1/auth/refresh-token")
+                            .header("X-Gateway-Auth", GATEWAY_SECRET)
+                            .header("Origin", "http://localhost:5173")
+                            .header("X-XSRF-TOKEN", csrf.token())
+                            .cookie(new jakarta.servlet.http.Cookie("parkio_refresh", initial.refreshToken()),
+                                    csrf.cookie()))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"))
+                    .andExpect(header().stringValues("Set-Cookie", org.hamcrest.Matchers.hasItem(
+                            org.hamcrest.Matchers.allOf(
+                                    org.hamcrest.Matchers.containsString("Path=/api/v1/auth/refresh-token"),
+                                    org.hamcrest.Matchers.containsString("Max-Age=0")))));
+        }
+
+        assertThat(authService.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(authService.refresh(new RefreshTokenCommand(newSession.refreshToken())).refreshToken())
+                .isNotBlank();
+    }
+
     /** A cookie the server will not accept again is dropped, or the browser would send it on every page load. */
     @Test
     void refusedCookieRefreshClearsTheRefreshCookies() throws Exception {
