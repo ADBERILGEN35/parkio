@@ -135,6 +135,10 @@ public class ParkingInfrastructureConfig {
                 clock);
     }
 
+    /**
+     * Roadside segments reach anonymous Explore only while roadside publication is on: turning it off hides
+     * the segments stored as published at once, as it does on the signed-in roadside endpoint.
+     */
     @Bean
     @ConditionalOnProperty(prefix = "parkio.public-explore", name = "enabled", havingValue = "true")
     public com.parkio.parking.application.PublicExploreQueryService publicExploreQueryService(
@@ -142,10 +146,26 @@ public class ParkingInfrastructureConfig {
             MunicipalOccupancySnapshotRepository snapshots,
             com.parkio.parking.application.port.RoadsideDiscoveryQueryPort roadside,
             PublicExploreProperties properties,
+            IzelmanProperties izelman,
             Clock clock) {
         return new com.parkio.parking.application.PublicExploreQueryService(
-                facilities, snapshots, roadside, properties, clock);
+                facilities, snapshots,
+                izelman.isRoadsidePublicationEnabled() ? roadside : NO_PUBLISHED_ROADSIDE,
+                properties, clock);
     }
+
+    private static final com.parkio.parking.application.port.RoadsideDiscoveryQueryPort NO_PUBLISHED_ROADSIDE =
+            new com.parkio.parking.application.port.RoadsideDiscoveryQueryPort() {
+                @Override
+                public long countNearby(double lat, double lng, int radiusMeters) {
+                    return 0L;
+                }
+
+                @Override
+                public java.util.List<RoadsideSegment> nearby(double lat, double lng, int radiusMeters, int limit) {
+                    return java.util.List.of();
+                }
+            };
 
     @Bean
     public ParkingSearchSettings parkingSearchSettings(ParkingProperties properties) {
