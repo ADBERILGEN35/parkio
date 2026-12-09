@@ -29,6 +29,10 @@ public class MediaFileEntity {
     @Column(name = "object_key", nullable = false, updatable = false)
     private String objectKey;
 
+    /** Null for media stored without a small copy; the original then serves both. */
+    @Column(name = "small_object_key", updatable = false)
+    private String smallObjectKey;
+
     @Column(name = "content_type", nullable = false, updatable = false)
     private String contentType;
 
@@ -78,6 +82,7 @@ public class MediaFileEntity {
                            UUID ownerUserId,
                            String bucketName,
                            String objectKey,
+                           String smallObjectKey,
                            String contentType,
                            long fileSize,
                            String checksum,
@@ -95,6 +100,7 @@ public class MediaFileEntity {
         this.ownerUserId = ownerUserId;
         this.bucketName = bucketName;
         this.objectKey = objectKey;
+        this.smallObjectKey = smallObjectKey;
         this.contentType = contentType;
         this.fileSize = fileSize;
         this.checksum = checksum;
@@ -124,6 +130,10 @@ public class MediaFileEntity {
 
     public String getObjectKey() {
         return objectKey;
+    }
+
+    public String getSmallObjectKey() {
+        return smallObjectKey;
     }
 
     public String getContentType() {

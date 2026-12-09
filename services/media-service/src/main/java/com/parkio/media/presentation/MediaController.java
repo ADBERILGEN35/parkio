@@ -2,6 +2,8 @@ package com.parkio.media.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.MediaVariant;
+import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.command.SetClaimedRegionCommand;
 import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.result.MediaUploadResult;
@@ -19,6 +21,8 @@ import com.parkio.media.presentation.dto.UploadMediaResponse;
 import com.parkio.media.presentation.dto.ValidationResultResponse;
 import com.parkio.media.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
@@ -69,15 +73,18 @@ public class MediaController {
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
     private final MediaMetrics mediaMetrics;
+    private final UploadSlots uploadSlots;
 
     public MediaController(MediaApplicationService mediaService,
                            IdempotencyService idempotencyService,
                            ObjectMapper objectMapper,
-                           MediaMetrics mediaMetrics) {
+                           MediaMetrics mediaMetrics,
+                           UploadSlots uploadSlots) {
         this.mediaService = mediaService;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
         this.mediaMetrics = mediaMetrics;
+        this.uploadSlots = uploadSlots;
     }
 
     @Operation(summary = "Upload a media file")
@@ -92,9 +99,25 @@ public class MediaController {
             @RequestParam(value = "claimedRegionWidth", required = false) Double claimedRegionWidth,
             @RequestParam(value = "claimedRegionHeight", required = false) Double claimedRegionHeight) {
         UUID ownerUserId = requireUserId(userId);
-        byte[] content = readBytes(file);
         ClaimedRegion claimedRegion = parseClaimedRegion(
                 claimedRegionX, claimedRegionY, claimedRegionWidth, claimedRegionHeight);
+        // Before the file is read and the upload's transaction starts: a request waiting for its
+        // turn holds neither heap nor a database connection.
+        try (UploadSlots.Slot slot = uploadSlots.acquire().orElseThrow(this::busy)) {
+            return upload(ownerUserId, idempotencyKey, file, claimedRegion);
+        }
+    }
+
+    /** Not a validation rejection: the upload was never looked at. */
+    private MediaException busy() {
+        mediaMetrics.uploadBusy();
+        return new MediaException(MediaErrorCode.SERVICE_UNAVAILABLE,
+                "Uploads are busy right now. Please try again shortly.");
+    }
+
+    private ResponseEntity<UploadMediaResponse> upload(
+            UUID ownerUserId, String idempotencyKey, MultipartFile file, ClaimedRegion claimedRegion) {
+        byte[] content = readBytes(file);
         String path = "/api/v1/media/upload";
         String fingerprint = RequestFingerprint.sha256(objectMapper,
                 uploadFingerprint(path, file, content, claimedRegion));
@@ -109,7 +132,9 @@ public class MediaController {
                         // A successful upload always passed the malware scan (scan-before-store).
                         mediaMetrics.uploadAccepted();
                         mediaMetrics.scanClean();
-                        return IdempotentResponse.first(201, UploadMediaResponse.from(result));
+                        // 200, not 201, when the owner already had this file: the body is that file.
+                        return IdempotentResponse.first(
+                                result.created() ? 201 : 200, UploadMediaResponse.from(result));
                     });
         } catch (MediaException ex) {
             recordUploadFailureMetrics(ex);
@@ -150,16 +175,22 @@ public class MediaController {
                 new SetClaimedRegionCommand(mediaId, requireUserId(userId), region)));
     }
 
-    /** Short-lived presigned GET URL — owner or moderator/admin only; never persisted. */
+    /**
+     * Short-lived presigned GET URL — owner or moderator/admin only; never persisted.
+     * {@code variant=small} asks for the small copy; media without one serve the original.
+     */
     @Operation(summary = "Get presigned access URL for media")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/{mediaId}/access-url")
     public MediaAccessUrlResponse getAccessUrl(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @PathVariable("mediaId") UUID mediaId) {
-        return MediaAccessUrlResponse.from(
-                mediaService.createAccessUrl(mediaId, requireUserId(userId), hasModeratorRole(roles)));
+            @PathVariable("mediaId") UUID mediaId,
+            @Parameter(description = "original (default) or small: a copy with a longest edge of at most"
+                    + " 512 px, for lists and previews", schema = @Schema(allowableValues = {"original", "small"}))
+            @RequestParam(value = "variant", required = false) MediaVariant variant) {
+        return MediaAccessUrlResponse.from(mediaService.createAccessUrl(mediaId, requireUserId(userId),
+                hasModeratorRole(roles), variant == null ? MediaVariant.ORIGINAL : variant));
     }
 
     @Operation(summary = "Delete media")
@@ -188,13 +219,18 @@ public class MediaController {
      * Translates an upload failure into the right counters. A failed scan (503) is not a
      * validation rejection, so it increments {@code media_scan_failed_total} only; an
      * infected file (422) increments both the scan-rejected and overall-rejected
-     * counters; every other validation failure is a plain rejection.
+     * counters, a JPEG over the decoder limits (422) its own counter and the
+     * overall-rejected one; every other validation failure is a plain rejection.
      */
     private void recordUploadFailureMetrics(MediaException ex) {
         switch (ex.errorCode()) {
             case MEDIA_SCAN_UNAVAILABLE -> mediaMetrics.scanFailed();
             case MEDIA_INFECTED -> {
                 mediaMetrics.scanRejected();
+                mediaMetrics.uploadRejected();
+            }
+            case PROGRESSIVE_IMAGE_TOO_LARGE -> {
+                mediaMetrics.progressiveImageRejected();
                 mediaMetrics.uploadRejected();
             }
             default -> mediaMetrics.uploadRejected();

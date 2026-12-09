@@ -3,12 +3,18 @@ package com.parkio.media.domain.exception;
 /** Stable, domain-level error codes for media operations (mapped to HTTP in presentation). */
 public enum MediaErrorCode {
     MEDIA_NOT_FOUND,
+    /** The owner already has this file, but it was rejected; one that is usable is returned instead. */
     DUPLICATE_MEDIA,
     UNSUPPORTED_MEDIA_TYPE,
     FILE_TOO_LARGE,
     EMPTY_FILE,
     /** The image bytes could not be decoded or exceeded safe pixel/dimension limits. */
     INVALID_IMAGE,
+    /**
+     * A JPEG stored in several scans that is intact, but too large or in too many scans to decode
+     * within what one upload is given; made smaller or saved again it is accepted (mapped to 422).
+     */
+    PROGRESSIVE_IMAGE_TOO_LARGE,
     /** Claimed parking region coordinates are missing, incomplete, or out of bounds. */
     INVALID_CLAIMED_REGION,
     MISSING_USER_ID,
@@ -17,5 +23,12 @@ public enum MediaErrorCode {
     /** The malware scan could not be completed; upload fails closed (mapped to 503). */
     MEDIA_SCAN_UNAVAILABLE,
     /** The owner's account is erased or being erased; media writes are refused (mapped to 403). */
-    ACCOUNT_ERASED
+    ACCOUNT_ERASED,
+    /** The upload cannot be taken right now and nothing was stored; retry later (mapped to 503). */
+    SERVICE_UNAVAILABLE,
+    /**
+     * The account reached its daily upload limit; nothing was stored (mapped to 429, with the
+     * time until a place comes free). Not the gateway's {@code RATE_LIMITED}, which passes in seconds.
+     */
+    MEDIA_QUOTA_EXCEEDED
 }

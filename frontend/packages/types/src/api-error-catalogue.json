@@ -271,6 +271,10 @@
     "tr": "Fotoğraf hâlâ güvenlik taramasında. Lütfen birkaç saniye sonra yeniden deneyin.",
     "en": "The photo is still in the security scan. Please try again in a few seconds."
   },
+  "MEDIA_QUOTA_EXCEEDED": {
+    "tr": "Günlük fotoğraf yükleme sınırına ulaştınız. En geç 24 saat içinde yeniden yükleyebilirsiniz.",
+    "en": "You have reached the daily photo upload limit. You can upload again within 24 hours."
+  },
   "MEDIA_SCAN_UNAVAILABLE": {
     "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
     "en": "The photo cannot be security-scanned right now. Please try again later."
@@ -350,6 +354,10 @@
   "PROFILE_NOT_FOUND": {
     "tr": "Profiliniz bulunamadı.",
     "en": "Your profile was not found."
+  },
+  "PROGRESSIVE_IMAGE_TOO_LARGE": {
+    "tr": "Fotoğraf bu biçimde çok büyük. Lütfen fotoğrafı küçültün veya yeniden dışa aktarın.",
+    "en": "The photo is too large in this format. Please make it smaller or export it again."
   },
   "PUSH_FOLLOWS_NOTIFICATIONS_SWITCH": {
     "tr": "Anlık bildirimler, tercihlerinizdeki bildirim ayarına bağlıdır. Bildirimleri oradan açıp kapatın.",

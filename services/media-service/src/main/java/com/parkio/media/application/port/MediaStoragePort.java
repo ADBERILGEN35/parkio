@@ -1,6 +1,7 @@
 package com.parkio.media.application.port;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -33,11 +34,17 @@ public interface MediaStoragePort {
     byte[] load(String objectKey);
 
     /**
-     * Generates a short-lived presigned GET-only URL for the object. The URL is
-     * never persisted — it is created per authorized request and expires after
-     * {@code ttl}. Bucket/endpoint details stay inside the adapter.
+     * Generates a short-lived presigned GET-only URL for the object, valid from
+     * {@code signedAt} for {@code ttl}. The same key, signing time and ttl give the
+     * same URL, so an HTTP cache can hit while it is handed out. The URL is never
+     * persisted. Bucket/endpoint details stay inside the adapter.
      */
-    String generatePresignedGetUrl(String objectKey, Duration ttl);
+    String generatePresignedGetUrl(String objectKey, Instant signedAt, Duration ttl);
+
+    /** A presigned GET URL valid from now for {@code ttl}. */
+    default String generatePresignedGetUrl(String objectKey, Duration ttl) {
+        return generatePresignedGetUrl(objectKey, Instant.now(), ttl);
+    }
 
     /**
      * Stored versions and delete markers of exactly {@code objectKey} in {@code bucket}, from one
