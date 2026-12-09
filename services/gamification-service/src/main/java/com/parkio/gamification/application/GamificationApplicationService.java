@@ -210,12 +210,18 @@ public class GamificationApplicationService {
         if (!event.byModerator() || event.parkingSpotId() == null) {
             return;
         }
+        // Fence before the row lock, in the order erasure takes them (fence, then the owner's rows).
+        UUID owner = event.ownerUserId();
+        if (owner != null && !ownerFence.admitWrite(owner)) {
+            return;
+        }
         SpotRejection rejection = spotRejections.lockForUpdate(event.parkingSpotId(), now);
         if (rejection.penalisedAt() != null) {
             return;
         }
         rejection = rejection.applied(appliedAt);
-        if (rejection.ownerUserId() != null && ownerFence.admitWrite(rejection.ownerUserId())) {
+        UUID named = rejection.ownerUserId();
+        if (named != null && (named.equals(owner) || ownerFence.admitWrite(named))) {
             penaliseRejectedOwner(rejection, event.eventId());
         } else {
             spotRejections.save(rejection);

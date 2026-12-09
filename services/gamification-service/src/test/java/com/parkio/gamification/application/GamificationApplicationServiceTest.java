@@ -71,6 +71,8 @@ class GamificationApplicationServiceTest {
     private FakeSpotRejections spotRejections;
     private FakeMilestones milestones;
     private final java.util.Set<UUID> erased = new java.util.HashSet<>();
+    /** Fence and row-lock calls in order, to check the lock order erasure relies on. */
+    private final List<String> lockOrder = new ArrayList<>();
     private GamificationApplicationService service;
 
     @BeforeEach
@@ -85,12 +87,15 @@ class GamificationApplicationServiceTest {
         snapshots = new FakeContributionSnapshotRepository();
         inbox = new FakeInboxRepository();
         outbox = new FakeOutbox();
-        spotRejections = new FakeSpotRejections();
+        spotRejections = new FakeSpotRejections(lockOrder);
         milestones = new FakeMilestones();
         service = new GamificationApplicationService(progress, transactions, levelRules, rewardRules,
                 penaltyRules, trustScores, trustRules, snapshots, inbox, outbox,
                 new GamificationOwnerFence() {
-                    @Override public boolean admitWrite(java.util.UUID userId) { return !erased.contains(userId); }
+                    @Override public boolean admitWrite(java.util.UUID userId) {
+                        lockOrder.add("fence");
+                        return !erased.contains(userId);
+                    }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
                 spotRejections, milestones,
@@ -647,6 +652,24 @@ class GamificationApplicationServiceTest {
         assertThat(spotRejections.bySpot.values()).noneMatch(rejection -> owner.equals(rejection.ownerUserId()));
     }
 
+    @Test
+    void bothHandlersTakeTheOwnerFenceBeforeTheSpotRowLikeErasureDoes() {
+        producerSeenAt(DECIDED.minusSeconds(3600));
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+
+        lockOrder.clear();
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        assertThat(lockOrder).first().isEqualTo("fence");
+        assertThat(lockOrder).contains("row");
+
+        lockOrder.clear();
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1)));
+        assertThat(lockOrder).first().isEqualTo("fence");
+        assertThat(lockOrder).contains("row");
+        assertPenalisedOnce(owner, 35);
+    }
+
     // --- Fakes -----------------------------------------------------------
 
     private static final class FakeProgressRepository implements UserLevelProgressRepository {
@@ -703,9 +726,15 @@ class GamificationApplicationServiceTest {
 
     private static final class FakeSpotRejections implements SpotRejectionPenaltyRepository {
         private final Map<UUID, SpotRejection> bySpot = new HashMap<>();
+        private final List<String> lockOrder;
+
+        FakeSpotRejections(List<String> lockOrder) {
+            this.lockOrder = lockOrder;
+        }
 
         @Override
         public SpotRejection lockForUpdate(UUID parkingSpotId, Instant now) {
+            lockOrder.add("row");
             return bySpot.computeIfAbsent(parkingSpotId, id -> new SpotRejection(id, null, null, null, null));
         }
 
