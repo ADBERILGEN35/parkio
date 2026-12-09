@@ -23,7 +23,7 @@ describe('Sheet hit targets', () => {
     const panel = getByTestId('sheet-panel');
 
     expect(host).toBeTruthy();
-    expect(host.props.style).toEqual(expect.objectContaining({ flex: 1 }));
+    expect(StyleSheet.flatten(host.props.style)).toEqual(expect.objectContaining({ flex: 1 }));
 
     const backdropStyle = StyleSheet.flatten(backdrop.props.style);
     expect(backdropStyle).toEqual(expect.objectContaining({ flex: 1 }));
@@ -99,5 +99,28 @@ describe('Sheet hit targets', () => {
 
     // Sanity: tree still renders a host with exactly two layout children.
     expect(UNSAFE_root).toBeTruthy();
+  });
+});
+
+describe('Sheet and the keyboard', () => {
+  it('lifts the panel above the keyboard instead of leaving it under it', () => {
+    const { getByTestId } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+
+    // The host is a keyboard-avoiding view: it shrinks by the keyboard's overlap (padding).
+    const host = getByTestId('sheet-host');
+    expect(StyleSheet.flatten(host.props.style)).toEqual(expect.objectContaining({ paddingBottom: 0 }));
+  });
+
+  it('names the backdrop in the app language', () => {
+    const { getByTestId } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+    expect(getByTestId('sheet-backdrop').props.accessibilityLabel).toBe('Kapat');
   });
 });

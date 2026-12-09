@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
+import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -26,6 +27,7 @@ let sheetMountCount = 0;
  */
 export function Sheet({ visible, onClose, title, children }: SheetProps) {
   const theme = useTheme();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const instanceId = useId();
 
@@ -64,14 +66,19 @@ export function Sheet({ visible, onClose, title, children }: SheetProps) {
       navigationBarTranslucent
       onRequestClose={handleRequestClose}
     >
-      <View style={styles.host} testID="sheet-host" collapsable={false}>
+      {/*
+        A Modal window is not resized for the keyboard, so the panel would stay under it and a
+        text field in a sheet would be typed blind: the host shrinks by the keyboard's overlap
+        instead, which lifts the panel and its actions above the keyboard.
+      */}
+      <KeyboardAvoidingView behavior="padding" style={styles.host} testID="sheet-host">
         <View style={styles.backdropSlot} collapsable={false}>
           <Pressable
             testID="sheet-backdrop"
             style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
             onPress={handleBackdropPress}
             accessibilityRole="button"
-            accessibilityLabel="close"
+            accessibilityLabel={t('common.close')}
           />
         </View>
         <View
@@ -95,7 +102,7 @@ export function Sheet({ visible, onClose, title, children }: SheetProps) {
           ) : null}
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
