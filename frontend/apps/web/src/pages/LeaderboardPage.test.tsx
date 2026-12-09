@@ -11,6 +11,7 @@ import {
   signInAs,
   withLocale,
 } from '@/test/utils';
+import { gamificationKeys } from '@/data/keys';
 import { LeaderboardPage } from './LeaderboardPage';
 
 let runtime: WebAppRuntime;
@@ -258,6 +259,29 @@ describe('LeaderboardPage', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Driver 1000')).toBeInTheDocument();
     expect(screen.getByText('Showing top 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+  });
+
+  it('keeps the shown rows when "Show more" fails after the shorter list left the cache', async () => {
+    const topTen = rankedRows(10);
+    useLeaderboardHandlers();
+    server.use(
+      http.get(`${API_BASE}/gamification/leaderboard`, ({ request }) => {
+        const limit = new URL(request.url).searchParams.get('limit');
+        if (limit !== '20') return HttpResponse.json(topTen);
+        // The shorter list is garbage-collected while the longer one loads.
+        runtime.queryClient.removeQueries({ queryKey: gamificationKeys.leaderboard(10), exact: true });
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 });
+      }),
+    );
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    expect(await screen.findByText('Showing top 10')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Driver 1000')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
   });
 

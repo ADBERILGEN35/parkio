@@ -8,7 +8,7 @@ import {
   Surface,
   cn,
 } from '@parkio/ui';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -57,7 +57,6 @@ function isOwnEntry(entry: LeaderboardEntry, myUserId: string | null): boolean {
 export function LeaderboardPage() {
   const { gamificationApi } = useParkioSdk();
   const { t } = useTranslation('parking');
-  const queryClient = useQueryClient();
   const [limitStep, setLimitStep] = useState(0);
   const limit = LIMIT_STEPS[limitStep]!;
 
@@ -77,13 +76,11 @@ export function LeaderboardPage() {
   });
   const myUserId = myProgress.data?.userId ?? null;
 
-  // A failed "show more" keeps the rows of the previous step on screen, with the error beside them.
-  const previousRows =
-    limitStep > 0
-      ? queryClient.getQueryData<LeaderboardEntry[]>(
-          gamificationKeys.leaderboard(LIMIT_STEPS[limitStep - 1]!),
-        )
-      : undefined;
+  // A failed "show more" keeps the rows already on screen, with the error beside them. They are kept
+  // here rather than read from the cache, which may have dropped the shorter list by then.
+  const [shownRows, setShownRows] = useState<LeaderboardEntry[] | undefined>(undefined);
+  if (query.data !== undefined && query.data !== shownRows) setShownRows(query.data);
+  const previousRows = limitStep > 0 ? shownRows : undefined;
   const moreFailed = query.data === undefined && query.isError && previousRows !== undefined;
   const rows = query.data ?? (moreFailed ? previousRows : undefined);
   const entries = rows ?? [];
