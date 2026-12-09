@@ -3,6 +3,7 @@ package com.parkio.moderation.infrastructure.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.infrastructure.web.CorrelationIdFilter;
@@ -115,14 +116,14 @@ class ParkingSpotSubmitterClientTest {
         responseStatus = 404;
         responseBody = "{\"code\":\"NOT_FOUND\"}";
 
-        assertUnavailable(client());
+        assertUnavailable(client(), SpotSubmitterCheck.FailureKind.NOT_FOUND_WITHOUT_CODE);
     }
 
     @Test
     void anAnswerWithoutTheFieldFailsClosed() {
         responseBody = "{\"spotId\":\"%s\"}".formatted(UUID.randomUUID());
 
-        assertUnavailable(client());
+        assertUnavailable(client(), SpotSubmitterCheck.FailureKind.INVALID_ANSWER);
     }
 
     @Test
@@ -130,7 +131,15 @@ class ParkingSpotSubmitterClientTest {
         responseStatus = 500;
         responseBody = "{\"code\":\"INTERNAL_ERROR\"}";
 
-        assertUnavailable(client());
+        assertUnavailable(client(), SpotSubmitterCheck.FailureKind.SERVER_ERROR);
+    }
+
+    @Test
+    void aRefusedSharedSecretFailsClosedAsAClientError() {
+        responseStatus = 401;
+        responseBody = "{\"code\":\"UNAUTHORIZED\"}";
+
+        assertUnavailable(client(), SpotSubmitterCheck.FailureKind.CLIENT_ERROR);
     }
 
     @Test
@@ -140,13 +149,15 @@ class ParkingSpotSubmitterClientTest {
         ParkingSpotSubmitterClient client = new ParkingSpotSubmitterClient(jackson2Builder(),
                 "http://localhost:" + port, SECRET, Duration.ofMillis(250), Duration.ofMillis(250));
 
-        assertUnavailable(client);
+        assertUnavailable(client, SpotSubmitterCheck.FailureKind.UNREACHABLE);
     }
 
-    private static void assertUnavailable(ParkingSpotSubmitterClient client) {
+    private static void assertUnavailable(ParkingSpotSubmitterClient client, SpotSubmitterCheck.FailureKind kind) {
         assertThatThrownBy(() -> client.isSubmittedBy(UUID.randomUUID(), UUID.randomUUID()))
-                .isInstanceOf(ModerationException.class)
-                .extracting(e -> ((ModerationException) e).errorCode())
-                .isEqualTo(ModerationErrorCode.PARKING_UNAVAILABLE);
+                .isInstanceOf(SpotSubmitterCheck.Unavailable.class)
+                .satisfies(e -> {
+                    assertThat(((ModerationException) e).errorCode()).isEqualTo(ModerationErrorCode.PARKING_UNAVAILABLE);
+                    assertThat(((SpotSubmitterCheck.Unavailable) e).kind()).isEqualTo(kind);
+                });
     }
 }
