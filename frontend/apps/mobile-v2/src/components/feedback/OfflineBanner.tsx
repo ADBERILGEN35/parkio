@@ -32,8 +32,11 @@ function useOfflineAnnouncement(online: boolean, message: string) {
   }, [online, message]);
 }
 
-/** Floating pill above the tab bar while the device is offline. */
-export function OfflineBanner() {
+/** `bottom`: above where the tab bar is; `top`: below the status bar. */
+export type OfflineBannerPlacement = 'bottom' | 'top';
+
+/** Floating pill while the device is offline, above the tab bar unless told otherwise. */
+export function OfflineBanner({ placement = 'bottom' }: { placement?: OfflineBannerPlacement } = {}) {
   const online = useOnlineStatus();
   const theme = useTheme();
   const t = useT();
@@ -46,8 +49,9 @@ export function OfflineBanner() {
 
   return (
     <View
+      testID="offline-pill"
       pointerEvents="none"
-      style={[styles.host, { bottom: insets.bottom + 92 }]}
+      style={[styles.host, placement === 'top' ? { top: insets.top + 8 } : { bottom: insets.bottom + 92 }]}
     >
       <Animated.View
         entering={FadeInDown.duration(250)}

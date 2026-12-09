@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Image, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
-import { prepareImage } from '@/features/share/prepareImage';
+import { deleteAppOwnedDraftPhoto, prepareImage } from '@/features/share/prepareImage';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
@@ -31,21 +31,44 @@ export default function ShareCameraScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView>(null);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [captured, setCaptured] = useState<Captured | null>(null);
   const [busy, setBusy] = useState(false);
+  // A second shutter press while the first picture is taken would fail and report an error.
+  const capturingRef = useRef(false);
+  // The screen can be closed while a picture is prepared: the late result must not be applied.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // A permission granted in Settings is noticed on return, not only after another tap.
+  const permissionGranted = permission?.granted ?? false;
+  useEffect(() => {
+    if (permissionGranted) return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void getPermission();
+    });
+    return () => subscription.remove();
+  }, [getPermission, permissionGranted]);
 
   const capture = async () => {
-    if (busy) return;
+    if (busy || capturingRef.current) return;
+    capturingRef.current = true;
     try {
       const photo = await cameraRef.current?.takePictureAsync({ quality: 0.9 });
-      if (photo?.uri) {
+      if (photo?.uri && mountedRef.current) {
         setCaptured({ uri: photo.uri, width: photo.width, height: photo.height });
       }
     } catch (error) {
       console.warn('[share] camera capture failed', error);
       toast.show(t('common.error.generic'), 'error');
+    } finally {
+      capturingRef.current = false;
     }
   };
 
@@ -79,10 +102,13 @@ export default function ShareCameraScreen() {
     const selection = beginMediaSelection();
     try {
       const prepared = await prepareImage(captured);
-      if (!useShareDraftStore.getState().isGenerationCurrent(generation)) {
-        return;
-      }
-      if (!isLatestMediaSelection(selection)) {
+      if (
+        !useShareDraftStore.getState().isGenerationCurrent(generation) ||
+        !isLatestMediaSelection(selection) ||
+        !mountedRef.current
+      ) {
+        // The result is dropped: remove the copy prepared in the draft folder.
+        deleteAppOwnedDraftPhoto(prepared.uri);
         return;
       }
       useShareDraftStore.getState().setPhoto(prepared);
@@ -92,7 +118,7 @@ export default function ShareCameraScreen() {
       console.warn('[share] prepare camera image failed', error);
       toast.show(t('common.error.generic'), 'error');
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -100,7 +126,9 @@ export default function ShareCameraScreen() {
     return <View style={styles.root} />;
   }
 
-  if (!permission.granted) {
+  // A photo picked from the gallery is shown for use also without the camera permission.
+  if (!permission.granted && !captured) {
+    const settingsOnly = !permission.canAskAgain;
     return (
       <SafeAreaView style={styles.root}>
         <View style={styles.permissionWrap}>
@@ -111,9 +139,10 @@ export default function ShareCameraScreen() {
             {t('share.camera.permissionBody')}
           </AppText>
           <Button
-            label={t('common.allow')}
+            label={settingsOnly ? t('map.permission.openSettings') : t('common.allow')}
             onPress={() => {
-              void requestPermission();
+              // The system shows no dialog once the permission is refused for good.
+              void (settingsOnly ? openAppSettings() : requestPermission());
             }}
           />
           <Button label={t('share.source.gallery')} variant="ghost" onPress={pickFromGallery} />
@@ -138,6 +167,7 @@ export default function ShareCameraScreen() {
             variant="glassless"
             accessibilityLabel={t('common.close')}
             onPress={() => router.back()}
+            disabled={busy}
             style={styles.darkButton}
           />
           {!captured && (

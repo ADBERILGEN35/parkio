@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,6 +30,7 @@ import {
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
+import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { MapAreaStatusSheet } from '@/features/map/MapAreaStatusSheet';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
@@ -87,7 +88,6 @@ import { trackProductEvent } from '@/services/productAnalytics';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
 
-const SEARCH_AREA_THRESHOLD_M = 250;
 /** No fix by then: the map says so and offers to search the visible area instead. */
 const LOCATION_FIX_TIMEOUT_MS = 10_000;
 /**
@@ -195,6 +195,9 @@ export default function MapScreen() {
   const nowMs = useNowTick(30_000);
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
   const [viewCenter, setViewCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
+  // Zoom of the view the user settled on; null until the first move.
+  const [viewZoom, setViewZoom] = useState<number | null>(null);
+  const { width: windowWidth } = useWindowDimensions();
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   // The place chosen from the search: marked on the map until another search or a clear.
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
@@ -373,6 +376,9 @@ export default function MapScreen() {
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
+  // A locate that found no position: the fix that arrives later still moves the map, unless the
+  // user has moved it or picked a place since.
+  const pendingLocate = useRef(false);
   useEffect(() => {
     if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
       located.current = true;
@@ -602,6 +608,7 @@ export default function MapScreen() {
 
   const searchHere = useCallback(() => {
     located.current = true;
+    pendingLocate.current = false;
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     setSearchCenter(viewCenter);
@@ -610,6 +617,7 @@ export default function MapScreen() {
   const locate = useCallback(async () => {
     const position =
       location.status === 'granted' ? await location.refresh() : await location.request();
+    pendingLocate.current = false;
     if (position) {
       setLocateFailed(false);
       setSelectedSpotId(null);
@@ -621,6 +629,7 @@ export default function MapScreen() {
       // The locate control used to do nothing here; the location notice now says why (#683).
       // The fix that arrives later still moves the map once, also after a picked place.
       located.current = false;
+      pendingLocate.current = true;
       setLocateFailed(true);
       setLocationNoticeDismissed(false);
     }
@@ -630,6 +639,7 @@ export default function MapScreen() {
     const target = { lat: place.lat, lng: place.lng };
     // A first position that arrives later must not take the map away from the chosen place.
     located.current = true;
+    pendingLocate.current = false;
     setPickedPlace(place);
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
@@ -722,7 +732,8 @@ export default function MapScreen() {
   const movedAway =
     !assistant.destination &&
     searchCenter !== null &&
-    haversineMeters(viewCenter, searchCenter) > SEARCH_AREA_THRESHOLD_M;
+    haversineMeters(viewCenter, searchCenter) >
+      searchAreaThresholdMeters(viewCenter.lat, viewZoom, windowWidth);
 
   const nearbyErrorCode = nearby.isError ? apiErrorCode(nearby.error) : null;
   const viewLimited = isViewLimitCode(nearbyErrorCode);
@@ -847,6 +858,12 @@ export default function MapScreen() {
         onMoveEnd={(event) => {
           cameraRef.current = { lat: event.lat, lng: event.lng, zoom: event.zoom };
           setViewCenter({ lat: event.lat, lng: event.lng });
+          setViewZoom(event.zoom);
+          // Only a move the user made ends the wait for a late fix; the app's own moves do not.
+          if (pendingLocate.current && event.byGesture) {
+            pendingLocate.current = false;
+            located.current = true;
+          }
         }}
         style={styles.map}
       />

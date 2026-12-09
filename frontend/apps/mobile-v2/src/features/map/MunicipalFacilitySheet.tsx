@@ -20,6 +20,7 @@ import { formatDistance } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
+import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 
 export interface MunicipalFacilitySheetProps {
   facility: MunicipalFacility | null;
@@ -367,18 +368,18 @@ function occupancyBadgeVisual(
   fg: string;
   bg: string;
 } {
-  const { colors } = theme;
+  const tone = occupancyBadgeColors(kind, theme.colors, theme.mode);
   switch (kind) {
     case 'live':
     case 'aging':
-      return { icon: 'broadcast', fg: colors.secondary, bg: colors.secondaryContainer };
+      return { icon: 'broadcast', ...tone };
     case 'stale_live':
-      return { icon: 'timer-sand', fg: colors.tertiary, bg: colors.tertiaryContainer };
+      return { icon: 'timer-sand', ...tone };
     case 'invalid':
-      return { icon: 'alert-circle-outline', fg: colors.error, bg: colors.errorContainer };
+      return { icon: 'alert-circle-outline', ...tone };
     case 'static':
     default:
-      return { icon: 'information-outline', fg: colors.onSurfaceVariant, bg: colors.surfaceContainer2 };
+      return { icon: 'information-outline', ...tone };
   }
 }
 

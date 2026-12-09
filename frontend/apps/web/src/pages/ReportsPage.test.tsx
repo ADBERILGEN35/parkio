@@ -96,7 +96,7 @@ describe('ReportsPage', () => {
       initialEntries: ['/reports'],
     });
 
-    expect(await screen.findByText('No decisions about you')).toBeInTheDocument();
+    expect(await screen.findByText('No decisions about your account')).toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
     expect(
       screen.getByText('To appeal, choose a decision from “Decisions about you”.'),
@@ -168,6 +168,63 @@ describe('ReportsPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('limits the appeal note to what the server stores and shows the count', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    const note = screen.getByLabelText('Why should this decision be reconsidered? (optional)');
+    expect(note).toHaveAttribute('maxLength', '1000');
+    expect(note).toHaveAccessibleDescription('0/1000 characters');
+    await user.type(note, 'Not mine');
+    expect(screen.getByText('8/1000 characters')).toBeInTheDocument();
+  });
+
+  it('does not call an unrelated conflict "not resolved yet"', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    server.use(
+      http.post(`${API_BASE}/moderation/appeals`, () =>
+        HttpResponse.json(apiErrorBody('CONFLICT', 'Conflict.'), { status: 409 }),
+      ),
+    );
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/has not been resolved yet/)).not.toBeInTheDocument();
+  });
+
+  it('refreshes the decisions after an appeal that was already filed elsewhere', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    let casesCalls = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () => {
+        casesCalls += 1;
+        return HttpResponse.json(
+          casesCalls === 1 ? [appealableDecision] : [{ ...appealableDecision, appealable: false, appealStatus: 'OPEN' }],
+        );
+      }),
+      http.post(`${API_BASE}/moderation/appeals`, () =>
+        HttpResponse.json(apiErrorBody('DUPLICATE_APPEAL', 'Already appealed.'), { status: 409 }),
+      ),
+    );
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    expect(await screen.findByText('You have already appealed this case.')).toBeInTheDocument();
+    expect(await screen.findByText('Your appeal is being reviewed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit appeal' })).toBeDisabled();
+    expect(screen.queryByText('Could not submit appeal.')).not.toBeInTheDocument();
+  });
+
   it('shows the error of the decisions list instead of an empty state', async () => {
     useReportsHandlers([]);
     server.use(
@@ -182,7 +239,7 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
-    expect(screen.queryByText('No decisions about you')).not.toBeInTheDocument();
+    expect(screen.queryByText('No decisions about your account')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
   });
 });
