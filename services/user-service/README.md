@@ -28,7 +28,9 @@ This service follows clean architecture. Source lives under
 - `GET /api/v1/users/{userId}/public-profile` resolves `{userId}` as the
   `authUserId`, and the response `userId` echoes that same `authUserId`.
 - **`user_profiles.id` is internal** to user-service (its database primary key). It
-  is never accepted as input nor exposed in any API response.
+  is never accepted as input. `GET /api/v1/users/me` still returns it as `id`
+  because the published client contract requires that field; clients must not use it
+  to reference a user (use `authUserId`).
 
 ## Internal endpoints (service-to-service only)
 

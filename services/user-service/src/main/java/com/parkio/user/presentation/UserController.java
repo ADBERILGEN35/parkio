@@ -191,7 +191,7 @@ public class UserController {
     /**
      * Public profile lookup. The {@code {userId}} path variable is the platform-wide
      * user id — i.e. the {@code authUserId} — not the internal {@code user_profiles.id},
-     * which never leaves this service.
+     * which is never accepted as input.
      */
     @Operation(summary = "Get public profile by user id")
     @GetMapping("/{userId}/public-profile")
