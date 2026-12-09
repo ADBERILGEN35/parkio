@@ -116,7 +116,8 @@ export function RecommendationCard({
         <div className="flex items-start justify-between gap-sm">
           <div className="min-w-0 flex-1">
             <p className="m-0 text-label-sm font-semibold text-primary">
-              {rankLabel(rankIndex, rankingApplied, t)}
+              {/* A full car park is never the recommendation, whatever the order. */}
+              {rankLabel(rankIndex, rankingApplied && !knownFull, t)}
             </p>
             <h3 className="m-0 mt-0.5 break-words text-title-sm text-on-surface">
               {candidate.title}

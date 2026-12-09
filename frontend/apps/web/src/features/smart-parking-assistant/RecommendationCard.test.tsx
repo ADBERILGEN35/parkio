@@ -133,6 +133,21 @@ describe('RecommendationCard', () => {
     expect(screen.queryByText('Dolu')).not.toBeInTheDocument();
   });
 
+  it('never recommends a full car park, even first in a ranked answer', () => {
+    render(
+      <RecommendationCard
+        candidate={{ ...candidate, availability: { ...candidate.availability!, availableSpaces: 0 } }}
+        rankIndex={0}
+        selected={false}
+        onSelect={vi.fn()}
+        rankingApplied
+      />,
+    );
+    expect(screen.getByText('Dolu')).toBeInTheDocument();
+    expect(screen.getByText('1. seçenek')).toBeInTheDocument();
+    expect(screen.queryByText('Önerilen')).not.toBeInTheDocument();
+  });
+
   it('shows a candidate with no reasons', () => {
     render(
       <RecommendationCard
