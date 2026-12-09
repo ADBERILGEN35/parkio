@@ -2,6 +2,7 @@ package com.parkio.media.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.command.SetClaimedRegionCommand;
 import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.result.MediaUploadResult;
@@ -69,15 +70,18 @@ public class MediaController {
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
     private final MediaMetrics mediaMetrics;
+    private final UploadSlots uploadSlots;
 
     public MediaController(MediaApplicationService mediaService,
                            IdempotencyService idempotencyService,
                            ObjectMapper objectMapper,
-                           MediaMetrics mediaMetrics) {
+                           MediaMetrics mediaMetrics,
+                           UploadSlots uploadSlots) {
         this.mediaService = mediaService;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
         this.mediaMetrics = mediaMetrics;
+        this.uploadSlots = uploadSlots;
     }
 
     @Operation(summary = "Upload a media file")
@@ -92,9 +96,25 @@ public class MediaController {
             @RequestParam(value = "claimedRegionWidth", required = false) Double claimedRegionWidth,
             @RequestParam(value = "claimedRegionHeight", required = false) Double claimedRegionHeight) {
         UUID ownerUserId = requireUserId(userId);
-        byte[] content = readBytes(file);
         ClaimedRegion claimedRegion = parseClaimedRegion(
                 claimedRegionX, claimedRegionY, claimedRegionWidth, claimedRegionHeight);
+        // Before the file is read and the upload's transaction starts: a request waiting for its
+        // turn holds neither heap nor a database connection.
+        try (UploadSlots.Slot slot = uploadSlots.acquire().orElseThrow(this::busy)) {
+            return upload(ownerUserId, idempotencyKey, file, claimedRegion);
+        }
+    }
+
+    /** Not a validation rejection: the upload was never looked at. */
+    private MediaException busy() {
+        mediaMetrics.uploadBusy();
+        return new MediaException(MediaErrorCode.SERVICE_UNAVAILABLE,
+                "Uploads are busy right now. Please try again shortly.");
+    }
+
+    private ResponseEntity<UploadMediaResponse> upload(
+            UUID ownerUserId, String idempotencyKey, MultipartFile file, ClaimedRegion claimedRegion) {
+        byte[] content = readBytes(file);
         String path = "/api/v1/media/upload";
         String fingerprint = RequestFingerprint.sha256(objectMapper,
                 uploadFingerprint(path, file, content, claimedRegion));

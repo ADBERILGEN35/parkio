@@ -8,6 +8,7 @@ import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -26,6 +27,9 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /** Sent with every 503 SERVICE_UNAVAILABLE: uploads take about a second, so a slot frees up soon. */
+    private static final String RETRY_AFTER_SECONDS = "5";
+
     private final Clock clock;
 
     public GlobalExceptionHandler(Clock clock) {
@@ -35,9 +39,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MediaException.class)
     public ResponseEntity<ApiError> handleMedia(MediaException ex) {
         MediaErrorCode code = ex.errorCode();
-        HttpStatus status = statusFor(code);
-        ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
-        return ResponseEntity.status(status).body(body);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(statusFor(code));
+        if (code == MediaErrorCode.SERVICE_UNAVAILABLE) {
+            response.header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+        }
+        return response.body(ApiError.of(code.name(), ex.getMessage(), clock.instant()));
     }
 
     @ExceptionHandler(IdempotencyException.class)
@@ -91,7 +97,7 @@ public class GlobalExceptionHandler {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case ACCOUNT_ERASED -> HttpStatus.FORBIDDEN;
             case MEDIA_INFECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
-            case MEDIA_SCAN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case MEDIA_SCAN_UNAVAILABLE, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
     }
 }

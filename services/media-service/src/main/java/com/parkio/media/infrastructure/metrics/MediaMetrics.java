@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code parkio.media.upload.count} / {@code parkio.media.rejected.count} —
  *       overall accepted vs. client-rejected uploads.</li>
+ *   <li>{@code parkio.media.busy.count} — uploads answered 503 because every upload slot
+ *       stayed taken; a sustained rate means the service needs more capacity.</li>
  *   <li>{@code media_scan_clean_total} / {@code media_scan_rejected_total} /
  *       {@code media_scan_failed_total} — scan verdicts: clean, infected (rejected),
  *       and scans that could not be completed (fail-closed 503).</li>
@@ -28,6 +30,7 @@ public class MediaMetrics {
 
     private final Counter uploads;
     private final Counter rejections;
+    private final Counter busy;
     private final Counter scanClean;
     private final Counter scanRejected;
     private final Counter scanFailed;
@@ -38,6 +41,9 @@ public class MediaMetrics {
                 .register(registry);
         this.rejections = Counter.builder("parkio.media.rejected.count")
                 .description("Media uploads rejected by validation")
+                .register(registry);
+        this.busy = Counter.builder("parkio.media.busy.count")
+                .description("Media uploads answered 503 because every upload slot stayed taken")
                 .register(registry);
         this.scanClean = Counter.builder("media_scan_clean_total")
                 .description("Media uploads that passed the malware scan")
@@ -58,6 +64,10 @@ public class MediaMetrics {
 
     public void uploadRejected() {
         rejections.increment();
+    }
+
+    public void uploadBusy() {
+        busy.increment();
     }
 
     public void scanClean() {

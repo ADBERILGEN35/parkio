@@ -195,6 +195,13 @@ parkio:
     max-image-width: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:8000}
     max-image-height: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:8000}
     max-image-pixels: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:40000000}
+    # Uploads processed at once. Each holds its file, one decoded photo (bounded, whatever the
+    # photo's pixel count) and up to two pooled connections. The service lowers this at startup
+    # to what half the heap and the connection pool carry, never below one. An upload that gets
+    # no turn within max-wait is answered 503 with Retry-After.
+    upload:
+      max-concurrent: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:2}
+      max-wait: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:5s}
     # Only types the runtime can decode for normalization (ImageIO has no WebP reader);
     # the clients' allow-lists mirror this one.
     allowed-content-types:

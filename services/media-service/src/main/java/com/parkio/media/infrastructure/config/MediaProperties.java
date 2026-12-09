@@ -17,6 +17,7 @@ public class MediaProperties {
     private List<String> allowedContentTypes = new ArrayList<>();
     /** Lifetime of generated presigned GET URLs (short-lived by design). */
     private Duration accessUrlTtl = Duration.ofMinutes(5);
+    private Upload upload = new Upload();
     private Storage storage = new Storage();
     private Scanner scanner = new Scanner();
 
@@ -68,6 +69,14 @@ public class MediaProperties {
         this.accessUrlTtl = accessUrlTtl;
     }
 
+    public Upload getUpload() {
+        return upload;
+    }
+
+    public void setUpload(Upload upload) {
+        this.upload = upload;
+    }
+
     public Storage getStorage() {
         return storage;
     }
@@ -82,6 +91,34 @@ public class MediaProperties {
 
     public void setScanner(Scanner scanner) {
         this.scanner = scanner;
+    }
+
+    /** How many uploads are processed at once; see {@code UploadSlots}. */
+    public static class Upload {
+
+        /**
+         * Upper bound on uploads in flight. Lowered at startup to what half the heap and the
+         * connection pool can carry, never below one.
+         */
+        private int maxConcurrent = 2;
+        /** How long an upload waits for its turn before it is answered 503 with Retry-After. */
+        private Duration maxWait = Duration.ofSeconds(5);
+
+        public int getMaxConcurrent() {
+            return maxConcurrent;
+        }
+
+        public void setMaxConcurrent(int maxConcurrent) {
+            this.maxConcurrent = maxConcurrent;
+        }
+
+        public Duration getMaxWait() {
+            return maxWait;
+        }
+
+        public void setMaxWait(Duration maxWait) {
+            this.maxWait = maxWait;
+        }
     }
 
     /**

@@ -2,7 +2,9 @@ package com.parkio.media.infrastructure.config;
 
 import com.parkio.media.application.MediaAccessUrlPolicy;
 import com.parkio.media.application.MediaUploadConstraints;
+import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.port.MediaScanner;
+import com.parkio.media.infrastructure.image.ImageIoImageNormalizer;
 import com.parkio.media.infrastructure.scanner.ClamavMediaScanner;
 import com.parkio.media.infrastructure.scanner.NoOpMediaScanner;
 import com.parkio.media.infrastructure.storage.SingleTransmissionInterceptor;
@@ -14,7 +16,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Set;
 import okhttp3.OkHttpClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,6 +39,8 @@ import org.springframework.util.StringUtils;
 @EnableConfigurationProperties(MediaProperties.class)
 @EnableScheduling
 public class MediaInfrastructureConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(MediaInfrastructureConfig.class);
 
     @Bean
     public Clock clock() {
@@ -140,6 +147,23 @@ public class MediaInfrastructureConfig {
                 properties.getMaxImageWidth(),
                 properties.getMaxImageHeight(),
                 properties.getMaxImagePixels());
+    }
+
+    /**
+     * Upload slots for the heap and connection pool this instance really runs with. One upload's
+     * worst case is the normalizer's plus the uploaded file and one copy of it in transit.
+     */
+    @Bean
+    public UploadSlots uploadSlots(MediaProperties properties,
+            @Value("${spring.datasource.hikari.maximum-pool-size:10}") int connectionPoolSize) {
+        MediaProperties.Upload upload = properties.getUpload();
+        long heapBytes = Runtime.getRuntime().maxMemory();
+        long worstCasePerUpload = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES
+                + 2 * properties.getMaxFileSize().toBytes();
+        int slots = UploadSlots.fitting(upload.getMaxConcurrent(), heapBytes, worstCasePerUpload, connectionPoolSize);
+        log.info("Upload slots: {} (configured {}, heap {} MiB, {} MiB worst case per upload, connection pool {})",
+                slots, upload.getMaxConcurrent(), heapBytes >> 20, worstCasePerUpload >> 20, connectionPoolSize);
+        return new UploadSlots(slots, upload.getMaxWait());
     }
 
     @Bean

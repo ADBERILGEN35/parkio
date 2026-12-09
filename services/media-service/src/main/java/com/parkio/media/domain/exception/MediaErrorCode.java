@@ -17,5 +17,7 @@ public enum MediaErrorCode {
     /** The malware scan could not be completed; upload fails closed (mapped to 503). */
     MEDIA_SCAN_UNAVAILABLE,
     /** The owner's account is erased or being erased; media writes are refused (mapped to 403). */
-    ACCOUNT_ERASED
+    ACCOUNT_ERASED,
+    /** The upload cannot be taken right now and nothing was stored; retry later (mapped to 503). */
+    SERVICE_UNAVAILABLE
 }

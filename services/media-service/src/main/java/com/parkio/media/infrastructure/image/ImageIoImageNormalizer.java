@@ -8,13 +8,18 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBuffer;
+import java.awt.image.SampleModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Iterator;
+import java.util.Set;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
@@ -24,11 +29,32 @@ import org.springframework.stereotype.Component;
 /**
  * Normalizes user-uploaded images into server-generated JPEG bytes. Re-encoding from
  * pixels strips EXIF/GPS/device metadata and avoids storing the original structure.
+ *
+ * <p>The heap one image takes does not grow with its pixel count: the source is decoded
+ * subsampled into a fixed budget, drawn once (upright, scaled to the stored size) onto a
+ * canvas of at most {@link #MAX_OUTPUT_EDGE} squared, and that canvas is encoded.
  */
 @Component
 public class ImageIoImageNormalizer implements ImageNormalizer {
 
     static final String OUTPUT_CONTENT_TYPE = "image/jpeg";
+
+    /** Longest edge of a stored image; a larger photo is scaled down to it. */
+    static final int MAX_OUTPUT_EDGE = 2048;
+
+    /** Heap the decoded source pixels may take: a 12.5-megapixel photo at three bytes a pixel. */
+    static final long DECODE_BUDGET_BYTES = 36L * 1024 * 1024;
+
+    /** Three times the largest encoded output (a full canvas of noise): it is buffered, grown and copied. */
+    private static final long ENCODE_BUDGET_BYTES = 12L * 1024 * 1024;
+
+    /** Most heap one {@link #normalize} call takes: decoded pixels, the canvas and the encoder's output. */
+    public static final long WORST_CASE_HEAP_BYTES =
+            DECODE_BUDGET_BYTES + 4L * MAX_OUTPUT_EDGE * MAX_OUTPUT_EDGE + ENCODE_BUDGET_BYTES;
+
+    /** Raster types Java2D samples in place; any other is first copied whole to four bytes a pixel. */
+    private static final Set<Integer> DRAWN_IN_PLACE = Set.of(
+            BufferedImage.TYPE_3BYTE_BGR, BufferedImage.TYPE_4BYTE_ABGR, BufferedImage.TYPE_BYTE_GRAY);
 
     private final MediaUploadConstraints constraints;
 
@@ -40,9 +66,7 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     public NormalizedImage normalize(byte[] content, String detectedContentType) {
         BufferedImage decoded = decode(content, detectedContentType);
         int orientation = "image/jpeg".equals(detectedContentType) ? JpegExifOrientationReader.readOrientation(content) : 1;
-        BufferedImage oriented = applyOrientation(decoded, orientation);
-        BufferedImage rgb = toRgb(oriented);
-        return new NormalizedImage(writeJpeg(rgb), OUTPUT_CONTENT_TYPE);
+        return new NormalizedImage(writeJpeg(render(decoded, orientation)), OUTPUT_CONTENT_TYPE);
     }
 
     private BufferedImage decode(byte[] content, String detectedContentType) {
@@ -57,12 +81,20 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(input, true, true);
+                // Read from the header: nothing is allocated for a photo above the limits.
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (constraints.exceedsImageLimits(width, height)) {
                     throw new ImageNormalizationException("Image dimensions exceed configured limits");
                 }
-                BufferedImage image = reader.read(0);
+                Iterator<ImageTypeSpecifier> types = reader.getImageTypes(0);
+                if (!types.hasNext()) {
+                    throw new ImageNormalizationException("Unsupported image type");
+                }
+                int step = subsampling(width, height, bytesPerPixel(types.next()));
+                ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(step, step, 0, 0);
+                BufferedImage image = reader.read(0, param);
                 if (image == null) {
                     throw new ImageNormalizationException("ImageIO returned no image");
                 }
@@ -78,17 +110,69 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
         }
     }
 
-    private static BufferedImage toRgb(BufferedImage source) {
-        BufferedImage rgb = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = rgb.createGraphics();
+    /**
+     * Smallest subsampling step that keeps the decoded pixels inside the budget and within twice
+     * the stored size: the drawing pass blends two by two source pixels, so it would skip the
+     * rest anyway.
+     */
+    static int subsampling(int width, int height, int bytesPerPixel) {
+        int step = Math.max(1, Math.ceilDiv(Math.max(width, height), 2 * MAX_OUTPUT_EDGE));
+        while ((long) Math.ceilDiv(width, step) * Math.ceilDiv(height, step) * bytesPerPixel > DECODE_BUDGET_BYTES) {
+            step++;
+        }
+        return step;
+    }
+
+    /** Heap one decoded pixel takes, including the copy Java2D makes of a type it cannot sample in place. */
+    private static int bytesPerPixel(ImageTypeSpecifier type) {
+        SampleModel samples = type.getSampleModel();
+        int raster = samples.getNumDataElements() * DataBuffer.getDataTypeSize(samples.getDataType()) / 8;
+        return DRAWN_IN_PLACE.contains(type.getBufferedImageType()) ? raster : raster + 4;
+    }
+
+    /**
+     * Draws the decoded pixels once, upright and scaled to the stored size (never enlarged), onto
+     * an opaque white canvas: the only raster besides the decoded one.
+     */
+    private static BufferedImage render(BufferedImage source, int orientation) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        boolean quarterTurn = orientation >= 5 && orientation <= 8;
+        int uprightWidth = quarterTurn ? height : width;
+        int uprightHeight = quarterTurn ? width : height;
+        double scale = Math.min(1.0, (double) MAX_OUTPUT_EDGE / Math.max(uprightWidth, uprightHeight));
+        int outputWidth = Math.max(1, (int) Math.round(uprightWidth * scale));
+        int outputHeight = Math.max(1, (int) Math.round(uprightHeight * scale));
+
+        AffineTransform transform = AffineTransform.getScaleInstance(
+                (double) outputWidth / uprightWidth, (double) outputHeight / uprightHeight);
+        transform.concatenate(upright(orientation, width, height));
+
+        BufferedImage output = new BufferedImage(outputWidth, outputHeight, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = output.createGraphics();
         try {
             graphics.setColor(Color.WHITE);
-            graphics.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
-            graphics.drawImage(source, 0, 0, null);
+            graphics.fillRect(0, 0, outputWidth, outputHeight);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, transform, null);
         } finally {
             graphics.dispose();
         }
-        return rgb;
+        return output;
+    }
+
+    /** Maps the stored pixel grid to the upright one for an EXIF orientation (1 to 8). */
+    private static AffineTransform upright(int orientation, int width, int height) {
+        return switch (orientation) {
+            case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
+            case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
+            case 4 -> new AffineTransform(1, 0, 0, -1, 0, height);
+            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+            case 6 -> new AffineTransform(0, 1, -1, 0, height, 0);
+            case 7 -> new AffineTransform(0, -1, -1, 0, height, width);
+            case 8 -> new AffineTransform(0, -1, 1, 0, 0, width);
+            default -> new AffineTransform();
+        };
     }
 
     private static byte[] writeJpeg(BufferedImage image) {
@@ -113,66 +197,5 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
         } finally {
             writer.dispose();
         }
-    }
-
-    private static BufferedImage applyOrientation(BufferedImage source, int orientation) {
-        int width = source.getWidth();
-        int height = source.getHeight();
-        AffineTransform transform = new AffineTransform();
-        int outputWidth = width;
-        int outputHeight = height;
-
-        switch (orientation) {
-            case 2 -> {
-                transform.scale(-1, 1);
-                transform.translate(-width, 0);
-            }
-            case 3 -> {
-                transform.translate(width, height);
-                transform.rotate(Math.PI);
-            }
-            case 4 -> {
-                transform.scale(1, -1);
-                transform.translate(0, -height);
-            }
-            case 5 -> {
-                transform.rotate(Math.PI / 2);
-                transform.scale(1, -1);
-                outputWidth = height;
-                outputHeight = width;
-            }
-            case 6 -> {
-                transform.translate(height, 0);
-                transform.rotate(Math.PI / 2);
-                outputWidth = height;
-                outputHeight = width;
-            }
-            case 7 -> {
-                transform.translate(height, 0);
-                transform.rotate(Math.PI / 2);
-                transform.scale(-1, 1);
-                outputWidth = height;
-                outputHeight = width;
-            }
-            case 8 -> {
-                transform.translate(0, width);
-                transform.rotate(-Math.PI / 2);
-                outputWidth = height;
-                outputHeight = width;
-            }
-            default -> {
-                return source;
-            }
-        }
-
-        BufferedImage output = new BufferedImage(outputWidth, outputHeight, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = output.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            graphics.drawImage(source, transform, null);
-        } finally {
-            graphics.dispose();
-        }
-        return output;
     }
 }
