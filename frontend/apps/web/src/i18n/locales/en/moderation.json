@@ -154,7 +154,8 @@
   },
   "people": {
     "you": "you",
-    "openAccount": "Open account {{id}}"
+    "openAccount": "Open account {{id}}",
+    "erased": "deleted account"
   },
   "reports": {
     "caseTitle": "Reports behind this case",
@@ -162,10 +163,10 @@
     "reporter": "reported by",
     "noDescription": "No text (or the reporter’s account was erased).",
     "withoutCaseTitle": "Reports without a case",
-    "withoutCaseDescription": "Reports whose reason does not open a case on its own, newest first.",
+    "withoutCaseDescription": "Reports that opened or fed no case, newest first: reasons that do not open a case on their own, and reports on a spot whose review had already ended.",
     "withoutCaseEmpty": "No reports without a case.",
     "newer": "Newer",
     "older": "Older",
-    "withheld": "Reporter and text are withheld until the report is attached to a case."
+    "withheld": "Reporter and text are withheld: moderation cannot yet tell who owns the reported spot, and it might be yours. They show in full once the report is attached to a case."
   }
 }

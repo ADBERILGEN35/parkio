@@ -71,7 +71,8 @@ function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
     ),
     // A server without the staff report reads (before #908): 404 with no error code.
     http.get(`${API_BASE}/moderation/cases/:caseId/reports`, () => new HttpResponse(null, { status: 404 })),
-    http.get(`${API_BASE}/moderation/reports`, () => new HttpResponse(null, { status: 404 })),
+    // ...and only POST /moderation/reports, so a GET there is 405.
+    http.get(`${API_BASE}/moderation/reports`, () => new HttpResponse(null, { status: 405 })),
     // The owner-only spot read is never a staff read (E2E-WD-16): counted, and a test fails on it.
     http.get(`${API_BASE}/parking/my-spots/:spotId`, () => {
       ownerSpotReads += 1;
@@ -1081,13 +1082,8 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     expect(within(section).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['404 with no code', () => new HttpResponse(null, { status: 404 })],
-    ['500 INTERNAL_ERROR, as the local stack answers', () =>
-      HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 })],
-  ])('leaves the section out against a server without the reports read (%s)', async (_, answer) => {
+  it('leaves the section and the card out against a server without the reports reads', async () => {
     useModerationHandlers();
-    server.use(http.get(`${API_BASE}/moderation/cases/:caseId/reports`, answer));
 
     const detail = await openFirstCase(['MODERATOR']);
 
@@ -1096,6 +1092,47 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     expect(within(detail).queryByText('Reports behind this case')).not.toBeInTheDocument();
     expect(screen.queryByText('Reports without a case')).not.toBeInTheDocument();
     expect(ownerSpotReads).toBe(0);
+  });
+
+  it('shows an outage of the reports read with a retry, not as a missing feature', async () => {
+    useModerationHandlers();
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 })
+          : HttpResponse.json([staffReport()]);
+      }),
+      http.get(`${API_BASE}/moderation/reports`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    expect(await within(section).findByText(/INTERNAL_ERROR/)).toBeInTheDocument();
+    const card = screen.getByText('Reports without a case').closest('section, div')!;
+    expect(await within(card as HTMLElement).findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await userEvent.setup().click(within(section).getByRole('button', { name: 'Try again' }));
+
+    expect(await within(section).findByText('The photo shows a different street.')).toBeInTheDocument();
+  });
+
+  it('names an erased reporter instead of linking the stand-in id', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
+        HttpResponse.json([staffReport({ reporterUserId: '00000000-0000-4000-8000-000000000001', description: null })]),
+      ),
+    );
+
+    const detail = await openFirstCase(['ADMIN']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+
+    expect(await within(section).findByText('deleted account')).toBeInTheDocument();
+    expect(within(section).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(section).getByText(/account was erased/)).toBeInTheDocument();
   });
 
   it('says why the reports could not be read when the case is unknown', async () => {
@@ -1170,6 +1207,8 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     await userEvent.setup().click(await within(section).findByRole('button', { name: 'Older' }));
 
     expect(await within(section).findByText('First report')).toBeInTheDocument();
+    // The button is gone (last page): the keyboard stays on the first new report.
+    await waitFor(() => expect(within(section).getByText('First report').closest('li')).toHaveFocus());
     expect(queries).toEqual(['', '?page=1&size=200']);
     expect(within(section).queryByRole('button', { name: 'Older' })).not.toBeInTheDocument();
   });
@@ -1217,10 +1256,12 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
 
     expect(await screen.findByText('Reports without a case')).toBeInTheDocument();
     expect(queries[0]).toBe('withoutCase=true&page=0&size=50');
-    await user.click(screen.getByRole('button', { name: /Older/ }));
+    await user.click(await screen.findByRole('button', { name: /Older/ }));
 
     expect(await screen.findByText('Oldest report')).toBeInTheDocument();
-    expect(screen.getByText(/withheld until the report is attached to a case/)).toBeInTheDocument();
+    expect(screen.getByText(/might be yours/)).toBeInTheDocument();
+    // "Older" is disabled on the last page: the keyboard moves to the page's first report.
+    await waitFor(() => expect(screen.getByText('Oldest report').closest('li')).toHaveFocus());
     expect(queries).toContain('withoutCase=true&page=1&size=50');
     expect(screen.getByRole('button', { name: /Older/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Newer/ })).toBeEnabled();

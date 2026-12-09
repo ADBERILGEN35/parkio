@@ -3,7 +3,7 @@ import { hasAdminRole, type ModerationReport } from '@parkio/types';
 import { Button, Card, Icon, LoadingState } from '@parkio/ui';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import i18n from 'i18next';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -63,16 +63,30 @@ function normalizeStaffReports(raw: unknown): StaffReport[] {
 const ROUTE_MISSING_CODES = new Set(['', 'NOT_FOUND', 'UNKNOWN_ERROR']);
 
 /**
- * Whether the server has no such read: moderation-service before the staff report endpoints
- * answers 404 with no domain code, or (seen on the local stack) a bare 500 INTERNAL_ERROR. The
- * section is then left out rather than shown as an error, since the case's report count still
- * shows; a domain answer such as 404 CASE_NOT_FOUND is shown.
+ * Whether the route itself is missing: moderation-service before #908 answers the case read 404
+ * with no domain code, and `GET /moderation/reports` 405 (it only takes POST there). Only then is
+ * the section left out; every other failure (an outage too) is shown with a retry.
  */
 function isReportReadUnavailable(error: unknown): boolean {
   if (!isParkioApiError(error)) return false;
-  if (error.status === 405 || error.status === 501) return true;
-  if (error.status === 500 && error.code === 'INTERNAL_ERROR') return true;
+  if (error.status === 405) return true;
   return error.status === 404 && ROUTE_MISSING_CODES.has(error.code ?? '');
+}
+
+/** moderation-service's stand-in for an erased account (`AccountErasureHandler`, #908). */
+const ERASED_USER_SENTINEL = '00000000-0000-4000-8000-000000000001';
+
+/** A failed read with the way to ask again. */
+function ReadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation('moderation');
+  return (
+    <div className="flex flex-col items-start gap-xs">
+      <FriendlyApiErrorMessage error={error} />
+      <Button variant="ghost" onClick={onRetry}>
+        {t('common:actions.retry')}
+      </Button>
+    </div>
+  );
 }
 
 /** Whose case a refusal of the reports read names: the caller's own spot or own account. */
@@ -94,6 +108,7 @@ export function AccountRef({ userId }: { userId: string }) {
   const ownId = useAuthStore((s) => s.user?.id);
   const admin = hasAdminRole(useAuthStore((s) => s.roles));
   if (userId === ownId) return <span>{t('people.you')}</span>;
+  if (userId === ERASED_USER_SENTINEL) return <span>{t('people.erased')}</span>;
   const short = `${userId.slice(0, 8)}…`;
   return admin ? (
     <Link
@@ -117,12 +132,28 @@ function reasonLabel(t: (key: string) => string, reason: string): string {
   return translated !== key ? translated : i18n.t('common:unknownEnum');
 }
 
-function ReportList({ reports }: { reports: StaffReport[] }) {
+/** Focuses row `index` of a report list: where keyboard focus goes after a page loads. */
+function focusRow(list: RefObject<HTMLUListElement | null>, index: number) {
+  list.current?.querySelectorAll<HTMLLIElement>(':scope > li')[index]?.focus();
+}
+
+function ReportList({
+  reports,
+  listRef,
+}: {
+  reports: StaffReport[];
+  listRef?: RefObject<HTMLUListElement | null>;
+}) {
   const { t } = useTranslation('moderation');
   return (
-    <ul className="m-0 flex list-none flex-col gap-sm p-0">
+    <ul ref={listRef} className="m-0 flex list-none flex-col gap-sm p-0">
       {reports.map((report) => (
-        <li key={report.id} className="rounded-lg bg-surface-container-low p-sm">
+        // Focusable from script only: the first row of a newly loaded page takes the focus.
+        <li
+          key={report.id}
+          tabIndex={-1}
+          className="rounded-lg bg-surface-container-low p-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
           <p className="m-0 flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
             <span className="font-semibold text-on-surface">{reasonLabel(t, report.reason)}</span>
             {report.createdAt ? <span>· {formatInstant(report.createdAt)}</span> : null}
@@ -135,8 +166,9 @@ function ReportList({ reports }: { reports: StaffReport[] }) {
           <p className="m-0 mt-xs whitespace-pre-wrap break-words text-body-md text-on-surface">
             {report.description ?? (
               <span className="text-on-surface-variant">
-                {/* Both left out: moderation cannot yet tell who owns the reported spot (#908). */}
-                {report.reporterUserId === null && report.caseId === null
+                {/* Both left out: moderation cannot yet tell who owns the reported spot (#908); an
+                    erased reporter arrives as a stand-in id, never as null. */}
+                {report.reporterUserId === null
                   ? t('reports.withheld')
                   : t('reports.noDescription')}
               </span>
@@ -161,6 +193,9 @@ export function CaseReportsSection({
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
+  const listRef = useRef<HTMLUListElement>(null);
+  // Row to focus once a requested older page is shown (the button may be gone by then).
+  const focusIndex = useRef<number | null>(null);
 
   const query = useInfiniteQuery({
     queryKey: moderationKeys.caseReports(caseId),
@@ -186,8 +221,15 @@ export function CaseReportsSection({
     retry: false,
   });
 
-  if (query.isError && (isReportReadUnavailable(query.error) || ownCaseOf(query.error))) return null;
   const reports = query.data?.pages.flat() ?? [];
+  useEffect(() => {
+    const index = focusIndex.current;
+    if (index === null || index >= reports.length) return;
+    focusIndex.current = null;
+    focusRow(listRef, index);
+  }, [reports.length]);
+
+  if (query.isError && (isReportReadUnavailable(query.error) || ownCaseOf(query.error))) return null;
 
   return (
     <section aria-labelledby={`case-reports-${caseId}`} className="flex flex-col gap-sm">
@@ -197,25 +239,26 @@ export function CaseReportsSection({
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError && reports.length === 0 ? (
-        <div className="flex flex-col items-start gap-xs">
-          <FriendlyApiErrorMessage error={query.error} />
-          {isParkioApiError(query.error) && query.error.code === 'PARKING_UNAVAILABLE' ? (
-            <Button variant="ghost" onClick={() => void query.refetch()}>
-              {t('common:actions.retry')}
-            </Button>
-          ) : null}
-        </div>
+        <ReadError error={query.error} onRetry={() => void query.refetch()} />
       ) : reports.length === 0 ? (
         <p className="m-0 text-label-sm text-on-surface-variant">{t('reports.caseEmpty')}</p>
       ) : (
         <>
-          <ReportList reports={reports} />
-          {query.hasNextPage ? (
+          <ReportList reports={reports} listRef={listRef} />
+          {query.isFetchNextPageError ? (
+            <ReadError error={query.error} onRetry={() => void query.fetchNextPage()} />
+          ) : query.hasNextPage ? (
+            // aria-disabled, not disabled: a focused button that becomes disabled drops focus.
             <Button
               variant="ghost"
-              className="self-start"
-              disabled={query.isFetchingNextPage}
-              onClick={() => void query.fetchNextPage()}
+              className="self-start aria-disabled:opacity-60"
+              aria-disabled={query.isFetchingNextPage}
+              onClick={() => {
+                if (query.isFetchingNextPage) return;
+                // The button may be gone (last page): keep the keyboard on the first new report.
+                focusIndex.current = reports.length;
+                void query.fetchNextPage();
+              }}
             >
               {t('reports.older')}
             </Button>
@@ -227,13 +270,17 @@ export function CaseReportsSection({
 }
 
 /**
- * Reports that opened no case (non-serious reasons). Shown only once the server has answered:
- * a server without this read leaves the card out.
+ * Reports that opened or fed no case. A server without this read (405 / route-less 404) leaves
+ * the card out; any other failure is shown with a retry.
  */
 export function ReportsWithoutCaseCard() {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const [page, setPage] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  // Set by a paging click: once that page is shown, its first report takes the focus (the
+  // clicked button may become disabled on the first or last page).
+  const focusFirstRow = useRef(false);
 
   const query = useQuery({
     queryKey: moderationKeys.reportsWithoutCase(page),
@@ -245,38 +292,60 @@ export function ReportsWithoutCaseCard() {
     retry: false,
   });
 
-  // Never answered: the server has no such read (or it failed before showing anything).
-  if (query.data === undefined) return null;
+  const busy = query.isFetching;
+  useEffect(() => {
+    if (!focusFirstRow.current || busy || query.isPlaceholderData) return;
+    focusFirstRow.current = false;
+    focusRow(listRef, 0);
+  }, [busy, query.isPlaceholderData, query.data]);
+
+  if (query.isError && isReportReadUnavailable(query.error)) return null;
 
   return (
     <Card title={t('reports.withoutCaseTitle')}>
       <p className="m-0 mb-md text-label-sm text-on-surface-variant">
         {t('reports.withoutCaseDescription')}
       </p>
-      {query.isError && !isReportReadUnavailable(query.error) ? (
+      {query.isError ? (
         <div className="mb-sm">
-          <FriendlyApiErrorMessage error={query.error} />
+          <ReadError error={query.error} onRetry={() => void query.refetch()} />
         </div>
       ) : null}
-      {query.data.length === 0 ? (
+      {query.data === undefined ? (
+        query.isPending ? <LoadingState label={t('common:actions.loading')} /> : null
+      ) : query.data.length === 0 ? (
         <p className="m-0 text-label-sm text-on-surface-variant">{t('reports.withoutCaseEmpty')}</p>
       ) : (
-        <ReportList reports={query.data} />
+        <ReportList reports={query.data} listRef={listRef} />
       )}
-      {page > 0 || query.data.length >= STAFF_REPORTS_PAGE_SIZE ? (
+      {query.data !== undefined && (page > 0 || query.data.length >= STAFF_REPORTS_PAGE_SIZE) ? (
+        // aria-disabled while loading, not disabled: a focused button that becomes disabled
+        // drops keyboard focus to the page.
         <div className="mt-md flex gap-xs">
           <Button
             variant="ghost"
-            disabled={page === 0 || query.isFetching}
-            onClick={() => setPage((current) => Math.max(0, current - 1))}
+            className="aria-disabled:opacity-60"
+            disabled={page === 0}
+            aria-disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              focusFirstRow.current = true;
+              setPage((current) => Math.max(0, current - 1));
+            }}
           >
             <Icon name="chevron_left" className="text-[16px] leading-none" />
             {t('reports.newer')}
           </Button>
           <Button
             variant="ghost"
-            disabled={query.data.length < STAFF_REPORTS_PAGE_SIZE || query.isFetching}
-            onClick={() => setPage((current) => current + 1)}
+            className="aria-disabled:opacity-60"
+            disabled={query.data.length < STAFF_REPORTS_PAGE_SIZE}
+            aria-disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              focusFirstRow.current = true;
+              setPage((current) => current + 1);
+            }}
           >
             {t('reports.older')}
             <Icon name="chevron_right" className="text-[16px] leading-none" />

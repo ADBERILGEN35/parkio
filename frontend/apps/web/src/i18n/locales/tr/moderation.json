@@ -154,7 +154,8 @@
   },
   "people": {
     "you": "siz",
-    "openAccount": "{{id}} hesabını aç"
+    "openAccount": "{{id}} hesabını aç",
+    "erased": "silinmiş hesap"
   },
   "reports": {
     "caseTitle": "Bu vakanın arkasındaki bildirimler",
@@ -162,10 +163,10 @@
     "reporter": "bildiren",
     "noDescription": "Metin yok (veya bildirenin hesabı silindi).",
     "withoutCaseTitle": "Vakasız bildirimler",
-    "withoutCaseDescription": "Nedeni tek başına vaka açmayan bildirimler, en yenisi önce.",
+    "withoutCaseDescription": "Vaka açmayan veya bir vakaya katılmayan bildirimler, en yenisi önce: tek başına vaka açmayan nedenler ve incelemesi bitmiş bir yer hakkındaki bildirimler.",
     "withoutCaseEmpty": "Vakasız bildirim yok.",
     "newer": "Daha yeni",
     "older": "Daha eski",
-    "withheld": "Bildiren ve metin, bildirim bir vakaya bağlanana kadar gizli tutulur."
+    "withheld": "Bildiren ve metin gizli: bildirilen yerin sahibi henüz bilinmiyor, sizin yeriniz olabilir. Bildirim bir vakaya bağlandığında tam görünür."
   }
 }
