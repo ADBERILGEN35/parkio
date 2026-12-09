@@ -335,6 +335,10 @@
     "tr": "Profiliniz bulunamadı.",
     "en": "Your profile was not found."
   },
+  "PROGRESSIVE_IMAGE_TOO_LARGE": {
+    "tr": "Fotoğraf bu biçimde çok büyük. Lütfen fotoğrafı küçültün veya yeniden dışa aktarın.",
+    "en": "The photo is too large in this format. Please make it smaller or export it again."
+  },
   "PUSH_FOLLOWS_NOTIFICATIONS_SWITCH": {
     "tr": "Anlık bildirimler, tercihlerinizdeki bildirim ayarına bağlıdır. Bildirimleri oradan açıp kapatın.",
     "en": "Push notifications follow the notifications setting in your preferences. Turn notifications on or off there."

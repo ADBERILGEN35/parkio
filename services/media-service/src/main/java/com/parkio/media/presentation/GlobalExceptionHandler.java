@@ -145,7 +145,7 @@ public class GlobalExceptionHandler {
             case UNSUPPORTED_MEDIA_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
             case FILE_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case EMPTY_FILE, INVALID_CLAIMED_REGION -> HttpStatus.BAD_REQUEST;
-            case INVALID_IMAGE -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case INVALID_IMAGE, PROGRESSIVE_IMAGE_TOO_LARGE -> HttpStatus.UNPROCESSABLE_ENTITY;
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case ACCOUNT_ERASED -> HttpStatus.FORBIDDEN;
             case MEDIA_INFECTED -> HttpStatus.UNPROCESSABLE_ENTITY;

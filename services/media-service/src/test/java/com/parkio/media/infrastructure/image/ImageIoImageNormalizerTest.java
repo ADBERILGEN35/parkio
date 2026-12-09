@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.parkio.media.application.MediaUploadConstraints;
+import com.parkio.media.application.port.ImageDecodeLimitException;
 import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.testsupport.TestImages;
 import java.awt.Color;
@@ -76,7 +77,7 @@ class ImageIoImageNormalizerTest {
         byte[] photo = TestImages.progressivePhotoJpeg(4800, 3600);
 
         assertThatThrownBy(() -> normalizer.normalize(photo, "image/jpeg"))
-                .isInstanceOf(ImageNormalizationException.class);
+                .isInstanceOf(ImageDecodeLimitException.class);
     }
 
     @Test
@@ -87,7 +88,17 @@ class ImageIoImageNormalizerTest {
 
         assertThat(decode(normalizer.normalize(thirtyScans, "image/jpeg").content()).getWidth()).isEqualTo(64);
         assertThatThrownBy(() -> normalizer.normalize(threeThousandScans, "image/jpeg"))
-                .isInstanceOf(ImageNormalizationException.class);
+                .isInstanceOf(ImageDecodeLimitException.class);
+    }
+
+    /** Only a photo that could be stored smaller is told so: an unreadable one is not over a limit. */
+    @Test
+    void aPhotoThatCannotBeDecodedIsNotReportedAsOverTheDecoderLimits() {
+        byte[] notAnImage = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3, 4, 5};
+
+        assertThatThrownBy(() -> normalizer.normalize(notAnImage, "image/jpeg"))
+                .isInstanceOf(ImageNormalizationException.class)
+                .isNotInstanceOf(ImageDecodeLimitException.class);
     }
 
     /**
@@ -101,7 +112,7 @@ class ImageIoImageNormalizerTest {
 
         assertTimeout(Duration.ofSeconds(3), () -> assertThatThrownBy(
                 () -> normalizer.normalize(hundredThousandScans, "image/jpeg"))
-                .isInstanceOf(ImageNormalizationException.class));
+                .isInstanceOf(ImageDecodeLimitException.class));
     }
 
     /**

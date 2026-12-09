@@ -29,6 +29,7 @@ import com.parkio.media.domain.exception.MediaErrorCode;
 import com.parkio.media.domain.exception.MediaException;
 import com.parkio.media.infrastructure.image.ImageIoImageNormalizer;
 import com.parkio.media.shared.Checksums;
+import com.parkio.media.testsupport.TestImages;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -688,6 +689,21 @@ class MediaApplicationServiceTest {
                 .isInstanceOf(MediaException.class)
                 .extracting(e -> ((MediaException) e).errorCode())
                 .isEqualTo(MediaErrorCode.INVALID_IMAGE);
+
+        assertThat(mediaFiles.byId).isEmpty();
+        assertThat(storage.objects).isEmpty();
+        assertRejectedEvent(MediaValidationType.MIME_TYPE);
+    }
+
+    @Test
+    void uploadRejectsAJpegOverTheDecoderLimitsWithItsOwnCode() {
+        UUID owner = UUID.randomUUID();
+        byte[] fiftyScans = TestImages.withRepeatedScan(TestImages.progressivePhotoJpeg(64, 48), 40);
+
+        assertThatThrownBy(() -> service.upload(new UploadMediaCommand(owner, "image/jpeg", fiftyScans)))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.PROGRESSIVE_IMAGE_TOO_LARGE);
 
         assertThat(mediaFiles.byId).isEmpty();
         assertThat(storage.objects).isEmpty();

@@ -12,6 +12,9 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code parkio.media.upload.count} / {@code parkio.media.rejected.count} —
  *       overall accepted vs. client-rejected uploads.</li>
+ *   <li>{@code parkio.media.rejected.progressive.count} — of the rejected uploads, the JPEGs
+ *       stored in several scans that were over the decoder limits; a rising rate means callers
+ *       send photos the apps would have re-encoded.</li>
  *   <li>{@code parkio.media.busy.count} — uploads answered 503 because every upload slot
  *       stayed taken; a sustained rate means the service needs more capacity.</li>
  *   <li>{@code media_scan_clean_total} / {@code media_scan_rejected_total} /
@@ -30,6 +33,7 @@ public class MediaMetrics {
 
     private final Counter uploads;
     private final Counter rejections;
+    private final Counter progressiveRejections;
     private final Counter busy;
     private final Counter scanClean;
     private final Counter scanRejected;
@@ -41,6 +45,9 @@ public class MediaMetrics {
                 .register(registry);
         this.rejections = Counter.builder("parkio.media.rejected.count")
                 .description("Media uploads rejected by validation")
+                .register(registry);
+        this.progressiveRejections = Counter.builder("parkio.media.rejected.progressive.count")
+                .description("Media uploads rejected because a progressive JPEG was over the decoder limits")
                 .register(registry);
         this.busy = Counter.builder("parkio.media.busy.count")
                 .description("Media uploads answered 503 because every upload slot stayed taken")
@@ -64,6 +71,10 @@ public class MediaMetrics {
 
     public void uploadRejected() {
         rejections.increment();
+    }
+
+    public void progressiveImageRejected() {
+        progressiveRejections.increment();
     }
 
     public void uploadBusy() {

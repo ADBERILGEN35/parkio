@@ -1,6 +1,7 @@
 package com.parkio.media.infrastructure.image;
 
 import com.parkio.media.application.MediaUploadConstraints;
+import com.parkio.media.application.port.ImageDecodeLimitException;
 import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.application.port.ImageNormalizer;
 import java.awt.Color;
@@ -107,7 +108,7 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
                 }
                 if ("image/jpeg".equals(detectedContentType)
                         && JpegCoefficientBuffer.bytes(content) > COEFFICIENT_BUDGET_BYTES) {
-                    throw new ImageNormalizationException("JPEG stored in several scans exceeds the decoder budget");
+                    throw new ImageDecodeLimitException("JPEG stored in several scans exceeds the decoder budget");
                 }
                 Iterator<ImageTypeSpecifier> types = reader.getImageTypes(0);
                 if (!types.hasNext()) {
@@ -124,7 +125,7 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
                     throw new ImageNormalizationException("ImageIO returned no image");
                 }
                 if (passes.started >= PASS_LIMIT) {
-                    throw new ImageNormalizationException("Image is stored in too many passes");
+                    throw new ImageDecodeLimitException("Image is stored in too many passes");
                 }
                 return image;
             } finally {

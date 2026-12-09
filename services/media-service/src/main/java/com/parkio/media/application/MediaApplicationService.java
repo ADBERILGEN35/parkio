@@ -5,6 +5,7 @@ import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.port.MediaFileRepository;
 import com.parkio.media.application.port.MediaOwnerFence;
 import com.parkio.media.application.port.ObjectWriteLedger;
+import com.parkio.media.application.port.ImageDecodeLimitException;
 import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.application.port.ImageNormalizer;
 import com.parkio.media.application.port.MediaScanner;
@@ -193,6 +194,10 @@ public class MediaApplicationService {
         ImageNormalizer.NormalizedImage normalized;
         try {
             normalized = imageNormalizer.normalize(content, detectedType);
+        } catch (ImageDecodeLimitException ex) {
+            reject(ownerUserId, MediaValidationType.MIME_TYPE, "Image exceeds the decoder limits", null);
+            throw new MediaException(MediaErrorCode.PROGRESSIVE_IMAGE_TOO_LARGE,
+                    "Uploaded image is stored in several scans and is too large to decode that way.");
         } catch (ImageNormalizationException ex) {
             reject(ownerUserId, MediaValidationType.MIME_TYPE, "Image could not be safely normalized", null);
             throw new MediaException(MediaErrorCode.INVALID_IMAGE,

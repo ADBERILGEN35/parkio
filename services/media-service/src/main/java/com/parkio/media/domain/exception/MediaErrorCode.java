@@ -10,6 +10,11 @@ public enum MediaErrorCode {
     EMPTY_FILE,
     /** The image bytes could not be decoded or exceeded safe pixel/dimension limits. */
     INVALID_IMAGE,
+    /**
+     * A JPEG stored in several scans that is intact, but too large or in too many scans to decode
+     * within what one upload is given; made smaller or saved again it is accepted (mapped to 422).
+     */
+    PROGRESSIVE_IMAGE_TOO_LARGE,
     /** Claimed parking region coordinates are missing, incomplete, or out of bounds. */
     INVALID_CLAIMED_REGION,
     MISSING_USER_ID,

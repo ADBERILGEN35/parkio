@@ -210,13 +210,18 @@ public class MediaController {
      * Translates an upload failure into the right counters. A failed scan (503) is not a
      * validation rejection, so it increments {@code media_scan_failed_total} only; an
      * infected file (422) increments both the scan-rejected and overall-rejected
-     * counters; every other validation failure is a plain rejection.
+     * counters, a JPEG over the decoder limits (422) its own counter and the
+     * overall-rejected one; every other validation failure is a plain rejection.
      */
     private void recordUploadFailureMetrics(MediaException ex) {
         switch (ex.errorCode()) {
             case MEDIA_SCAN_UNAVAILABLE -> mediaMetrics.scanFailed();
             case MEDIA_INFECTED -> {
                 mediaMetrics.scanRejected();
+                mediaMetrics.uploadRejected();
+            }
+            case PROGRESSIVE_IMAGE_TOO_LARGE -> {
+                mediaMetrics.progressiveImageRejected();
                 mediaMetrics.uploadRejected();
             }
             default -> mediaMetrics.uploadRejected();
