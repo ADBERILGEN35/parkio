@@ -1111,6 +1111,47 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#nrbudgetgateexhausted"
 
   # ===================================================================== #
+  # GAMIFICATION — rejection penalty waiting for parking-service (#937).   #
+  # ===================================================================== #
+  - name: parkio-gamification
+    rules:
+      - alert: GamificationRejectionPenaltiesWaiting
+        # Means: parking-service has stopped publishing ParkingSpotRejectionApplied (for example
+        # after a rollback to an image without it), so moderator rejections that name the owner
+        # are not penalised. Fires when both hold over the last 6h:
+        #  - owner-naming moderator decisions kept piling up past waiting-alert-after (1h): the
+        #    rises of parkio_gamification_rejection_penalty_waiting_count add up to more than 2.
+        #    Only rises are summed (5m steps), so the hourly retention delete, which lowers the
+        #    gauge, neither clears a real problem nor fires on its own;
+        #  - gamification-service handled no moderator ParkingSpotRejectionApplied
+        #    (parkio_gamification_rejection_applied_moderator_total, registered at 0 when the
+        #    service starts, so increase() sees the first one).
+        # Clears once a moderator applied event is handled again. A quiet night (no decisions)
+        # does not fire; a few rows parking-service ignored stay counted but do not rise.
+        expr: |
+          sum by (job, service) (
+            sum_over_time(
+              clamp_min(
+                parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}
+                  - parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"} offset 5m,
+                0
+              )[6h:5m]
+            )
+          ) > 2
+          unless on (job, service)
+          (
+            sum by (job, service) (
+              increase(parkio_gamification_rejection_applied_moderator_total{service="gamification-service"}[6h])
+            ) > 0
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "parking-service has stopped sending applied spot rejections"
+          description: "{{ $value | printf \"%.0f\" }} owner-naming moderator rejections started waiting over an hour for ParkingSpotRejectionApplied in the last 6h, and gamification-service handled no moderator ParkingSpotRejectionApplied in that time. Their owners are not penalised until it arrives. Check first which parking-service image runs (rolled back to one without the event?), then whether parking-service publishes to parkio.parking.spot and the parkio.gamification consumer lag on it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gamificationrejectionpenaltieswaiting"
+
+  # ===================================================================== #
   # HEARTBEAT — always firing; its absence is the signal (U06, CL-F04).    #
   # ===================================================================== #
   - name: parkio-heartbeat

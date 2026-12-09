@@ -60,11 +60,21 @@ Inbound parking events are consumed **idempotently** via `inbox_events` (by
 - `ParkingSpotCreated` → owner upload reward
 - `ParkingSpotVerified` (AVAILABLE) → owner + verifier rewards
 - `ParkingSpotClaimed` → owner + claimer rewards
-- `ParkingSpotRejectedByModerator` → owner penalty
+- `ParkingSpotRejectedByModerator` (naming the owner) + `ParkingSpotRejectionApplied`
+  (source `MODERATOR`) → owner penalty, once per spot (`spot_rejection_penalties`)
 
 Community `ParkingSpotVerified(result=ILLEGAL_OR_RISKY)` signals are recorded as
 processed but award/deduct no points. Legacy `ParkingSpotRejected` events are
-ignored; moderator confirmation is the only parking-rejection penalty source.
+ignored. The rejection penalty needs a moderator's decision that names the owner and,
+once parking-service is known to publish `ParkingSpotRejectionApplied`, that event too, so
+a decision parking-service ignored costs nothing; AI rejections penalise no one. Details
+and release order: `docs/architecture/event-contracts.md` (rejection penalty section).
+Rows of `spot_rejection_penalties` are deleted after the inbox retention plus
+`parkio.gamification.rejection-penalty.retention-margin` (30 + 15 days); decisions still waiting
+after `waiting-alert-after` (1h) are the gauge `parkio.gamification.rejection.penalty.waiting.count`
+and handled moderator applied events are the counter `parkio.gamification.rejection.applied.moderator`.
+Alert `GamificationRejectionPenaltiesWaiting` (parking-service stopped sending the applied event)
+fires when waiting decisions keep rising and no moderator applied event was handled for 6h.
 
 Each point change appends to the outbox: `PointsEarned` / `PointsDeducted`,
 `UserLevelChanged` (on level change), and `ContributionScoreUpdated`. The inbound

@@ -4,7 +4,9 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gamification.application.GamificationApplicationService;
+import com.parkio.gamification.application.LeaderboardEligibilityService;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.gamification.application.event.UserSuspensionChangedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,12 +17,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * Consumes {@code parkio.moderation.action} (group {@code parkio.gamification}) and
- * applies the owner penalty for a moderator-driven spot rejection. Idempotency is
+ * applies the owner penalty for a moderator-driven spot rejection, and keeps suspended
+ * accounts out of the leaderboard ({@code UserSuspended}/{@code UserRestored}). Idempotency is
  * enforced by the inbox inside the handler (dedupe by {@code eventId}); the offset is
  * acknowledged only after the handler's transaction commits.
  *
- * <p>Only {@code ParkingSpotRejectedByModerator} is handled; {@code UserSuspended},
- * {@code UserRestored} and unknown future types are ignored and acked. On failure the
+ * <p>Other and unknown future types are ignored and acked. On failure the
  * record is retried and ultimately dead-lettered by the container's error handler
  * (reuses the service's {@code parkingEventsKafkaListenerContainerFactory} →
  * {@code parkio.dlt.gamification}).
@@ -36,11 +38,14 @@ public class ModerationActionsKafkaConsumer {
     private static final Logger log = LoggerFactory.getLogger(ModerationActionsKafkaConsumer.class);
 
     private final GamificationApplicationService gamificationService;
+    private final LeaderboardEligibilityService eligibilityService;
     private final ObjectMapper objectMapper;
 
     public ModerationActionsKafkaConsumer(GamificationApplicationService gamificationService,
+                                          LeaderboardEligibilityService eligibilityService,
                                           ObjectMapper objectMapper) {
         this.gamificationService = gamificationService;
+        this.eligibilityService = eligibilityService;
         this.objectMapper = objectMapper;
     }
 
@@ -57,6 +62,12 @@ public class ModerationActionsKafkaConsumer {
         if (SPOT_REJECTED_BY_MODERATOR.equals(eventType)) {
             gamificationService.handleParkingSpotRejectedByModerator(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectedByModeratorEvent.class));
+        } else if (LeaderboardEligibilityService.USER_SUSPENDED.equals(eventType)) {
+            eligibilityService.handleUserSuspended(
+                    objectMapper.treeToValue(envelope.payload(), UserSuspensionChangedEvent.class));
+        } else if (LeaderboardEligibilityService.USER_RESTORED.equals(eventType)) {
+            eligibilityService.handleUserRestored(
+                    objectMapper.treeToValue(envelope.payload(), UserSuspensionChangedEvent.class));
         } else {
             log.debug("Ignoring unsupported event type {} on {}", eventType, MODERATION_ACTION_TOPIC);
         }

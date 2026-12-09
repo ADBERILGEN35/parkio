@@ -1,6 +1,7 @@
 package com.parkio.gamification.presentation;
 
 import com.parkio.gamification.application.GamificationApplicationService;
+import com.parkio.gamification.application.LeaderboardPseudonyms;
 import com.parkio.gamification.domain.UserLevelProgress;
 import com.parkio.gamification.domain.exception.GamificationErrorCode;
 import com.parkio.gamification.domain.exception.GamificationException;
@@ -41,9 +42,12 @@ public class GamificationController {
     private static final int RECENT_TRANSACTIONS_LIMIT = 50;
 
     private final GamificationApplicationService gamificationService;
+    private final LeaderboardPseudonyms leaderboardPseudonyms;
 
-    public GamificationController(GamificationApplicationService gamificationService) {
+    public GamificationController(GamificationApplicationService gamificationService,
+                                  LeaderboardPseudonyms leaderboardPseudonyms) {
         this.gamificationService = gamificationService;
+        this.leaderboardPseudonyms = leaderboardPseudonyms;
     }
 
     @Operation(summary = "Get current user progress")
@@ -87,11 +91,25 @@ public class GamificationController {
     @Operation(summary = "Get leaderboard")
     @GetMapping("/leaderboard")
     public List<LeaderboardEntryResponse> getLeaderboard(
-            @RequestParam(value = "limit", required = false) Integer limit) {
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+        UUID viewerId = optionalUserId(userId);
         List<UserLevelProgress> top = gamificationService.getLeaderboard(limit);
         return IntStream.range(0, top.size())
-                .mapToObj(i -> LeaderboardEntryResponse.from(i + 1, top.get(i)))
+                .mapToObj(i -> LeaderboardEntryResponse.from(i + 1, top.get(i), viewerId, leaderboardPseudonyms))
                 .toList();
+    }
+
+    /** The caller, when known; without one every row is pseudonymous. */
+    private static UUID optionalUserId(String headerValue) {
+        if (headerValue == null || headerValue.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(headerValue.trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */

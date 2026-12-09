@@ -1,6 +1,7 @@
 package com.parkio.analytics.infrastructure.persistence;
 
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
+import com.parkio.analytics.domain.AnalyticsMetric;
 import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
 import com.parkio.analytics.infrastructure.persistence.jpa.DailyAnalyticsSnapshotJpaRepository;
@@ -33,9 +34,17 @@ public class DailyAnalyticsSnapshotRepositoryAdapter implements DailyAnalyticsSn
     }
 
     @Override
-    public List<DailyAnalyticsSnapshot> findAll() {
-        return jpa.findAllByOrderBySnapshotDateAscMetricTypeAsc().stream()
+    public List<DailyAnalyticsSnapshot> findBetween(LocalDate from, LocalDate to) {
+        return jpa.findBySnapshotDateBetweenOrderBySnapshotDateAscMetricTypeAsc(from, to).stream()
                 .map(AnalyticsPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<AnalyticsMetric> totalsByMetricType() {
+        return jpa.sumByMetricType().stream()
+                .map(row -> new AnalyticsMetric((AnalyticsMetricType) row[0],
+                        ((Number) row[1]).longValue(), ((Number) row[2]).longValue()))
                 .toList();
     }
 }

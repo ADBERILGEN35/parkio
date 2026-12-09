@@ -5,6 +5,7 @@ import com.parkio.gamification.application.event.ParkingSpotActivatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotClaimedEvent;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.gamification.application.port.ContributionSnapshotRepository;
 import com.parkio.gamification.application.port.GamificationOwnerFence;
@@ -13,7 +14,10 @@ import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
 import com.parkio.gamification.application.port.PenaltyRuleRepository;
 import com.parkio.gamification.application.port.PointTransactionRepository;
+import com.parkio.gamification.application.port.ProducerMilestoneRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
+import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository;
+import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository.SpotRejection;
 import com.parkio.gamification.application.port.TrustRuleRepository;
 import com.parkio.gamification.application.port.TrustScoreRepository;
 import com.parkio.gamification.application.port.UserLevelProgressRepository;
@@ -69,6 +73,8 @@ public class GamificationApplicationService {
     private final InboxEventRepository inbox;
     private final OutboxEventAppender outbox;
     private final GamificationOwnerFence ownerFence;
+    private final SpotRejectionPenaltyRepository spotRejections;
+    private final ProducerMilestoneRepository producerMilestones;
     private final LeaderboardSettings leaderboardSettings;
     private final Clock clock;
 
@@ -83,6 +89,8 @@ public class GamificationApplicationService {
                                           InboxEventRepository inbox,
                                           OutboxEventAppender outbox,
                                           GamificationOwnerFence ownerFence,
+                                          SpotRejectionPenaltyRepository spotRejections,
+                                          ProducerMilestoneRepository producerMilestones,
                                           LeaderboardSettings leaderboardSettings,
                                           Clock clock) {
         this.progressRepository = progressRepository;
@@ -96,6 +104,8 @@ public class GamificationApplicationService {
         this.inbox = inbox;
         this.outbox = outbox;
         this.ownerFence = ownerFence;
+        this.spotRejections = spotRejections;
+        this.producerMilestones = producerMilestones;
         this.leaderboardSettings = leaderboardSettings;
         this.clock = clock;
     }
@@ -157,22 +167,89 @@ public class GamificationApplicationService {
     }
 
     /**
-     * Owner point + trust penalties when a moderator rejects a spot. Reuses the existing
-     * {@code PARKING_REJECTED_OWNER} penalty rule plus the {@code TRUST_SPOT_REJECTED_OWNER}
-     * trust rule. The penalties apply only when the event carries the spot owner (still
-     * inbox-deduplicated otherwise). Idempotent twice over: inbox by {@code eventId} and
-     * the points transaction key.
+     * The owner of a spot a moderator rejected loses points and trust once per spot, and only
+     * when the moderator's decision names the owner (cases opened from a community "illegal or
+     * risky" signal). A decision parking-service ignored must not cost anything: once
+     * parking-service is known to publish {@code ParkingSpotRejectionApplied} (an earlier one was
+     * consumed), the penalty waits for it; before that, the decision is penalised as it arrives.
      */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
-        if (!claimEvent(event.eventId(), "ParkingSpotRejectedByModerator")) {
+        if (!claimEvent(event.eventId(), ParkingSpotRejectedByModeratorEvent.TYPE)) {
             return;
         }
-        if (event.ownerUserId() != null) {
-            PenaltyRule rule = penalty(RewardRuleKeys.REJECTED_OWNER);
-            deduct(event.ownerUserId(), transactionKey(event.eventId(), RewardRuleKeys.REJECTED_OWNER),
-                    rule, event.eventId(), event.parkingSpotId());
-            applyTrust(event.ownerUserId(), TrustRuleKeys.SPOT_REJECTED_OWNER, event.eventId());
+        UUID owner = event.ownerUserId();
+        if (owner == null || event.parkingSpotId() == null || !ownerFence.admitWrite(owner)) {
+            return;
         }
+        Instant now = clock.instant();
+        Instant rejectedAt = event.occurredAt() != null ? event.occurredAt() : now;
+        SpotRejection rejection = spotRejections.lockForUpdate(event.parkingSpotId(), now);
+        if (rejection.penalisedAt() != null) {
+            return;
+        }
+        rejection = rejection.namingOwner(owner, rejectedAt);
+        if (rejection.appliedAt() != null || !rejectionProducerRunningAt(rejectedAt)) {
+            penaliseRejectedOwner(rejection, event.eventId());
+        } else {
+            spotRejections.save(rejection);
+        }
+    }
+
+    /**
+     * parking-service applied a rejection. A moderator's one completes the owner penalty when
+     * the moderator's decision named the owner, now or when that event arrives. An AI rejection
+     * penalises no one.
+     */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        if (!claimEvent(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE)) {
+            return;
+        }
+        Instant now = clock.instant();
+        Instant appliedAt = event.occurredAt() != null ? event.occurredAt() : now;
+        producerMilestones.recordSeen(ParkingSpotRejectionAppliedEvent.TYPE, appliedAt, now);
+        if (!event.byModerator() || event.parkingSpotId() == null) {
+            return;
+        }
+        // Fence before the row lock, in the order erasure takes them (fence, then the owner's rows).
+        UUID owner = event.ownerUserId();
+        if (owner != null && !ownerFence.admitWrite(owner)) {
+            return;
+        }
+        SpotRejection rejection = spotRejections.lockForUpdate(event.parkingSpotId(), now);
+        if (rejection.penalisedAt() != null) {
+            return;
+        }
+        rejection = rejection.applied(appliedAt);
+        UUID named = rejection.ownerUserId();
+        if (named != null && (named.equals(owner) || ownerFence.admitWrite(named))) {
+            penaliseRejectedOwner(rejection, event.eventId());
+        } else {
+            spotRejections.save(rejection);
+        }
+    }
+
+    /** Whether a parking-service that publishes applied rejections was running at {@code at}. */
+    private boolean rejectionProducerRunningAt(Instant at) {
+        return producerMilestones.firstSeen(ParkingSpotRejectionAppliedEvent.TYPE)
+                .map(first -> !at.isBefore(first))
+                .orElse(false);
+    }
+
+    /**
+     * Takes the rejection penalty from the owner once per spot. The ledger check also covers a
+     * penalty recorded before this table existed (keyed by the moderator's event id), so a late
+     * redelivery of that event cannot take points or trust twice.
+     */
+    private void penaliseRejectedOwner(SpotRejection rejection, UUID causeEventId) {
+        UUID owner = rejection.ownerUserId();
+        UUID spotId = rejection.parkingSpotId();
+        PenaltyRule rule = penalty(RewardRuleKeys.REJECTED_OWNER);
+        if (!pointTransactions.existsForSpot(owner, spotId, rule.sourceType())
+                && deduct(owner, "spot:" + spotId + ":" + RewardRuleKeys.REJECTED_OWNER, rule,
+                        causeEventId, spotId)) {
+            applyTrust(owner, TrustRuleKeys.SPOT_REJECTED_OWNER, causeEventId);
+        }
+        spotRejections.save(rejection.penalised(clock.instant()));
     }
 
     /**
@@ -248,43 +325,47 @@ public class GamificationApplicationService {
                 relatedEventId, relatedSpotId);
     }
 
-    private void deduct(UUID userId, String idempotencyKey, PenaltyRule rule,
-                        UUID relatedEventId, UUID relatedSpotId) {
-        applyPoints(userId, idempotencyKey, rule.sourceType(), PointDirection.DEDUCTED, rule.points(),
+    private boolean deduct(UUID userId, String idempotencyKey, PenaltyRule rule,
+                           UUID relatedEventId, UUID relatedSpotId) {
+        return applyPoints(userId, idempotencyKey, rule.sourceType(), PointDirection.DEDUCTED, rule.points(),
                 relatedEventId, relatedSpotId);
     }
 
     /**
      * Applies one point change idempotently: skips if the key was already used,
      * otherwise updates progress, writes the ledger entry, and appends the points /
-     * level-change / contribution outbox events — all in the caller's transaction.
+     * level-change / contribution outbox events — all in the caller's transaction. Returns
+     * whether a ledger entry was written.
      */
-    private void applyPoints(UUID userId, String idempotencyKey, PointSourceType sourceType,
+    private boolean applyPoints(UUID userId, String idempotencyKey, PointSourceType sourceType,
                              PointDirection direction, long magnitude, UUID relatedEventId, UUID relatedSpotId) {
         if (!ownerFence.admitWrite(userId)) {
-            return;
+            return false;
         }
         if (pointTransactions.existsByIdempotencyKey(idempotencyKey)) {
-            return;
+            return false;
         }
         Instant now = clock.instant();
         UserLevelProgress progress = progressRepository.findByUserId(userId)
                 .orElseGet(() -> UserLevelProgress.createDefault(userId, now));
         int previousLevel = progress.currentLevel();
+        long previousTotal = progress.totalPoints();
 
         long delta = direction == PointDirection.EARNED ? magnitude : -magnitude;
         progress.applyPoints(delta, levelRuleSet(), now);
         UserLevelProgress saved = progressRepository.save(progress);
+        // The total never goes below zero, so a penalty can take less than its rule says.
+        long applied = Math.abs(saved.totalPoints() - previousTotal);
 
         pointTransactions.save(PointTransaction.record(userId, idempotencyKey, sourceType, direction,
-                magnitude, relatedEventId, relatedSpotId, now));
+                applied, relatedEventId, relatedSpotId, now));
 
         long version = savedVersion(saved.version());
         if (direction == PointDirection.EARNED) {
-            outbox.append(PointsEarnedEvent.of(userId, magnitude, sourceType, saved.totalPoints(),
+            outbox.append(PointsEarnedEvent.of(userId, applied, sourceType, saved.totalPoints(),
                     relatedEventId, now, version));
-        } else {
-            outbox.append(PointsDeductedEvent.of(userId, magnitude, sourceType, saved.totalPoints(),
+        } else if (applied > 0) {
+            outbox.append(PointsDeductedEvent.of(userId, applied, sourceType, saved.totalPoints(),
                     relatedEventId, now, version));
         }
 
@@ -296,6 +377,7 @@ public class GamificationApplicationService {
         // Simplified contribution score (lifetime points) until a decay job lands.
         contributionSnapshots.save(ContributionSnapshot.capture(userId, saved.totalPoints(), now));
         outbox.append(ContributionScoreUpdatedEvent.of(userId, saved.totalPoints(), now));
+        return true;
     }
 
     /**

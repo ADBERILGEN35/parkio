@@ -8,7 +8,9 @@ import com.parkio.analytics.application.event.ParkingSessionCompletedEvent;
 import com.parkio.analytics.application.event.ParkingSessionStartedEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
@@ -17,6 +19,8 @@ import com.parkio.analytics.application.port.AnalyticsOwnerFence;
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
+import com.parkio.analytics.application.port.ProducerMilestoneRepository;
+import com.parkio.analytics.application.port.SpotRejectionCountRepository;
 import com.parkio.analytics.application.port.UserAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.result.OverviewView;
 import com.parkio.analytics.domain.AnalyticsEvent;
@@ -25,10 +29,13 @@ import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
 import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
+import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
+import com.parkio.analytics.domain.exception.AnalyticsException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -49,12 +56,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AnalyticsApplicationService {
 
+    private static final String VERIFIED_AVAILABLE = "AVAILABLE";
+    /** Days of daily rows returned without a range, and the longest range a caller may ask for. */
+    static final int DAILY_WINDOW_DAYS = 366;
+
     private final AnalyticsEventRepository analyticsEvents;
     private final DailyAnalyticsSnapshotRepository dailySnapshots;
     private final UserAnalyticsSnapshotRepository userSnapshots;
     private final ParkingAnalyticsSnapshotRepository parkingSnapshots;
     private final InboxEventRepository inbox;
     private final AnalyticsOwnerFence ownerFence;
+    private final ProducerMilestoneRepository producerMilestones;
+    private final SpotRejectionCountRepository spotRejectionCounts;
     private final Clock clock;
 
     public AnalyticsApplicationService(AnalyticsEventRepository analyticsEvents,
@@ -63,6 +76,8 @@ public class AnalyticsApplicationService {
                                        ParkingAnalyticsSnapshotRepository parkingSnapshots,
                                        InboxEventRepository inbox,
                                        AnalyticsOwnerFence ownerFence,
+                                       ProducerMilestoneRepository producerMilestones,
+                                       SpotRejectionCountRepository spotRejectionCounts,
                                        Clock clock) {
         this.analyticsEvents = analyticsEvents;
         this.dailySnapshots = dailySnapshots;
@@ -70,6 +85,8 @@ public class AnalyticsApplicationService {
         this.parkingSnapshots = parkingSnapshots;
         this.inbox = inbox;
         this.ownerFence = ownerFence;
+        this.producerMilestones = producerMilestones;
+        this.spotRejectionCounts = spotRejectionCounts;
         this.clock = clock;
     }
 
@@ -80,7 +97,15 @@ public class AnalyticsApplicationService {
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotCreated");
     }
 
+    /**
+     * Counts a confirmation that the spot is available. parking-service publishes the same
+     * event type for an "illegal or risky" report, which is a complaint, not a verification.
+     */
     public void handleParkingSpotVerified(ParkingSpotVerifiedEvent event) {
+        if (event.result() != null && !VERIFIED_AVAILABLE.equals(event.result())) {
+            inbox.tryClaim(event.eventId(), "ParkingSpotVerified", clock.instant());
+            return;
+        }
         ingest(event.eventId(), AnalyticsMetricType.PARKING_VERIFIED, event.actorUserId(),
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotVerified");
     }
@@ -95,12 +120,53 @@ public class AnalyticsApplicationService {
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotRejected");
     }
 
+    /**
+     * A moderator's REJECT or MARK_RISKY decision. parking-service may ignore it (spot already
+     * closed, review failed, stale decision), so it counts as a rejection only while
+     * parking-service is not yet known to publish {@code ParkingSpotRejectionApplied}.
+     */
+    public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
+        if (!inbox.tryClaim(event.eventId(), "ParkingSpotRejectedByModerator", clock.instant())) {
+            return;
+        }
+        Instant occurredAt = event.occurredAt() != null ? event.occurredAt() : clock.instant();
+        boolean producerRunning = producerMilestones.firstSeen(ParkingSpotRejectionAppliedEvent.TYPE)
+                .map(first -> !occurredAt.isBefore(first))
+                .orElse(false);
+        if (!producerRunning) {
+            countSpotRejection(event.eventId(), event.ownerUserId(), event.parkingSpotId(), occurredAt);
+        }
+    }
+
+    /** A rejection that ended a spot, by the AI gate or by a moderator. */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        if (!inbox.tryClaim(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE, clock.instant())) {
+            return;
+        }
+        Instant occurredAt = event.occurredAt() != null ? event.occurredAt() : clock.instant();
+        producerMilestones.recordSeen(ParkingSpotRejectionAppliedEvent.TYPE, occurredAt, clock.instant());
+        countSpotRejection(event.eventId(), event.ownerUserId(), event.parkingSpotId(), occurredAt);
+    }
+
+    /** One rejection per spot, whichever of the two events counts it first. */
+    private void countSpotRejection(UUID sourceEventId, UUID ownerUserId, UUID spotId, Instant occurredAt) {
+        if (spotId != null && !spotRejectionCounts.claim(spotId, clock.instant())) {
+            return;
+        }
+        record(sourceEventId, AnalyticsMetricType.PARKING_REJECTED, ownerUserId, spotId, 0, occurredAt);
+    }
+
     public void handlePointsEarned(PointsEarnedEvent event) {
         ingest(event.eventId(), AnalyticsMetricType.POINTS_EARNED, event.userId(),
                 null, event.points(), event.occurredAt(), "PointsEarned");
     }
 
+    /** Older gamification images published level decreases under this type too; they are not level-ups. */
     public void handleUserLevelChanged(UserLevelChangedEvent event) {
+        if (event.newLevel() <= event.previousLevel()) {
+            inbox.tryClaim(event.eventId(), "UserLevelChanged", clock.instant());
+            return;
+        }
         ingest(event.eventId(), AnalyticsMetricType.LEVEL_UP, event.userId(),
                 null, 0, event.occurredAt(), "UserLevelChanged");
     }
@@ -172,9 +238,23 @@ public class AnalyticsApplicationService {
         return List.of(AnalyticsMetricType.values()).stream().map(metrics::get).toList();
     }
 
+    /**
+     * Daily rows from {@code from} to {@code to} (UTC days, both inclusive, either optional).
+     * Without {@code to} the range ends today; without {@code from} it covers
+     * {@value #DAILY_WINDOW_DAYS} days up to {@code to}.
+     */
     @Transactional(readOnly = true)
-    public List<DailyAnalyticsSnapshot> getDailySnapshots() {
-        return dailySnapshots.findAll();
+    public List<DailyAnalyticsSnapshot> getDailySnapshots(LocalDate from, LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now(clock.withZone(ZoneOffset.UTC));
+        LocalDate start = from != null ? from : end.minusDays(DAILY_WINDOW_DAYS - 1L);
+        if (start.isAfter(end)) {
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST, "from must not be after to");
+        }
+        if (ChronoUnit.DAYS.between(start, end) >= DAILY_WINDOW_DAYS) {
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST,
+                    "The range may cover at most " + DAILY_WINDOW_DAYS + " days");
+        }
+        return dailySnapshots.findBetween(start, end);
     }
 
     @Transactional(readOnly = true)
@@ -199,6 +279,11 @@ public class AnalyticsApplicationService {
         if (!inbox.tryClaim(sourceEventId, eventType, clock.instant())) {
             return;
         }
+        record(sourceEventId, metricType, userId, relatedEntityId, value, occurredAt);
+    }
+
+    private void record(UUID sourceEventId, AnalyticsMetricType metricType, UUID userId,
+                        UUID relatedEntityId, long value, Instant occurredAt) {
         if (userId != null && !ownerFence.admitWrite(userId)) {
             return;
         }
@@ -228,20 +313,15 @@ public class AnalyticsApplicationService {
         }
     }
 
-    /** Lifetime totals per metric type (zero-filled), aggregated from daily snapshots. */
+    /** Lifetime totals per metric type (zero-filled), summed from the daily snapshots. */
     private Map<AnalyticsMetricType, AnalyticsMetric> aggregateAllMetrics() {
-        Map<AnalyticsMetricType, long[]> accumulator = new EnumMap<>(AnalyticsMetricType.class);
-        for (AnalyticsMetricType type : AnalyticsMetricType.values()) {
-            accumulator.put(type, new long[2]);
-        }
-        for (DailyAnalyticsSnapshot snapshot : dailySnapshots.findAll()) {
-            long[] totals = accumulator.get(snapshot.metricType());
-            totals[0] += snapshot.eventCount();
-            totals[1] += snapshot.sumValue();
-        }
         Map<AnalyticsMetricType, AnalyticsMetric> metrics = new EnumMap<>(AnalyticsMetricType.class);
-        accumulator.forEach((type, totals) ->
-                metrics.put(type, new AnalyticsMetric(type, totals[0], totals[1])));
+        for (AnalyticsMetricType type : AnalyticsMetricType.values()) {
+            metrics.put(type, AnalyticsMetric.zero(type));
+        }
+        for (AnalyticsMetric total : dailySnapshots.totalsByMetricType()) {
+            metrics.put(total.metricType(), total);
+        }
         return metrics;
     }
 }
