@@ -58,6 +58,8 @@ export const parkingKeys = {
   /** Prefix covering spot detail + nested media-access-url. */
   spotRoot: () => [...parkingKeys.all, 'spot'] as const,
   /** One entry per copy: a small and an original link must never answer for each other. */
+  /** The caller's own record of a spot (`GET /parking/my-spots/{id}`); null when it is not theirs. */
+  ownSpot: (spotId: string) => [...parkingKeys.spot(spotId), 'own'] as const,
   spotMediaAccessUrl: (spotId: string, variant: MediaVariant = 'original') =>
     [...parkingKeys.spot(spotId), 'media-access-url', variant] as const,
   /**

@@ -29,6 +29,7 @@ jest.mock('@tanstack/react-query', () => {
     useQuery: (options: { queryKey: readonly unknown[] }) => {
       const key = options.queryKey.join('/');
       if (key.includes('/media-access-url')) return { data: undefined };
+      if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
       if (key.includes('my-spots')) return { data: mockMySpots(), refetch: mockRefetchMySpots };
       return mockSpotQuery(options);
     },

@@ -1,11 +1,12 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { isUsableSpot, isValidLatLng } from '@parkio/geo';
-import { MY_SPOTS_MAX_LIMIT } from '@parkio/api-client';
+import { isParkioApiError, MY_SPOTS_MAX_LIMIT } from '@parkio/api-client';
 import type {
   MediaVariant,
   MunicipalFacility,
   NearbySearchParams,
   ParkingSessionHistoryResponse,
+  Spot,
 } from '@parkio/types';
 import { appConfig } from '@/config/env';
 import { parkingApi } from '@/services/api';
@@ -32,6 +33,21 @@ export function mySpotsQueryOptions() {
  * Active ParkingSession for the authenticated user.
  * SDK maps HTTP 204 to `null` (normal empty — not an error).
  */
+/**
+ * The caller's own record of one spot, whatever its age: null when the spot is not theirs (the
+ * server answers 404 for another user's spot, as for a missing one).
+ */
+export function ownSpotQueryOptions(spotId: string) {
+  return queryOptions({
+    queryKey: parkingKeys.ownSpot(spotId),
+    queryFn: ({ signal }): Promise<Spot | null> =>
+      parkingApi.getMySpot(spotId, { signal }).catch((error: unknown) => {
+        if (isParkioApiError(error) && error.status === 404) return null;
+        throw error;
+      }),
+  });
+}
+
 export function activeParkingSessionQueryOptions() {
   return queryOptions({
     queryKey: parkingKeys.activeSession(),

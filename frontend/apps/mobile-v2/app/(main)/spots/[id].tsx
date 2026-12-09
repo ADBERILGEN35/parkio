@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DETAIL_ZOOM } from '@parkio/geo';
-import type { PublicSpot, Spot } from '@parkio/types';
+import type { PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
@@ -28,9 +28,10 @@ import {
 import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
+import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
-import { mySpotsQueryOptions, spotDetailQueryOptions } from '@/data/query-options/parking';
+import { spotDetailQueryOptions } from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
 import {
   getRejectionPresentation,
@@ -64,27 +65,19 @@ export default function SpotDetailScreen() {
     retry: false,
   });
 
-  // Ownership: the public payload is privacy-sanitized, so check membership in
-  // the caller's own spots; owners get the richer counters + owner status copy.
-  const mySpots = useQuery({
-    ...mySpotsQueryOptions(),
-    staleTime: 30_000,
-  });
-  const ownSpot: Spot | null = useMemo(
-    () => mySpots.data?.find((candidate) => candidate.id === spotId) ?? null,
-    [mySpots.data, spotId],
-  );
+  // Ownership: the public payload is privacy-sanitized, so read the caller's own record of the
+  // spot; owners get the richer counters + owner status copy.
+  const { ownSpot, refetch: refetchOwnSpot } = useOwnSpot(spotId);
 
   // A 404 on a later poll means the spot was taken, expired or removed while it was open. The
   // query keeps its last data, which must not be shown as a free spot. Other errors keep it.
   const gone = spotQuery.isError && discoveryFailureKind(spotQuery.error) === 'not_found';
   const isOwnSpot = ownSpot !== null;
-  const refetchMySpots = mySpots.refetch;
   useEffect(() => {
     if (gone && isOwnSpot) {
-      void refetchMySpots();
+      refetchOwnSpot();
     }
-  }, [gone, isOwnSpot, refetchMySpots]);
+  }, [gone, isOwnSpot, refetchOwnSpot]);
 
   // Owner view falls back to /my-spots data when the public endpoint hides
   // non-discoverable states (pending/rejected are 404 for the public view).
