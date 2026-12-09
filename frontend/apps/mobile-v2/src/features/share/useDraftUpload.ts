@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { PHOTO_ALREADY_USED_CODES, useShareDraftStore } from './state/shareDraftStore';
-import { uploadDraftPhoto } from './uploadDraftPhoto';
+import { PHOTO_ALREADY_USED_CODES, PHOTO_REFUSED_CODES, useShareDraftStore } from './state/shareDraftStore';
+import { EmptyDraftPhotoError, uploadDraftPhoto } from './uploadDraftPhoto';
 
 interface UploadRun {
   photoKey: string;
@@ -108,10 +108,14 @@ export function useDraftUpload() {
         store.setUpload('duplicate');
       } else {
         console.warn('[share] upload failed', error);
-        // A refusal of this picture (type, size, content) says why; a server or rate failure may pass.
-        const refused =
-          isParkioApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
-        store.setUpload('failed', undefined, refused ? error.code : null);
+        // Only a refusal of the picture itself says why and asks for another one.
+        const refusedCode =
+          error instanceof EmptyDraftPhotoError
+            ? 'EMPTY_FILE'
+            : isParkioApiError(error) && PHOTO_REFUSED_CODES.includes(error.code)
+              ? error.code
+              : null;
+        store.setUpload('failed', undefined, refusedCode);
       }
     } finally {
       if (activeRef.current === upload) {

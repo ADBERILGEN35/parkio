@@ -1,9 +1,12 @@
 import { act, fireEvent, renderHook, screen } from '@testing-library/react-native';
-import { ConflictError, ServerError, ValidationError } from '@parkio/api-client';
+import { ConflictError, ParkioApiError, ServerError, ValidationError } from '@parkio/api-client';
+import type { Translator } from '@/i18n/LocaleProvider';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { PhotoStep } from '../steps/PhotoStep';
 import { useDraftUpload } from '../useDraftUpload';
+import { publishErrorMessage } from '../publishErrorMessage';
 import * as upload from '../uploadDraftPhoto';
 
 jest.mock('@/features/share/prepareImage', () => ({
@@ -11,7 +14,10 @@ jest.mock('@/features/share/prepareImage', () => ({
   deleteDraftPhoto: jest.fn(),
   draftPhotoExists: jest.fn(() => true),
 }));
-jest.mock('@/features/share/uploadDraftPhoto', () => ({ uploadDraftPhoto: jest.fn() }));
+jest.mock('@/features/share/uploadDraftPhoto', () => ({
+  ...jest.requireActual('@/features/share/uploadDraftPhoto'),
+  uploadDraftPhoto: jest.fn(),
+}));
 jest.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => true }));
 
 const uploadDraftPhoto = upload.uploadDraftPhoto as jest.Mock;
@@ -83,12 +89,43 @@ describe('a photo the server refuses', () => {
     expect(screen.getByText('Tekrar dene')).toBeTruthy();
   });
 
+  it.each([
+    ['a too large file', new ParkioApiError(413, envelope('FILE_TOO_LARGE')), 'FILE_TOO_LARGE'],
+    ['an empty prepared file', new upload.EmptyDraftPhotoError(), 'EMPTY_FILE'],
+  ])('asks for another photo after %s', async (_case, error, code) => {
+    uploadDraftPhoto.mockRejectedValue(error);
+    renderHook(() => useDraftUpload());
+    await flush();
+    expect(useShareDraftStore.getState().uploadErrorCode).toBe(code);
+    renderPhotoStep();
+    expect(screen.getByText('Başka fotoğraf seç')).toBeTruthy();
+  });
+
+  it.each([
+    ['an upload still in progress', new ConflictError(envelope('IDEMPOTENCY_REQUEST_IN_PROGRESS'))],
+    ['a key conflict', new ConflictError(envelope('IDEMPOTENCY_KEY_CONFLICT'))],
+    ['a refused session', new ParkioApiError(401, envelope('UNAUTHORIZED'))],
+    ['a forbidden request', new ParkioApiError(403, envelope('FORBIDDEN'))],
+  ])('keeps the retry after %s', async (_case, error) => {
+    uploadDraftPhoto.mockRejectedValue(error);
+    renderHook(() => useDraftUpload());
+    await flush();
+    expect(useShareDraftStore.getState().uploadPhase).toBe('failed');
+    expect(useShareDraftStore.getState().uploadErrorCode).toBeNull();
+    renderPhotoStep();
+    expect(screen.getByText('Tekrar dene')).toBeTruthy();
+    expect(screen.queryByText('Başka fotoğraf seç')).toBeNull();
+  });
+
   it('sends the user back to the photo with the rest of the draft kept when publishing refuses the photo', () => {
     const store = useShareDraftStore.getState();
     store.setMediaId('media-1');
     store.setDescription('Synthetic note');
     store.setStep('review');
-    store.markPhotoAlreadyUsed();
+    const t: Translator = (key) => tr[key];
+    expect(publishErrorMessage(new ConflictError(envelope('MEDIA_ALREADY_USED')), t)).toBe(
+      'Bu fotoğraf daha önce kullanıldı. Yeni bir fotoğraf çekin veya başka bir fotoğraf seçin.',
+    );
     const after = useShareDraftStore.getState();
     expect(after.step).toBe('photo');
     expect(after.mediaId).toBeNull();

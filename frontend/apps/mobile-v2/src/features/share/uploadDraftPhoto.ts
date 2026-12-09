@@ -16,6 +16,10 @@ export class EmptyDraftPhotoError extends Error {
   }
 }
 
+const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const SAFE_CONTENT_TYPE = /^image\/[a-z0-9.+-]{1,32}$/;
+
+/** Encodes header text; callers pass ASCII only (field names, numbers and the checked values). */
 function ascii(text: string): Uint8Array {
   const out = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i += 1) {
@@ -49,6 +53,10 @@ export async function uploadDraftPhoto(
   idempotencyKey: string,
   options?: UploadMediaOptions,
 ): Promise<UploadMediaResponse> {
+  // Both go into the part header as they are: only plain tokens are accepted.
+  if (!SAFE_FILE_NAME.test(file.name) || !SAFE_CONTENT_TYPE.test(file.type)) {
+    throw new Error('draft-photo-part-invalid');
+  }
   const photo = new Uint8Array(await new File(file.uri).arrayBuffer());
   if (photo.byteLength === 0) {
     throw new EmptyDraftPhotoError();

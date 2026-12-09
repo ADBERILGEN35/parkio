@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
 import * as api from '@/services/api';
+import { uploadDraftPhoto } from '../uploadDraftPhoto';
 
 const PHOTO_BYTES = [0xff, 0xd8, 0xff, 0xe0, 0x10, 0x20, 0xff, 0xd9];
 
@@ -99,5 +100,41 @@ describe('useDraftUpload request body', () => {
     const text = String.fromCharCode(...decode(post.mock.calls[0][1] as ArrayBuffer));
     expect(text).toContain('name="claimedRegionX"\r\n\r\n0.1\r\n');
     expect(text).toContain('name="claimedRegionHeight"\r\n\r\n0.4\r\n');
+  });
+
+  it('builds the multipart body byte for byte', async () => {
+    await uploadDraftPhoto({ uri: 'file:///doc/a.jpg', name: 'spot.jpg', type: 'image/jpeg' }, 'key-1', {
+      claimedRegion: { x: 0.5, y: 0, width: 0.25, height: 1 },
+    });
+    const [, body, config] = post.mock.calls[0] as [string, ArrayBuffer, { headers: Record<string, string> }];
+    const boundary = /boundary=(.+)$/.exec(config.headers['Content-Type'])?.[1] ?? '';
+    const head = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
+    const field = (name: string, value: string) =>
+      head(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+    const expected = [
+      ...head(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="spot.jpg"\r\n` +
+          'Content-Type: image/jpeg\r\n\r\n',
+      ),
+      ...PHOTO_BYTES,
+      ...head('\r\n'),
+      ...field('claimedRegionX', '0.5'),
+      ...field('claimedRegionY', '0'),
+      ...field('claimedRegionWidth', '0.25'),
+      ...field('claimedRegionHeight', '1'),
+      ...head(`--${boundary}--\r\n`),
+    ];
+    expect(decode(body)).toEqual(expected);
+    expect(config.headers['Idempotency-Key']).toBe('key-1');
+  });
+
+  it('refuses a file name or type that would change the part header', async () => {
+    await expect(
+      uploadDraftPhoto({ uri: 'file:///doc/a.jpg', name: 'a"\r\nX: y.jpg', type: 'image/jpeg' }, 'key-1'),
+    ).rejects.toThrow('draft-photo-part-invalid');
+    await expect(
+      uploadDraftPhoto({ uri: 'file:///doc/a.jpg', name: 'spot.jpg', type: 'image/jpeg\r\nX: y' }, 'key-1'),
+    ).rejects.toThrow('draft-photo-part-invalid');
+    expect(post).not.toHaveBeenCalled();
   });
 });
