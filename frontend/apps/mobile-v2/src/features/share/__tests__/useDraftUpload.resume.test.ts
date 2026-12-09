@@ -3,7 +3,7 @@ import { ConflictError } from '@parkio/api-client';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
-import * as api from '@/services/api';
+import * as upload from '@/features/share/uploadDraftPhoto';
 
 jest.mock('@/features/share/prepareImage', () => ({
   deleteAppOwnedDraftPhoto: jest.fn(),
@@ -11,15 +11,15 @@ jest.mock('@/features/share/prepareImage', () => ({
   draftPhotoExists: jest.fn(() => true),
 }));
 
-jest.mock('@/services/api', () => ({
-  mediaApi: { uploadMedia: jest.fn() },
+jest.mock('@/features/share/uploadDraftPhoto', () => ({
+  uploadDraftPhoto: jest.fn(),
 }));
 
 jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => true,
 }));
 
-const uploadMedia = api.mediaApi.uploadMedia as jest.Mock;
+const uploadMedia = upload.uploadDraftPhoto as jest.Mock;
 const STORED_KEY = 'stored-upload-key-0001';
 
 async function flush() {
