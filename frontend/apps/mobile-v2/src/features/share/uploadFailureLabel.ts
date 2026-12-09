@@ -4,11 +4,14 @@ import { PHOTO_QUOTA_CODE } from './state/shareDraftStore';
 
 const HOUR_MS = 60 * 60_000;
 
-/** The daily-limit sentence, with the wait the server gave in whole hours or, under two, minutes. */
+/**
+ * The daily-limit sentence with the wait the server gave: minutes below two hours (so 61 minutes
+ * does not read "about 2 hours"), whole hours rounded up from two hours on.
+ */
 function quotaLabel(retryAt: number | null, t: Translator, nowMs: number): string {
   if (retryAt === null) return t('share.upload.quotaExceeded');
   const waitMs = Math.max(0, retryAt - nowMs);
-  if (waitMs > HOUR_MS) {
+  if (waitMs >= 2 * HOUR_MS) {
     return t('share.upload.quotaExceededHours', { hours: Math.ceil(waitMs / HOUR_MS) });
   }
   return t('share.upload.quotaExceededMinutes', { minutes: Math.max(1, Math.ceil(waitMs / 60_000)) });

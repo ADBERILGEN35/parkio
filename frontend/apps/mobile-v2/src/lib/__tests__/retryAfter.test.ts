@@ -21,4 +21,11 @@ describe('retryAfterMs', () => {
     const error = new RateLimitError(body, { cause: { response: { headers: { 'retry-after': 'soon' } } } });
     expect(retryAfterMs(error)).toBeNull();
   });
+
+  it('ignores a wait longer than a day', () => {
+    const error = new RateLimitError(body, { cause: { response: { headers: { 'retry-after': String(25 * 3600) } } } });
+    expect(retryAfterMs(error)).toBeNull();
+    const day = new RateLimitError(body, { cause: { response: { headers: { 'retry-after': String(24 * 3600) } } } });
+    expect(retryAfterMs(day)).toBe(24 * 3_600_000);
+  });
 });

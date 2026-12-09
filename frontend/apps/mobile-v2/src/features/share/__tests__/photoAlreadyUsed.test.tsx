@@ -132,7 +132,7 @@ describe('a photo the server refuses', () => {
     expect(useShareDraftStore.getState().uploadErrorCode).toBe('MEDIA_QUOTA_EXCEEDED');
     renderPhotoStep();
     expect(screen.getByText(tr['share.upload.quotaExceededHours'].replace('{hours}', '5'))).toBeTruthy();
-    expect(screen.queryByText('Baþka fotoðraf seç')).toBeNull();
+    expect(screen.queryByText(tr['share.upload.chooseAnother'])).toBeNull();
   });
 
   it('says the daily limit in minutes when the place frees soon, and without a time when none is sent', async () => {
@@ -148,6 +148,26 @@ describe('a photo the server refuses', () => {
 
     useShareDraftStore.getState().setUpload('idle', 0);
     uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED')));
+    renderHook(() => useDraftUpload());
+    await flush();
+    renderPhotoStep();
+    expect(screen.getByText(tr['share.upload.quotaExceeded'])).toBeTruthy();
+  });
+
+  it('gives the daily limit in minutes up to two hours and without a time for an implausible wait', async () => {
+    const cause = { response: { headers: { 'retry-after': String(61 * 60) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    const first = renderWithProviders(
+      <PhotoStep onRetake={jest.fn()} onPickGallery={jest.fn()} onCancelUpload={jest.fn()} onRetryUpload={jest.fn()} />,
+    );
+    expect(screen.getByText(tr['share.upload.quotaExceededMinutes'].replace('{minutes}', '61'))).toBeTruthy();
+    first.unmount();
+
+    useShareDraftStore.getState().setUpload('idle', 0);
+    const huge = { response: { headers: { 'retry-after': String(30 * 24 * 3600) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause: huge }));
     renderHook(() => useDraftUpload());
     await flush();
     renderPhotoStep();
