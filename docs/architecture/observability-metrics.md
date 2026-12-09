@@ -136,6 +136,7 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.ispark.rejected_records` | counter | İSPARK records a run rejected, by `reason` (a validator code or `park_id_repeated`; a record with several reasons counts once for each). Never carries the record id; the run names up to 10 of them in `municipal_sync_record_rejected` lines. |
 | `parkio.municipal.anpark.rejected_records` | counter | The same for ANPARK (`id_repeated` for a repeated id). Records with `active=false` are not counted. |
 | `parkio.municipal.kayseri.rejected_records` | counter | The same for Kayseri (`id_repeated` for a repeated `CBNO`). |
+| `parkio.municipal.occupancy.retention.batch_timeouts` | counter | Occupancy retention batches cancelled by `statement-timeout` (default 30 s); each also ends its run as a failure (`parkio.municipal.occupancy.retention.failures`). No labels. |
 | `parkio.municipal.source.consecutive_failures` | gauge | Trailing FAILED streak; labels `source_key`, `source_mode` (İZUM + OSM). |
 | `parkio.municipal.source.seconds_since_success` | gauge | Seconds since last SUCCESS/PARTIAL_SUCCESS (`-1` if never); observational for OPERATOR_IMPORTED when mode-aware SLA is on. |
 | `parkio.municipal.source.last_success_unixtime` | gauge | Last success unix epoch (`-1` if never). |

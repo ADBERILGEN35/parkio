@@ -148,8 +148,16 @@ and the outbox and inbox retention jobs. Before #615 all of them shared one thre
 publishing back by about 87s, or 171s for a stall mid-body. The occupancy retention job (default off)
 runs on a `municipal-retention-` thread of its own, so a long cleanup holds up neither of them. Each of
 its batches deletes the oldest replaced snapshots of one source through the `(source_id, fetched_at)`
-index and checks for a newer snapshot through the `(facility_id, fetched_at)` index, so a batch reads
-about as many rows as it deletes; the newest snapshot of every facility and source is always kept.
+index, looks up the newest snapshot of each row's facility and source in the
+`(source_id, facility_id, fetched_at)` index (V47), and continues where the previous batch stopped. A
+run therefore reads the rows it deletes plus the old rows it keeps (the newest of a facility whose feed
+stopped) once; the newest snapshot of every facility and source is always kept. A run does not count
+the eligible rows first (the operator preview still does). Each batch runs in its own transaction with a
+PostgreSQL `statement_timeout` (`parkio.lifecycle.municipal-occupancy-retention.statement-timeout`,
+default `PT30S`): a batch cut off by it rolls back, logs `municipal_occupancy_retention_batch_timed_out`,
+counts `parkio.municipal.occupancy.retention.batch_timeouts` and `…failures`, and ends the run; the next
+run starts again. If it repeats, look for locks on `municipal_occupancy_snapshots` and for the plan of
+the batch query before raising the timeout.
 
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  
