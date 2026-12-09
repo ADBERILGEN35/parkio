@@ -23,6 +23,8 @@ const mockMap = {
 };
 const mockMapProps: { current: Record<string, unknown> } = { current: {} };
 const mockOverlayProps: { current: Record<string, unknown> } = { current: {} };
+const mockSheetMounts = { current: 0 };
+const mockSheetSnap = jest.fn();
 // The focus effects of the screen, run by the tests to leave and re-enter the map.
 const mockFocusEffects: { current: Array<() => void | (() => void)> } = { current: [] };
 
@@ -49,9 +51,13 @@ jest.mock('@gorhom/bottom-sheet', () => {
   const ReactNative = require('react-native');
   return {
     __esModule: true,
-    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
-      <ReactNative.View testID="bottom-sheet">{children}</ReactNative.View>
-    )),
+    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, ref: unknown) => {
+      ReactLocal.useImperativeHandle(ref, () => ({ snapToIndex: mockSheetSnap }));
+      ReactLocal.useEffect(() => {
+        mockSheetMounts.current += 1;
+      }, []);
+      return <ReactNative.View testID="bottom-sheet">{children}</ReactNative.View>;
+    }),
     BottomSheetView: ({ children }: { children: React.ReactNode }) => (
       <ReactNative.View>{children}</ReactNative.View>
     ),
@@ -378,7 +384,13 @@ describe('MapScreen location quality and selection', () => {
 
     act(() => (mockMapProps.current.onReady as () => void)());
 
-    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...HERE, zoom: 15, silent: true });
+    // Under the search box and cards: status bar 47, gap 8, overlay 0 before layout, margin 16.
+    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({
+      ...HERE,
+      zoom: 15,
+      silent: true,
+      padding: { top: 47 + 8 + 16, bottom: 0 },
+    });
   });
 
   it('puts the last view back when a booted map that the user moved restarts', () => {
@@ -434,5 +446,196 @@ describe('MapScreen location quality and selection', () => {
     mockNearbySpots.mockReturnValue(settled([spot]));
     view.rerender(<MapScreen />);
     expect(mockMap.setSelected).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('MapScreen spot sheet', () => {
+  const otherSpot: PublicSpot = { ...spot, id: '0b8f6c3a-0000-4000-8000-000000000020', latitude: 38.4245 };
+  const tap = (id: string) => act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(id));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockSheetMounts.current = 0;
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([spot, otherSpot]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  it('opens a new sheet for every pin tap, also for the pin that is already selected', () => {
+    renderWithProviders(<MapScreen />);
+    tap(spot.id);
+    expect(mockSheetMounts.current).toBe(1);
+
+    // A sheet hidden without telling the screen (a sheet shown over it) must not swallow taps.
+    tap(otherSpot.id);
+    expect(mockSheetMounts.current).toBe(2);
+    tap(otherSpot.id);
+    expect(mockSheetMounts.current).toBe(3);
+  });
+
+  it('opens the sheet again when the map tab comes back with a spot selected', () => {
+    renderWithProviders(<MapScreen />);
+    const cleanups = focusScreen();
+    tap(spot.id);
+    expect(mockSheetMounts.current).toBe(1);
+
+    blurScreen(cleanups);
+    focusScreen();
+
+    expect(mockSheetMounts.current).toBe(2);
+    expect(screen.getByText(DETAIL_LABEL)).toBeTruthy();
+  });
+
+  it('leaves the sheet where the user dragged it when the spot is refreshed', () => {
+    const view = renderWithProviders(<MapScreen />);
+    tap(spot.id);
+    mockSheetSnap.mockClear();
+
+    mockNearbySpots.mockReturnValue(settled([{ ...spot, status: 'VERIFIED' }, otherSpot]));
+    view.rerender(<MapScreen />);
+
+    expect(mockSheetSnap).not.toHaveBeenCalled();
+    expect(mockSheetMounts.current).toBe(1);
+  });
+});
+
+describe('MapScreen chosen place', () => {
+  const place = {
+    id: 'place-kordon',
+    displayName: 'Kordon Subay Orduevi, İzmir',
+    primary: 'Kordon Subay Orduevi',
+    secondary: 'İzmir',
+    lat: 38.44,
+    lng: 27.14,
+  };
+  const pick = () =>
+    act(() => (mockOverlayProps.current.onPickPlace as (p: typeof place) => void)(place));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  it('keeps a marker and the name of the chosen place until the user clears it', () => {
+    renderWithProviders(<MapScreen />);
+    pick();
+
+    expect(mockMap.setDestinationMarker).toHaveBeenLastCalledWith({
+      lat: place.lat,
+      lng: place.lng,
+      label: place.primary,
+    });
+    expect(mockOverlayProps.current.selectedPlace).toEqual(place);
+
+    mockMap.flyTo.mockClear();
+    act(() => (mockOverlayProps.current.onClearPlace as () => void)());
+
+    expect(mockMap.setDestinationMarker).toHaveBeenLastCalledWith(null);
+    expect(mockOverlayProps.current.selectedPlace).toBeNull();
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+  });
+
+  it('moves to the user once a fix arrives after a locate that found none', async () => {
+    mockLocation.mockReturnValue(
+      location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),
+    );
+    const view = renderWithProviders(<MapScreen />);
+    pick();
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+  });
+
+  it('stays on the chosen place when the first position arrives later', () => {
+    mockLocation.mockReturnValue(location({ position: null }));
+    const view = renderWithProviders(<MapScreen />);
+    pick();
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual({ lat: place.lat, lng: place.lng });
+  });
+});
+
+describe('MapScreen framing under the cards', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  it('centres the user in the part of the map the cards leave free', async () => {
+    renderWithProviders(<MapScreen />);
+    // Search, chips, the session card and notices: 400 dp under the status bar (47) and its gap.
+    fireEvent(screen.getByTestId('map-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 400 } },
+    });
+    mockMap.flyTo.mockClear();
+
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...HERE, padding: { top: 47 + 8 + 400 + 16, bottom: 0 } }),
+    );
+  });
+
+  it('frames a picked place without the search panel that closes with the pick', () => {
+    renderWithProviders(<MapScreen />);
+    // The open panel (300 dp) is still part of the measured overlay when the pick moves the map.
+    act(() => (mockOverlayProps.current.onPanelSpaceChange as (space: number) => void)(308));
+    fireEvent(screen.getByTestId('map-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 708 } },
+    });
+    mockMap.flyTo.mockClear();
+
+    act(() =>
+      (mockOverlayProps.current.onPickPlace as (place: unknown) => void)({
+        id: 'place-x',
+        displayName: 'Sentetik Yer, İzmir',
+        primary: 'Sentetik Yer',
+        secondary: 'İzmir',
+        lat: 38.44,
+        lng: 27.14,
+      }),
+    );
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ padding: { top: 47 + 8 + 400 + 16, bottom: 0 } }),
+    );
+  });
+
+  it('does not cut the first fly to the user short when the map boots with it queued', () => {
+    renderWithProviders(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenCalledWith(expect.objectContaining(HERE));
+
+    act(() =>
+      (mockMapProps.current.onReady as (info: unknown) => void)({ cameraCommandsFlushed: true }),
+    );
+
+    expect(mockMap.jumpTo).not.toHaveBeenCalled();
   });
 });

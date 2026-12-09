@@ -287,6 +287,8 @@ export const tr = {
   'map.permission.body':
     'Yakınınızdaki yerleri göstermek için konum izni verin — sadece uygulamayı kullanırken.',
   'map.permission.openSettings': 'Ayarları aç',
+  'map.permission.blockedTitle': 'Konum izni kapalı',
+  'map.permission.blockedBody': "Konumunuzu haritada göstermek için Ayarlar'dan Parkio'ya konum izni verin.",
   'map.location.denied': 'Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.unavailable': 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.approximate':
@@ -295,6 +297,7 @@ export const tr = {
   'map.state.rateLimited': 'Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.',
   'map.state.retry': 'Tekrar deneyin',
   'map.search.error': 'Arama şu anda yapılamıyor.',
+  'map.search.clearPlace': 'Seçilen yeri temizle',
   'map.community.loadError': 'Topluluk park yerleri yüklenemedi.',
   'map.community.retryA11y': 'Topluluk park yerlerini tekrar deneyin',
   'map.municipal.summary.retryA11y': 'Belediye otoparklarını tekrar deneyin',
@@ -341,7 +344,7 @@ export const tr = {
   'map.municipal.spacesAvailable': '{available} boş · {capacity} kapasite',
   'map.municipal.availableOnly': '{available} boş yer',
   'map.municipal.type.onStreet': 'Cadde üzeri',
-  'map.municipal.type.offStreet': 'Kapalı / alan',
+  'map.municipal.type.offStreet': 'Cadde dışı',
   'map.municipal.openInMaps': "Google Maps'te aç",
   'map.municipal.openInMapsHint': "Google Maps'te yol tarifi açar",
   'map.municipal.openInMapsFailed': 'Google Maps açılamadı.',
@@ -1437,6 +1440,8 @@ export const en: Record<TranslationKey, string> = {
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',
+  'map.permission.blockedTitle': 'Location access is off',
+  'map.permission.blockedBody': 'To show where you are on the map, allow location access for Parkio in Settings.',
   'map.location.denied': 'Location permission was not granted. Move the map and search this area.',
   'map.location.unavailable': "Couldn't get your location. Move the map and search this area.",
   'map.location.approximate':
@@ -1445,6 +1450,7 @@ export const en: Record<TranslationKey, string> = {
   'map.state.rateLimited': 'Too many requests. Wait a moment and try again.',
   'map.state.retry': 'Try again',
   'map.search.error': "Search isn't available right now.",
+  'map.search.clearPlace': 'Clear the chosen place',
   'map.community.loadError': "Couldn't load community parking spots.",
   'map.community.retryA11y': 'Retry community parking spots',
   'map.municipal.summary.retryA11y': 'Retry municipal parking',
