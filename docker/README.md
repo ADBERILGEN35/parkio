@@ -371,12 +371,12 @@ broker-level metrics for Prometheus:
   DLT topic depth (`parkio.dlt.*`).
 - `kafka_brokers` for exporter-visible broker count.
 
-The exporter is filtered to Parkio topics (`parkio.*`) and service consumer groups
-(`*-service`). It is bound to `127.0.0.1:9308` for admin/debug only and is not routed by
+The exporter is filtered to Parkio topics (`parkio.*`) and the services' consumer groups
+(`parkio.*`: every listener sets its own group id, such as `parkio.parking` or `parkio.user.erasure`). It is bound to `127.0.0.1:9308` for admin/debug only and is not routed by
 Caddy. Useful Prometheus/Grafana queries:
 
 ```promql
-max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~".*-service",topic=~"parkio\\..+"})
+max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~"parkio\\..+",topic=~"parkio\\..+"})
 sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})
 up{job="kafka-exporter"}
 kafka_brokers

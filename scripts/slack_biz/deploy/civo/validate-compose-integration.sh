@@ -181,6 +181,9 @@ AI_VALIDATION_REMOVED = {"PARKIO_AI_VISION_REVALIDATION_ENABLED": "false"}
 # GAM-12: gamification-service has no Redis client. Its Redis settings and its wait for Redis are
 # removed; only those are compared away from the base, and the check below requires all of them gone.
 GAMIFICATION_REMOVED_ENV = ("SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", "SPRING_DATA_REDIS_PASSWORD")
+# AIV-05: kafka-exporter keeps the services' real consumer groups (every listener sets parkio.<...>).
+# Only this exact filter change is compared away; the check below pins the new filter.
+KAFKA_EXPORTER_GROUP_FILTER = ("--group.filter=^.*-service", r"--group.filter=^parkio\..*")
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
@@ -289,6 +292,11 @@ def strip_allowlisted_env(model, from_base=False):
             for k, removed_default in AI_VALIDATION_REMOVED.items():
                 if venv.get(k) == removed_default:
                     venv.pop(k)
+    if from_base and "kafka-exporter" in m["services"]:
+        command = m["services"]["kafka-exporter"].get("command") or []
+        m["services"]["kafka-exporter"]["command"] = [
+            KAFKA_EXPORTER_GROUP_FILTER[1] if arg == KAFKA_EXPORTER_GROUP_FILTER[0] else arg for arg in command
+        ]
     if from_base and "gamification-service" in m["services"]:
         gam = m["services"]["gamification-service"]
         for k in GAMIFICATION_REMOVED_ENV:
@@ -478,6 +486,8 @@ gam_svc = dis["services"].get("gamification-service", {})
 gam_left = sorted(k for k in GAMIFICATION_REMOVED_ENV if k in gam_svc.get("environment", {}))
 if "redis" in gam_svc.get("depends_on", {}):
     gam_left.append("depends_on redis")
+check("kafka-exporter keeps the parkio.* consumer groups",
+      KAFKA_EXPORTER_GROUP_FILTER[1] in (dis["services"].get("kafka-exporter", {}).get("command") or []))
 check("gamification-service neither gets Redis settings nor waits for Redis",
       not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
