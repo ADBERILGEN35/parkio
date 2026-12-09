@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
@@ -261,6 +261,25 @@ function desktopHeader(): HTMLElement {
 }
 
 describe('NotificationsPage and the nav badge', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows a notification that arrives while the page stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = unreadNotifications(2);
+    useServerNotifications(all);
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+
+    all.unshift({ ...unreadNotifications(1)[0]!, id: 'n-new', title: 'Update new' });
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    expect(await screen.findByText('Update new')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('3')).toBeInTheDocument();
+  });
+
   it('counts past the 50 the list holds, and counts again after a mark-as-read', async () => {
     const requests = useServerNotifications(unreadNotifications(51));
     renderInShell(['/notifications']);
