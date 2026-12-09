@@ -49,6 +49,7 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
+import { AccountRef, CaseReportsSection, ReportsWithoutCaseCard } from './ModerationPage.reports';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -152,7 +153,8 @@ export function ModerationPage() {
             )}
           </div>
         </div>
-        <AppealsCard />
+        <AppealsCard onOpenCase={setSelectedCaseId} />
+        <ReportsWithoutCaseCard />
       </div>
     </PageShell>
   );
@@ -697,6 +699,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
   const roles = useAuthStore((s) => s.roles);
+  const signedInUserId = useAuthStore((s) => s.user?.id);
 
   const query = useQuery({
     queryKey: moderationKeys.caseDetail(caseId),
@@ -711,24 +714,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     enabled: Boolean(targetSpotId),
   });
 
-  // A moderator may not decide on a spot they submitted (#808): moderation-service refuses it.
-  // The spot is theirs when parking-service has it among their own spots. Any other answer
-  // leaves the form open, and moderation-service still refuses a decision on their own spot.
-  const ownSpotQuery = useQuery({
-    queryKey: moderationKeys.ownSpot(targetSpotId ?? 'none'),
-    queryFn: async () => {
-      try {
-        await parkingApi.getMySpot(targetSpotId!);
-        return true;
-      } catch (error) {
-        if (isParkioApiError(error) && error.status === 404) return false;
-        throw error;
-      }
-    },
-    enabled: Boolean(targetSpotId),
-    retry: false,
-  });
-  const ownSpot = ownSpotQuery.data === true;
+  // A moderator may not decide on a spot they submitted (#808): moderation-service refuses it
+  // with OWN_SPOT_DECISION, on the case's reports read and on any decision. That refusal closes
+  // the form; nothing asks the owner-only spot endpoints (a 404 for every other spot).
+  const [ownSpot, setOwnSpot] = useState(false);
+  const noteOwnSpot = useCallback(() => setOwnSpot(true), []);
   const ownSpotReasonId = useId();
 
   const invalidateCases = () =>
@@ -737,9 +727,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) }),
     ]);
 
-  // The case closed meanwhile (its spot's review ended, #814): show it as it is now.
+  // The case closed meanwhile (its spot's review ended, #814): show it as it is now. A refusal
+  // because the spot is the caller's own closes the form.
   const refreshIfExpired = (error: unknown) => {
     if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') void invalidateCases();
+    if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnSpot();
   };
 
   const assignMutation = useMutation({
@@ -807,6 +799,10 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     if (!ownSpot) resolveMutation.mutate(values);
   });
   const resolveDescribedBy = ownSpot ? ownSpotReasonId : undefined;
+  const assignedToMe =
+    moderationCase.assignedModeratorId !== null &&
+    moderationCase.assignedModeratorId === signedInUserId;
+  const selectedAction = watch('action');
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
@@ -860,7 +856,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
             label={t('detail.assignedModerator')}
             value={
               moderationCase.assignedModeratorId ? (
-                <span className="break-all font-mono">{moderationCase.assignedModeratorId}</span>
+                <AccountRef userId={moderationCase.assignedModeratorId} />
               ) : (
                 t('detail.unassigned')
               )
@@ -869,6 +865,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <Field label={t('detail.opened')} value={formatInstant(moderationCase.openedAt)} />
           <Field label={t('detail.updated')} value={formatInstant(moderationCase.updatedAt)} />
         </dl>
+
+        <CaseReportsSection caseId={moderationCase.id} onOwnSpot={noteOwnSpot} />
 
         <SpotRejectionPanel
           rejection={spotQuery.data?.rejection}
@@ -918,15 +916,17 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         ) : (
           <>
             <div className="flex flex-col items-start gap-sm">
-              <Button
-                variant="secondary"
-                onClick={() => assignMutation.mutate()}
-                disabled={pending || ownSpot}
-                aria-describedby={resolveDescribedBy}
-              >
-                <Icon name="assignment_ind" className="text-[16px] leading-none" />
-                {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
-              </Button>
+              {assignedToMe ? null : (
+                <Button
+                  variant="secondary"
+                  onClick={() => assignMutation.mutate()}
+                  disabled={pending || ownSpot}
+                  aria-describedby={resolveDescribedBy}
+                >
+                  <Icon name="assignment_ind" className="text-[16px] leading-none" />
+                  {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
+                </Button>
+              )}
               {assignMutation.isError ? (
                 <FriendlyApiErrorMessage
                   error={assignMutation.error}
@@ -967,6 +967,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 </label>
                 {errors.action ? (
                   <p className="m-0 text-label-sm text-error">{errors.action.message}</p>
+                ) : null}
+                {selectedAction === 'DEDUCT_POINTS' || selectedAction === 'REDUCE_TRUST' ? (
+                  // The amount comes from the server's penalty rules; no read returns it (#26).
+                  <p className="m-0 text-label-sm text-on-surface-variant">
+                    {t('detail.penaltyAmountHint')}
+                  </p>
                 ) : null}
 
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
@@ -1022,7 +1028,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   );
 }
 
-function AppealsCard() {
+function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
 
@@ -1042,7 +1048,7 @@ function AppealsCard() {
       ) : (
         <ul className="m-0 flex list-none flex-col gap-sm p-0">
           {query.data.map((appeal) => (
-            <AppealItem key={appeal.id} appeal={appeal} />
+            <AppealItem key={appeal.id} appeal={appeal} onOpenCase={onOpenCase} />
           ))}
         </ul>
       )}
@@ -1051,10 +1057,24 @@ function AppealsCard() {
   );
 }
 
-function AppealItem({ appeal }: { appeal: ModerationAppeal }) {
+function AppealItem({
+  appeal,
+  onOpenCase,
+}: {
+  appeal: ModerationAppeal;
+  onOpenCase: (caseId: string) => void;
+}) {
+  const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   // Resolving an appeal reverses a sanction, so moderation-service allows it to ADMIN only.
   const admin = hasAdminRole(useAuthStore((s) => s.roles));
+  // The appeal names only its case: the case says what was decided and why it was opened.
+  const caseQuery = useQuery({
+    queryKey: moderationKeys.caseDetail(appeal.caseId),
+    queryFn: () => moderationApi.getModerationCase(appeal.caseId),
+    retry: false,
+  });
+  const appealedCase = caseQuery.data;
 
   return (
     <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
@@ -1066,12 +1086,27 @@ function AppealItem({ appeal }: { appeal: ModerationAppeal }) {
           {formatRelativeAgo(appeal.createdAt)}
         </span>
       </div>
-      <p className="m-0 mt-sm text-label-sm text-on-surface-variant">
+      {appealedCase ? (
+        <p className="m-0 mt-sm text-body-md text-on-surface">
+          {t('appeals.decision', {
+            action: appealedCase.resolutionAction
+              ? moderationLabel(t, 'action', appealedCase.resolutionAction)
+              : '—',
+            reason: moderationLabel(t, 'reason', appealedCase.reason),
+          })}
+        </p>
+      ) : null}
+      <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
         {t('appeals.caseLabel')}{' '}
-        <span className="break-all font-mono">{appeal.caseId}</span> · {t('appeals.appellantLabel')}{' '}
-        <span className="font-mono" title={appeal.appealUserId}>
-          {appeal.appealUserId.slice(0, 8)}…
-        </span>
+        <button
+          type="button"
+          onClick={() => onOpenCase(appeal.caseId)}
+          title={appeal.caseId}
+          className="font-mono text-primary hover:underline"
+        >
+          {appeal.caseId.slice(0, 8)}…
+        </button>{' '}
+        · {t('appeals.appellantLabel')} <AccountRef userId={appeal.appealUserId} />
       </p>
       {appeal.note ? <p className="m-0 mt-xs text-body-md text-on-surface">{appeal.note}</p> : null}
       {appeal.status === 'OPEN' ? (
@@ -1088,6 +1123,12 @@ function AppealItem({ appeal }: { appeal: ModerationAppeal }) {
           {appeal.resolvedAt
             ? t('appeals.resolvedAt', { when: formatInstant(appeal.resolvedAt) })
             : t('appeals.resolved')}
+          {appeal.resolverModeratorId ? (
+            <>
+              {' '}
+              · {t('appeals.resolverLabel')} <AccountRef userId={appeal.resolverModeratorId} />
+            </>
+          ) : null}
           {appeal.resolutionNote ? ` — ${appeal.resolutionNote}` : ''}
         </p>
       )}
@@ -1119,6 +1160,7 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
     onSuccess: () => {
       showSuccess(t('appeals.resolveSuccess'));
       void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
+      void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: () => showError(t('appeals.resolveError')),
   });

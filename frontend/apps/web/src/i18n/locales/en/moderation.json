@@ -63,14 +63,15 @@
     "assignSuccess": "Case assigned to you.",
     "assignError": "Could not assign case.",
     "resolveWithAction": "Resolve with action",
-    "resolveHint": "APPROVE dismisses the case; any other action upholds it.",
+    "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
     "noteOptional": "Note (optional)",
     "noteCounter": "{{count}}/{{max}} characters",
     "resolveCase": "Resolve case",
     "resolving": "Resolving…",
     "resolveSuccess": "Case resolved.",
-    "resolveError": "Could not resolve case."
+    "resolveError": "Could not resolve case.",
+    "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero."
   },
   "appeals": {
     "title": "Appeals",
@@ -87,20 +88,22 @@
     "resolveError": "Could not resolve appeal.",
     "resolved": "Resolved",
     "resolvedAt": "Resolved {{when}}",
-    "adminOnly": "Only an admin can resolve an appeal."
+    "adminOnly": "Only an admin can resolve an appeal.",
+    "decision": "Appealed decision: {{action}} (case opened for: {{reason}})",
+    "resolverLabel": "Decided by:"
   },
   "errors": {
     "forbidden": "Moderator or admin role required.",
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
-    "caseAlreadyClosed": "This case is already resolved or dismissed.",
+    "caseAlreadyClosed": "This case is already closed.",
     "adminRequired": "This action needs the admin role."
   },
   "status": {
     "OPEN": "Open",
     "IN_REVIEW": "In review",
     "RESOLVED": "Resolved",
-    "REJECTED": "Rejected",
+    "REJECTED": "Dismissed",
     "EXPIRED": "Expired"
   },
   "expiryReason": {
@@ -147,5 +150,21 @@
     "DEDUCT_POINTS": "Deduct points",
     "SUSPEND_USER": "Suspend user",
     "RESTORE_USER": "Restore user"
+  },
+  "people": {
+    "you": "you",
+    "openAccount": "Open account {{id}}"
+  },
+  "reports": {
+    "caseTitle": "Reports behind this case",
+    "caseEmpty": "No reports are recorded for this case.",
+    "caseNewestOnly": "Only the newest {{count}} reports are shown.",
+    "reporter": "reported by",
+    "noDescription": "No text (or the reporter’s account was erased).",
+    "withoutCaseTitle": "Reports without a case",
+    "withoutCaseDescription": "Reports whose reason does not open a case on its own, newest first.",
+    "withoutCaseEmpty": "No reports without a case.",
+    "newer": "Newer",
+    "older": "Older"
   }
 }

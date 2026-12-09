@@ -63,14 +63,15 @@
     "assignSuccess": "Vaka size atandı.",
     "assignError": "Vaka atanamadı.",
     "resolveWithAction": "Eylemle çöz",
-    "resolveHint": "ONAYLA vakayı reddeder; diğer eylemler vakayı onaylar.",
+    "resolveHint": "ONAYLA vakayı işlem yapmadan kapatır (bildirilen yer olduğu gibi kalır); diğer eylemler vakayı onaylar.",
     "selectAction": "Bir eylem seçin…",
     "noteOptional": "Not (isteğe bağlı)",
     "noteCounter": "{{count}}/{{max}} karakter",
     "resolveCase": "Vakayı çöz",
     "resolving": "Çözülüyor…",
     "resolveSuccess": "Vaka çözüldü.",
-    "resolveError": "Vaka çözülemedi."
+    "resolveError": "Vaka çözülemedi.",
+    "penaltyAmountHint": "Miktar sunucudaki ceza kurallarından gelir. Bu sayfa miktarı ve kullanıcının mevcut bakiyesini gösteremez; bakiye sıfırın altına inmez."
   },
   "appeals": {
     "title": "İtirazlar",
@@ -87,20 +88,22 @@
     "resolveError": "İtiraz çözülemedi.",
     "resolved": "Çözüldü",
     "resolvedAt": "Çözüldü {{when}}",
-    "adminOnly": "İtirazı yalnızca bir yönetici çözebilir."
+    "adminOnly": "İtirazı yalnızca bir yönetici çözebilir.",
+    "decision": "İtiraz edilen karar: {{action}} (vakanın açılma nedeni: {{reason}})",
+    "resolverLabel": "Karar veren:"
   },
   "errors": {
     "forbidden": "Moderatör veya yönetici rolü gerekir.",
     "notFound": "Bulunamadı — kaldırılmış olabilir.",
     "appealAlreadyResolved": "Bu itiraz zaten çözüldü.",
-    "caseAlreadyClosed": "Bu vaka zaten çözüldü veya reddedildi.",
+    "caseAlreadyClosed": "Bu vaka zaten kapatıldı.",
     "adminRequired": "Bu işlem için yönetici rolü gerekir."
   },
   "status": {
     "OPEN": "Açık",
     "IN_REVIEW": "İncelemede",
     "RESOLVED": "Çözüldü",
-    "REJECTED": "Reddedildi",
+    "REJECTED": "İşlemsiz kapatıldı",
     "EXPIRED": "Süresi doldu"
   },
   "expiryReason": {
@@ -147,5 +150,21 @@
     "DEDUCT_POINTS": "Puan düş",
     "SUSPEND_USER": "Kullanıcıyı askıya al",
     "RESTORE_USER": "Kullanıcıyı geri yükle"
+  },
+  "people": {
+    "you": "siz",
+    "openAccount": "{{id}} hesabını aç"
+  },
+  "reports": {
+    "caseTitle": "Bu vakanın arkasındaki bildirimler",
+    "caseEmpty": "Bu vaka için kayıtlı bildirim yok.",
+    "caseNewestOnly": "Yalnızca en yeni {{count}} bildirim gösteriliyor.",
+    "reporter": "bildiren",
+    "noDescription": "Metin yok (veya bildirenin hesabı silindi).",
+    "withoutCaseTitle": "Vakasız bildirimler",
+    "withoutCaseDescription": "Nedeni tek başına vaka açmayan bildirimler, en yenisi önce.",
+    "withoutCaseEmpty": "Vakasız bildirim yok.",
+    "newer": "Daha yeni",
+    "older": "Daha eski"
   }
 }
