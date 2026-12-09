@@ -14,6 +14,7 @@ import com.parkio.auth.application.result.AuthResult;
 import com.parkio.auth.application.result.RegisterResult;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.EmailLocale;
+import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.infrastructure.config.AuthRecoveryDispatchConfig;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
@@ -145,7 +146,18 @@ public class AuthController {
             validateOrigin(request);
         }
         String token = mobile ? mobileRefreshToken(body) : refreshTokenCookie(request);
-        AuthResult result = authService.refresh(new RefreshTokenCommand(token, clientIdentity.clientKey(request)));
+        AuthResult result;
+        try {
+            result = authService.refresh(new RefreshTokenCommand(token, clientIdentity.clientKey(request)));
+        } catch (AuthException ex) {
+            // A refused cookie is of no further use, and left in place the browser would present it on every
+            // page load. A request that only lost the race to another rotation ends in an optimistic-locking
+            // failure instead and keeps the cookie, which may already be the winner's.
+            if (!mobile) {
+                clearRefreshCookies(response);
+            }
+            throw ex;
+        }
         if (mobile) {
             return ResponseEntity.ok(AuthResponse.fromMobile(result));
         }

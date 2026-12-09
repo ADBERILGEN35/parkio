@@ -1087,6 +1087,32 @@ class AuthApplicationServiceTest {
         assertThat(activeChild.revokedAt()).isEqualTo(NOW);
     }
 
+    /** A token its owner or an operator ended is no sign of theft: presenting it again changes nothing. */
+    @Test
+    void replayingATokenThatWasNotRotatedAwayIsRefusedWithoutReuseDetection() {
+        AuthResult signedOut = registerVerifiedAndLogin("replay@example.com");
+        UUID userId = signedOut.user().id();
+        service.logout(new LogoutCommand(signedOut.refreshToken()));
+        AuthResult endedEverywhere = service.login(new LoginCommand("replay@example.com", VALID_PASSWORD, CLIENT));
+        service.logoutAll(userId);
+        AuthResult endedByPassword = service.login(new LoginCommand("replay@example.com", VALID_PASSWORD, CLIENT));
+        service.changePassword(new ChangePasswordCommand(userId, VALID_PASSWORD, NEW_PASSWORD, CLIENT));
+        AuthResult current = service.login(new LoginCommand("replay@example.com", NEW_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(userId);
+
+        for (AuthResult ended : List.of(signedOut, endedEverywhere, endedByPassword)) {
+            assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(ended.refreshToken())))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(ex -> ((AuthException) ex).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(ended.refreshToken())).orElseThrow()
+                    .isReusedDetected()).isFalse();
+        }
+
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(service.refresh(new RefreshTokenCommand(current.refreshToken())).refreshToken()).isNotBlank();
+    }
+
     @Test
     void refreshRejectsUnknownToken() {
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand("does-not-exist")))
