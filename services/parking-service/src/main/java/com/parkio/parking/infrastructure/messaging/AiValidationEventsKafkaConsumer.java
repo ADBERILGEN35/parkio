@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Applies AI validation results as the parking publication gate. Spots stay
  * non-discoverable until AI passes; uncertain to pending review; failed / non-parking
  * to rejected. Failures and missing parkingSpotId are fail-closed (no publication).
+ * A result for a photo that is not the spot's photo is ignored.
  *
  * <p>WP-05.8 controlled authority (default off) may apply Decision Engine FULL_PUBLISH
  * for a deterministic canary cohort. Non-selected traffic uses the legacy path.
@@ -88,7 +89,8 @@ public class AiValidationEventsKafkaConsumer {
                         objectMapper.treeToValue(
                                 envelope.payload(),
                                 AiValidationEvidencePayloadMapper.AiValidationCompletedPayload.class);
-                if (payload.parkingSpotId() != null && markProcessing(payload.eventId(), eventType)) {
+                if (payload.parkingSpotId() != null && judgedThePhotoOfTheSpot(payload)
+                        && markProcessing(payload.eventId(), eventType)) {
                     AiValidationEvidenceInput evidenceInput =
                             AiValidationEvidencePayloadMapper.toInput(payload, envelope.occurredAt());
                     ControlledAuthorityApplyResult controlled = authority.applyAiValidation(
@@ -135,6 +137,19 @@ public class AiValidationEventsKafkaConsumer {
                         ex);
             }
         }
+    }
+
+    /**
+     * The spot named in a result is not proof that the judged photo is that spot's photo. A result
+     * for any other photo is left out, so it can neither publish nor reject the spot.
+     */
+    private boolean judgedThePhotoOfTheSpot(AiValidationEvidencePayloadMapper.AiValidationCompletedPayload payload) {
+        if (authority.isAboutPhotoOf(payload.parkingSpotId(), payload.mediaId())) {
+            return true;
+        }
+        log.warn("Ignoring AI validation result eventId={}: mediaId={} is not the photo of spotId={}",
+                payload.eventId(), payload.mediaId(), payload.parkingSpotId());
+        return false;
     }
 
     private boolean markProcessing(UUID eventId, String eventType) {

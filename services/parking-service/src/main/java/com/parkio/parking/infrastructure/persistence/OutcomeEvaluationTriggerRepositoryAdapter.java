@@ -7,6 +7,7 @@ import com.parkio.parking.infrastructure.persistence.entity.OutcomeEvaluationTri
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeEvaluationTriggerJpaRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,33 +49,45 @@ public class OutcomeEvaluationTriggerRepositoryAdapter implements OutcomeEvaluat
     }
 
     @Override
-    public List<OutcomeEvaluationTriggerRequest> claimPendingBatch(int limit) {
-        return jpa.claimPendingBatch(limit).stream().map(this::toRequest).toList();
+    public List<UUID> findPendingTriggerIds(int limit) {
+        return jpa.findPendingIds(limit);
     }
 
     @Override
-    public void markProcessed(OutcomeEvaluationTriggerRequest trigger, Instant processedAt) {
-        OutcomeEvaluationTriggerEntity entity = jpa.findById(triggerEntityId(trigger.evaluationId())).orElseThrow();
-        entity.markProcessed(processedAt);
+    public Optional<LockedTrigger> lockPending(UUID triggerId) {
+        return jpa.lockPending(triggerId).map(entity -> new LockedTrigger(
+                entity.getId(), readType(entity.getTriggerType()).map(type -> toRequest(entity, type))));
     }
 
     @Override
-    public void recordFailure(OutcomeEvaluationTriggerRequest trigger, String failureStage, Instant failedAt) {
-        OutcomeEvaluationTriggerEntity entity = jpa.findById(triggerEntityId(trigger.evaluationId())).orElseThrow();
-        entity.recordFailure(failureStage, failedAt, maxAttempts);
+    public void markProcessed(UUID triggerId, Instant processedAt) {
+        jpa.findById(triggerId).orElseThrow().markProcessed(processedAt);
     }
 
-    private OutcomeEvaluationTriggerRequest toRequest(OutcomeEvaluationTriggerEntity entity) {
+    @Override
+    public boolean recordFailure(UUID triggerId, String failureStage, Instant failedAt) {
+        Optional<OutcomeEvaluationTriggerEntity> pending = jpa.lockPending(triggerId);
+        pending.ifPresent(entity -> entity.recordFailure(failureStage, failedAt, maxAttempts));
+        return pending.map(OutcomeEvaluationTriggerEntity::isDeadLettered).orElse(false);
+    }
+
+    private static Optional<OutcomeEvaluationTrigger> readType(String name) {
+        try {
+            return Optional.of(OutcomeEvaluationTrigger.valueOf(name));
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private static OutcomeEvaluationTriggerRequest toRequest(
+            OutcomeEvaluationTriggerEntity entity, OutcomeEvaluationTrigger type) {
         return new OutcomeEvaluationTriggerRequest(
                 entity.getEvaluationId(),
                 entity.getParkingSpotId(),
-                OutcomeEvaluationTrigger.valueOf(entity.getTriggerType()),
+                type,
                 entity.getTriggerReference(),
                 entity.getEvidenceCutoffAt(),
                 entity.getCreatedAt());
     }
 
-    private UUID triggerEntityId(UUID evaluationId) {
-        return UUID.nameUUIDFromBytes(("outcome-trigger|" + evaluationId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    }
 }

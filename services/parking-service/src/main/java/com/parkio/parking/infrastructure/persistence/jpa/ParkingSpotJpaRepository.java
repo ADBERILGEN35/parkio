@@ -14,7 +14,17 @@ import org.springframework.data.repository.query.Param;
 
 public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntity, UUID> {
 
-    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
+    /** The id breaks ties, so a limited list and the whole list agree on which spot comes first. */
+    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDescIdDesc(UUID ownerUserId);
+
+    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDescIdDesc(UUID ownerUserId, Pageable page);
+
+    /** An owner's spots are few; the owner index or the one on {@code media_id} serves this. */
+    Optional<ParkingSpotEntity> findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(
+            UUID ownerUserId, UUID mediaId);
+
+    /** Once per create, while the photo's lock is held. Served by the partial index on {@code media_id}. */
+    boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status);
 
     /** Per-status spot count for the {@code parkio.parking.*.count} gauges (cheap COUNT). */
     long countByStatus(ParkingSpotStatus status);

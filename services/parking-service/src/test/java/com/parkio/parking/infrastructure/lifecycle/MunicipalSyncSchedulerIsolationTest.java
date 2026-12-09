@@ -37,8 +37,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * the other feeds all waited that long.
  *
  * <p>Here the first IZUM sync blocks until the test releases it, like a fetch that is still waiting
- * for its first byte. While it is blocked, the outbox relay and the spot-expiry job (default
- * scheduler) and the ISPARK sync (another feed) must keep their cadence, and IZUM must not start a
+ * for its first byte. While it is blocked, the outbox relay (its own scheduler), the spot-expiry job
+ * (default scheduler) and the ISPARK sync (another feed) must keep their cadence, and IZUM must not start a
  * second, overlapping run. The real job beans and the production scheduling configuration run; only
  * their collaborators are replaced. The context stays cached, so the test cancels its millisecond
  * schedules when it ends. Closing the context instead would drop the H2 schema that every cached test
@@ -153,7 +153,8 @@ class MunicipalSyncSchedulerIsolationTest {
         assertThat(IZUM_SYNC.threads()).as("IZUM sync threads").allMatch(name -> name.startsWith("municipal-sync-"));
         assertThat(ISPARK_SYNC.threads()).as("ISPARK sync threads")
                 .allMatch(name -> name.startsWith("municipal-sync-"));
-        assertThat(RELAY_POLL.threads()).as("outbox relay threads").allMatch(name -> name.startsWith("scheduling-"));
+        assertThat(RELAY_POLL.threads()).as("outbox relay threads")
+                .allMatch(name -> name.startsWith("outbox-relay-"));
         assertThat(SPOT_EXPIRY.threads()).as("spot-expiry threads").allMatch(name -> name.startsWith("scheduling-"));
         assertThat(IZUM_SYNC.maxRunning()).as("concurrent IZUM runs").isEqualTo(1);
         assertThat(ISPARK_SYNC.maxRunning()).as("concurrent ISPARK runs").isEqualTo(1);

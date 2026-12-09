@@ -104,6 +104,17 @@ public class IdempotencyService {
     }
 
     /**
+     * Whether {@link #execute} would answer this key from its record instead of running the
+     * action. Opens no transaction, so a caller can leave out work that only a first request
+     * needs before one is open. The record can expire before {@code execute} runs, which then
+     * runs the action after all.
+     */
+    public boolean hasRecord(UUID userId, String method, String rawKey) {
+        StoredRecord existing = find(userId, method, validateKey(rawKey));
+        return existing != null && existing.expiresAt().isAfter(clock.instant());
+    }
+
+    /**
      * Deletes expired records. They are never replayed, but the stored response can hold the user's
      * data (a parking session's coordinates), so it must not outlive the TTL. Rows locked by a
      * request or an account erasure are skipped, so the cleanup never waits for one.

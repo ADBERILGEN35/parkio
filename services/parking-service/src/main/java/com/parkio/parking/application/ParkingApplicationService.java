@@ -39,6 +39,7 @@ import com.parkio.parking.domain.event.ParkingSpotCreatedEvent;
 import com.parkio.parking.domain.event.ParkingSpotExpiredEvent;
 import com.parkio.parking.domain.event.ParkingSpotMarkedFilledEvent;
 import com.parkio.parking.domain.event.ParkingSpotModerationRetryRequestedEvent;
+import com.parkio.parking.domain.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.parking.domain.event.ParkingSpotReviewFailedEvent;
 import com.parkio.parking.domain.event.ParkingSpotVerifiedEvent;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
@@ -117,10 +118,25 @@ public class ParkingApplicationService {
     static final String OUTCOME_OWN_SPOT = "OWN_SPOT";
 
     /**
+     * Processing-duration outcome for an AI result that judged a photo the spot does not show: it
+     * says nothing about the spot and is ignored.
+     */
+    static final String OUTCOME_OTHER_PHOTO = "OTHER_PHOTO";
+
+    /**
      * Most spots one review-queue read returns. Only spots younger than
      * {@code max-publishable-age} are listed, so the queue stays far below this.
      */
     static final int REVIEW_QUEUE_LIMIT = 100;
+
+    /** The most spots one my-spots request with a limit may ask for. */
+    static final int MAX_MY_SPOTS_LIMIT = 200;
+
+    /**
+     * The one state in which a spot does not use up its photo. Its review did not finish in time,
+     * it was never published or rewarded, and its owner is invited to share again.
+     */
+    private static final ParkingSpotStatus PHOTO_FREE_AGAIN = ParkingSpotStatus.REVIEW_FAILED;
 
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
@@ -139,6 +155,8 @@ public class ParkingApplicationService {
     private final ParkingOwnerFence ownerFence;
     /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
+    /** A read that gives its connection back when it ends, also where the caller has no transaction. */
+    private final TransactionTemplate shortReads;
     private final Clock clock;
 
     public ParkingApplicationService(ParkingSpotRepository spots,
@@ -175,6 +193,8 @@ public class ParkingApplicationService {
         this.ownerFence = ownerFence;
         this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.shortReads = new TransactionTemplate(transactionManager);
+        this.shortReads.setReadOnly(true);
         this.clock = clock;
     }
 
@@ -183,14 +203,68 @@ public class ParkingApplicationService {
      * media-service (uploaded, scanned clean) — this is checked first and fails closed
      * (no spot is persisted if the media is not ready or media-service is unreachable).
      * Illegal/risky submissions are also rejected without persisting.
+     *
+     * <p>Both steps run in the caller's transaction. A request handler calls
+     * {@link #checkSpotPhoto} before it opens one and {@link #submitSpot} inside it.
      */
     public ParkingSpot createSpot(CreateSpotCommand command) {
+        return submitSpot(command, checkSpotPhoto(command.ownerUserId(), command.mediaId()));
+    }
+
+    /**
+     * Asks media-service whether the photo may become a spot of this owner, and fails closed.
+     * Without a transaction: media-service can take seconds to answer, and a request that waits
+     * for it must not hold one of the few pooled database connections.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CheckedSpotPhoto checkSpotPhoto(UUID ownerUserId, UUID mediaId) {
+        // A photo that a spot of this owner uses up was checked when that spot was made. Such a
+        // request is a replay, answered from its stored response, or submitSpot refuses it:
+        // neither depends on media-service.
+        // Read in a transaction: a query run without one keeps its connection until this method
+        // returns, which is for as long as media-service takes.
+        boolean usedUpByOwner = Boolean.TRUE.equals(shortReads.execute(status ->
+                spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId)
+                        .filter(spot -> spot.status() != PHOTO_FREE_AGAIN)
+                        .isPresent()));
+        if (!usedUpByOwner) {
+            mediaReadiness.ensureMediaReady(mediaId, ownerUserId);
+        }
+        return new CheckedSpotPhoto(ownerUserId, mediaId);
+    }
+
+    /** Proof that {@link #checkSpotPhoto} accepted a photo for an owner; nothing else makes one. */
+    public static final class CheckedSpotPhoto {
+        private final UUID ownerUserId;
+        private final UUID mediaId;
+
+        private CheckedSpotPhoto(UUID ownerUserId, UUID mediaId) {
+            this.ownerUserId = ownerUserId;
+            this.mediaId = mediaId;
+        }
+    }
+
+    /**
+     * {@link #createSpot} after the photo check. One photo makes one spot, whatever became of that
+     * spot, unless its review failed: a request for a photo that a spot uses up is refused and
+     * writes nothing, so a photo cannot be published or rewarded twice. A request repeated with its
+     * idempotency key does not get here; it is answered with its stored response.
+     */
+    public ParkingSpot submitSpot(CreateSpotCommand command, CheckedSpotPhoto photo) {
+        if (!command.ownerUserId().equals(photo.ownerUserId) || !command.mediaId().equals(photo.mediaId)) {
+            throw new IllegalArgumentException("The photo check is for another owner or photo.");
+        }
         if (!ownerFence.admitWrite(command.ownerUserId())) {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot create parking spots.");
         }
-        // Reject before any write: don't let a spot reference unscanned/unsafe media.
-        mediaReadiness.ensureMediaReady(command.mediaId(), command.ownerUserId());
+        // Requests for one photo take turns here, so the lookup sees a spot another request has
+        // just committed.
+        spots.lockMediaForSpotCreation(command.mediaId());
+        if (spots.existsByMediaIdAndStatusNot(command.mediaId(), PHOTO_FREE_AGAIN)) {
+            throw new ParkingException(ParkingErrorCode.MEDIA_ALREADY_USED,
+                    "This photo was already used in another listing. Take a new photo for a new listing.");
+        }
         Instant now = clock.instant();
         ParkingSpot spot = ParkingSpot.create(
                 command.ownerUserId(), command.mediaId(), command.latitude(), command.longitude(),
@@ -210,8 +284,10 @@ public class ParkingApplicationService {
     public ParkingSpot getSpotForViewer(UUID spotId, UUID viewerUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        expireIfElapsed(spot, now);
-        if (!spot.isOwnedBy(viewerUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
+        if (spot.isOwnedBy(viewerUserId) || canModerate) {
+            expireIfElapsed(spot, now);
+        } else if (!spot.isVisibleForSearch(now)) {
+            // An elapsed spot is not visible, and this refusal would roll its expiry back.
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
         if (viewerUserId != null && ownerFence.admitWrite(viewerUserId)) {
@@ -223,32 +299,45 @@ public class ParkingApplicationService {
     /**
      * Issues a short-lived signed URL for the photo of a spot the requester may
      * see. The owner can always access their own spot's photo; a moderator can access
-     * the photo of a spot waiting on moderation, which the review queue needs to decide it
-     * (#808); everyone else only while the spot is publicly visible (ACTIVE/VERIFIED, not
-     * expired, not illegal/risky — the same rule as nearby search). Hidden, rejected,
+     * the photo of any spot, as with the spot detail: the review queue (#808), reports and
+     * appeals are all about spots that are hidden from everyone else, and the photo is their
+     * evidence; everyone else only while the spot is publicly visible (ACTIVE/VERIFIED, not
+     * expired, not illegal/risky — the same rule as nearby search). For them hidden, rejected,
      * filled or expired spots answer {@code SPOT_NOT_FOUND} (404) so spot ids cannot be
      * probed/enumerated.
      *
-     * <p>Read-only: visibility is evaluated against the clock without persisting a
-     * lazy expiry transition, keeping the transaction free of writes while the
-     * media-service call is in flight.
+     * <p>Without a transaction: the spot is read on a connection that is back in the pool
+     * before media-service is asked, which can take seconds. Visibility is evaluated against
+     * the clock; nothing is written.
      */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId) {
-        return getSpotMediaAccessUrl(spotId, requesterUserId, false);
+        return getSpotMediaAccessUrl(spotId, requesterUserId, false, MediaAccessPort.Variant.ORIGINAL);
     }
 
     /** As {@link #getSpotMediaAccessUrl(UUID, UUID)}, for a requester who may hold a moderator role. */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate) {
+        return getSpotMediaAccessUrl(spotId, requesterUserId, canModerate, MediaAccessPort.Variant.ORIGINAL);
+    }
+
+    /** As {@link #getSpotMediaAccessUrl(UUID, UUID, boolean)}, for the {@code variant} copy of the photo. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate,
+                                                 MediaAccessPort.Variant variant) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        boolean moderatorReview = canModerate && spot.isPendingModeration();
-        if (!spot.isOwnedBy(requesterUserId) && !moderatorReview && !spot.isVisibleForSearch(now)) {
+        if (!spot.isOwnedBy(requesterUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
-        MediaAccessPort.MediaAccessGrant grant = mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId);
-        return new SpotMediaAccess(spot.id(), grant.mediaId(), grant.accessUrl(), grant.expiresAt());
+        if (spot.mediaId() == null) {
+            // The closed spot of an erased owner keeps no photo.
+            throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
+        }
+        MediaAccessPort.MediaAccessGrant grant =
+                mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId, variant);
+        return new SpotMediaAccess(spot.id(), grant.mediaId(), grant.accessUrl(), grant.expiresAt(),
+                grant.variant());
     }
 
     /**
@@ -284,9 +373,19 @@ public class ParkingApplicationService {
         return requireSpot(spotId).isOwnedBy(userId);
     }
 
+    /**
+     * The owner's spots, newest first: all of them without a limit, as before the parameter
+     * existed, and with one only the newest {@code limit}.
+     */
     @Transactional(readOnly = true)
-    public List<ParkingSpot> listMySpots(UUID ownerUserId) {
-        return spots.findByOwnerUserId(ownerUserId);
+    public List<ParkingSpot> listMySpots(UUID ownerUserId, Integer limit) {
+        if (limit == null) {
+            return spots.findByOwnerUserId(ownerUserId);
+        }
+        if (limit < 1 || limit > MAX_MY_SPOTS_LIMIT) {
+            throw new IllegalArgumentException("limit must be between 1 and " + MAX_MY_SPOTS_LIMIT);
+        }
+        return spots.findNewestByOwnerUserId(ownerUserId, limit);
     }
 
     public ParkingSpot getMySpot(UUID ownerUserId, UUID spotId) {
@@ -307,7 +406,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (expireIfElapsed(spot, now)) {
+        if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
         if (spot.isOwnedBy(verifierUserId)) {
@@ -345,7 +444,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (expireIfElapsed(spot, now)) {
+        if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
         if (spot.isOwnedBy(claimerUserId)) {
@@ -544,8 +643,21 @@ public class ParkingApplicationService {
         enqueueOutcomeHistoryTrigger(saved, history);
         if (saved.status() == ParkingSpotStatus.ACTIVE) {
             outbox.append(ParkingSpotActivatedEvent.of(saved, now));
+        } else if (saved.status() == ParkingSpotStatus.REJECTED) {
+            appendRejectionApplied(saved, ParkingSpotRejectionAppliedEvent.Source.MODERATOR, now);
         }
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
+    }
+
+    /**
+     * Tells the owner's side that a rejection ended the share. The spot of an erased owner belongs
+     * to nobody who could be told.
+     */
+    private void appendRejectionApplied(ParkingSpot rejected, ParkingSpotRejectionAppliedEvent.Source source,
+                                        Instant now) {
+        if (!AccountErasureHandler.ERASED_USER_SENTINEL.equals(rejected.ownerUserId())) {
+            outbox.append(ParkingSpotRejectionAppliedEvent.of(rejected, source, now));
+        }
     }
 
     private static String sanitizeModeratorNote(String note) {
@@ -554,6 +666,23 @@ public class ParkingApplicationService {
         }
         String trimmed = note.trim();
         return trimmed.length() > 512 ? trimmed.substring(0, 512) : trimmed;
+    }
+
+    /**
+     * Whether an AI result for the photo {@code mediaId} judged the photo of this spot. One that
+     * did not is counted as {@link #OUTCOME_OTHER_PHOTO}. A spot that is not found counts as a
+     * match: applying the result then reports it as before.
+     */
+    @Transactional(readOnly = true)
+    public boolean aiResultJudgedPhotoOf(UUID parkingSpotId, UUID mediaId) {
+        long startedNanos = System.nanoTime();
+        boolean judgedThePhoto = spots.findById(parkingSpotId)
+                .map(spot -> mediaId != null && mediaId.equals(spot.mediaId()))
+                .orElse(true);
+        if (!judgedThePhoto) {
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_OTHER_PHOTO);
+        }
+        return judgedThePhoto;
     }
 
     /**
@@ -672,6 +801,8 @@ public class ParkingApplicationService {
         enqueueOutcomeHistoryTrigger(saved, history);
         if (saved.status() == ParkingSpotStatus.ACTIVE) {
             outbox.append(ParkingSpotActivatedEvent.of(saved, now));
+        } else if (saved.status() == ParkingSpotStatus.REJECTED) {
+            appendRejectionApplied(saved, ParkingSpotRejectionAppliedEvent.Source.AI, now);
         }
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
         return new AiValidationApplyOutcome(previous, saved.status(), AiValidationApplyOutcome.Kind.APPLIED);
@@ -1012,7 +1143,7 @@ public class ParkingApplicationService {
      * silently discarded because the spot was no longer pending.
      */
     private boolean expireIfElapsed(ParkingSpot spot, Instant now) {
-        if (spot.isPendingModeration() || spot.isTerminal() || !spot.isTimeExpired(now)) {
+        if (!hasElapsed(spot, now)) {
             return false;
         }
         ParkingSpotStatus previous = spot.status();
@@ -1032,6 +1163,15 @@ public class ParkingApplicationService {
                     + "previousStatus={} createdAt={}", spot.id(), previous, spot.createdAt());
         }
         return true;
+    }
+
+    /**
+     * Whether {@link #expireIfElapsed} would expire the spot. The paths that refuse an elapsed
+     * spot ask only this: the refusal rolls their transaction back, and an expiry written on the
+     * way would be discarded with it, on every such request.
+     */
+    private static boolean hasElapsed(ParkingSpot spot, Instant now) {
+        return !spot.isPendingModeration() && !spot.isTerminal() && spot.isTimeExpired(now);
     }
 
     /** Emits the queue-latency metric and the structured lifecycle log for one verdict. */
