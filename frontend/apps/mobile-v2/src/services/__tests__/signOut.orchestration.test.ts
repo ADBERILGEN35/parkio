@@ -27,7 +27,7 @@ jest.mock('../api', () => ({
   },
 }));
 
-import { signOut } from '../auth';
+import { SIGN_OUT_SERVER_CALL_LIMIT_MS, signOut } from '../auth';
 import { authApi } from '../api';
 
 class MemoryBackend implements SecureStoreBackend {
@@ -116,6 +116,32 @@ describe('signOut orchestration (PA-02/PA-03)', () => {
     expect(events.indexOf('removeQueries')).toBeGreaterThanOrEqual(0);
     expect(events.indexOf('serverLogout')).toBeGreaterThan(events.indexOf('cancelQueries'));
   });
+
+  it.each([[false], [true]])(
+    'finishes within the server-call limit and closes the sign-out window when the server hangs (all devices: %p)',
+    async (allDevices) => {
+      const hang = () => new Promise<void>(() => undefined);
+      (authApi.logout as jest.Mock).mockImplementation(hang);
+      (authApi.logoutAll as jest.Mock).mockImplementation(hang);
+      jest.useFakeTimers();
+      try {
+        let result: { allDevicesRevoked: boolean } | null = null;
+        const signingOut = signOut({ allDevices }).then((value) => {
+          result = value;
+        });
+        await jest.advanceTimersByTimeAsync(SIGN_OUT_SERVER_CALL_LIMIT_MS * 2);
+        await signingOut;
+
+        expect(result).toEqual({ allDevicesRevoked: false });
+        expect(useAuthStore.getState().status).toBe('anonymous');
+        expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
+      } finally {
+        jest.useRealTimers();
+        (authApi.logout as jest.Mock).mockImplementation(async () => undefined);
+        (authApi.logoutAll as jest.Mock).mockImplementation(async () => undefined);
+      }
+    },
+  );
 
   it('completes local logout when server revoke fails', async () => {
     (authApi.logout as jest.Mock).mockRejectedValueOnce(new Error('offline'));
