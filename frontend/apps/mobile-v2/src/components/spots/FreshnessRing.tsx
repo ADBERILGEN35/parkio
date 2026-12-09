@@ -71,10 +71,11 @@ export function FreshnessRing({
   );
 }
 
-/** Second-resolution shared clock for countdown surfaces. */
-export function useNowTick(intervalMs = 1000): number {
+/** Second-resolution shared clock for countdown surfaces. Disabled, it keeps its last value. */
+export function useNowTick(intervalMs = 1000, enabled = true): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!enabled) return undefined;
     const id = setInterval(() => setNow(Date.now()), intervalMs);
     // A backgrounded app runs no timers: re-read the clock when it is active again (#669).
     const subscription = AppState.addEventListener('change', (state) => {
@@ -84,6 +85,6 @@ export function useNowTick(intervalMs = 1000): number {
       clearInterval(id);
       subscription.remove();
     };
-  }, [intervalMs]);
+  }, [intervalMs, enabled]);
   return now;
 }

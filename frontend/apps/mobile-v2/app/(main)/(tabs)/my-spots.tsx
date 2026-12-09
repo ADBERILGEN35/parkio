@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { FlatList, StyleSheet, View, type ViewToken } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
@@ -31,11 +31,32 @@ export default function MySpotsScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('all');
   const { colors } = theme;
+  // Tabs stay mounted: a hidden list neither polls, ticks nor loads photos.
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  // Each photo link is a request from the shared parking rate limit: only rows on screen ask.
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
+  // FlatList refuses a handler that changes between renders.
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    setVisibleIds(new Set(viewableItems.filter((item) => item.isViewable).map((item) => String(item.key))));
+  }, []);
+  // The spinner belongs to a pull, not to the background poll.
+  const [pulling, setPulling] = useState(false);
 
   const mySpots = useQuery({
     ...mySpotsQueryOptions(),
-    refetchInterval: 30_000,
+    refetchInterval: focused ? 30_000 : false,
   });
+  const refetchMySpots = mySpots.refetch;
+  const pullToRefresh = useCallback(() => {
+    setPulling(true);
+    void refetchMySpots().finally(() => setPulling(false));
+  }, [refetchMySpots]);
 
   const state = queryScreenState(mySpots);
   const spots = useMemo(() => {
@@ -97,24 +118,30 @@ export default function MySpotsScreen() {
           data={spots}
           keyExtractor={(spot) => spot.id}
           contentContainerStyle={styles.list}
-          refreshing={mySpots.isRefetching}
-          onRefresh={() => void mySpots.refetch()}
-          renderItem={({ item }) => <MySpotRow spot={item} />}
+          refreshing={pulling}
+          onRefresh={pullToRefresh}
+          onViewableItemsChanged={onViewableItemsChanged}
+          renderItem={({ item }) => (
+            <MySpotRow spot={item} onScreen={focused && visibleIds.has(item.id)} paused={!focused} />
+          )}
         />
       )}
     </SafeAreaView>
   );
 }
 
-function MySpotRow({ spot }: { spot: Spot }) {
+function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; paused: boolean }) {
   const t = useT();
   const router = useRouter();
-  const photo = useSpotPhoto(spot.id);
+  // A new link is a new signed URL and so a new download of the same picture: a row keeps its
+  // link when the app returns to the foreground and gets a fresh one when it mounts again.
+  const photo = useSpotPhoto(spot.id, { enabled: onScreen, refetchOnWindowFocus: false });
 
   return (
     <SpotCard
       spot={spot}
       photoUri={photo.data ?? null}
+      clockPaused={paused}
       onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
       footer={
         <View style={styles.ownerFooter}>
