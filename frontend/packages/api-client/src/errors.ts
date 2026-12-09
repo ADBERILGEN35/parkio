@@ -4,6 +4,7 @@ import {
   NetworkError,
   TimeoutError,
   UnknownSdkError,
+  parseRetryAfterSeconds,
   toParkioError,
 } from './sdk-errors';
 
@@ -54,9 +55,27 @@ export function getAxiosParkioError(error: unknown) {
     });
   }
 
+  const retryAfterSeconds = parseRetryAfterSeconds(
+    headerValue(axiosError.response.headers, 'retry-after'),
+  );
   return toParkioError(axiosError.response.status, errorBodyOf(axiosError.response.data), {
     cause: axiosError,
+    ...(retryAfterSeconds === undefined ? {} : { retryAfterMs: retryAfterSeconds * 1000 }),
   });
+}
+
+/** One response header, case-insensitive, from axios headers or a plain record. */
+function headerValue(headers: unknown, name: string): unknown {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const get = (headers as { get?: unknown }).get;
+  if (typeof get === 'function') {
+    const value: unknown = get.call(headers, name);
+    if (value !== undefined && value !== null) return value;
+  }
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (key.toLowerCase() === name) return value;
+  }
+  return undefined;
 }
 
 /**

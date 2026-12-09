@@ -96,6 +96,8 @@ export {
   SDK_ERROR_KINDS,
   SERIALIZED_PARKIO_ERROR_VERSION,
   parseApiError,
+  parseRetryAfterSeconds,
+  RETRY_AFTER_MAX_SECONDS,
   toParkioError,
   toSdkError,
   classifySdkError,

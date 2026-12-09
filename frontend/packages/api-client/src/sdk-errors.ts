@@ -81,6 +81,17 @@ export class ParkioApiError extends ParkioSdkError {
     this.fieldErrors = body.fieldErrors;
     this.retryAfterMs = normalizeNonNegativeNumber(options.retryAfterMs);
   }
+
+  /**
+   * How long the server asked the caller to wait (`Retry-After`, sent by the gateway on 429 and
+   * 503), in whole seconds from 0 to {@link RETRY_AFTER_MAX_SECONDS}; absent when the answer had
+   * no readable value. The SDK does not wait or retry on it: the apps decide.
+   */
+  get retryAfterSeconds(): number | undefined {
+    return this.retryAfterMs === undefined
+      ? undefined
+      : Math.min(Math.ceil(this.retryAfterMs / 1000), RETRY_AFTER_MAX_SECONDS);
+  }
 }
 
 export class AccountNotActiveError extends ParkioApiError {
@@ -264,6 +275,29 @@ export interface SerializedParkioError {
  */
 function isAccountNotActiveCode(code: string): boolean {
   return code === 'ACCOUNT_NOT_ACTIVE' || code === 'USER_NOT_ACTIVE';
+}
+
+/** The longest `Retry-After` the SDK passes on: anything later is read as one day. */
+export const RETRY_AFTER_MAX_SECONDS = 24 * 60 * 60;
+
+/**
+ * Reads a `Retry-After` header value: delta-seconds or an HTTP date, as whole seconds from now,
+ * never negative and at most {@link RETRY_AFTER_MAX_SECONDS}. Undefined when missing or unreadable.
+ */
+export function parseRetryAfterSeconds(
+  value: unknown,
+  nowMs: number = Date.now(),
+): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '') return undefined;
+  if (/^\d+$/.test(text)) return Math.min(Number(text), RETRY_AFTER_MAX_SECONDS);
+  // An HTTP date always names its weekday or month; this keeps bare numbers such as "-5" or "1.5"
+  // from being read as a year by Date.parse.
+  if (!/[A-Za-z]/.test(text)) return undefined;
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) return undefined;
+  return Math.min(Math.max(0, Math.ceil((at - nowMs) / 1000)), RETRY_AFTER_MAX_SECONDS);
 }
 
 export function parseApiError(data: unknown): ApiError | null {
