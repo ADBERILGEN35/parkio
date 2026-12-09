@@ -196,19 +196,47 @@ def command_record(args) -> int:
     return 0
 
 
-def command_verify(args) -> int:
-    shards = json.loads(args.shards)
-    if not isinstance(shards, list) or not all(isinstance(shard, str) for shard in shards):
-        raise ShardError(f"--shards must be a JSON list of names, not {args.shards!r}")
-    root = Path(args.records)
-    records, markers = {}, set()
-    for directory in sorted(root.glob("integration-shard-*")) if root.is_dir() else []:
+def read_records(root: Path, shards: list[str]) -> tuple[dict[str, dict], set[str], list[str]]:
+    """The records the summary downloaded: (shard -> plan.json, shards whose reuse check passed, problems).
+
+    actions/download-artifact (v5 and later) extracts each matching artifact into its own
+    integration-shard-<shard> directory, except when the pattern matches exactly one artifact: that
+    one is extracted straight into the path. The flat layout is accepted only where it can only be
+    that lone artifact: a one-shard matrix, no shard directory beside it, and a plan.json that names
+    the matrix's shard itself. Anything else stays unread, so its shards count as missing."""
+    records, markers, problems = {}, set(), []
+    if not root.is_dir():
+        return records, markers, problems
+    directories = sorted(path for path in root.glob("integration-shard-*") if path.is_dir())
+    for directory in directories:
         shard = directory.name[len("integration-shard-"):]
         if (directory / "plan.json").is_file():
             records[shard] = read_json(directory / "plan.json")
         if (directory / REUSE_MARKER).is_file():
             markers.add(shard)
-    problems = verify(shards, records, markers)
+    flat = root / "plan.json"
+    if flat.is_file():
+        named = read_json(flat).get("shard")
+        if directories:
+            problems.append("the records hold a flat plan.json beside integration-shard-* directories")
+        elif len(shards) != 1:
+            problems.append(f"a flat plan.json (shard {named!r}) is the layout of one downloaded record, "
+                            f"but this run's matrix has {len(shards)} shards")
+        elif named != shards[0]:
+            problems.append(f"the flat plan.json names shard {named!r}, this run's matrix has only {shards[0]}")
+        else:
+            records[shards[0]] = read_json(flat)
+            if (root / REUSE_MARKER).is_file():
+                markers.add(shards[0])
+    return records, markers, problems
+
+
+def command_verify(args) -> int:
+    shards = json.loads(args.shards)
+    if not isinstance(shards, list) or not all(isinstance(shard, str) for shard in shards):
+        raise ShardError(f"--shards must be a JSON list of names, not {args.shards!r}")
+    records, markers, problems = read_records(Path(args.records), shards)
+    problems += verify(shards, records, markers)
     if problems:
         raise ShardError("the shards did not run every integration test task once:\n  " + "\n  ".join(problems))
     full = records[shards[0]]["all"]

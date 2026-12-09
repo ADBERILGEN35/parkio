@@ -104,6 +104,28 @@ if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifa
 rm -f "$E/candidate-image-auth-service-abc123def456-meta/trivy-summary.json"
 if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifacts "$E" --out "$TMP/expect-out2" --expect-services auth-service >/dev/null; then ko "manifest requires a scan summary"; else ok "manifest requires a scan summary"; fi
 
+# 7b. manifest: download-artifact v5+ extracts a lone matching artifact straight into the path (a one-service
+#     dispatch). That flat record is read only for one expected service whose image tag it carries.
+flat() { # dir service tag: one service's identity record, laid out flat
+  mk "$1" tmp-meta sha256:ccc "$SHA" pass; mv "$1"/tmp-meta/* "$1"/; rmdir "$1/tmp-meta"
+  sed -i "s|parkio/x:candidate-abc123def456|$3|" "$1/inspect.json"
+}
+F="$TMP/flat"; flat "$F" user-service "parkio/user-service:candidate-${SHA:0:12}"
+if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifacts "$F" --out "$TMP/flat-out" --expect-services user-service >/dev/null \
+  && grep -q '"verdict": "accepted-candidate"' "$TMP/flat-out/candidate-manifest.json" \
+  && grep -q "\"artifact\": \"candidate-image-user-service-${SHA:0:12}-meta\"" "$TMP/flat-out/candidate-manifest.json"; then
+  ok "manifest reads a lone flat identity record"; else ko "manifest reads a lone flat identity record"; fi
+if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifacts "$F" --out "$TMP/flat-out2" --expect-services user-service,web >/dev/null; then
+  ko "manifest refuses a flat record for several expected services"; else
+  grep -q 'needs exactly one expected service, not 2' "$TMP/flat-out2/candidate-manifest.json" && ok "manifest refuses a flat record for several expected services" || ko "manifest refuses a flat record for several expected services"; fi
+if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifacts "$F" --out "$TMP/flat-out3" --expect-services auth-service >/dev/null; then
+  ko "manifest refuses a flat record of another service"; else
+  grep -q 'auth-service: no identity record' "$TMP/flat-out3/candidate-manifest.json" && ok "manifest refuses a flat record of another service" || ko "manifest refuses a flat record of another service"; fi
+G="$TMP/flat-mixed"; flat "$G" user-service "parkio/user-service:candidate-${SHA:0:12}"; mk "$G" candidate-image-web-${SHA:0:12}-meta sha256:ddd "$SHA" pass
+if python3 "$ROOT/scripts/ci/candidate-manifest.py" --source-sha "$SHA" --artifacts "$G" --out "$TMP/flat-out4" --expect-services user-service >/dev/null; then
+  ko "manifest refuses a flat record beside artifact directories"; else
+  grep -q 'beside candidate-\* artifact directories' "$TMP/flat-out4/candidate-manifest.json" && ok "manifest refuses a flat record beside artifact directories" || ko "manifest refuses a flat record beside artifact directories"; fi
+
 # 8. web build args read the bake file given by absolute path (the source checkout's), not their own
 mkdir -p "$TMP/src/docker"; cp "$ROOT/docker/web-hosted-beta.release-bake.env" "$TMP/src/docker/web-hosted-beta.release-bake.env"
 sed -i 's/^VITE_MAPTILER_STYLE=.*/VITE_MAPTILER_STYLE=source-specific-style/' "$TMP/src/docker/web-hosted-beta.release-bake.env"
