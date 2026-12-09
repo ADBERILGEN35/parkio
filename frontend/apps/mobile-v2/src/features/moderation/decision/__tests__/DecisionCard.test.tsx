@@ -1,9 +1,8 @@
 import type { SpotRejection } from '@parkio/types';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useAuthStore } from '@/state/authStore';
-import { act } from '@testing-library/react-native';
 
 const AI: SpotRejection = {
   code: 'CLEARLY_UNRELATED_CONTENT',
