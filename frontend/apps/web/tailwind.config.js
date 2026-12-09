@@ -99,9 +99,16 @@ export default {
         'headline-lg': ['32px', { lineHeight: '1.2', letterSpacing: '-0.02em', fontWeight: '700' }],
         'headline-lg-mobile': ['24px', { lineHeight: '1.2', fontWeight: '700' }],
         'headline-md': ['24px', { lineHeight: '1.3', letterSpacing: '-0.01em', fontWeight: '600' }],
+        // Dialog titles and compact stat values.
+        'headline-sm': ['20px', { lineHeight: '1.3', letterSpacing: '-0.01em', fontWeight: '600' }],
         'title-lg': ['20px', { lineHeight: '1.4', fontWeight: '600' }],
+        // title-md and body-sm match the mobile app's titleMd (16/22) and bodySm (13/18).
+        'title-md': ['16px', { lineHeight: '1.375', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '1.4', fontWeight: '600' }],
         'body-lg': ['16px', { lineHeight: '1.6', fontWeight: '400' }],
         'body-md': ['14px', { lineHeight: '1.5', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '1.385', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '1.2', letterSpacing: '0.01em', fontWeight: '600' }],
         'label-md': ['12px', { lineHeight: '1', letterSpacing: '0.01em', fontWeight: '600' }],
         'label-sm': ['11px', { lineHeight: '1', fontWeight: '500' }],
       },
@@ -112,6 +119,8 @@ export default {
         'sheet-up': '0px -10px 40px rgba(0, 0, 0, 0.05)',
         'nav-up': '0px -4px 20px rgba(0, 0, 0, 0.05)',
         lift: '0 12px 24px rgba(0, 0, 0, 0.1)',
+        // Dialogs: the "ambient deep" level the design system gives modals.
+        'elevation-3': '0px 12px 40px rgba(0, 0, 0, 0.1)',
       },
       transitionDuration: {
         fast: '100ms',
