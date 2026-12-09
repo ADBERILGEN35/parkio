@@ -49,8 +49,9 @@ export interface MapSurfaceHandle {
       topMunicipalId?: string | null;
     } | null,
   ) => void;
-  flyTo: (target: LatLng & { zoom?: number; silent?: boolean }) => void;
-  jumpTo: (target: LatLng & { zoom?: number; silent?: boolean }) => void;
+  /** `padding`: the space cards take at the top and bottom; the target is centred in the rest. */
+  flyTo: (target: CameraTarget) => void;
+  jumpTo: (target: CameraTarget) => void;
   /** Fit camera to a geographic bounding box (public Explore framing). */
   fitBounds: (bounds: {
     west: number;
@@ -65,6 +66,12 @@ export interface MapSurfaceHandle {
   setUserLocation: (location: LatLng | null, options?: { approximate?: boolean }) => void;
   /** Reload the map document after a failure (the error overlay's retry; #683 list fallback). */
   retry: () => void;
+}
+
+export interface CameraTarget extends LatLng {
+  zoom?: number;
+  silent?: boolean;
+  padding?: { top: number; bottom: number };
 }
 
 /**
@@ -97,8 +104,11 @@ export interface MapSurfaceProps {
   initialZoom: number;
   /** Interactive spot markers (main map); pickers pass false. */
   interactiveSpots?: boolean;
-  /** The map document can take markers and camera commands (it booted). */
-  onReady?: () => void;
+  /**
+   * The map document can take markers and camera commands (it booted). `cameraCommandsFlushed`:
+   * a camera move queued for this document ran at boot.
+   */
+  onReady?: (info: { cameraCommandsFlushed: boolean }) => void;
   /** MapLibre finished loading the first view (every tile in view loaded or failed). */
   onLoad?: () => void;
   /** Fired when the WebView map reports an init/runtime error. */
@@ -268,8 +278,10 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       setParkedCarMarker: (marker) => dispatch({ op: 'setParkedCarMarker', marker }),
       setRecommendedHighlights: (payload) =>
         dispatch({ op: 'setRecommendedHighlights', payload }),
-      flyTo: ({ lat, lng, zoom, silent }) => dispatch({ op: 'flyTo', lat, lng, zoom, silent }),
-      jumpTo: ({ lat, lng, zoom, silent }) => dispatch({ op: 'jumpTo', lat, lng, zoom, silent }),
+      flyTo: ({ lat, lng, zoom, silent, padding }) =>
+        dispatch({ op: 'flyTo', lat, lng, zoom, silent, padding }),
+      jumpTo: ({ lat, lng, zoom, silent, padding }) =>
+        dispatch({ op: 'jumpTo', lat, lng, zoom, silent, padding }),
       fitBounds: ({ west, south, east, north, maxZoom, padding, silent }) =>
         dispatch({
           op: 'fitBounds',
@@ -312,6 +324,9 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
               setMapErrorCode(null);
               const queued = queueRef.current;
               queueRef.current = [];
+              const cameraCommandsFlushed = queued.some((command) =>
+                CAMERA_OPS.has(String(command.op)),
+              );
               for (const { script } of queued) {
                 webViewRef.current?.injectJavaScript(script);
               }
@@ -319,7 +334,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
                 retryPendingRef.current = false;
                 trackProductEvent('retry_outcome', { retryOutcome: 'succeeded' });
               }
-              onReady?.();
+              onReady?.({ cameraCommandsFlushed });
             }
             if (message.type === 'ready' && !loadedRef.current) {
               loadedRef.current = true;

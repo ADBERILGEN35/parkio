@@ -1,4 +1,6 @@
-import { fireEvent } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent } from '@testing-library/react-native';
+import type { GeocodeResult } from '@parkio/types';
 import { NetworkError, RateLimitError, ServerError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
@@ -85,11 +87,92 @@ describe('MapSearchOverlay search states', () => {
     expect(getByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
   });
 
-  it('still says nothing was found for a successful empty answer', () => {
-    mockPlaceSearch.mockReturnValue(search({ data: [] }));
-    const { getByText, queryByText } = renderOverlay();
+  it('says nothing was found for an empty answer and lets the user ask again', () => {
+    // The server also answers an empty list while its place provider is down.
+    const refetch = jest.fn();
+    mockPlaceSearch.mockReturnValue(search({ data: [], refetch }));
+    const { getByText } = renderOverlay();
     expect(getByText('Sonuç bulunamadı')).toBeTruthy();
-    expect(queryByText('Tekrar deneyin')).toBeNull();
+    fireEvent.press(getByText('Tekrar deneyin'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MapSearchOverlay panel and chosen place', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const place: GeocodeResult = {
+    id: 'place-1',
+    displayName: 'Kordon, İzmir',
+    primary: 'Kordon',
+    secondary: 'İzmir',
+    lat: 38.43,
+    lng: 27.14,
+  };
+
+  it('closes the open panel with Android Back instead of leaving the screen', () => {
+    const handlers: (() => boolean | null | undefined)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      handlers.push(handler);
+      return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };
+    });
+    mockPlaceSearch.mockReturnValue(search({ data: [place] }));
+    const { queryByText } = renderOverlay();
+    expect(queryByText('Kordon')).toBeTruthy();
+
+    let handled: boolean | null | undefined;
+    act(() => {
+      handled = handlers.at(-1)?.();
+    });
+
+    expect(handled).toBe(true);
+    expect(queryByText('Kordon')).toBeNull();
+    expect(handlers).toHaveLength(0);
+  });
+
+  it('reports the space its open panel takes, and none once it closes', () => {
+    mockPlaceSearch.mockReturnValue(search({ data: [place] }));
+    const onPanelSpaceChange = jest.fn();
+    const view = renderWithProviders(
+      <MapSearchOverlay
+        radiusChip={null}
+        onRadiusChipPress={jest.fn()}
+        showSearchArea={false}
+        onSearchArea={jest.fn()}
+        onLocate={jest.fn()}
+        onPickPlace={jest.fn()}
+        onPanelSpaceChange={onPanelSpaceChange}
+      />,
+    );
+    fireEvent(view.getByLabelText('Nereye park edeceksiniz?'), 'focus');
+    fireEvent(view.getByTestId('map-search-panel'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } },
+    });
+    expect(onPanelSpaceChange).toHaveBeenLastCalledWith(308);
+
+    fireEvent.press(view.getByLabelText('Kapat'));
+    expect(onPanelSpaceChange).toHaveBeenLastCalledWith(0);
+  });
+
+  it('names the chosen place in the box and clears it on request', () => {
+    mockPlaceSearch.mockReturnValue(search({}));
+    const onClearPlace = jest.fn();
+    const { getByLabelText } = renderWithProviders(
+      <MapSearchOverlay
+        radiusChip={null}
+        onRadiusChipPress={jest.fn()}
+        showSearchArea={false}
+        onSearchArea={jest.fn()}
+        onLocate={jest.fn()}
+        onPickPlace={jest.fn()}
+        selectedPlace={place}
+        onClearPlace={onClearPlace}
+      />,
+    );
+
+    expect(getByLabelText('Nereye park edeceksiniz?').props.value).toBe('Kordon');
+    fireEvent.press(getByLabelText('Seçilen yeri temizle'));
+    expect(onClearPlace).toHaveBeenCalledTimes(1);
   });
 });
 

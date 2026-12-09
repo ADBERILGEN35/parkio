@@ -235,6 +235,34 @@ describe('MapSurface bridge readiness', () => {
     expect(injectedOps()).toEqual(['setSpots']);
   });
 
+  it('tells the owner whether the boot ran a camera move queued for it', () => {
+    const onReady = jest.fn();
+    const { ref } = renderSurface({ onReady });
+    act(() => {
+      ref.current?.flyTo({ lat: 38.5, lng: 27.2, zoom: 15 });
+    });
+    post('boot');
+    expect(onReady).toHaveBeenLastCalledWith({ cameraCommandsFlushed: true });
+
+    act(() => {
+      ref.current?.flyTo({ lat: 38.6, lng: 27.3, zoom: 15 });
+    });
+    rendererGone();
+    post('boot');
+    expect(onReady).toHaveBeenLastCalledWith({ cameraCommandsFlushed: false });
+  });
+
+  it('passes the space taken by cards with a camera move', () => {
+    const { ref } = renderSurface();
+    post('boot');
+    act(() => {
+      ref.current?.flyTo({ lat: 38.5, lng: 27.2, zoom: 15, padding: { top: 240, bottom: 0 } });
+    });
+    const script = String(mockInject.mock.calls.at(-1)?.[0]);
+    expect(script).toContain('padding');
+    expect(script).toContain('240');
+  });
+
   it('shows the error state when the renderer dies a third time in a row, and retries from it', () => {
     const onError = jest.fn();
     const onReady = jest.fn();

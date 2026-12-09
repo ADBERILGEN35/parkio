@@ -12,6 +12,8 @@ export interface SheetOption<T extends string> {
   description?: string;
   icon?: keyof typeof MaterialCommunityIcons.glyphMap;
   tone?: 'default' | 'danger';
+  /** Shown but not selectable; say why in `description`. */
+  disabled?: boolean;
 }
 
 export interface OptionSheetProps<T extends string> {
@@ -55,11 +57,14 @@ export function OptionSheet<T extends string>({
                 key={option.value}
                 scaleTo={0.98}
                 onPress={() => onSelect(option.value)}
+                disabled={option.disabled}
                 accessibilityRole="button"
                 accessibilityLabel={option.label}
-                accessibilityState={{ selected: isSelected }}
+                accessibilityHint={option.disabled ? option.description : undefined}
+                accessibilityState={{ selected: isSelected, disabled: Boolean(option.disabled) }}
                 style={[
                   styles.option,
+                  option.disabled ? styles.optionDisabled : null,
                   {
                     backgroundColor: isSelected ? colors.primaryFixed : colors.surfaceContainer1,
                     borderRadius: radius.input + 4,
@@ -103,6 +108,7 @@ const styles = StyleSheet.create({
   hint: { marginTop: -6 },
   list: { maxHeight: 440 },
   listInner: { gap: 8, paddingBottom: 4 },
+  optionDisabled: { opacity: 0.55 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

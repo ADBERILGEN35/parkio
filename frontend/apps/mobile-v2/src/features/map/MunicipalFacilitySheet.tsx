@@ -81,11 +81,13 @@ export function MunicipalFacilitySheet({
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '48%'], []);
   useCloseOnBack(facility != null && closeOnBack, onClose);
 
+  // A refreshed answer (a new object for the same facility) keeps where the user dragged it.
+  const facilityId = facility?.id;
   useEffect(() => {
-    if (facility) {
+    if (facilityId) {
       sheetRef.current?.snapToIndex(0);
     }
-  }, [facility?.id, facility]);
+  }, [facilityId]);
 
   const handleChange = useCallback(
     (index: number) => {
