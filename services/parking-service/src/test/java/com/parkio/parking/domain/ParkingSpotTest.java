@@ -465,6 +465,16 @@ class ParkingSpotTest {
     }
 
     @Test
+    void rejectsCoordinatesThatAreNotFiniteNumbers() {
+        for (double notFinite : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            assertThatThrownBy(() -> create(LegalStatus.LEGAL, Set.of(VehicleType.ANY), notFinite, 29.0))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> create(LegalStatus.LEGAL, Set.of(VehicleType.ANY), 41.0, notFinite))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void illegalRiskVerificationMarksSuspiciousAndReducesConfidence() {
         ParkingSpot spot = createActive();
 

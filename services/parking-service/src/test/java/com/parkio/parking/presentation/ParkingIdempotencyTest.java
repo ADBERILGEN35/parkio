@@ -144,6 +144,21 @@ class ParkingIdempotencyTest {
         assertThat(count("outbox_events")).isEqualTo(1);
     }
 
+    /** The JSON mapper reads the string "NaN" as a number. */
+    @Test
+    void createWithACoordinateThatIsNotANumberIsRefused() throws Exception {
+        String body = createBody(UUID.randomUUID(), "nowhere").replace("41.0082", "\"NaN\"");
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), UUID.randomUUID())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(count("parking_spots")).isZero();
+    }
+
     @Test
     void claimRetryDoesNotDuplicateStatusHistoryOrEvent() throws Exception {
         UUID owner = UUID.randomUUID();
