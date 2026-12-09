@@ -4,6 +4,7 @@ import {
   RateLimitError,
   TimeoutError,
   isParkioApiError,
+  type ParkioApiError,
 } from '@parkio/api-client';
 import { isCataloguedErrorCode } from '@parkio/types';
 import type { Translator } from '@/i18n/LocaleProvider';
@@ -22,6 +23,30 @@ export interface FriendlyApiError {
  * is English, so it is never shown.
  */
 export function describeApiError(error: unknown, t: Translator): FriendlyApiError {
+  const described = describeWithoutWait(error, t);
+  const wait = isParkioApiError(error) ? waitSentence(error, t) : null;
+  return wait ? { ...described, message: `${described.message} ${wait}` } : described;
+}
+
+/** The daily upload limit says its wait in its own sentence. */
+const OWN_WAIT_CODES = new Set(['MEDIA_QUOTA_EXCEEDED']);
+
+/**
+ * The wait a 429 or 503 asked for (`Retry-After`), in words; null when it named none or one too
+ * short to be worth saying. Nothing retries by itself: the user decides when to try again.
+ */
+function waitSentence(error: ParkioApiError, t: Translator): string | null {
+  if (error.status !== 429 && error.status !== 503) return null;
+  if (OWN_WAIT_CODES.has(error.code)) return null;
+  const seconds = error.retryAfterSeconds;
+  if (seconds === undefined || seconds < 2) return null;
+  if (seconds <= 90) return t('common.error.retryAfterSeconds', { seconds });
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes <= 120) return t('common.error.retryAfterMinutes', { minutes });
+  return t('common.error.retryAfterHours', { hours: Math.ceil(seconds / 3600) });
+}
+
+function describeWithoutWait(error: unknown, t: Translator): FriendlyApiError {
   if (error instanceof CancellationError) {
     // Aborted requests are silent — callers should not toast this.
     return { message: '', traceId: null, code: 'REQUEST_CANCELLED' };

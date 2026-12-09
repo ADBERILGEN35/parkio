@@ -150,3 +150,46 @@ describe('describeApiError with the shared error catalogue', () => {
     expect(described.message).toBe(tr['common.error.generic']);
   });
 });
+
+describe('describeApiError with the wait the server asked for', () => {
+  function waiting(status: number, code: string, retryAfterSeconds: number) {
+    return toParkioError(
+      status,
+      { code, message: 'backend message', traceId: 'trc_9', timestamp: new Date().toISOString() },
+      { retryAfterMs: retryAfterSeconds * 1000 },
+    );
+  }
+
+  it('names the wait of a 429 in seconds', () => {
+    expect(describeApiError(waiting(429, 'RATE_LIMITED', 30), t).message).toBe(
+      `${API_ERROR_CATALOGUE.RATE_LIMITED.tr} Yaklaşık 30 saniye sonra yeniden deneyebilirsiniz.`,
+    );
+  });
+
+  it('names a longer wait of a 503 in minutes, then in hours', () => {
+    expect(describeApiError(waiting(503, 'SERVICE_UNAVAILABLE', 150), t).message).toBe(
+      `${API_ERROR_CATALOGUE.SERVICE_UNAVAILABLE.tr} Yaklaşık 3 dakika sonra yeniden deneyebilirsiniz.`,
+    );
+    expect(describeApiError(waiting(503, 'SERVICE_UNAVAILABLE', 3 * 3600 + 1), t).message).toBe(
+      `${API_ERROR_CATALOGUE.SERVICE_UNAVAILABLE.tr} Yaklaşık 4 saat sonra yeniden deneyebilirsiniz.`,
+    );
+  });
+
+  it('adds the wait to a 429 without a body too', () => {
+    expect(describeApiError(waiting(429, 'UNKNOWN_ERROR', 45), t).message).toBe(
+      `${tr['common.error.rateLimited']} Yaklaşık 45 saniye sonra yeniden deneyebilirsiniz.`,
+    );
+  });
+
+  it('says nothing more without a wait, for a wait too short to name, or for other answers', () => {
+    expect(describeApiError(apiError(429, 'RATE_LIMITED'), t).message).toBe(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
+    expect(describeApiError(waiting(429, 'RATE_LIMITED', 1), t).message).toBe(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
+    expect(describeApiError(waiting(500, 'NOT_A_CATALOGUED_CODE', 30), t).message).toBe(tr['common.error.generic']);
+  });
+
+  it('leaves the daily upload limit to its own sentence', () => {
+    expect(describeApiError(waiting(429, 'MEDIA_QUOTA_EXCEEDED', 600), t).message).toBe(
+      tr['common.error.rateLimited'],
+    );
+  });
+});
