@@ -284,6 +284,14 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
+        public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void lockMediaForSpotCreation(UUID mediaId) {}
+
+        @Override
         public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
             return List.of();
         }

@@ -16,6 +16,10 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
 
     List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
 
+    /** Served by the owner index: an owner's spots are few, and {@code media_id} has no index. */
+    Optional<ParkingSpotEntity> findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(
+            UUID ownerUserId, UUID mediaId);
+
     /** Per-status spot count for the {@code parkio.parking.*.count} gauges (cheap COUNT). */
     long countByStatus(ParkingSpotStatus status);
 

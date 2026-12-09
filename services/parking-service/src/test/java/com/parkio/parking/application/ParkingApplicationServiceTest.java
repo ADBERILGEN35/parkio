@@ -310,6 +310,35 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void secondCreateFromTheSamePhotoReturnsTheFirstSpot() {
+        UUID owner = UUID.randomUUID();
+        CreateSpotCommand command = createCommand(owner, LegalStatus.LEGAL);
+        ParkingSpot first = service.createSpot(command);
+
+        ParkingSpot second = service.createSpot(command);
+
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(spots.byId).hasSize(1);
+        assertThat(statusHistory.all).hasSize(1);
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    @Test
+    void photoOfAnEndedSpotDoesNotStartAnotherSpot() {
+        UUID owner = UUID.randomUUID();
+        CreateSpotCommand command = createCommand(owner, LegalStatus.LEGAL);
+        ParkingSpot first = service.createSpot(command);
+        service.applyAiValidationResult(first.id(), "PASSED", List.of(), UUID.randomUUID(), clock.instant());
+        service.claimSpot(first.id(), UUID.randomUUID());
+
+        ParkingSpot second = service.createSpot(command);
+
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(second.status()).isEqualTo(ParkingSpotStatus.FILLED);
+        assertThat(spots.byId).hasSize(1);
+    }
+
+    @Test
     void ownerCanReadHiddenSpotDetail() {
         UUID owner = UUID.randomUUID();
         ParkingSpot filled = buildSpot(owner, ParkingSpotStatus.FILLED, NOW.plus(5, ChronoUnit.MINUTES),
@@ -1950,6 +1979,18 @@ class ParkingApplicationServiceTest {
         @Override
         public List<ParkingSpot> findByOwnerUserId(UUID ownerUserId) {
             return byId.values().stream().filter(s -> s.isOwnedBy(ownerUserId)).toList();
+        }
+
+        @Override
+        public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
+            return byId.values().stream()
+                    .filter(s -> s.isOwnedBy(ownerUserId) && mediaId.equals(s.mediaId()))
+                    .max(Comparator.comparing(ParkingSpot::createdAt));
+        }
+
+        @Override
+        public void lockMediaForSpotCreation(UUID mediaId) {
+            // Single-threaded fake: nothing to wait for.
         }
 
         /** Mirrors the store query: published, past its expiry; earliest expiry first. */

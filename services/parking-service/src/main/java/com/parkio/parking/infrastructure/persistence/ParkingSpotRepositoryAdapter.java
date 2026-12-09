@@ -11,16 +11,27 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Adapts the {@link ParkingSpotRepository} port to Spring Data JPA + PostGIS. */
 @Component
 public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
 
-    private final ParkingSpotJpaRepository jpa;
+    /** Advisory lock class of the per-photo create lock; the owner fence uses another class. */
+    static final int MEDIA_LOCK_CLASS = 0x504B4D31; // "PKM1"
 
-    public ParkingSpotRepositoryAdapter(ParkingSpotJpaRepository jpa) {
+    private final ParkingSpotJpaRepository jpa;
+    private final JdbcTemplate jdbc;
+    private final boolean postgresql;
+
+    public ParkingSpotRepositoryAdapter(ParkingSpotJpaRepository jpa, JdbcTemplate jdbc) {
         this.jpa = jpa;
+        this.jdbc = jdbc;
+        this.postgresql = Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>)
+                connection -> "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
 
     @Override
@@ -38,6 +49,24 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
         return jpa.findByOwnerUserIdOrderByCreatedAtDesc(ownerUserId).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
+        return jpa.findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(ownerUserId, mediaId)
+                .map(ParkingPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public void lockMediaForSpotCreation(UUID mediaId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException(
+                    "The per-photo create lock is transaction-scoped; call it inside a transaction");
+        }
+        // A hash collision only makes two unrelated creates take turns. H2 has no advisory locks.
+        if (postgresql) {
+            jdbc.queryForList("SELECT pg_advisory_xact_lock(?, ?)", MEDIA_LOCK_CLASS, mediaId.hashCode());
+        }
     }
 
     @Override

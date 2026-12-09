@@ -16,6 +16,19 @@ public interface ParkingSpotRepository {
     List<ParkingSpot> findByOwnerUserId(UUID ownerUserId);
 
     /**
+     * The owner's newest spot made from the photo {@code mediaId}. A photo is checked against its
+     * owner before a spot may use it, so no other owner's spot carries it.
+     */
+    Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId);
+
+    /**
+     * Makes every other transaction that calls this for the same photo wait until the calling
+     * transaction ends, so a lookup made after this call sees each spot created from the photo
+     * before it. Must be called inside a transaction.
+     */
+    void lockMediaForSpotCreation(UUID mediaId);
+
+    /**
      * Ids of published spots ({@code ACTIVE}, {@code VERIFIED}, {@code SUSPICIOUS}) whose expiry
      * is before {@code now}, earliest expiry first, at most {@code batchSize}, for the expiry job.
      * Rows another transaction holds are skipped. Never returns pending or terminal spots. Only

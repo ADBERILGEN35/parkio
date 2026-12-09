@@ -121,6 +121,29 @@ class ParkingIdempotencyTest {
         assertThat(count("outbox_events")).isEqualTo(1);
     }
 
+    /** A client that lost the first response retries with a new key, and maybe edited details. */
+    @Test
+    void createWithANewKeyFromTheSamePhotoReturnsTheFirstSpot() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        MvcResult first = create(userId, UUID.randomUUID().toString(), createBody(mediaId, "first"));
+        String spotId = com.jayway.jsonpath.JsonPath.read(
+                first.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(mediaId, "second")))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/parking/spots/" + spotId))
+                .andExpect(jsonPath("$.id").value(spotId))
+                .andExpect(jsonPath("$.description").value("first"));
+
+        assertThat(count("parking_spots")).isEqualTo(1);
+        assertThat(count("parking_spot_status_history")).isEqualTo(1);
+        assertThat(count("outbox_events")).isEqualTo(1);
+    }
+
     @Test
     void claimRetryDoesNotDuplicateStatusHistoryOrEvent() throws Exception {
         UUID owner = UUID.randomUUID();
