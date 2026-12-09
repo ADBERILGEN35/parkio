@@ -11,7 +11,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 /**
  * CL-F38d: media-service must not start with the well-known MinIO default credentials
  * (minioadmin) or with none at all, except under the local dev profile. Uses the H2 test
- * configuration; only the storage credentials and profile vary.
+ * configuration with a database of its own; only the storage credentials and profile vary.
  */
 class MediaStorageCredentialsStartupTest {
 
@@ -45,8 +45,11 @@ class MediaStorageCredentialsStartupTest {
             builder.profiles(profile);
         }
         // Command-line arguments: builder default properties would lose to application.yml.
+        // A database of its own: closing a context drops the schema, and the contexts the other
+        // tests keep cached would lose their tables.
         return builder.run(
                 "--server.port=0",
+                "--spring.datasource.url=jdbc:h2:mem:startup;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
                 "--parkio.media.storage.access-key=" + accessKey,
                 "--parkio.media.storage.secret-key=" + secretKey);
     }
