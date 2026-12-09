@@ -10,6 +10,7 @@ const mockLocation = jest.fn();
 const mockPolicy = jest.fn();
 const mockMap = {
   flyTo: jest.fn(),
+  jumpTo: jest.fn(),
   retry: jest.fn(),
   setUserLocation: jest.fn(),
   setSpots: jest.fn(),
@@ -367,6 +368,33 @@ describe('MapScreen location quality and selection', () => {
     fireEvent.press(screen.getByText(DETAIL_LABEL));
 
     await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(null));
+  });
+
+  it('puts the located view back when the renderer died before the first boot', async () => {
+    renderWithProviders(<MapScreen />);
+    // The one-time "located" move was queued for a document that died; the new one drops it.
+    await waitFor(() => expect(mockMap.flyTo).toHaveBeenCalledWith(expect.objectContaining(HERE)));
+    expect(mockMap.jumpTo).not.toHaveBeenCalled();
+
+    act(() => (mockMapProps.current.onReady as () => void)());
+
+    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...HERE, zoom: 15, silent: true });
+  });
+
+  it('puts the last view back when a booted map that the user moved restarts', () => {
+    renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onReady as () => void)());
+    const moved = { lat: 38.47, lng: 27.2, zoom: 12.5 };
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ ...moved, byGesture: true }),
+    );
+    mockMap.jumpTo.mockClear();
+
+    // The renderer died: a new document boots at the default view.
+    act(() => (mockMapProps.current.onReady as () => void)());
+
+    expect(mockMap.jumpTo).toHaveBeenCalledTimes(1);
+    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...moved, silent: true });
   });
 
   it('starts searching when the level policy waits for a connection', () => {
