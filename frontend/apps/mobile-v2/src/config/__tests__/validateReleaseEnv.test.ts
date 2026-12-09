@@ -142,6 +142,20 @@ describe('validate-release-env', () => {
     );
   });
 
+  it('prints no query or fragment, on success or in a refusal', () => {
+    const query = '?key=test-value&x=1#frag-value';
+    const ok = validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: `https://api.example.test/api/v1${query}` });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('API_BASE_URL=https://api.example.test/api/v1');
+    const refused = validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: `http://api.example.test/api/v1${query}` });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('"http://api.example.test/api/v1"');
+    for (const printed of [ok.stdout + ok.stderr, refused.stdout + refused.stderr]) {
+      expect(printed).not.toContain('test-value');
+      expect(printed).not.toContain('frag-value');
+    }
+  });
+
   it('prints no user-info in its refusals either', () => {
     const refusals = [
       // not a URL

@@ -24,15 +24,14 @@ const FLAGS = [
 const ALLOWED_ENVS = new Set(['development', 'hosted-beta', 'production']);
 
 /**
- * The API URL for a message, as the URL parser reads it with user name and password cleared, so a
- * build log never shows a credential. A value that still holds an "@" (a password with a "/" can
- * make the parser read part of it as host and path) is not printed at all.
+ * The API URL for a message: origin and path as the URL parser reads them, so a build log never
+ * shows user-info, a query or a fragment (any of them may hold a credential). A value whose path
+ * still holds an "@" (a password with a "/" can make the parser read part of it as host and path)
+ * is not printed at all.
  */
 function printableUrl(url) {
-  const copy = new URL(url.href);
-  copy.username = '';
-  copy.password = '';
-  return copy.href.includes('@') ? '(not printed: it holds an "@" outside user-info)' : copy.href;
+  const shown = `${url.origin}${url.pathname}`;
+  return shown.includes('@') ? '(not printed: it holds an "@" outside user-info)' : shown;
 }
 
 function fail(message) {
