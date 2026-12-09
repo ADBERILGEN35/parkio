@@ -27,6 +27,7 @@ beforeEach(() => {
   // Parking-session fixtures below are intended to be 12h old. Pin Date without
   // replacing real timers so debounce and user-event behavior remain representative.
   vi.setSystemTime(TEST_NOW);
+  stubView.widthMeters = 1_300;
 });
 
 afterEach(() => {
@@ -42,6 +43,8 @@ function renderWithProviders(
 
 // Whether each render asked for fanned-out municipal markers: only Public Explore does (Asana 1219147334320125).
 const fanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
+// The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
+const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 
 // Leaflet can't render in jsdom; stub the map. It exposes the resolved center so
 // the fallback viewport can be asserted, plus a button that simulates clicking
@@ -82,7 +85,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
-    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
+    onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
     return (
@@ -104,12 +107,25 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         stub-pick-center
       </button>
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
-      <button type="button" onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}>
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 }, stubView.widthMeters)}
+      >
         stub-pan-to-ankara
       </button>
       {/* A settled view about 110 m north of the centre the page gave the map. */}
-      <button type="button" onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng })}>
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng }, stubView.widthMeters)}
+      >
         stub-nudge-map
+      </button>
+      {/* A settled view about 2 km north of that centre. */}
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters)}
+      >
+        stub-pan-2km
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -2744,6 +2760,27 @@ describe('MapPage searches where the user points the map', () => {
 
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
     expect(screen.getByTestId('map-center')).toHaveTextContent('39.9208,32.8541');
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+  });
+
+  it('measures "Search this area" against the visible map: a small drag at city zoom does not offer it', async () => {
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    // City zoom: the map shows about 20 km, so 2 km is a tenth of the view.
+    stubView.widthMeters = 20_000;
+    await user.click(screen.getByRole('button', { name: 'stub-pan-2km' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // Street zoom: the same 2 km is well outside what was searched.
+    stubView.widthMeters = 1_300;
+    await user.click(screen.getByRole('button', { name: 'stub-pan-2km' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+
+    // Panning back next to the searched centre takes the offer away again.
+    await user.click(screen.getByRole('button', { name: 'stub-nudge-map' }));
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
   });
 

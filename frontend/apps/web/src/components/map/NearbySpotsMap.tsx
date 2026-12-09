@@ -1,5 +1,5 @@
 import './maplibreSetup';
-import type { MunicipalFreshnessClock } from '@parkio/geo';
+import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -102,9 +102,10 @@ export interface NearbySpotsMapProps {
   municipalFreshnessClock?: MunicipalFreshnessClock;
   /**
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
-   * after the user pans or zooms, and after the map moves to a new `center` (#811).
+   * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
+   * argument is the width of the visible map in metres, which says how far a pan is at this zoom.
    */
-  onViewCenterChange?: (center: LatLng) => void;
+  onViewCenterChange?: (center: LatLng, viewWidthMeters: number) => void;
 }
 
 type PixelOffset = [number, number];
@@ -497,7 +498,12 @@ export function NearbySpotsMap({
           onPickCenter(event.lngLat.lat, event.lngLat.lng);
         }}
         onMoveEnd={(event) => {
-          onViewCenterChange?.({ lat: event.viewState.latitude, lng: event.viewState.longitude });
+          const { latitude: lat, longitude: lng } = event.viewState;
+          const bounds = event.target.getBounds();
+          onViewCenterChange?.(
+            { lat, lng },
+            haversineMeters({ lat, lng: bounds.getWest() }, { lat, lng: bounds.getEast() }),
+          );
         }}
         style={{ height: '100%', width: '100%' }}
       >

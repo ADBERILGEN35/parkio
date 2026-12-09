@@ -135,8 +135,13 @@ function optionalNumber(value: unknown): number | undefined {
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
 
-/** How far the map must settle from the searched centre before "search this area" is offered (as on mobile). */
-const SEARCH_AREA_THRESHOLD_METERS = 250;
+/**
+ * "Search this area" is offered once the map settles farther from the searched centre than the
+ * larger of this distance and this share of the visible map's width. The share keeps a drag of
+ * a few pixels at city zoom, which is hundreds of metres, from offering it.
+ */
+const SEARCH_AREA_MIN_DISTANCE_METERS = 250;
+const SEARCH_AREA_VIEW_WIDTH_SHARE = 0.15;
 
 /**
  * The space the phone bottom sheet leaves free at the top of the page for `overlay`: the overlay's
@@ -768,10 +773,14 @@ export function MapPage({
     setViewMovedAway(false);
   }
   const handleViewCenterChange = useCallback(
-    (next: LatLng) => {
+    (next: LatLng, viewWidthMeters: number) => {
       onViewCenterChange(next);
       settledViewRef.current = next;
-      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > SEARCH_AREA_THRESHOLD_METERS);
+      const threshold = Math.max(
+        SEARCH_AREA_MIN_DISTANCE_METERS,
+        SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
+      );
+      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > threshold);
     },
     [onViewCenterChange],
   );

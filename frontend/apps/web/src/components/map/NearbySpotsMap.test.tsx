@@ -118,13 +118,25 @@ describe('NearbySpotsMap', () => {
       />,
     );
     const { onMoveEnd } = mapProps.at(-1) as {
-      onMoveEnd: (event: { viewState: { latitude: number; longitude: number; zoom: number } }) => void;
+      onMoveEnd: (event: {
+        viewState: { latitude: number; longitude: number; zoom: number };
+        target: { getBounds: () => { getWest: () => number; getEast: () => number } };
+      }) => void;
     };
 
-    // The user pans from İzmir to Ankara.
-    act(() => onMoveEnd({ viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 13 } }));
+    // The user pans from İzmir to Ankara; the map then shows a tenth of a degree of longitude.
+    act(() =>
+      onMoveEnd({
+        viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 13 },
+        target: { getBounds: () => ({ getWest: () => 32.8041, getEast: () => 32.9041 }) },
+      }),
+    );
 
-    expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 });
+    expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 }, expect.any(Number));
+    // The width of the visible map in metres: 0.1° of longitude at Ankara's latitude.
+    const viewWidthMeters = onViewCenterChange.mock.calls[0][1] as number;
+    expect(viewWidthMeters).toBeGreaterThan(8_400);
+    expect(viewWidthMeters).toBeLessThan(8_650);
   });
 
   it('moves the map for a repeated recentre request and for a result chosen in the list', () => {
