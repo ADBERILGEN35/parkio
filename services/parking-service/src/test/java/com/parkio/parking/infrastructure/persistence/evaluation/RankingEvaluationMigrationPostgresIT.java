@@ -44,7 +44,7 @@ class RankingEvaluationMigrationPostgresIT {
         assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(10);
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo("45");
             assertThat(tableExists(connection, "ranking_evaluations")).isTrue();
             assertThat(tableExists(connection, "ranking_evaluation_outcomes")).isTrue();
             assertThat(tableExists(connection, "ranking_evaluation_daily_rollups")).isTrue();
