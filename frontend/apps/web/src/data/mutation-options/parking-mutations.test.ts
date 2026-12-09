@@ -2,6 +2,8 @@ import type { CreateSpotRequest, ParkingSessionResponse, PublicSpot, Spot } from
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, reportsKeys } from '@/data/keys';
+import { WEB_QUERY_CLIENT_POLICY } from '@/providers/query-client';
+import { QueryClient } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/utils';
 import {
   createClaimSpotMutationOptions,
@@ -92,6 +94,20 @@ describe('parking mutation options', () => {
     expect(client.getQueryData(parkingKeys.activeSession())).not.toMatchObject({
       id: spotId,
     });
+  });
+
+  it('claim asks the server for the session even when "no session" was cached seconds ago', async () => {
+    const sdk = createSdk();
+    // The app's real defaults: a 30 s staleTime makes a fresh cached `null` count as an answer.
+    const client = new QueryClient({ defaultOptions: WEB_QUERY_CLIENT_POLICY });
+    client.setQueryData(parkingKeys.activeSession(), null);
+
+    const options = createClaimSpotMutationOptions(sdk, client, spotId);
+    await options.onSuccess(await options.mutationFn());
+
+    expect(sdk.parkingApi.getActiveParkingSession).toHaveBeenCalledOnce();
+    expect(client.getQueryData(parkingKeys.activeSession())).toEqual(communityActiveSession);
+    client.clear();
   });
 
   it('create invalidates my-spots and nearby roots', async () => {

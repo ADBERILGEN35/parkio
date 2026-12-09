@@ -6,6 +6,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { AuthScreen } from '@/features/auth/AuthScreen';
+import {
+  recordVerificationResend,
+  verificationResendWaitSeconds,
+} from '@/features/auth/verificationResend';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
@@ -48,8 +52,14 @@ export default function VerifyEmailScreen() {
       router.replace('/(auth)/login');
       return;
     }
+    if (verificationResendWaitSeconds(email) > 0) {
+      // The server would send nothing yet: the check-email screen shows the wait.
+      router.push({ pathname: '/(auth)/check-email', params: { email } });
+      return;
+    }
     try {
       await authApi.resendVerification({ email, locale });
+      recordVerificationResend(email);
       toast.show(t('auth.checkEmail.resent'), 'success');
     } catch (raw) {
       toast.show(describeApiError(raw, t).message, 'error');

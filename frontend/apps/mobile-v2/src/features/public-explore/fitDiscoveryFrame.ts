@@ -25,11 +25,13 @@ const MAX_FIT_ZOOM = 15;
 
 /**
  * Build a fitBounds payload for discoveryOrigin + renderable municipal pins.
- * Returns null when there are no renderable parking points (locate owns empty framing).
+ * Returns null when there are no renderable parking points (the screen centres the origin).
+ * `topPadding` keeps pins out from under the cards drawn over the top of the map.
  */
 export function buildFitDiscoveryFrame(
   anchor: LatLng,
   points: readonly LatLng[],
+  options: { topPadding?: number } = {},
 ): FitDiscoveryFrameCommand | null {
   if (points.length === 0) return null;
 
@@ -51,7 +53,10 @@ export function buildFitDiscoveryFrame(
     east,
     north,
     maxZoom: MAX_FIT_ZOOM,
-    padding: { ...DEFAULT_PADDING },
+    padding: {
+      ...DEFAULT_PADDING,
+      top: Math.max(DEFAULT_PADDING.top, Math.round(options.topPadding ?? 0)),
+    },
   };
 }
 

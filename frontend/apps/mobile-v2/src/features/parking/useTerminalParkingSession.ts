@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   CancellationError,
   NetworkError,
@@ -29,7 +29,9 @@ export type TerminalParkingPhase =
   | 'reconciling'
   | 'ambiguousComplete'
   | 'ambiguousCancel'
-  | 'rejected';
+  | 'rejected'
+  /** Nothing was sent: the phone is offline. */
+  | 'offline';
 
 export interface TerminalParkingControls {
   phase: TerminalParkingPhase;
@@ -136,7 +138,8 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
   }, [queryClient]);
 
   const reconcileActive = useCallback(async (): Promise<ParkingSessionResponse | null> => {
-    return queryClient.fetchQuery(activeParkingSessionQueryOptions());
+    // A paused check would hold the card in "checking" for as long as the phone is offline.
+    return queryClient.fetchQuery({ ...activeParkingSessionQueryOptions(), networkMode: 'always' });
   }, [queryClient]);
 
   const runTerminal = useCallback(
@@ -145,6 +148,14 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
         return;
       }
       if (sessionIdRef.current !== targetSessionId) {
+        return;
+      }
+
+      if (!onlineManager.isOnline()) {
+        // Nothing can be sent: offer the retry at once instead of an unclear outcome later.
+        operationRef.current = op;
+        setOperation(op);
+        setPhase('offline');
         return;
       }
 
@@ -327,7 +338,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
       const reuse =
         operationRef.current === 'complete' &&
         Boolean(completeKeyRef.current) &&
-        (phase === 'ambiguousComplete' || phase === 'rejected');
+        (phase === 'ambiguousComplete' || phase === 'rejected' || phase === 'offline');
       await runTerminal('complete', targetSessionId, reuse);
     },
     [phase, runTerminal],
@@ -338,7 +349,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
       const reuse =
         operationRef.current === 'cancel' &&
         Boolean(cancelKeyRef.current) &&
-        (phase === 'ambiguousCancel' || phase === 'rejected');
+        (phase === 'ambiguousCancel' || phase === 'rejected' || phase === 'offline');
       await runTerminal('cancel', targetSessionId, reuse);
     },
     [phase, runTerminal],
@@ -350,7 +361,12 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
     if (!op || !target) {
       return;
     }
-    if (phase !== 'ambiguousComplete' && phase !== 'ambiguousCancel' && phase !== 'rejected') {
+    if (
+      phase !== 'ambiguousComplete' &&
+      phase !== 'ambiguousCancel' &&
+      phase !== 'rejected' &&
+      phase !== 'offline'
+    ) {
       return;
     }
     await runTerminal(op, target, true);
