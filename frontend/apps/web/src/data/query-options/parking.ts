@@ -56,16 +56,28 @@ export function nearbyMunicipalFacilitiesQueryOptions(
   });
 }
 
-/** İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. */
+function isNotFound(error: unknown): boolean {
+  return isParkioApiError(error) && error.status === 404;
+}
+
+/**
+ * İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. The server answers
+ * 404 while roadside publication is off: that answer is final, so it is not fetched again on
+ * focus, reconnect or remount (4xx answers are not retried anyway).
+ */
 export function nearbyRoadsideSegmentsQueryOptions(
   sdk: ParkioSdk,
   filters: RoadsideSegmentNearbyParams,
 ) {
+  const unlessNotFound = (query: { state: { error: unknown } }) => !isNotFound(query.state.error);
   return queryOptions({
     queryKey: parkingKeys.roadsideNearby(filters),
     queryFn: ({ signal }) => sdk.parkingApi.getNearbyRoadsideSegments(filters, signal),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    refetchOnWindowFocus: unlessNotFound,
+    refetchOnReconnect: unlessNotFound,
+    refetchOnMount: unlessNotFound,
   });
 }
 

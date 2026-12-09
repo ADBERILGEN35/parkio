@@ -171,6 +171,7 @@
     "claimError": "Could not save that you parked here.",
     "reportError": "Could not submit report.",
     "duplicateReport": "You have already reported this spot for this reason.",
+    "reportOwnSpot": "You shared this spot, so you cannot report it.",
     "spotGone": "This spot was not found — it may have expired or been removed.",
     "alreadyVerified": "You have already verified this spot.",
     "actionUnavailable": "This spot is no longer available for this action."

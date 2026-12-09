@@ -1,4 +1,6 @@
+import { ParkioApiError } from '@parkio/api-client';
 import { describe, expect, it, vi } from 'vitest';
+import { apiErrorBody } from '@/test/server';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
 import { myProfileQueryOptions, mySmartReturnQueryOptions } from './me';
@@ -6,6 +8,7 @@ import {
   DISCOVERY_REFETCH_INTERVAL_MS,
   mySpotsQueryOptions,
   nearbyMunicipalFacilitiesQueryOptions,
+  nearbyRoadsideSegmentsQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
   spotMediaAccessUrlQueryOptions,
@@ -78,6 +81,21 @@ describe('me and parking query options', () => {
     // Polling pauses in a hidden tab (TanStack's default); refetchOnWindowFocus catches up.
     expect(spots.refetchIntervalInBackground).not.toBe(true);
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
+  });
+
+  it('does not ask again for roadside segments after the server said they are not published', () => {
+    const options = nearbyRoadsideSegmentsQueryOptions(createSdkMock(), {
+      lat: 38.42,
+      lng: 27.14,
+      radiusMeters: 1000,
+    } as never);
+    const after = (error: unknown) => ({ state: { error } }) as never;
+    const notPublished = new ParkioApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
+    for (const refetch of [options.refetchOnWindowFocus, options.refetchOnReconnect, options.refetchOnMount]) {
+      expect(typeof refetch).toBe('function');
+      expect((refetch as (query: never) => boolean)(after(notPublished))).toBe(false);
+      expect((refetch as (query: never) => boolean)(after(null))).toBe(true);
+    }
   });
 
   it('polls the own-spots list', () => {

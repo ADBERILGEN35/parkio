@@ -171,6 +171,7 @@
     "claimError": "Buraya park ettiğiniz kaydedilemedi.",
     "reportError": "Rapor gönderilemedi.",
     "duplicateReport": "Bu neden için bu park yerini zaten bildirdiniz.",
+    "reportOwnSpot": "Bu park yerini siz paylaştınız; bildiremezsiniz.",
     "spotGone": "Park yeri bulunamadı — süresi dolmuş veya kaldırılmış olabilir.",
     "alreadyVerified": "Bu park yerini zaten doğruladınız.",
     "actionUnavailable": "Bu park yeri artık bu işlem için uygun değil."
