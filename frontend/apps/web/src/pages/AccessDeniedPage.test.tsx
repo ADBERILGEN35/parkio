@@ -6,15 +6,18 @@ import { renderWithProviders } from '@/test/utils';
 import { AccessDeniedPage } from './AccessDeniedPage';
 
 describe('AccessDeniedPage (E2E-WD-01)', () => {
-  it('is a main landmark with the way back and the way to the map', async () => {
+  it('sits in the shell main landmark with the way back and the way to the map', async () => {
     renderWithProviders(
       <Routes>
         <Route path="/profile" element={<p>Profile page</p>} />
-        <Route path="/admin" element={<AccessDeniedPage requirement="admin" />} />
+        {/* RoutePolicyBoundary renders the page inside AppShell's <main>. */}
+        <Route path="/admin" element={<main><AccessDeniedPage requirement="admin" /></main>} />
       </Routes>,
       { authRoles: ['USER'], initialEntries: ['/profile', '/admin'] },
     );
 
+    // One main landmark: the page must not nest a second one inside the shell's.
+    expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('main')).toHaveTextContent('This area requires an admin role.');
     expect(screen.getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Back' }));
