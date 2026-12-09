@@ -27,6 +27,11 @@ const VEHICLE_ICONS: Record<VehicleType, React.ComponentProps<typeof Chip>['icon
   TRUCK: 'truck-outline',
 };
 
+/** user-service stores a plate trimmed and upper-cased: a saved "35abc123" is the stored "35ABC123". */
+function normalizePlate(plate: string): string {
+  return plate.trim().toUpperCase();
+}
+
 export default function VehicleScreen() {
   const theme = useTheme();
   const t = useT();
@@ -50,7 +55,9 @@ export default function VehicleScreen() {
     const before = loaded.current;
     loaded.current = stored;
     setType((current) => (before === null || current === before.vehicleType ? stored.vehicleType : current));
-    setPlate((current) => (before === null || current === before.plate ? stored.plate : current));
+    setPlate((current) =>
+      before === null || normalizePlate(current) === normalizePlate(before.plate) ? stored.plate : current,
+    );
   }, [vehicle.data]);
 
   const save = useMutation({
@@ -60,7 +67,7 @@ export default function VehicleScreen() {
       const before = loaded.current;
       const latest = queryClient.getQueryData<VehicleProfile>(meKeys.vehicle());
       const typeTouched = before === null || type !== before.vehicleType;
-      const plateTouched = before === null || plate.trim() !== before.plate.trim();
+      const plateTouched = before === null || normalizePlate(plate) !== normalizePlate(before.plate);
       return usersApi.upsertMyVehicle({
         vehicleType: typeTouched || !latest ? type : latest.vehicleType,
         plate: plateTouched || !latest ? plate.trim() || null : latest.plate,

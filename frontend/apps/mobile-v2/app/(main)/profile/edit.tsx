@@ -36,11 +36,14 @@ function storedFields(profile: Profile): ProfileFields {
   };
 }
 
-/** Each field the user has not changed since `before` takes the newer stored value. */
+/**
+ * Each field the user has not changed since `before` takes the newer stored value. Compared as
+ * user-service stores them (trimmed), so a saved "Ankara " counts as the stored "Ankara".
+ */
 function followUntouched(current: ProfileFields, before: ProfileFields | null, stored: ProfileFields): ProfileFields {
   const next = { ...current };
   for (const field of PROFILE_FIELDS) {
-    if (before === null || current[field] === before[field]) next[field] = stored[field];
+    if (before === null || current[field].trim() === before[field].trim()) next[field] = stored[field];
   }
   return next;
 }

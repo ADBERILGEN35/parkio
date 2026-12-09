@@ -176,6 +176,71 @@ describe('stored values changed elsewhere', () => {
     );
   });
 
+  it('treats a saved lower-case plate as stored, so a later plate from elsewhere is not overwritten', async () => {
+    let stored = { vehicleType: 'SEDAN', plate: '35TST123' };
+    const gateway = installFakeGateway({
+      'GET /users/me/vehicle': () => ({ status: 200, data: stored }),
+      'PUT /users/me/vehicle': (request) => {
+        const body = request.body as { vehicleType: string; plate: string | null };
+        stored = { vehicleType: body.vehicleType, plate: (body.plate ?? '').trim().toUpperCase() };
+        return { status: 200, data: stored };
+      },
+    });
+    uninstall = gateway.uninstall;
+    const { queryClient } = renderWithProviders(
+      <ToastProvider>
+        <VehicleScreen />
+      </ToastProvider>,
+    );
+    fireEvent.changeText(await screen.findByDisplayValue('35TST123'), '35abc123');
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'PUT /users/me/vehicle')).toHaveLength(1));
+
+    stored = { vehicleType: 'SEDAN', plate: '06XYZ789' };
+    await queryClient.invalidateQueries();
+    expect(await screen.findByDisplayValue('06XYZ789')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'SUV' }));
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() =>
+      expect(gateway.seen.filter((r) => r.call === 'PUT /users/me/vehicle')[1]?.body).toEqual({
+        vehicleType: 'SUV',
+        plate: '06XYZ789',
+      }),
+    );
+  });
+
+  it('treats a saved city with a trailing space as stored, so a later city from elsewhere is shown', async () => {
+    let stored = { displayName: 'Deniz', phoneNumber: '+905550000000', city: 'İzmir' };
+    const gateway = installFakeGateway({
+      'GET /users/me': () => ({ status: 200, data: stored }),
+      'PATCH /users/me': (request) => {
+        const body = request.body as Record<string, string>;
+        stored = { ...stored, ...Object.fromEntries(Object.entries(body).map(([k, v]) => [k, v.trim()])) };
+        return { status: 200, data: stored };
+      },
+    });
+    uninstall = gateway.uninstall;
+    const { queryClient } = renderWithProviders(
+      <ToastProvider>
+        <ProfileEditScreen />
+      </ToastProvider>,
+    );
+    fireEvent.changeText(await screen.findByDisplayValue('İzmir'), 'Ankara ');
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'PATCH /users/me')).toHaveLength(1));
+
+    stored = { ...stored, city: 'Bursa' };
+    await queryClient.invalidateQueries();
+    expect(await screen.findByDisplayValue('Bursa')).toBeTruthy();
+
+    fireEvent.changeText(screen.getByDisplayValue('Deniz'), 'Deniz K');
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() =>
+      expect(gateway.seen.filter((r) => r.call === 'PATCH /users/me')[1]?.body).toEqual({ displayName: 'Deniz K' }),
+    );
+  });
+
   it('shows the refetched vehicle while the user has changed nothing', async () => {
     let stored = { vehicleType: 'SEDAN', plate: '35TST123' };
     const gateway = installFakeGateway({
