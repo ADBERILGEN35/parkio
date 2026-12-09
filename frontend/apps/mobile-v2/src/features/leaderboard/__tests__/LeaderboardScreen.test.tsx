@@ -70,6 +70,14 @@ describe('LeaderboardScreen', () => {
     expect(await findByText('Sizin durumunuz')).toBeTruthy();
   });
 
+  it('marks the own row when the server sends a pseudonymous id with isMe', async () => {
+    const own = { ...entry({ userId: 'p-7f3a', rank: 1, totalPoints: 30 }), isMe: true };
+    getLeaderboard.mockResolvedValue([own]);
+    const { findByText, queryByText } = renderWithProviders(<LeaderboardScreen />);
+    expect(await findByText(/İlk sıradasınız/)).toBeTruthy();
+    expect(queryByText('İlk katkıcı')).toBeNull();
+  });
+
   it('renders podium content for three or more entries', async () => {
     getLeaderboard.mockResolvedValue([
       entry({ userId: 'a', rank: 1, totalPoints: 90 }),

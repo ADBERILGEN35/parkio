@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { PublicSpot } from '@parkio/types';
+import { isCataloguedErrorCode, type PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -48,6 +48,7 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
 
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
   const uploadFailed = draft.uploadPhase === 'failed';
+  const refusedCode = uploadFailed ? draft.uploadErrorCode : null;
   const uploadCancelled = draft.uploadPhase === 'cancelled';
   const uploadDuplicate = draft.uploadPhase === 'duplicate';
   const uploadOffline = draft.uploadPhase === 'offline';
@@ -87,9 +88,21 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
           <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
-            {t('share.upload.failed')}
+            {refusedCode && isCataloguedErrorCode(refusedCode)
+              ? t(`apiError.${refusedCode}`)
+              : t('share.upload.failed')}
           </AppText>
-          <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
+          {refusedCode ? (
+            <Button
+              label={t('share.review.changePhoto')}
+              variant="tonal"
+              size="sm"
+              block={false}
+              onPress={() => useShareDraftStore.getState().setStep('photo')}
+            />
+          ) : (
+            <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
+          )}
         </View>
       )}
       {uploadDuplicate && (

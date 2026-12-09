@@ -120,6 +120,9 @@ describe('VerifyEmailPage', () => {
     expect(await screen.findAllByText(INVALID_LINK_EN)).not.toHaveLength(0);
     expect(screen.queryByText('Email verification token is invalid or expired.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Request a new link' })).toBeInTheDocument();
+    // The check is over: the subtitle no longer says it is running.
+    expect(screen.queryByText('Checking your link.')).not.toBeInTheDocument();
+    expect(screen.getByText('This link could not verify your email.')).toBeInTheDocument();
   });
 
   it('offers sign-in for a link that was already used, in the link language', async () => {

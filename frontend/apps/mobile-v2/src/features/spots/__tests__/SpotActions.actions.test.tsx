@@ -194,6 +194,16 @@ describe('SpotActions', () => {
     await act(async () => resolve({}));
   });
 
+  it('limits the report note to what the server accepts and shows the count', async () => {
+    renderActions();
+    fireEvent.press(await screen.findByLabelText('Bildir'));
+    fireEvent.press(screen.getByLabelText('Spam'));
+    const note = screen.getByPlaceholderText('Kısaca ne gördüğünüzü yazın…');
+    expect(note.props.maxLength).toBe(1000);
+    fireEvent.changeText(note, 'Synthetic');
+    expect(screen.getByText('9 / 1000')).toBeTruthy();
+  });
+
   it('keeps the typed report note when sending fails', async () => {
     createReport.mockRejectedValue(new NetworkError());
     renderActions();

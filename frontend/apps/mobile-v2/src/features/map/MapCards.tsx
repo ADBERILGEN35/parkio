@@ -90,14 +90,15 @@ export function ViewLimitCard({
 
 /**
  * No position (#683): permission refused or no fix. Says so, points to area search, and
- * offers the settings when the OS will not ask again.
+ * offers the settings when the OS will not ask again. `approximate`: only a rough position is
+ * allowed, so nearby results around it can be wrong.
  */
 export function LocationUnavailableCard({
   reason,
   onOpenSettings,
   onDismiss,
 }: {
-  reason: 'denied' | 'unavailable';
+  reason: 'denied' | 'unavailable' | 'approximate';
   onOpenSettings?: () => void;
   onDismiss: () => void;
 }) {
@@ -109,7 +110,13 @@ export function LocationUnavailableCard({
       <View accessible accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="map-marker-off-outline" size={20} color={colors.tertiary} />
         <AppText variant="bodySm" style={styles.noticeBody}>
-          {t(reason === 'denied' ? 'map.location.denied' : 'map.location.unavailable')}
+          {t(
+            reason === 'denied'
+              ? 'map.location.denied'
+              : reason === 'approximate'
+                ? 'map.location.approximate'
+                : 'map.location.unavailable',
+          )}
         </AppText>
       </View>
       <View style={styles.noticeActions}>

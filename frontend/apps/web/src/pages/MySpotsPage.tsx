@@ -21,7 +21,8 @@ export function MySpotsPage() {
       <Card title={t('mySpots.cardTitle')}>
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined ? (
+          // The list is polled: a failed refresh keeps the cards already shown.
           <FriendlyApiErrorMessage error={query.error} />
         ) : query.data.length === 0 ? (
           <EmptyState

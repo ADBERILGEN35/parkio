@@ -1,5 +1,7 @@
 package com.parkio.moderation.application.port;
 
+import com.parkio.moderation.domain.exception.ModerationErrorCode;
+import com.parkio.moderation.domain.exception.ModerationException;
 import java.util.UUID;
 
 /**
@@ -22,6 +24,34 @@ public interface SpotSubmitterCheck {
     }
 
     Answer check(UUID spotId, UUID userId);
+
+    /** Why parking-service gave no answer; a fixed set, so it can tag a metric. */
+    enum FailureKind {
+        /** No connection, or no answer in time. */
+        UNREACHABLE,
+        /** A 5xx. */
+        SERVER_ERROR,
+        /** A 4xx other than a 404 with a code, such as a 401 from a wrong shared secret. */
+        CLIENT_ERROR,
+        /** A 404 without {@code SPOT_NOT_FOUND}, such as an image that predates the endpoint. */
+        NOT_FOUND_WITHOUT_CODE,
+        /** A 2xx whose body lacks the answer. */
+        INVALID_ANSWER
+    }
+
+    /** {@code PARKING_UNAVAILABLE}, with why parking-service gave no answer. */
+    final class Unavailable extends ModerationException {
+        private final FailureKind kind;
+
+        public Unavailable(FailureKind kind) {
+            super(ModerationErrorCode.PARKING_UNAVAILABLE, "Could not check who submitted the spot. Please try again.");
+            this.kind = kind;
+        }
+
+        public FailureKind kind() {
+            return kind;
+        }
+    }
 
     /**
      * True when {@code userId} submitted {@code spotId}. False for any other user, and for a spot
