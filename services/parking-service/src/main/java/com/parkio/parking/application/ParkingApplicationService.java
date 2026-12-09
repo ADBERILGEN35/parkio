@@ -122,6 +122,12 @@ public class ParkingApplicationService {
      */
     static final int REVIEW_QUEUE_LIMIT = 100;
 
+    /**
+     * The one state in which a spot does not use up its photo. Its review did not finish in time,
+     * it was never published or rewarded, and its owner is invited to share again.
+     */
+    private static final ParkingSpotStatus PHOTO_FREE_AGAIN = ParkingSpotStatus.REVIEW_FAILED;
+
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
     private final ParkingSpotStatusHistoryRepository statusHistory;
@@ -198,10 +204,13 @@ public class ParkingApplicationService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CheckedSpotPhoto checkSpotPhoto(UUID ownerUserId, UUID mediaId) {
-        // The photo of a spot the owner already has was checked when that spot was made. Such a
+        // A photo that a spot of this owner uses up was checked when that spot was made. Such a
         // request is a replay, answered from its stored response, or submitSpot refuses it:
         // neither depends on media-service.
-        if (spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId).isEmpty()) {
+        boolean usedUpByOwner = spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId)
+                .filter(spot -> spot.status() != PHOTO_FREE_AGAIN)
+                .isPresent();
+        if (!usedUpByOwner) {
             mediaReadiness.ensureMediaReady(mediaId, ownerUserId);
         }
         return new CheckedSpotPhoto(ownerUserId, mediaId);
@@ -220,9 +229,9 @@ public class ParkingApplicationService {
 
     /**
      * {@link #createSpot} after the photo check. One photo makes one spot, whatever became of that
-     * spot: a request for a photo that already has one is refused and writes nothing, so a photo
-     * cannot be published or rewarded twice. A request repeated with its idempotency key does not
-     * get here; it is answered with its stored response.
+     * spot, unless its review failed: a request for a photo that a spot uses up is refused and
+     * writes nothing, so a photo cannot be published or rewarded twice. A request repeated with its
+     * idempotency key does not get here; it is answered with its stored response.
      */
     public ParkingSpot submitSpot(CreateSpotCommand command, CheckedSpotPhoto photo) {
         if (!command.ownerUserId().equals(photo.ownerUserId) || !command.mediaId().equals(photo.mediaId)) {
@@ -235,9 +244,9 @@ public class ParkingApplicationService {
         // Requests for one photo take turns here, so the lookup sees a spot another request has
         // just committed.
         spots.lockMediaForSpotCreation(command.mediaId());
-        if (spots.existsByMediaId(command.mediaId())) {
+        if (spots.existsByMediaIdAndStatusNot(command.mediaId(), PHOTO_FREE_AGAIN)) {
             throw new ParkingException(ParkingErrorCode.MEDIA_ALREADY_USED,
-                    "A parking spot was already shared with this photo. Take a new photo to share another one.");
+                    "This photo was already used in another listing. Take a new photo for a new listing.");
         }
         Instant now = clock.instant();
         ParkingSpot spot = ParkingSpot.create(

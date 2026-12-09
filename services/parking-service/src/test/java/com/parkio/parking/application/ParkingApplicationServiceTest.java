@@ -339,6 +339,25 @@ class ParkingApplicationServiceTest {
         assertThat(spots.byId.get(first.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
     }
 
+    /** A review that failed did not reject the photo, and the owner is invited to share again. */
+    @Test
+    void photoOfASpotWhoseReviewFailedMakesANewSpot() {
+        CreateSpotCommand command = createCommand(UUID.randomUUID(), LegalStatus.LEGAL);
+        ParkingSpot failed = service.createSpot(command);
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE));
+        service.processModerationTimeouts(10);
+        assertThat(spots.byId.get(failed.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+
+        ParkingSpot again = service.createSpot(command);
+
+        assertThat(again.id()).isNotEqualTo(failed.id());
+        assertThat(again.status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
+        // A new spot is made, so media-service is asked about the photo again.
+        assertThat(mediaReadiness.checkCount).isEqualTo(2);
+        // The new spot uses the photo up like any other.
+        assertPhotoAlreadyUsed(command);
+    }
+
     private void assertPhotoAlreadyUsed(CreateSpotCommand command) {
         assertThatThrownBy(() -> service.createSpot(command))
                 .isInstanceOf(ParkingException.class)
@@ -2016,8 +2035,8 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
-        public boolean existsByMediaId(UUID mediaId) {
-            return byId.values().stream().anyMatch(s -> mediaId.equals(s.mediaId()));
+        public boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status) {
+            return byId.values().stream().anyMatch(s -> mediaId.equals(s.mediaId()) && s.status() != status);
         }
 
         @Override

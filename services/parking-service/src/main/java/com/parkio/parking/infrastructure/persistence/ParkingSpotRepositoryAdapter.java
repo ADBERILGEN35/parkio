@@ -58,8 +58,8 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
-    public boolean existsByMediaId(UUID mediaId) {
-        return jpa.existsByMediaId(mediaId);
+    public boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status) {
+        return jpa.existsByMediaIdAndStatusNot(mediaId, status);
     }
 
     @Override

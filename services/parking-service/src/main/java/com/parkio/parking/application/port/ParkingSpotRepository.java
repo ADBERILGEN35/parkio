@@ -1,6 +1,7 @@
 package com.parkio.parking.application.port;
 
 import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.ParkingSpotStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -21,8 +22,8 @@ public interface ParkingSpotRepository {
      */
     Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId);
 
-    /** Whether a spot, of any owner and in any state, was made from the photo {@code mediaId}. */
-    boolean existsByMediaId(UUID mediaId);
+    /** Whether a spot, of any owner, was made from the photo {@code mediaId} and is not in {@code status}. */
+    boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status);
 
     /**
      * Makes every other transaction that calls this for the same photo wait until the calling

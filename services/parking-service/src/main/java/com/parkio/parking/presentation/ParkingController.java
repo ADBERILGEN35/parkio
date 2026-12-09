@@ -86,7 +86,8 @@ public class ParkingController {
     @Operation(
             summary = "Create a parking spot",
             description = "One photo makes one spot: a mediaId that a spot already uses is refused with 409 "
-                    + "MEDIA_ALREADY_USED. A request repeated with its Idempotency-Key gets the stored response.")
+                    + "MEDIA_ALREADY_USED, unless the review of that spot failed. A request repeated with its "
+                    + "Idempotency-Key gets the stored response.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @PostMapping("/spots")

@@ -152,6 +152,29 @@ class ParkingIdempotencyTest {
         org.mockito.Mockito.verify(mediaReadiness).ensureMediaReady(mediaId, userId);
     }
 
+    /** A spot whose review failed leaves its photo free: the owner is invited to share again. */
+    @Test
+    void photoOfASpotWhoseReviewFailedMakesANewSpot() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        create(userId, UUID.randomUUID().toString(), createBody(mediaId, "first"));
+        jdbc.update("UPDATE parking_spots SET status = 'REVIEW_FAILED'");
+
+        create(userId, UUID.randomUUID().toString(), createBody(mediaId, "again"));
+
+        assertThat(jdbc.queryForList("SELECT status FROM parking_spots", String.class))
+                .containsExactlyInAnyOrder("REVIEW_FAILED", "PENDING_VALIDATION");
+        // A new spot is made, so media-service is asked about the photo again.
+        org.mockito.Mockito.verify(mediaReadiness, org.mockito.Mockito.times(2)).ensureMediaReady(mediaId, userId);
+        // The new spot uses the photo up like any other.
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(mediaId, "third")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_ALREADY_USED"));
+    }
+
     /** The JSON mapper reads the string "NaN" as a number. */
     @Test
     void createWithACoordinateThatIsNotANumberIsRefused() throws Exception {

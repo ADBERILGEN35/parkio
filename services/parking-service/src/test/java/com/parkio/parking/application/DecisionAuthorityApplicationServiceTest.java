@@ -340,7 +340,7 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
-        public boolean existsByMediaId(UUID mediaId) {
+        public boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status) {
             return false;
         }
 

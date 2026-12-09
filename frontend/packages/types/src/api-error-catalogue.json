@@ -248,8 +248,8 @@
     "en": "The photo is not available right now. Please try again."
   },
   "MEDIA_ALREADY_USED": {
-    "tr": "Bu fotoğrafla daha önce bir park yeri paylaşıldı. Yeni bir park yeri paylaşmak için yeni bir fotoğraf çekin.",
-    "en": "A parking spot was already shared with this photo. Take a new photo to share another one."
+    "tr": "Bu fotoğraf başka bir paylaşımda kullanıldı. Yeni bir paylaşım için yeni bir fotoğraf çekin.",
+    "en": "This photo was already used in another listing. Take a new photo for a new listing."
   },
   "MEDIA_INFECTED": {
     "tr": "Bu dosya güvenlik taramasından geçemedi ve yüklenmedi.",
