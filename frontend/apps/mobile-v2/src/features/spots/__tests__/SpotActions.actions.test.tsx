@@ -230,7 +230,7 @@ describe('SpotActions', () => {
     fireEvent.press(screen.getByLabelText('Spam'));
     fireEvent.changeText(screen.getByPlaceholderText('Kısaca ne gördüğünüzü yazın…'), 'Synthetic note');
     fireEvent.press(screen.getByText('Bildir'));
-    await waitFor(() => expect(screen.queryByPlaceholderText('Kısaca ne gördüğünüzü yazın…')).toBeNull());
+    await waitFor(() => expect(screen.queryByPlaceholderText('Kısaca ne gördüğünüzü yazın…')).not.toBeOnTheScreen());
     expect(createReport).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(tr[`apiError.${error.code}` as keyof typeof tr])).toBeTruthy();
   });
