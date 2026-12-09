@@ -57,7 +57,7 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
 |----------------------------------------------|------------------------------------------------------|
 | `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); a JPEG stored in several scans over the decoder limits → `422 PROGRESSIVE_IMAGE_TOO_LARGE`; no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 MEDIA_QUOTA_EXCEEDED` with `Retry-After`. |
 | `GET /api/v1/media/{mediaId}`                | Metadata — **owner or MODERATOR/ADMIN only**.        |
-| `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. |
+| `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. `?variant=small` asks for the small copy (see Signed access URLs). |
 | `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. |
 | `GET /api/v1/media/{mediaId}/validation-results` | Validation internals — **owner or MODERATOR/ADMIN only**. |
 
@@ -100,9 +100,10 @@ POST /internal/media/{mediaId}/access-url
   rules (spot visibility / spot ownership). The optional JSON body
   `{ "requesterUserId": "…", "purpose": "SPOT_PHOTO_VIEW" }` is used for audit
   logging only — never for authorization.
-- Returns the same shape as the public endpoint
-  (`mediaId`, `accessUrl`, `expiresAt`); bucket/object-key/checksum are never
-  exposed. Deleted/unknown media → `404 MEDIA_NOT_FOUND`.
+- Takes the same `?variant=small` query parameter and returns the same shape as
+  the public endpoint (`mediaId`, `accessUrl`, `expiresAt`, `variant`);
+  bucket/object-key/checksum are never exposed. Deleted/unknown media →
+  `404 MEDIA_NOT_FOUND`.
 
 End users call
 `GET /api/v1/parking/spots/{spotId}/media-access-url` on parking-service, which
@@ -114,13 +115,27 @@ internal endpoint. See the parking-service README for the full flow.
 `GET /api/v1/media/{mediaId}/access-url` returns:
 
 ```json
-{ "mediaId": "…", "accessUrl": "https://…X-Amz-Signature=…", "expiresAt": "2026-06-09T19:05:00Z" }
+{ "mediaId": "…", "accessUrl": "https://…X-Amz-Signature=…", "expiresAt": "2026-06-09T19:05:00Z", "variant": "small" }
 ```
 
 - The URL is a **presigned, GET-only** object-store URL generated **per request**
   (signed locally by the MinIO adapter — no network call) and **never persisted**.
 - TTL is configurable via `parkio.media.access-url-ttl`
   (`PARKIO_MEDIA_ACCESS_URL_TTL`), default **5 minutes**.
+- `variant` chooses the copy: `original` (the default; the stored image, longest
+  edge at most 2048 px) or `small` (longest edge at most 512 px, for lists, map
+  previews and review queues). The answer's `variant` names the copy the URL
+  serves: a photo stored before small copies were made, or no larger than one,
+  has none and answers `original`. Any other value → `400 MALFORMED_REQUEST`.
+- **Stable within a window, so caches can hit:** a URL is signed at the start of a
+  window of a fifth of the TTL (one minute by default), so every request for the
+  same copy in that window gets the same URL, which still has at least four fifths
+  of the TTL left; no URL lives longer than the TTL from its signing time, and
+  `expiresAt` is its real end. Stored objects carry
+  `Cache-Control: private, max-age=31536000, immutable` (a key never changes its
+  bytes), so a browser reuses what it downloaded for that URL. A client that keys
+  its own image cache by media id and variant instead of by URL reuses the bytes
+  across windows too.
 - The response carries no bucket/object-key fields; metadata responses contain no
   `accessUrl` either — clients must call the access-url endpoint when they need
   the bytes.
@@ -152,6 +167,12 @@ internal endpoint. See the parking-service README for the full flow.
 - The stored image is upright (the EXIF orientation is applied) and its longest edge
   is at most 2048 px. A larger photo is scaled down while it is decoded, so the memory
   one upload takes does not grow with the photo's pixel count (see Upload capacity).
+- A **small copy** (longest edge 512 px, JPEG quality 0.80) is drawn from the same
+  decoded image, after the decoded pixels are released, and stored beside it
+  (`media/{ownerUserId}/{uuid}-small.jpg`, column `small_object_key`); a photo no
+  larger than that gets none. Its PUT is recorded in `media_object_writes` like the
+  photo's. Deleting the photo deletes the copy, a failed upload's cleanup removes
+  both, and account erasure sweeps the owner's key namespace, which holds both.
 - A JPEG stored in several scans (a progressive one) makes the decoder hold all of its
   coefficients outside the Java heap, three bytes a pixel with halved chroma and six with
   full chroma, and redraw the image once per scan. Such a JPEG is refused with
@@ -223,13 +244,16 @@ outside the heap; absent when the limit could not be read) and
 `parkio.media.upload.offheap.required` (bytes one upload takes there at most); an alert on
 slots below configured, or headroom below required, catches an undersized container.
 
-`max-wait` stays at 5 s. A waiting request holds a servlet thread and its file, already
+`max-wait` is 20 s. A waiting request holds a servlet thread and its file, already
 written to a temporary file on disk by the multipart parser, not in the heap; only the
-servlet thread pool bounds how many wait. Once it has its slot an upload can take about
-30 s at worst (scan 2 s connect and 10 s read, decode, storage PUT 15 s), which alone
-fills the gateway's 30 s response timeout on its media route; a longer wait could only
-turn a quick 503 into a gateway timeout. A typical upload holds its slot for a second or
-two, so 5 s covers a queue of a few uploads.
+servlet thread pool bounds how many wait. A typical upload holds its slot for a second or
+two, so 20 s rides out a queue of ten or more uploads instead of answering 503 when a few
+phones upload at once. Once it has its slot an upload takes about 45 s at worst (scan 2 s
+connect and 10 s read, decode, two storage PUTs of up to 15 s: the photo and its small
+copy), so the wait and the slowest upload end within 65 s, inside the gateway's 120 s
+response timeout on the media route (gateway pull request #904; with the gateway's earlier
+30 s timeout this wait would turn a 503 into a gateway timeout, so this setting must not be
+released before that gateway change).
 
 One account may store `daily-limit` new files in any 24 hours; the next new photo
 answers `429 MEDIA_QUOTA_EXCEEDED` and stores nothing. Its `Retry-After` gives the
@@ -244,7 +268,7 @@ Refused uploads store nothing and do not count; the gateway's rate limit bounds 
 | Property | Env | Default |
 |----------|-----|---------|
 | `parkio.media.upload.max-concurrent` | `PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT` | `2` |
-| `parkio.media.upload.max-wait` | `PARKIO_MEDIA_UPLOAD_MAX_WAIT` | `5s` |
+| `parkio.media.upload.max-wait` | `PARKIO_MEDIA_UPLOAD_MAX_WAIT` | `20s` |
 | `parkio.media.upload.daily-limit` | `PARKIO_MEDIA_UPLOAD_DAILY_LIMIT` | `50` (`0` = off) |
 
 ### Media lifecycle & malware scanning

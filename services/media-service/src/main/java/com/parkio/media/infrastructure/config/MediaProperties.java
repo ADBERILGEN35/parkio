@@ -102,7 +102,7 @@ public class MediaProperties {
          */
         private int maxConcurrent = 2;
         /** How long an upload waits for its turn before it is answered 503 with Retry-After. */
-        private Duration maxWait = Duration.ofSeconds(5);
+        private Duration maxWait = Duration.ofSeconds(20);
         /** Uploads one account may make in any 24 hours; the next is answered 429. Zero switches it off. */
         private int dailyLimit = 50;
 
