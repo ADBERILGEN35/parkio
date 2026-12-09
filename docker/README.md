@@ -276,8 +276,12 @@ waitlist POSTs without credentials, while auth-service lets every origin of the 
 refresh cookie. Moving an existing host's marketing origin, in this order: (1) add
 `PARKIO_CORS_PUBLIC_ORIGINS=https://parkio.dev` to the host env file; (2) deploy a gateway that reads
 the public list (#904); (3) only then remove `parkio.dev` from `PARKIO_CORS_ALLOWED_ORIGINS` and
-deploy again. An older gateway ignores the public list, so removing it earlier makes the waitlist
-form fail CORS; until step 3, auth-service's refresh cookie keeps accepting parkio.dev.
+recreate gateway-service and auth-service, the only containers that get that variable. An older
+gateway ignores the public list, so removing it earlier makes the waitlist form fail CORS; until
+step 3, auth-service's refresh cookie keeps accepting parkio.dev. Rollback after step 3: before
+rolling the gateway back to an image older than #904, put `https://parkio.dev` back into
+`PARKIO_CORS_ALLOWED_ORIGINS` and recreate gateway-service and auth-service; otherwise the
+marketing waitlist form stops working.
 Build-time `VITE_API_BASE_URL` must be `https://${PARKIO_DOMAIN}/api/v1`.
 
 ### Web SPA container
