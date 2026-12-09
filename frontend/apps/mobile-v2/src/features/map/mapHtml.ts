@@ -61,6 +61,16 @@ export interface MapHtmlOptions {
    * Used for acceptance of the native error UI — not actual GPU capability.
    */
   forceInitFailure?: boolean;
+  /**
+   * Post the map centre on every move frame. Off unless a caller listens: each frame is a
+   * bridge message parsed on the JS thread.
+   */
+  emitMove?: boolean;
+  /**
+   * Sent with `boot` and `ready`, so the host can ignore a late message from a document it has
+   * already replaced (theme change, retry).
+   */
+  documentId?: string;
 }
 
 export interface MapSpotMarker {
@@ -238,6 +248,9 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
     .pk-user { width: 16px; height: 16px; border-radius: 50%; background: var(--user-dot);
       border: 3px solid #fff; box-shadow: 0 0 0 6px var(--user-halo), 0 2px 6px rgba(0,0,0,0.25); }
+    /* Approximate location: an area without a centre dot, so it does not read as an exact place. */
+    .pk-user.pk-user-approx { width: 72px; height: 72px; background: var(--user-halo);
+      border: 2px dashed var(--user-dot); box-shadow: none; }
 
     /* Municipal = GREEN P (category); occupancy kind only adjusts secondary opacity. */
     .pk-muni {
@@ -287,6 +300,11 @@ export function buildMapHtml(options: MapHtmlOptions): string {
     (function () {
       var COLORS = ${colorsJson};
       var INTERACTIVE = ${interactive ? 'true' : 'false'};
+      var DOCUMENT_ID = ${safeJsonForHtmlScript(options.documentId ?? '')};
+      function withDocument(message) {
+        if (DOCUMENT_ID) message.doc = DOCUMENT_ID;
+        return message;
+      }
       var RING_R = 15;
       var RING_C = 2 * Math.PI * RING_R;
 
@@ -350,7 +368,27 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       var destinationMarker = null;
       var parkedCarMarker = null;
       var userMarker = null;
-      var suppressMoveEvent = false;
+      // Event data of silent camera commands: MapLibre hands it to the command's own moveend,
+      // also when a later command stops it. A user's move carries an originalEvent instead.
+      var SILENT = { parkioSilent: true };
+      function eventData(message) { return message.silent ? SILENT : undefined; }
+
+      // MapLibre turns a fly into a jump without the offset when the system asks for less motion.
+      function prefersReducedMotion() {
+        try {
+          return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        } catch (mediaError) {
+          return false;
+        }
+      }
+
+      // Puts a centred target in the middle of the part of the map the cards leave free.
+      function cameraOffset(padding) {
+        if (!padding) return [0, 0];
+        var limit = (map.getContainer().clientHeight || 0) * 0.4;
+        var dy = ((padding.top || 0) - (padding.bottom || 0)) / 2;
+        return [0, Math.max(-limit, Math.min(limit, dy))];
+      }
 
       function freshColor(fraction) {
         if (fraction > 0.66) return COLORS.fresh;
@@ -603,7 +641,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         applySelection();
       }
 
-      function setUserLocation(loc) {
+      function setUserLocation(loc, approximate) {
         if (!loc) {
           if (userMarker) { userMarker.remove(); userMarker = null; }
           return;
@@ -615,6 +653,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         } else {
           userMarker.setLngLat([loc.lng, loc.lat]);
         }
+        userMarker.getElement().classList.toggle('pk-user-approx', Boolean(approximate));
       }
 
       setInterval(function () {
@@ -624,7 +663,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
       map.on('click', function () { post({ type: 'mapTap' }); });
       map.on('moveend', function (event) {
-        if (suppressMoveEvent) { suppressMoveEvent = false; return; }
+        if (!event.originalEvent && event.parkioSilent) return;
         var c = map.getCenter();
         post({
           type: 'moveEnd',
@@ -634,11 +673,16 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           byGesture: Boolean(event.originalEvent),
         });
       });
-      map.on('move', function () {
+      ${
+        options.emitMove
+          ? `map.on('move', function () {
         var c = map.getCenter();
         post({ type: 'move', lat: c.lat, lng: c.lng });
-      });
-      map.on('load', function () { post({ type: 'ready' }); });
+      });`
+          : ''
+      }
+      // Fires only once every tile in view has loaded; the bridge is usable from boot on.
+      map.on('load', function () { post(withDocument({ type: 'ready' })); });
       map.on('error', function () { /* tile errors are non-fatal */ });
 
       window.__parkio_dispatch = function (json) {
@@ -655,15 +699,29 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           else if (message.op === 'setParkedCarMarker') setParkedCarMarker(message.marker || null);
           else if (message.op === 'setRecommendedHighlights') setRecommendedHighlights(message.payload || null);
           else if (message.op === 'flyTo') {
-            suppressMoveEvent = Boolean(message.silent);
-            map.flyTo({ center: [message.lng, message.lat], zoom: message.zoom || map.getZoom(), duration: 650 });
+            var flyOptions = {
+              center: [message.lng, message.lat],
+              zoom: message.zoom || map.getZoom(),
+              offset: cameraOffset(message.padding),
+            };
+            if (prefersReducedMotion()) {
+              flyOptions.duration = 0;
+              map.easeTo(flyOptions, eventData(message));
+            } else {
+              flyOptions.duration = 650;
+              map.flyTo(flyOptions, eventData(message));
+            }
           }
           else if (message.op === 'jumpTo') {
-            suppressMoveEvent = Boolean(message.silent);
-            map.jumpTo({ center: [message.lng, message.lat], zoom: message.zoom || map.getZoom() });
+            // jumpTo has no offset; an instant ease does the same move.
+            map.easeTo({
+              center: [message.lng, message.lat],
+              zoom: message.zoom || map.getZoom(),
+              offset: cameraOffset(message.padding),
+              duration: 0,
+            }, eventData(message));
           }
           else if (message.op === 'fitBounds') {
-            suppressMoveEvent = Boolean(message.silent);
             var pad = message.padding || { top: 80, bottom: 80, left: 48, right: 48 };
             var bounds = new maplibregl.LngLatBounds(
               [message.west, message.south],
@@ -673,15 +731,15 @@ export function buildMapHtml(options: MapHtmlOptions): string {
               padding: pad,
               maxZoom: typeof message.maxZoom === 'number' ? message.maxZoom : 15,
               duration: 700,
-            });
+            }, eventData(message));
           }
-          else if (message.op === 'setUserLocation') setUserLocation(message.location);
+          else if (message.op === 'setUserLocation') setUserLocation(message.location, message.approximate);
         } catch (error) {
           fail('dispatch-failed');
         }
       };
 
-      post({ type: 'boot' });
+      post(withDocument({ type: 'boot' }));
     })();
   </script>
 </body>

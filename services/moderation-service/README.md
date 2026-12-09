@@ -42,7 +42,7 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or a spot moderation knows to be one's own is refused (`403 FORBIDDEN`); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`) |
+| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or one's own spot is refused (`403 FORBIDDEN`), and a spot parking-service does not know (`404 SPOT_NOT_FOUND`); a spot report `spot_owners` does not know is checked with parking-service's submitter check before the report's transaction, and taken unchecked while parking-service cannot answer (an outage must not lose safety signals; counted in `parkio.moderation.report.unchecked` by failure kind); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`) |
 | `GET /reports/me` | The caller's own reports |
 | `GET /cases/me` | The newest 50 RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
 | `POST /appeals` | Appeal a resolved case that targeted the caller (note at most 1000 characters) |
@@ -53,9 +53,11 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `GET /cases` (optional `?status=`, `?page=`, `?size=`) | List cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`). Without a status, still-open cases come first, then the rest, newest first. `OPEN` / `IN_REVIEW` without paging return every such case; other lists are paged (page 0-10000, else `400`; size 1-200, default 200) |
 | `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
+| `GET /cases/{caseId}/reports` (optional `?page=`, `?size=`) | The reports that fed the case, newest first: `id`, `reporterUserId`, `targetType`, `targetId`, `reason`, `description`, `caseId`, `createdAt` (page 0-10000, size 1-200, default 200; ties ordered by id); `404 CASE_NOT_FOUND`; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot or a photo of it (`403 OWN_SPOT_DECISION`; `503 PARKING_UNAVAILABLE` when parking-service cannot say) is refused. Reporter ids are shown to staff only; `description` is null when the reporter or a USER target was erased |
+| `GET /reports` (optional `?withoutCase=true`, `?page=`, `?size=`) | Every report, newest first, or with `withoutCase=true` only those that opened or fed no case (non-serious reasons, reports on a spot whose review ended); reports about the caller's own account (except for `SUPER_ADMIN`), spots moderation knows to be theirs and photos linked to them are left out before paging; a spot or photo report whose owner moderation cannot tell locally is listed with `reporterUserId` and `description` null (except for `SUPER_ADMIN`; `GET /cases/{caseId}/reports` shows it in full once parking-service settles the owner); same fields, paging and `description` rule |
 | `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot (`403 OWN_SPOT_DECISION`, from `spot_owners` first, then parking-service; when parking-service cannot answer the take goes through) is refused |
 | `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); an action that has no effect on the case's target is refused (`409 INVALID_CASE_STATE`: account actions only on USER cases, `REJECT` / `MARK_RISKY` only on spot cases, photo cases only `APPROVE`); a case about the moderator's own account is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`), and one about a spot they submitted or a photo of it (`403 OWN_SPOT_DECISION`); note at most 1000 characters; a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
-| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot, `404 SPOT_NOT_FOUND` when parking-service does not know it |
+| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case when no user report fed it, or else opens and resolves its `AI_UNCERTAIN` review case (a case users reported stays open for staff); `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot, `404 SPOT_NOT_FOUND` when parking-service does not know it |
 | `GET /appeals` (optional `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first (size 1-200, default 200) |
 
 ### Admin only (`ADMIN`)
@@ -74,8 +76,10 @@ the application service (defense in depth, fail closed).
 - The reporter / appellant is always the authenticated user.
 - **Serious** reasons (`ILLEGAL_OR_RISKY`, `FAKE_PHOTO`, `PRIVATE_PROPERTY`,
   `ABUSE_REPORT`) open a case immediately; repeated serious reports for the same target
-  feed the one still-open case (no duplicate cases). Non-serious reports are recorded
-  only (threshold-based opening is backlog).
+  feed the one still-open case (no duplicate cases); reports about one target are serialized
+  by a lock, so two at the same moment cannot open two cases or count one reporter twice.
+  Non-serious reports open no case (threshold-based opening is backlog); staff list them with
+  `GET /reports?withoutCase=true`.
 - A report is **unique** per `(reporter, target, reason)` → duplicates return `409`.
 - Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user and
   decided against them (`ModerationCase.isAppealableBy`); unrelated cases return `404` (no
@@ -125,7 +129,7 @@ the application service (defense in depth, fail closed).
 ## Events (outbox)
 
 Each state change appends to the transactional `outbox_events` table (published
-atomically with the change; a Kafka relay is backlog). Emitted events:
+atomically with the change; `ModerationOutboxRelay` publishes it to Kafka). Emitted events:
 `ModerationCaseOpenedEvent`, `ModerationCaseResolvedEvent`,
 `ParkingSpotRejectedByModeratorEvent` (PARKING_SPOT case resolved with
 `REJECT`/`MARK_RISKY`), `ParkingSpotApprovedByModeratorEvent` (PARKING_SPOT case

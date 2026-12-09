@@ -12,6 +12,7 @@ jest.mock('@tanstack/react-query', () => {
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/features/map/hooks', () => ({

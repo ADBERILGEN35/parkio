@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { AppText } from './AppText';
+import { useAnnounceOnIos } from './announce';
 import { fonts, radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -25,6 +26,7 @@ export function TextArea({
   const theme = useTheme();
   const { colors } = theme;
   const [focused, setFocused] = useState(false);
+  useAnnounceOnIos(error);
   const length = value?.length ?? 0;
   const borderColor = error ? colors.error : focused ? colors.primary : colors.outlineVariant;
 
@@ -73,7 +75,7 @@ export function TextArea({
         </AppText>
       </View>
       {error ? (
-        <AppText variant="bodySm" color={colors.error}>
+        <AppText variant="bodySm" color={colors.error} accessibilityLiveRegion="polite" accessibilityRole="alert">
           {error}
         </AppText>
       ) : null}
