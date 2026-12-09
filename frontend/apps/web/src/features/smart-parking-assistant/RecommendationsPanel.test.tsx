@@ -46,13 +46,13 @@ const answer = {
 } as unknown as UseQueryResult<RecommendationResponse, Error>;
 
 /** Renders the panel with the page clock frozen `elapsedMs` after the answer arrived. */
-function renderPanelAt(elapsedMs: number) {
+function renderPanelAt(elapsedMs: number, recommendations = answer) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(OBSERVED_MS + elapsedMs);
   return renderWithProviders(
     <RecommendationsPanel
       destination={destination}
-      recommendations={answer}
+      recommendations={recommendations}
       selectedCandidateId={null}
       onSelectCandidate={vi.fn()}
       onClearDestination={vi.fn()}
@@ -77,4 +77,27 @@ describe('RecommendationsPanel occupancy ageing', () => {
     expect(screen.getByText('Stale availability data')).toBeInTheDocument();
     expect(screen.queryByText(/12 \/ 100 free/)).not.toBeInTheDocument();
   });
+});
+
+describe('RecommendationsPanel ranking', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const withRanking = (rankingStatus: RecommendationResponse['rankingStatus']) =>
+    ({ ...answer, data: { ...answer.data!, rankingStatus } }) as UseQueryResult<RecommendationResponse, Error>;
+
+  it('marks the first candidate recommended when the server applied ranking', () => {
+    renderPanelAt(0, withRanking('APPLIED'));
+    expect(screen.getByText('Recommended')).toBeInTheDocument();
+  });
+
+  it.each(['DISABLED', 'FALLBACK', undefined] as const)(
+    'marks no candidate recommended when ranking is %s',
+    (rankingStatus) => {
+      renderPanelAt(0, withRanking(rankingStatus));
+      expect(screen.getByText('Option 1')).toBeInTheDocument();
+      expect(screen.queryByText('Recommended')).not.toBeInTheDocument();
+    },
+  );
 });

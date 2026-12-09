@@ -22,6 +22,11 @@ export type RecommendationCardProps = {
   parkHereEnabled?: boolean;
   /** Page clock and the recommendations' receive time (#718): ages cached live occupancy. */
   clock?: MunicipalFreshnessClock;
+  /**
+   * The answer says the server ranked the candidates. Otherwise the order is by distance only,
+   * and the first card is no recommendation.
+   */
+  rankingApplied?: boolean;
 };
 
 /** Label per presentation kind; INVALID has none, and shows no count. */
@@ -35,9 +40,10 @@ const FRESHNESS_LABEL: Record<MunicipalOccupancyPresentationKind, string | null>
 
 function rankLabel(
   rankIndex: number,
+  rankingApplied: boolean,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string {
-  if (rankIndex === 0) return t('assistant.rankRecommended');
+  if (rankIndex === 0 && rankingApplied) return t('assistant.rankRecommended');
   return t('assistant.rankOption', { n: rankIndex + 1 });
 }
 
@@ -48,6 +54,7 @@ export function RecommendationCard({
   onSelect,
   parkHereEnabled = false,
   clock,
+  rankingApplied = false,
 }: RecommendationCardProps) {
   const { t } = useTranslation('map');
   const isMunicipal = candidate.channel === 'MUNICIPAL_FACILITY';
@@ -56,6 +63,8 @@ export function RecommendationCard({
   // over a retained number, and with the clock a cached answer ages from the time it arrived.
   const occupancyKind = isMunicipal && availability ? occupancyPresentationKind(availability, clock) : null;
   const stillLive = occupancyKind === 'live' || occupancyKind === 'aging';
+  // A live reading of no free place: the driver should know before driving there.
+  const knownFull = stillLive && availability?.availableSpaces === 0;
   const reasons = (candidate.reasons ?? [])
     .map((r) => r.code)
     .filter((code): code is RecommendationReasonCode => Boolean(code))
@@ -107,13 +116,16 @@ export function RecommendationCard({
         <div className="flex items-start justify-between gap-sm">
           <div className="min-w-0 flex-1">
             <p className="m-0 text-label-sm font-semibold text-primary">
-              {rankLabel(rankIndex, t)}
+              {rankLabel(rankIndex, rankingApplied, t)}
             </p>
             <h3 className="m-0 mt-0.5 break-words text-title-sm text-on-surface">
               {candidate.title}
             </h3>
           </div>
-          <SoftBadge tone={isMunicipal ? 'primary' : 'neutral'}>{channelLabel}</SoftBadge>
+          <div className="flex shrink-0 flex-wrap justify-end gap-xs">
+            {knownFull ? <SoftBadge tone="danger">{t('assistant.full')}</SoftBadge> : null}
+            <SoftBadge tone={isMunicipal ? 'primary' : 'neutral'}>{channelLabel}</SoftBadge>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">

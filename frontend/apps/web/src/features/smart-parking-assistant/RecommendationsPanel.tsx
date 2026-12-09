@@ -118,6 +118,7 @@ export function RecommendationsPanel({
                 onSelect={onSelectCandidate}
                 parkHereEnabled={parkHereEnabled}
                 clock={clock}
+                rankingApplied={data?.rankingStatus === 'APPLIED'}
               />
             </li>
           ))}

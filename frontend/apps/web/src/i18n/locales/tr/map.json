@@ -381,6 +381,7 @@
     "emptyTitle": "Bu hedefin yakınında uygun park seçeneği bulunamadı.",
     "emptyDescription": "Farklı bir hedef deneyin veya haritada yakındaki keşfe dönün.",
     "rankRecommended": "Önerilen",
+    "full": "Dolu",
     "rankOption": "{{n}}. seçenek",
     "channelMunicipal": "Belediye",
     "channelCommunity": "Topluluk",

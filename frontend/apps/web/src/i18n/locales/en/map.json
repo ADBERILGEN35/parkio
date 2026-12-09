@@ -381,6 +381,7 @@
     "emptyTitle": "No suitable parking options near this destination.",
     "emptyDescription": "Try another destination or return to nearby map discovery.",
     "rankRecommended": "Recommended",
+    "full": "Full",
     "rankOption": "Option {{n}}",
     "channelMunicipal": "Municipal",
     "channelCommunity": "Community",

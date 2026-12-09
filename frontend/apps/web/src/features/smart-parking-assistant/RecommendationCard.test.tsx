@@ -15,6 +15,7 @@ vi.mock('react-i18next', () => ({
       if (key === 'assistant.freshnessLive') return 'Canlı doluluk';
       if (key === 'assistant.spacesAvailable') return `${opts?.available} / ${opts?.capacity} boş`;
       if (key === 'assistant.reasonsAria') return 'reasons';
+      if (key === 'assistant.full') return 'Dolu';
       if (key === 'parkedCar.parkHere.cta') return 'Buraya park ettim';
       if (key === 'parkedCar.parkHere.a11y') return 'park a11y';
       if (key === 'parkedCar.parkHere.saving') return 'Kaydediliyor…';
@@ -67,6 +68,7 @@ describe('RecommendationCard', () => {
         rankIndex={0}
         selected={false}
         onSelect={onSelect}
+        rankingApplied
       />,
     );
 
@@ -93,6 +95,55 @@ describe('RecommendationCard', () => {
     );
     expect(screen.getByText('3. seçenek')).toBeInTheDocument();
     expect(screen.getByRole('button', { pressed: true })).toBeInTheDocument();
+  });
+
+  it('calls the first card a recommendation only when the server ranked the answer', () => {
+    render(
+      <RecommendationCard candidate={candidate} rankIndex={0} selected={false} onSelect={vi.fn()} />,
+    );
+    // Without ranking the order is by distance alone.
+    expect(screen.getByText('1. seçenek')).toBeInTheDocument();
+    expect(screen.queryByText('Önerilen')).not.toBeInTheDocument();
+  });
+
+  it('labels a car park whose live reading has no free place as full', () => {
+    const full: ParkingCandidate = {
+      ...candidate,
+      availability: { ...candidate.availability!, availableSpaces: 0 },
+    };
+    const { rerender } = render(
+      <RecommendationCard candidate={full} rankIndex={1} selected={false} onSelect={vi.fn()} />,
+    );
+    expect(screen.getByText('Dolu')).toBeInTheDocument();
+    expect(screen.getByText('Canlı doluluk · 0 / 100 boş')).toBeInTheDocument();
+
+    // Free places, or a reading too old to trust, are not "full".
+    rerender(
+      <RecommendationCard candidate={candidate} rankIndex={1} selected={false} onSelect={vi.fn()} />,
+    );
+    expect(screen.queryByText('Dolu')).not.toBeInTheDocument();
+    rerender(
+      <RecommendationCard
+        candidate={{ ...full, availability: { ...full.availability!, freshness: 'STALE' } }}
+        rankIndex={1}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('Dolu')).not.toBeInTheDocument();
+  });
+
+  it('shows a candidate with no reasons', () => {
+    render(
+      <RecommendationCard
+        candidate={{ ...candidate, reasons: [] }}
+        rankIndex={1}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('İZUM Konak Otoparkı')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'reasons' })).not.toBeInTheDocument();
   });
 
   // #718: a card ages a cached answer as the facility it points to does (#701, #713).
