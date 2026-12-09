@@ -9,6 +9,8 @@ import com.parkio.media.infrastructure.scanner.ClamavMediaScanner;
 import com.parkio.media.infrastructure.scanner.NoOpMediaScanner;
 import com.parkio.media.infrastructure.storage.SingleTransmissionInterceptor;
 import com.parkio.media.infrastructure.storage.VersionListingClient;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.minio.MinioAsyncClient;
 import io.minio.MinioClient;
 import java.lang.management.ManagementFactory;
@@ -161,12 +163,42 @@ public class MediaInfrastructureConfig {
 
     /** Upload slots for the memory and the connection pool this instance really runs with. */
     @Bean
-    public UploadSlots uploadSlots(MediaProperties properties,
+    public UploadSlots uploadSlots(MediaProperties properties, MeterRegistry meterRegistry,
             @Value("${spring.datasource.hikari.maximum-pool-size:10}") int connectionPoolSize) {
         MediaProperties.Upload upload = properties.getUpload();
-        int slots = uploadSlotCount(upload.getMaxConcurrent(), Runtime.getRuntime().maxMemory(),
+        UploadSlotDecision decision = uploadSlotDecision(upload.getMaxConcurrent(), Runtime.getRuntime().maxMemory(),
                 properties.getMaxFileSize().toBytes(), memoryLimit(), connectionPoolSize);
-        return new UploadSlots(slots, upload.getMaxWait());
+        registerUploadSlotGauges(meterRegistry, decision);
+        return new UploadSlots(decision.slots(), upload.getMaxWait());
+    }
+
+    /**
+     * The figures of the startup decision, so that monitoring sees a reduced slot count and a
+     * headroom below one upload's worst case, not only the log. The headroom is not registered when
+     * the memory limit could not be read: an absent series, not a made-up number.
+     */
+    static void registerUploadSlotGauges(MeterRegistry registry, UploadSlotDecision decision) {
+        Gauge.builder("parkio.media.upload.slots", decision::slots)
+                .description("Uploads processed at once, as decided at startup")
+                .register(registry);
+        Gauge.builder("parkio.media.upload.slots.configured", decision::configured)
+                .description("Uploads processed at once as configured (parkio.media.upload.max-concurrent)")
+                .register(registry);
+        Gauge.builder("parkio.media.upload.offheap.required", decision::offHeapBytesPerUpload)
+                .description("Memory outside the heap one upload takes at most")
+                .baseUnit("bytes")
+                .register(registry);
+        decision.offHeapHeadroomBytes().ifPresent(headroom ->
+                Gauge.builder("parkio.media.upload.offheap.headroom", () -> headroom)
+                        .description("Memory outside the heap left for uploads at startup: the memory limit "
+                                + "less the largest heap and the JVM's own share")
+                        .baseUnit("bytes")
+                        .register(registry));
+    }
+
+    /** What the slot count was decided from; the headroom is empty when the memory limit is unknown. */
+    record UploadSlotDecision(int slots, int configured, OptionalLong offHeapHeadroomBytes,
+            long offHeapBytesPerUpload) {
     }
 
     /**
@@ -178,6 +210,11 @@ public class MediaInfrastructureConfig {
      */
     static int uploadSlotCount(int configured, long heapBytes, long maxFileBytes, OptionalLong memoryBytes,
             int connectionPoolSize) {
+        return uploadSlotDecision(configured, heapBytes, maxFileBytes, memoryBytes, connectionPoolSize).slots();
+    }
+
+    static UploadSlotDecision uploadSlotDecision(int configured, long heapBytes, long maxFileBytes,
+            OptionalLong memoryBytes, int connectionPoolSize) {
         long heapPerUpload = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES + 2 * maxFileBytes;
         long offHeapPerUpload = ImageIoImageNormalizer.WORST_CASE_OFF_HEAP_BYTES;
         long offHeapBytes = memoryBytes.isPresent()
@@ -197,7 +234,8 @@ public class MediaInfrastructureConfig {
             log.warn("The memory outside the heap is below one upload's worst case: a large JPEG stored in several "
                     + "scans can take this instance over its memory limit. Give it more memory or a smaller heap.");
         }
-        return slots;
+        return new UploadSlotDecision(slots, configured,
+                memoryBytes.isPresent() ? OptionalLong.of(offHeapBytes) : OptionalLong.empty(), offHeapPerUpload);
     }
 
     /** The container's memory limit, or the host's memory without one; empty when the JVM does not tell. */

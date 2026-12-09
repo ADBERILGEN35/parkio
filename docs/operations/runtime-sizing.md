@@ -132,7 +132,10 @@ Set once in `docker-compose.apps.yml` via `JAVA_TOOL_OPTIONS` (override per-env 
   with a 65 % heap (500 MiB) 12 MiB are left: one upload at a time, and a startup
   warning, because a progressive JPEG near the limit can still take the container over
   its memory limit. 1024 MB, or a `-XX:MaxRAMPercentage` from 44 to 55 for this service
-  on 768 MB, leaves room for two uploads at once. See `services/media-service/README.md`,
+  on 768 MB, leaves room for two uploads at once. The decision is exported as the gauges
+  `parkio_media_upload_slots`, `parkio_media_upload_slots_configured`,
+  `parkio_media_upload_offheap_headroom_bytes` (absent when the limit could not be read) and
+  `parkio_media_upload_offheap_required_bytes`. See `services/media-service/README.md`,
   "Upload capacity".
 - **`ExitOnOutOfMemoryError`** converts a heap exhaustion into a clean, fast restart instead
   of an endless GC-thrash. It pairs with the existing `HighJvmMemoryUsage` Prometheus alert

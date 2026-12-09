@@ -217,6 +217,19 @@ outside the heap were measured by hand and no test asserts them: 42 MiB for a
 progressive JPEG at the limit, and 241 MiB for the JVM of the local stack after uploads
 (224 MB heap, serial collector, first compiler tier only). A hosted instance runs G1 and
 both compiler tiers and has not been measured; expect its share to be larger.
+The decision is also exported as gauges: `parkio.media.upload.slots` (in effect),
+`parkio.media.upload.slots.configured`, `parkio.media.upload.offheap.headroom` (bytes left
+outside the heap; absent when the limit could not be read) and
+`parkio.media.upload.offheap.required` (bytes one upload takes there at most); an alert on
+slots below configured, or headroom below required, catches an undersized container.
+
+`max-wait` stays at 5 s. A waiting request holds a servlet thread and its file, already
+written to a temporary file on disk by the multipart parser, not in the heap; only the
+servlet thread pool bounds how many wait. Once it has its slot an upload can take about
+30 s at worst (scan 2 s connect and 10 s read, decode, storage PUT 15 s), which alone
+fills the gateway's 30 s response timeout on its media route; a longer wait could only
+turn a quick 503 into a gateway timeout. A typical upload holds its slot for a second or
+two, so 5 s covers a queue of a few uploads.
 
 One account may store `daily-limit` new files in any 24 hours; the next new photo
 answers `429 MEDIA_QUOTA_EXCEEDED` and stores nothing. Its `Retry-After` gives the
