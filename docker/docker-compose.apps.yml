@@ -384,6 +384,10 @@ services:
       PARKIO_MEDIA_SCANNER_PORT: ${PARKIO_MEDIA_SCANNER_PORT:-3310}
       PARKIO_MEDIA_SCANNER_CONNECT_TIMEOUT: ${PARKIO_MEDIA_SCANNER_CONNECT_TIMEOUT:-2s}
       PARKIO_MEDIA_SCANNER_READ_TIMEOUT: ${PARKIO_MEDIA_SCANNER_READ_TIMEOUT:-10s}
+      # Image safety limits (media-service README), defaults equal to application.yml.
+      PARKIO_MEDIA_MAX_IMAGE_WIDTH: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:-8000}
+      PARKIO_MEDIA_MAX_IMAGE_HEIGHT: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:-8000}
+      PARKIO_MEDIA_MAX_IMAGE_PIXELS: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:-40000000}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]

@@ -232,6 +232,12 @@ YAML_PINNED = {
         "PARKIO_RESEND_CONNECT_TIMEOUT",
         "PARKIO_RESEND_READ_TIMEOUT",
     ),
+    # media-service's image safety limits.
+    "media-service": (
+        "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
+        "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
+        "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
+    ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
         "PARKIO_SPA_SAVED_PLACES_ENABLED",
