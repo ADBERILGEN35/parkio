@@ -696,6 +696,39 @@ describe('UploadPage', () => {
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('Typed by me');
   });
 
+  it('clears a searched address and its label when a coordinate is typed, but keeps a typed address', async () => {
+    server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(screen.getByText('Advanced coordinates'));
+    // A trailing zero is the same point: the place and its address stay.
+    await user.type(screen.getByLabelText('Latitude'), '0');
+    expect(screen.getByText(/Selected location: Karşıyaka, İzmir/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue(
+      'Vali Nevzat Ayaz Lisesi, Karşıyaka, İzmir',
+    );
+
+    await user.type(screen.getByLabelText('Latitude'), '1');
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+    expect(screen.getByText(/Selected map point/)).toBeInTheDocument();
+    expect(screen.queryByText(/Karşıyaka, İzmir/)).not.toBeInTheDocument();
+
+    // Searching again fills the address as before; an address typed by the user survives typing.
+    await user.clear(screen.getByLabelText('Search location'));
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
+    await user.clear(screen.getByLabelText('Address (optional)'));
+    await user.type(screen.getByLabelText('Address (optional)'), 'Typed by me');
+    await user.type(screen.getByLabelText('Longitude'), '5');
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Typed by me');
+    expect(screen.getByText(/Selected map point/)).toBeInTheDocument();
+  });
+
   it('drops violation reasons ticked under "illegal or risky" when another status is chosen', async () => {
     vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
