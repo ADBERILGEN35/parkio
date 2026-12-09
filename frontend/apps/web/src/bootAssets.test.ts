@@ -6,6 +6,7 @@ import {
   budgetViolations,
   lazyModulesInBoot,
   measureBundle,
+  protectedModulesInBoot,
   type BundleBudget,
 } from '../vite-plugins/bootAssets';
 
@@ -80,7 +81,7 @@ describe('boot assets', () => {
       // load with every start-up. lib/format.ts is shared with App and belongs there.
       'assets/App-1.js': withModules(
         bundle['assets/App-1.js'] as Rollup.OutputChunk,
-        ['/src/App.tsx', '/src/pages/AdminSystemPage.tsx', '/src/pages/AdminSystemPage.parts.tsx', '/src/lib/format.ts'],
+        ['/src/App.tsx', '/src/pages/admin/AdminSystemPage.tsx', '/src/pages/admin/AdminSystemPage.parts.tsx', '/src/lib/format.ts'],
         '/src/App.tsx',
       ),
       'assets/i18n-1.js': withModules(bundle['assets/i18n-1.js'] as Rollup.OutputChunk, ['/src/i18n/index.ts'], '/src/i18n/index.ts'),
@@ -91,10 +92,10 @@ describe('boot assets', () => {
       '/index.html': { importedIds: ['/src/main.tsx'], dynamicallyImportedIds: [] },
       '/src/main.tsx': { importedIds: ['/nm/react.js'], dynamicallyImportedIds: ['/src/App.tsx', '/src/i18n/index.ts'] },
       '/src/App.tsx': { importedIds: ['/nm/sonner.js', '/src/lib/format.ts', '/src/routing/route-elements.tsx'], dynamicallyImportedIds: [] },
-      '/src/routing/route-elements.tsx': { importedIds: [], dynamicallyImportedIds: ['/src/pages/AdminSystemPage.tsx'] },
+      '/src/routing/route-elements.tsx': { importedIds: [], dynamicallyImportedIds: ['/src/pages/admin/AdminSystemPage.tsx'] },
       '/src/i18n/index.ts': { importedIds: [], dynamicallyImportedIds: [] },
-      '/src/pages/AdminSystemPage.tsx': { importedIds: ['/src/pages/AdminSystemPage.parts.tsx', '/src/lib/format.ts'], dynamicallyImportedIds: [] },
-      '/src/pages/AdminSystemPage.parts.tsx': { importedIds: [], dynamicallyImportedIds: [] },
+      '/src/pages/admin/AdminSystemPage.tsx': { importedIds: ['/src/pages/admin/AdminSystemPage.parts.tsx', '/src/lib/format.ts'], dynamicallyImportedIds: [] },
+      '/src/pages/admin/AdminSystemPage.parts.tsx': { importedIds: [], dynamicallyImportedIds: [] },
       '/src/lib/format.ts': { importedIds: [], dynamicallyImportedIds: [] },
       '/nm/sonner.js': { importedIds: [], dynamicallyImportedIds: [] },
       '/nm/react.js': { importedIds: [], dynamicallyImportedIds: [] },
@@ -102,8 +103,8 @@ describe('boot assets', () => {
     const info = (id: string) => graph[id] ?? null;
 
     expect(lazyModulesInBoot(folded, entry, info)).toEqual([
-      '/src/pages/AdminSystemPage.tsx',
-      '/src/pages/AdminSystemPage.parts.tsx',
+      '/src/pages/admin/AdminSystemPage.tsx',
+      '/src/pages/admin/AdminSystemPage.parts.tsx',
     ]);
     const unfolded = {
       ...folded,
@@ -114,5 +115,33 @@ describe('boot assets', () => {
       ),
     } as Rollup.OutputBundle;
     expect(lazyModulesInBoot(unfolded, entry, info)).toEqual([]);
+  });
+
+  it('refuses the protected on-demand code in the start-up files and allows small folded helpers', () => {
+    const repo = '/repo/frontend';
+    const folded = [
+      `${repo}/apps/web/src/i18n/catalogues/en.ts`,
+      `${repo}/apps/web/src/i18n/locales/en/map.json`,
+      `${repo}/apps/web/src/i18n/catalogues/staff.ts`,
+      `${repo}/apps/web/src/i18n/locales/tr/admin.json`,
+      `${repo}/apps/web/src/i18n/locales/tr/moderation.json`,
+      `${repo}/apps/web/src/pages/admin/AdminShell.tsx`,
+      `${repo}/apps/web/src/pages/ModerationPage.reports.tsx`,
+      `${repo}/apps/web/src/pages/AnalyticsPage.tsx`,
+      `${repo}/apps/web/src/components/moderation/ReportList.tsx`,
+      `${repo}/node_modules/.pnpm/maplibre-gl@6.4.1/node_modules/maplibre-gl/dist/maplibre-gl.js`,
+      `${repo}/node_modules/.pnpm/react-map-gl@8.1.3/node_modules/react-map-gl/dist/maplibre.js`,
+    ];
+    // Small shared parts of lazy pages: the start-up budget limits what folding them costs.
+    const allowed = [
+      `${repo}/apps/web/src/components/product/ProductCard.tsx`,
+      `${repo}/apps/web/src/lib/fieldErrorMessage.ts`,
+      `${repo}/apps/web/src/lib/municipalDiscoveryRadius.ts`,
+      `${repo}/packages/geo/src/distance.ts`,
+      `${repo}/apps/web/src/i18n/locales/tr/map.json`,
+    ];
+
+    expect(protectedModulesInBoot([...allowed, ...folded])).toEqual(folded);
+    expect(protectedModulesInBoot(allowed)).toEqual([]);
   });
 });

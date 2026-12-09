@@ -89,6 +89,31 @@ export function lazyModulesInBoot(
   return bootChunks(bundle, entry).flatMap((chunk) => chunk.moduleIds.filter((id) => !reached.has(id)));
 }
 
+/**
+ * The on-demand code that must never load at start-up, by path: the English catalogue (Turkish is
+ * the default language), the staff catalogues, staff pages and their parts (most people are not
+ * staff), and the map library (no start-up screen shows a map).
+ *
+ * Other on-demand modules may end up in a start-up file: Rollup folds small chunks (under
+ * `experimentalMinChunkSize`) into a neighbour, a start-up chunk included, when a lazy page shares
+ * a small helper with code that is loaded anyway. That costs a few hundred bytes of start-up
+ * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused.
+ */
+export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
+  /\/src\/i18n\/catalogues\//,
+  /\/src\/i18n\/locales\/en\//,
+  /\/src\/i18n\/locales\/[a-z-]+\/(admin|analytics|moderation)\.json$/,
+  /\/src\/pages\/(admin|moderation)\//,
+  /\/src\/pages\/(ModerationPage|AnalyticsPage)(\.[\w-]+)*\.tsx?$/,
+  /\/src\/components\/moderation\//,
+  /\/node_modules\/(maplibre-gl|react-map-gl|@vis\.gl\/react-maplibre)\//,
+];
+
+/** The on-demand modules in the start-up files that {@link PROTECTED_ON_DEMAND} keeps out. */
+export function protectedModulesInBoot(folded: readonly string[]): string[] {
+  return folded.filter((id) => PROTECTED_ON_DEMAND.some((rule) => rule.test(id)));
+}
+
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
 
 export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
@@ -175,8 +200,17 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
           this.error(`bundle budget exceeded (${budgetFile}): ${violations.join('; ')}`);
         }
         const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
+        const refused = protectedModulesInBoot(folded);
+        if (refused.length > 0) {
+          this.error(
+            `on-demand modules in the start-up files: ${refused.join(', ')}. These must load only ` +
+              'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
+              'module imports one of them statically, or names it in manualChunks; import it with ' +
+              'import() from the page that needs it.',
+          );
+        }
         if (folded.length > 0) {
-          this.error(`on-demand modules in the start-up files: ${folded.join(', ')}`);
+          logger?.info(`small on-demand modules folded into the start-up files: ${folded.join(', ')}`);
         }
       },
     },
