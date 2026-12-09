@@ -53,6 +53,18 @@ describe('PlaceSearch', () => {
     expect(input).toHaveAttribute('maxlength', '256');
   });
 
+  it('shows that the search failed when the search button is pressed while it is failing', async () => {
+    server.use(http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({}, { status: 500 })));
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await typeKonak();
+    await screen.findByText('Could not load suggestions');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search' }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    expect(screen.getByText('Could not load suggestions')).toBeInTheDocument();
+  });
+
   it('says the search is busy, not that nothing was found, and asks once more by itself', async () => {
     const calls = serveSearch({ results: [], degraded: true }, { results: konakMatches });
     renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
