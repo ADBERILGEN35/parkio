@@ -1,6 +1,5 @@
-import { Button, Icon } from '@parkio/ui';
-import { useTranslation } from 'react-i18next';
 import { ApiErrorAlert, type ApiErrorMapper } from './ApiErrorAlert';
+import { RetryableErrorAlert } from './RetryableErrorAlert';
 
 export type { ApiErrorMapper };
 
@@ -18,7 +17,7 @@ export interface FriendlyApiErrorMessageProps {
    * leaves the page: give it wherever the failure is a read that can simply be repeated.
    */
   onRetry?: () => unknown;
-  /** The retry is running (for a query, `isFetching`): the button waits. */
+  /** The retry is running (for a query, `isFetching`): the button waits (see RetryableErrorAlert). */
   retrying?: boolean;
 }
 
@@ -26,7 +25,8 @@ export interface FriendlyApiErrorMessageProps {
  * Single error renderer for the web app. For a ParkioApiError it shows the
  * mapped friendly message (or, when the mapper returns null, the shared error
  * catalogue's message for its code) together with the error code and traceId;
- * otherwise it shows `fallback`. With `onRetry` it offers "Try again" under the message (E2E-WE-41).
+ * otherwise it shows `fallback`. With `onRetry` it is the RetryableErrorAlert, which offers "Try again"
+ * under the message (E2E-WE-41).
  */
 export function FriendlyApiErrorMessage({
   error,
@@ -35,15 +35,8 @@ export function FriendlyApiErrorMessage({
   onRetry,
   retrying = false,
 }: FriendlyApiErrorMessageProps) {
-  const { t } = useTranslation('common');
   if (!onRetry) return <ApiErrorAlert error={error} mapper={mapper} fallback={fallback} />;
   return (
-    <div className="flex flex-col items-start gap-sm">
-      <ApiErrorAlert error={error} mapper={mapper} fallback={fallback} />
-      <Button type="button" variant="secondary" onClick={() => void onRetry()} disabled={retrying}>
-        <Icon name="refresh" className="text-[16px] leading-none" />
-        {t('actions.retry')}
-      </Button>
-    </div>
+    <RetryableErrorAlert error={error} mapper={mapper} fallback={fallback} onRetry={onRetry} retrying={retrying} />
   );
 }

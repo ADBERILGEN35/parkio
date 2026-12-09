@@ -57,7 +57,11 @@ describe('FriendlyApiErrorMessage retry', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
 
     rerender(<FriendlyApiErrorMessage error={new NetworkError('offline')} onRetry={onRetry} retrying />);
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    // The shared retry (RetryableErrorAlert): the button stays focusable and says it waits.
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('offers nothing to press where the page gives no retry', () => {
