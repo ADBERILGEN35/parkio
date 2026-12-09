@@ -111,6 +111,14 @@ describe('RecommendationsSheet ranking mark', () => {
 });
 
 describe('RecommendationsSheet full car park', () => {
+  it('never marks a full car park as the recommendation', () => {
+    const full = candidateObserved(Date.now() - 60_000, 'c1', 0);
+    const { getByText, queryByText } = renderSheet(answer([full, candidateObserved(Date.now() - 60_000, 'c2')], 'APPLIED'));
+    expect(getByText('Dolu')).toBeOnTheScreen();
+    expect(getByText('1. seçenek')).toBeOnTheScreen();
+    expect(queryByText('Önerilen')).not.toBeOnTheScreen();
+  });
+
   it('says a car park whose live reading has no free place is full', () => {
     const { getByText } = renderSheet(answer([candidateObserved(Date.now() - 60_000, 'c1', 0)]));
     expect(getByText('Dolu')).toBeOnTheScreen();

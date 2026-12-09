@@ -72,11 +72,13 @@ export function RecommendationCard({
   const channelLabel = isMunicipal
     ? t('assistant.channelMunicipal')
     : t('assistant.channelCommunity');
-  const rank = recommended
-    ? t('assistant.rankRecommended')
-    : t('assistant.rankOption', { n: rankIndex + 1 });
   // Only a current reading may say there is no free place.
   const full = stillLive && availability?.availableSpaces === 0 ? t('assistant.full') : null;
+  // A full car park is never the recommendation, even first in a ranked list.
+  const rank =
+    recommended && !full
+      ? t('assistant.rankRecommended')
+      : t('assistant.rankOption', { n: rankIndex + 1 });
   const fresh = occupancyKind ? t(OCCUPANCY_LABEL[occupancyKind]) : null;
   const showCount = stillLive;
   const spaces = !showCount
