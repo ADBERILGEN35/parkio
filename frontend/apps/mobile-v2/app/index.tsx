@@ -11,6 +11,7 @@ import { useOnboardingStore } from '@/state/onboardingStore';
  */
 export default function Index() {
   const authStatus = useAuthStore((s) => s.status);
+  const sessionEnded = useAuthStore((s) => s.sessionEndReason !== null);
   const onboardingCompleted = useOnboardingStore((s) => s.completed);
 
   if (authStatus === 'suspended') {
@@ -21,6 +22,10 @@ export default function Index() {
   }
   if (authStatus === 'authenticated') {
     return <Redirect href="/(main)/(tabs)/map" />;
+  }
+  // A restore the server refused: sign-in says the session ended.
+  if (sessionEnded) {
+    return <Redirect href="/(auth)/login" />;
   }
   if (!onboardingCompleted) {
     return <Redirect href="/(onboarding)/language" />;

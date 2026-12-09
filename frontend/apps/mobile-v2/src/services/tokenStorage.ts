@@ -144,20 +144,27 @@ class SecureTokenStorage implements TokenStorage {
     }
   }
 
-  /** Cold-start restore from the authoritative record (with legacy migration). */
-  async hydrate(): Promise<void> {
+  /**
+   * Cold-start restore from the authoritative record (with legacy migration).
+   *
+   * `unavailable`: the keystore could not be read now. The record is kept: a keystore read can
+   * fail once and work on the next try, and deleting it would sign out a session that is still
+   * valid on the server. A corrupt record is already deleted by `loadSession` (`none`).
+   */
+  async hydrate(): Promise<'restored' | 'none' | 'unavailable'> {
     try {
       const session = await secureStore.loadSession();
       if (!session) {
         this.accessToken = null;
         this.refreshToken = null;
         this.userId = null;
-        return;
+        return 'none';
       }
       this.accessToken = session.accessToken;
       this.refreshToken = session.refreshToken;
       this.userId = session.userId;
       this.lastError = null;
+      return 'restored';
     } catch (error) {
       this.lastError =
         error instanceof PersistenceError
@@ -166,7 +173,11 @@ class SecureTokenStorage implements TokenStorage {
       this.accessToken = null;
       this.refreshToken = null;
       this.userId = null;
+      if (this.lastError.code === 'storage_unavailable') {
+        return 'unavailable';
+      }
       await secureStore.clearSession().catch(() => undefined);
+      return 'none';
     }
   }
 }
