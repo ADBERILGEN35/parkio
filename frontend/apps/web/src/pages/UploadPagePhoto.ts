@@ -37,6 +37,20 @@ function jpegName(name: string): string {
 }
 
 /**
+ * Decodes with the EXIF orientation applied. Browsers that know only the older option values
+ * reject `from-image` with a TypeError; they apply the orientation by default, so decode
+ * again without options instead of calling a readable photo unreadable.
+ */
+async function decodeOriented(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch (error) {
+    if (error instanceof TypeError) return createImageBitmap(file);
+    throw error;
+  }
+}
+
+/**
  * Decodes the photo with its orientation applied, reduces it to at most
  * {@link SPOT_PHOTO_MAX_EDGE} px on the longer side and re-encodes it as JPEG. Large camera
  * and panorama images then upload quickly and stay inside the server's pixel limits, and a
@@ -48,7 +62,7 @@ export async function prepareSpotPhoto(file: File): Promise<PreparedSpotPhoto> {
   }
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    bitmap = await decodeOriented(file);
   } catch {
     throw new UnreadablePhotoError();
   }
@@ -61,6 +75,9 @@ export async function prepareSpotPhoto(file: File): Promise<PreparedSpotPhoto> {
     const context = canvas.getContext('2d');
     if (!context) throw new UnreadablePhotoError();
     context.imageSmoothingQuality = 'high';
+    // JPEG has no transparency: without a white ground a transparent PNG area turns black.
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
     context.drawImage(bitmap, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY),

@@ -15,8 +15,11 @@ function stubDecoder(width: number, height: number) {
 
 function stubCanvas() {
   const drawImage = vi.fn();
+  const fillRect = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage,
+    fillRect,
+    fillStyle: '',
     imageSmoothingQuality: 'low',
   } as unknown as CanvasRenderingContext2D);
   const toBlob = vi
@@ -24,7 +27,7 @@ function stubCanvas() {
     .mockImplementation(function (this: HTMLCanvasElement, callback, type) {
       callback(new Blob(['jpeg'], { type }));
     });
-  return { drawImage, toBlob };
+  return { drawImage, fillRect, toBlob };
 }
 
 describe('fitWithinEdge', () => {
@@ -41,18 +44,36 @@ describe('fitWithinEdge', () => {
 describe('prepareSpotPhoto', () => {
   it('decodes with the orientation applied and re-encodes a reduced JPEG', async () => {
     const { decode, close } = stubDecoder(8000, 6000);
-    const { drawImage, toBlob } = stubCanvas();
+    const { drawImage, fillRect, toBlob } = stubCanvas();
     const original = new File(['x'], 'IMG_0001.PNG', { type: 'image/png' });
 
     const prepared = await prepareSpotPhoto(original);
 
     expect(decode).toHaveBeenCalledWith(original, { imageOrientation: 'from-image' });
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 2048, 1536);
+    // A white ground first, so transparent PNG areas do not turn black in the JPEG.
+    expect(fillRect).toHaveBeenCalledWith(0, 0, 2048, 1536);
+    expect(fillRect.mock.invocationCallOrder[0]).toBeLessThan(drawImage.mock.invocationCallOrder[0]!);
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', expect.any(Number));
     expect(prepared).toMatchObject({ width: 2048, height: 1536 });
     expect(prepared.file.type).toBe('image/jpeg');
     expect(prepared.file.name).toBe('IMG_0001.jpg');
     expect(close).toHaveBeenCalled();
+  });
+
+  it('decodes again without options in a browser that rejects the orientation option', async () => {
+    const close = vi.fn();
+    const decode = vi.fn(async (_file: Blob, options?: ImageBitmapOptions) => {
+      if (options) throw new TypeError("The provided value 'from-image' is not a valid enum value");
+      return { width: 800, height: 600, close } as unknown as ImageBitmap;
+    });
+    vi.stubGlobal('createImageBitmap', decode);
+    stubCanvas();
+
+    const prepared = await prepareSpotPhoto(new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
+
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(prepared).toMatchObject({ width: 800, height: 600 });
   });
 
   it('refuses a file the browser cannot decode', async () => {
