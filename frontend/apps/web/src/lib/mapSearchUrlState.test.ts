@@ -72,6 +72,21 @@ describe('map search URL state', () => {
     expect(parse(`lat=38.4&lng=27.1&place=${'a'.repeat(300)}`).center?.label).toHaveLength(120);
   });
 
+  it('shows a place label without control and format characters', () => {
+    const label = (written: string) =>
+      parse(`lat=38.4&lng=27.1&place=${encodeURIComponent(written)}`).center?.label;
+
+    // A right-to-left override, a zero-width space and a bell: none of them is part of a name.
+    expect(label('\u202EavonroB\u200B\u0007')).toBe('avonroB');
+    expect(label('Bor\u2066no\u2069va ')).toBe('Bornova');
+    expect(label('\u202E\u200F')).toBeNull();
+    // Cut by characters, so an emoji at the limit is not cut in half.
+    expect(label(`${'a'.repeat(119)}\u{1F17F}b`)).toBe(`${'a'.repeat(119)}\u{1F17F}`);
+
+    const state = { ...NOTHING, center: { lat: 38.4, lng: 27.1, label: 'Bor\u202Enova' } };
+    expect(serializeMapSearchUrlState(new URLSearchParams(), state).get('place')).toBe('Bornova');
+  });
+
   it('drops values the page does not know', () => {
     expect(
       parse(

@@ -51,6 +51,15 @@ function isParkingStatus(value: string): value is ParkingStatus {
   return (PARKING_STATUSES as readonly string[]).includes(value);
 }
 
+/**
+ * The label is shown as it stands in the URL, which anyone can write. Control and format
+ * characters, the bidirectional overrides among them, could reorder the text around it.
+ */
+function cleanLabel(value: string): string {
+  const visible = value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+  return [...visible].slice(0, MAX_LABEL_LENGTH).join('').trimEnd();
+}
+
 /** Reads the search from a URL. Anything missing, malformed or out of range is left out. */
 export function parseMapSearchUrlState(searchParams: URLSearchParams): MapSearchUrlState {
   const text = (key: string) => searchParams.get(key)?.trim() ?? '';
@@ -63,7 +72,7 @@ export function parseMapSearchUrlState(searchParams: URLSearchParams): MapSearch
     lat: text(MAP_SEARCH_QUERY_KEYS.lat),
     lng: text(MAP_SEARCH_QUERY_KEYS.lng),
   });
-  const label = text(MAP_SEARCH_QUERY_KEYS.place).slice(0, MAX_LABEL_LENGTH);
+  const label = cleanLabel(searchParams.get(MAP_SEARCH_QUERY_KEYS.place) ?? '');
   const radius = nearbySearchSchema.shape.radius.safeParse(text(MAP_SEARCH_QUERY_KEYS.radius));
   const limit = nearbySearchSchema.shape.limit.safeParse(text(MAP_SEARCH_QUERY_KEYS.limit));
   const municipalRadius = Number(text(MAP_SEARCH_QUERY_KEYS.municipalRadius) || Number.NaN);
@@ -109,7 +118,7 @@ export function serializeMapSearchUrlState(
   if (state.center) {
     put(MAP_SEARCH_QUERY_KEYS.lat, state.center.lat);
     put(MAP_SEARCH_QUERY_KEYS.lng, state.center.lng);
-    put(MAP_SEARCH_QUERY_KEYS.place, state.center.label?.trim().slice(0, MAX_LABEL_LENGTH));
+    put(MAP_SEARCH_QUERY_KEYS.place, cleanLabel(state.center.label ?? ''));
   }
   put(MAP_SEARCH_QUERY_KEYS.radius, state.radius);
   put(MAP_SEARCH_QUERY_KEYS.limit, state.limit);
