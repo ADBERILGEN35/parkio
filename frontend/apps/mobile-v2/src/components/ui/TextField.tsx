@@ -87,6 +87,8 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
             },
           ]}
           accessibilityLabel={label ?? rest.placeholder}
+          // Read with the field, so that focusing it says what is wrong.
+          accessibilityHint={error || rest.accessibilityHint}
         />
         {password && (
           <MaterialCommunityIcons

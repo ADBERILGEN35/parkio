@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -22,13 +22,13 @@ import { SuccessStep } from '@/features/share/steps/SuccessStep';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
 import { draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
+import { publishErrorMessage } from '@/features/share/publishErrorMessage';
 import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
 import { canContinueFromPhoto } from '@/features/share/shareWizardNavigation';
 import { useShareWizardBack } from '@/features/share/useShareWizardBack';
 import { useCreateSpot } from '@/features/share/useCreateSpot';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
 import { useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -54,6 +54,10 @@ export default function ShareWizardScreen() {
   const { publish, phase: publishPhase } = useCreateSpot();
   const [published, setPublished] = useState<Spot | null>(null);
   const bootstrapped = useRef(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const revealInScroll = useCallback((y: number) => {
+    scrollRef.current?.scrollTo({ y, animated: true });
+  }, []);
 
   const {
     cancelConfirmVisible,
@@ -160,11 +164,7 @@ export default function ShareWizardScreen() {
         const spot = await publish();
         setPublished(spot);
       } catch (error) {
-        if (error instanceof Error && error.message === 'draft-incomplete') {
-          toast.show(t('share.mediaNotReady'), 'error');
-        } else {
-          toast.show(describeApiError(error, t).message, 'error');
-        }
+        toast.show(publishErrorMessage(error, t), 'error');
       }
       return;
     }
@@ -221,8 +221,10 @@ export default function ShareWizardScreen() {
         <WizardProgress steps={stepLabels} activeIndex={stepIndex} />
       </View>
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Android 15+ draws edge to edge and no longer resizes the window for the keyboard. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -235,7 +237,7 @@ export default function ShareWizardScreen() {
               onRetryUpload={upload.retry}
             />
           )}
-          {step === 'location' && <LocationStep />}
+          {step === 'location' && <LocationStep onRevealAddress={revealInScroll} />}
           {step === 'details' && <DetailsStep onEditLocation={() => setStep('location')} />}
           {step === 'review' && <ReviewStep onRetryUpload={upload.retry} />}
         </ScrollView>

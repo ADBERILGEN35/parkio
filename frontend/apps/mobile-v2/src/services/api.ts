@@ -58,7 +58,7 @@ export const apiClient = createApiClient({
       return;
     }
     tokenStorage.clearTokens();
-    useAuthStore.getState().clearSession();
+    useAuthStore.getState().clearSession('expired');
     clearPendingAuthGateIntent();
   },
   onAccountNotActive: () => useAuthStore.getState().markSuspended(),
@@ -130,7 +130,7 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       // Definite, not transient: the server has already rotated the token it was sent, so a
       // retry would replay a spent token, trip reuse detection and revoke every session.
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }
@@ -140,17 +140,25 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
     if (getSecureStoreGeneration() !== generationAtStart) {
       return null;
     }
-    const persisted = await tokenStorage.persistSession({
+    const rotatedSession = {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
       userId: result.user.id,
       expectedGeneration: generationAtStart,
-    });
+    };
+    let persisted = await tokenStorage.persistSession(rotatedSession);
+    if (!persisted.ok && persisted.error.code === 'storage_unavailable') {
+      // The server has already rotated the token: the stored one is spent, so one failed keystore
+      // write would otherwise end a valid session. Try once more before giving up.
+      persisted = await tokenStorage.persistSession(rotatedSession);
+    }
     if (!persisted.ok) {
       // The session ends here, durable record included: the api client calls no onAuthFailure
       // for a request whose session has ended meanwhile (#786), so nothing else clears it.
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      // The new refresh token is valid on the server but kept nowhere: revoke it, best effort.
+      void authApi.logout(result.refreshToken).catch(() => undefined);
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }
@@ -173,7 +181,7 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
         return FOR_ENDED_SESSION;
       }
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }

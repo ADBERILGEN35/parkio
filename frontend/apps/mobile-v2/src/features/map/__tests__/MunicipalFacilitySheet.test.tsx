@@ -1,5 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
 import React from 'react';
+import { BackHandler } from 'react-native';
 import { fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MunicipalFacilitySheet } from '../MunicipalFacilitySheet';
@@ -275,5 +276,32 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
     expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
     expect(queryByText('45')).toBeNull();
     expect(getByText('16 dk önce güncellendi')).toBeTruthy();
+  });
+});
+
+describe('MunicipalFacilitySheet and the Android Back button', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('closes the open sheet instead of leaving the screen', () => {
+    const handlers: Array<() => boolean | null | undefined> = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      handlers.push(handler);
+      return { remove: jest.fn() };
+    });
+    const onClose = jest.fn();
+    renderWithProviders(
+      <MunicipalFacilitySheet facility={makeFacility()} distanceMeters={250} onClose={onClose} />,
+    );
+
+    expect(handlers.at(-1)?.()).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Back alone while no facility is shown', () => {
+    const add = jest.spyOn(BackHandler, 'addEventListener');
+    renderWithProviders(
+      <MunicipalFacilitySheet facility={null} distanceMeters={null} onClose={jest.fn()} />,
+    );
+    expect(add).not.toHaveBeenCalled();
   });
 });

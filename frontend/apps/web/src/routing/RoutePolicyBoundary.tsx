@@ -2,6 +2,7 @@ import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Card, PageShell } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import {
+  Link,
   Navigate,
   Outlet,
   useLocation,
@@ -69,6 +70,13 @@ function RoleDenied({
             ? t('accessDenied.adminRequired')
             : t('accessDenied.privilegedRequired')}
         </p>
+        {/* This page stands in for the application shell, so it offers the way out itself. */}
+        <Link
+          to={getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)}
+          className="font-semibold text-primary hover:underline"
+        >
+          {t('accessDenied.goToMap')}
+        </Link>
       </Card>
     </PageShell>
   );
