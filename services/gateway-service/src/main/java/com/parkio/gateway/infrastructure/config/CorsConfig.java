@@ -7,6 +7,7 @@ import java.util.Set;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.web.cors.CorsConfiguration;
@@ -60,9 +61,10 @@ public class CorsConfig {
         app.setAllowedMethods(properties.getAllowedMethods());
         app.setAllowedHeaders(properties.getAllowedHeaders());
         app.setAllowCredentials(properties.isAllowCredentials());
-        // A cross-origin admin client must be able to read the export's truncation report.
+        // A cross-origin admin client must be able to read the export's truncation report, and
+        // every client the wait a 503 or 429 asks for; a browser hides other response headers.
         app.setExposedHeaders(List.of(GatewayHeaders.EXPORT_ROW_LIMIT, GatewayHeaders.EXPORT_MATCHING_ROWS,
-                GatewayHeaders.EXPORT_TRUNCATED));
+                GatewayHeaders.EXPORT_TRUNCATED, HttpHeaders.RETRY_AFTER));
         app.setMaxAge(properties.getMaxAge());
 
         return new CorsWebFilter(exchange -> isPublicForm(exchange, publicForm) ? publicForm : app);

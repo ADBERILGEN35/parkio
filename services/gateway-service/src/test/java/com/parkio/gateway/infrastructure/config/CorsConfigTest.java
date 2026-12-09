@@ -244,6 +244,20 @@ class CorsConfigTest {
         }
     }
 
+    /**
+     * A browser shows a cross-origin page only the response headers named as exposed: without
+     * {@code Retry-After} the web app cannot honour the wait a 429 or a 503 asks for.
+     */
+    @Test
+    void appOriginMayReadRetryAfterAndTheExportReport() {
+        CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(APP, MARKETING));
+
+        HttpHeaders headers = send(filter, HttpMethod.POST, "/api/v1/media/upload", APP).getResponse().getHeaders();
+
+        assertThat(headers.getAccessControlExposeHeaders()).contains(HttpHeaders.RETRY_AFTER,
+                "X-Parkio-Export-Row-Limit", "X-Parkio-Export-Matching-Rows", "X-Parkio-Export-Truncated");
+    }
+
     /** Unset, no origin is public: every allowed origin keeps the configuration it has always had. */
     @Test
     void baseProfileHasNoPublicOriginUnlessConfigured() throws IOException {
