@@ -206,6 +206,16 @@ describe('LeaderboardPage', () => {
     expect(within(podium).getByText('Driver BBBB')).toHaveTextContent('(you)');
   });
 
+  it('wraps long driver names instead of cutting the part that tells rows apart (E2E-WE-36)', async () => {
+    useLeaderboardHandlers({ rows: rankedRows(6) });
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    const name = await screen.findByText('Driver 1005');
+    expect(name).not.toHaveClass('truncate');
+    expect(name).toHaveClass('break-words');
+    expect(screen.getByText('Driver 1000')).not.toHaveClass('line-clamp-1');
+  });
+
   it('keeps the loaded rows while "Show more" loads the next ranks', async () => {
     const requestedLimits: (string | null)[] = [];
     const topTen = rankedRows(10);

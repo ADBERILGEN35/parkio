@@ -213,7 +213,7 @@ function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: 
   const ordered = entries.length === 3 ? [entries[1]!, entries[0]!, entries[2]!] : entries;
 
   return (
-    <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-md sm:gap-lg">
+    <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-sm sm:gap-lg">
       {ordered.map((entry) => (
         <PodiumCard key={entry.userId} entry={entry} isMe={isOwnEntry(entry, myUserId)} />
       ))}
@@ -259,7 +259,7 @@ function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean })
         </span>
       </div>
 
-      <p className="m-0 mt-xs line-clamp-1 w-full text-body-md font-semibold text-on-surface" title={label}>
+      <p className="m-0 mt-xs w-full break-words text-body-md font-semibold text-on-surface">
         {label}
         {isMe ? (
           <span className="ml-xs text-label-sm font-normal text-primary">{t('leaderboard.you')}</span>
