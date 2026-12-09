@@ -4,6 +4,7 @@ import com.parkio.parking.application.MunicipalOccupancyRetentionService;
 import com.parkio.parking.application.MunicipalOccupancyRetentionService.Preview;
 import com.parkio.parking.application.MunicipalOccupancyRetentionService.Result;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.infrastructure.config.MunicipalSyncSchedulingConfig;
 import com.parkio.parking.infrastructure.metrics.MunicipalOccupancyRetentionMetrics;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -68,7 +69,9 @@ public class MunicipalOccupancyRetentionJob {
         }
     }
 
-    @Scheduled(cron = "${parkio.lifecycle.municipal-occupancy-retention.cron:0 0 4 * * *}")
+    @Scheduled(
+            cron = "${parkio.lifecycle.municipal-occupancy-retention.cron:0 0 4 * * *}",
+            scheduler = MunicipalSyncSchedulingConfig.MUNICIPAL_RETENTION_SCHEDULER)
     public void scheduledCleanup() {
         runRetention("cron");
     }
@@ -86,20 +89,15 @@ public class MunicipalOccupancyRetentionJob {
     private Result runRetention(String trigger) {
         if (!enabled) {
             log.debug("municipal occupancy retention skipped (disabled) trigger={}", trigger);
-            return new Result(false, true, "disabled", null, 0, 0, 0, 0);
+            return new Result(false, true, "disabled", null, 0, 0, 0);
         }
         if (!running.compareAndSet(false, true)) {
             log.warn("municipal occupancy retention skipped (overlap) trigger={}", trigger);
-            return new Result(false, true, "overlap", null, 0, 0, 0, 0);
+            return new Result(false, true, "overlap", null, 0, 0, 0);
         }
         try {
-            Preview preview = service.preview();
-            log.info(
-                    "municipal occupancy retention start trigger={} total={} eligible={} cutoff={}",
-                    trigger,
-                    preview.totalRows(),
-                    preview.eligibleRows(),
-                    preview.cutoff());
+            // No preview here: counting the eligible snapshots reads all of them; the batches are bounded.
+            log.info("municipal occupancy retention start trigger={}", trigger);
             Result result = service.cleanup();
             if (result.skipped()) {
                 log.warn(
@@ -108,17 +106,17 @@ public class MunicipalOccupancyRetentionJob {
                         result.skipReason());
             } else {
                 log.info(
-                        "municipal occupancy retention done trigger={} deleted={} batches={} eligibleBefore={} durationMs={}",
+                        "municipal occupancy retention done trigger={} cutoff={} deleted={} batches={} durationMs={}",
                         trigger,
+                        result.cutoff(),
                         result.deletedRows(),
                         result.batches(),
-                        result.eligibleBefore(),
                         result.durationMs());
             }
             return result;
         } catch (RuntimeException ex) {
             log.error("municipal occupancy retention failed trigger={}", trigger, ex);
-            return new Result(false, true, "error", null, 0, 0, 0, 0);
+            return new Result(false, true, "error", null, 0, 0, 0);
         } finally {
             running.set(false);
         }

@@ -1,0 +1,108 @@
+# promtool unit tests for GamificationRejectionPenaltiesWaiting in docker/prometheus/alerts.yml:
+# it fires only when owner-naming moderator rejections keep waiting AND gamification-service
+# handled no moderator ParkingSpotRejectionApplied for 6h (parking-service stopped sending it).
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: ordinary operation, rows ignored by parking-service rise slowly while applied events flow, does not fire
+    interval: 5m
+    input_series:
+      - series: 'parkio_gamification_rejection_penalty_waiting_count{job="parkio-services",service="gamification-service"}'
+        values: '0x11 1x11 2x11 3x11 4x11 5x11 6x11 7x11 8x11 9x11 10x11 11x11'
+      - series: 'parkio_gamification_rejection_applied_moderator_total{job="parkio-services",service="gamification-service"}'
+        values: '0+1x143'
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+      - eval_time: 11h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+
+  # Applied events flow for 2h, then parking-service is rolled back to an image without the
+  # event: decisions keep piling up and no applied event arrives. At 10h it is rolled forward.
+  - name: a parking-service rollback fires once no applied event came for 6h, and clears when they flow again
+    interval: 5m
+    input_series:
+      - series: 'parkio_gamification_rejection_penalty_waiting_count{job="parkio-services",service="gamification-service"}'
+        values: '0x24 1+1x95 96x23'
+      - series: 'parkio_gamification_rejection_applied_moderator_total{job="parkio-services",service="gamification-service"}'
+        values: '0+1x24 24x95 25+1x23'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+      - eval_time: 9h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts:
+          - exp_labels:
+              alertname: GamificationRejectionPenaltiesWaiting
+              severity: warning
+              job: parkio-services
+              service: gamification-service
+            exp_annotations:
+              summary: "parking-service has stopped sending applied spot rejections"
+              description: "73 owner-naming moderator rejections started waiting over an hour for ParkingSpotRejectionApplied in the last 6h, and gamification-service handled no moderator ParkingSpotRejectionApplied in that time. Their owners are not penalised until it arrives. Check first which parking-service image runs (rolled back to one without the event?), then whether parking-service publishes to parkio.parking.spot and the parkio.gamification consumer lag on it."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gamificationrejectionpenaltieswaiting"
+      - eval_time: 10h30m
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+
+  - name: a quiet night with no decisions and no applied events does not fire
+    interval: 5m
+    input_series:
+      - series: 'parkio_gamification_rejection_penalty_waiting_count{job="parkio-services",service="gamification-service"}'
+        values: '4x143'
+      - series: 'parkio_gamification_rejection_applied_moderator_total{job="parkio-services",service="gamification-service"}'
+        values: '0x143'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+      - eval_time: 11h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+
+  - name: the hourly retention delete on a quiet night does not fire
+    interval: 5m
+    input_series:
+      - series: 'parkio_gamification_rejection_penalty_waiting_count{job="parkio-services",service="gamification-service"}'
+        values: '10x35 6x35 3x71'
+      - series: 'parkio_gamification_rejection_applied_moderator_total{job="parkio-services",service="gamification-service"}'
+        values: '0x143'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: []
+
+  # The counter never moved since the service started (registered at 0). The retention delete
+  # removes 15 old rows at 6h05m while the problem goes on: the alert must not clear.
+  - name: the hourly retention delete does not clear a real problem
+    interval: 5m
+    input_series:
+      - series: 'parkio_gamification_rejection_penalty_waiting_count{job="parkio-services",service="gamification-service"}'
+        values: '20+1x72 78+1x47'
+      - series: 'parkio_gamification_rejection_applied_moderator_total{job="parkio-services",service="gamification-service"}'
+        values: '0x119'
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: &still_waiting
+          - exp_labels:
+              alertname: GamificationRejectionPenaltiesWaiting
+              severity: warning
+              job: parkio-services
+              service: gamification-service
+            exp_annotations:
+              summary: "parking-service has stopped sending applied spot rejections"
+              description: "72 owner-naming moderator rejections started waiting over an hour for ParkingSpotRejectionApplied in the last 6h, and gamification-service handled no moderator ParkingSpotRejectionApplied in that time. Their owners are not penalised until it arrives. Check first which parking-service image runs (rolled back to one without the event?), then whether parking-service publishes to parkio.parking.spot and the parkio.gamification consumer lag on it."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gamificationrejectionpenaltieswaiting"
+      - eval_time: 6h10m
+        alertname: GamificationRejectionPenaltiesWaiting
+        exp_alerts: *still_waiting

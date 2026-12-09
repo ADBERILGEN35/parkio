@@ -157,7 +157,11 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
   const router = useRouter();
   // A new link is a new signed URL and so a new download of the same picture: a row keeps its
   // link when the app returns to the foreground and gets a fresh one when it mounts again.
-  const photo = useSpotPhoto(spot.id, { enabled: onScreen, refetchOnWindowFocus: false });
+  const photo = useSpotPhoto(spot.id, {
+    enabled: onScreen,
+    refetchOnWindowFocus: false,
+    variant: 'small',
+  });
 
   return (
     <SpotCard

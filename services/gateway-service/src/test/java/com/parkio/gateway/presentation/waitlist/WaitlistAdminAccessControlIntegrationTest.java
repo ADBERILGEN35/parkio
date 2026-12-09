@@ -193,7 +193,9 @@ class WaitlistAdminAccessControlIntegrationTest {
                     .exchange()
                     .expectStatus().isOk()
                     .expectHeader().contentTypeCompatibleWith("text/csv")
-                    .expectHeader().valueEquals(HttpHeaders.CACHE_CONTROL, "no-store");
+                    .expectHeader().valueEquals(HttpHeaders.CACHE_CONTROL, "no-store")
+                    // The CSV header commits the 200 before the pages are read: wait for the last page.
+                    .expectBody().returnResult();
             // HEAD stays available to an authorized admin (WebFlux serves it from @GetMapping).
             webTestClient.method(HttpMethod.HEAD).uri("/api/v1/waitlist/export")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -227,8 +229,10 @@ class WaitlistAdminAccessControlIntegrationTest {
         }
         String unknownId = UUID.randomUUID().toString();
         when(userStatusClient.fetchStatus(unknownId)).thenReturn(Mono.just(UserStatusLookup.notFound()));
+        // No profile yet: denied all the same, as an account still being set up.
         exchange(HttpMethod.GET, "/api/v1/waitlist/export", token(unknownId, "ADMIN", 0L))
-                .expectStatus().isForbidden();
+                .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectBody().jsonPath("$.code").isEqualTo("ACCOUNT_SETUP_PENDING");
         assertNoAdminRepositoryCalls();
     }
 

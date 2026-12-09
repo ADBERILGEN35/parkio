@@ -91,7 +91,7 @@ draft PR #159 (CL-F16 admin authority from the JWT principal) is merged.
 | Topic | Producer | Consumers |
 |---|---|---|
 | `parkio.auth.user` | auth | user |
-| `parkio.user.profile` | user | – |
+| `parkio.user.profile` | user | auth, notification |
 | `parkio.parking.spot` | parking | ai-validation, analytics, gamification, moderation, notification |
 | `parkio.parking.session` | parking | analytics, notification |
 | `parkio.media.media` | media | ai-validation, moderation |
@@ -216,7 +216,7 @@ ACL sketch for K1 (prefixes are literal topic names unless marked):
 
 | Principal | WRITE | READ (topics) | READ (group) |
 |---|---|---|---|
-| auth | `parkio.auth.user`, `parkio.privacy.erasure`, `parkio.dlt.auth` | `parkio.moderation.action`, `parkio.privacy.erasure-ack.*` (prefixed) | `parkio.auth`, `parkio.auth.erasure` |
+| auth | `parkio.auth.user`, `parkio.privacy.erasure`, `parkio.dlt.auth` | `parkio.moderation.action`, `parkio.user.profile`, `parkio.privacy.erasure-ack.*` (prefixed) | `parkio.auth`, `parkio.auth.erasure` |
 | user | `parkio.user.profile`, `parkio.privacy.erasure-ack.user`, `parkio.dlt.user` | `parkio.auth.user`, `parkio.gamification.score`, `parkio.moderation.action`, `parkio.privacy.erasure` | `parkio.user`, `parkio.user.erasure` |
 | parking | `parkio.parking.spot`, `parkio.parking.session`, `parkio.privacy.erasure-ack.parking`, `parkio.dlt.parking` | `parkio.aivalidation.result`, `parkio.moderation.action`, `parkio.privacy.erasure` | `parkio.parking`, `parkio.parking.erasure` |
 | … | one row per service, derived from the topic table in 2.3 | | |

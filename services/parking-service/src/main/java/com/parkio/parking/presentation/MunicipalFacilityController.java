@@ -4,6 +4,7 @@ import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.presentation.dto.MunicipalFacilityResponse;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,9 +40,13 @@ public class MunicipalFacilityController {
             @RequestParam(required = false) Integer limit) {
         int resolved = resolveRadiusMeters(radiusMeters, radius);
         int resolvedLimit = resolveNearbyLimit(limit);
-        return service.nearby(lat, lng, resolved, resolvedLimit).stream()
-                .map(view -> MunicipalFacilityResponse.from(
-                        view, registryPublication.forFacility(view.id())))
+        List<MunicipalFacilityQueryService.FacilityView> views =
+                service.nearby(lat, lng, resolved, resolvedLimit);
+        Map<UUID, RegistryPublicationService.Enrichment> provenance = registryPublication.forFacilities(
+                views.stream().map(MunicipalFacilityQueryService.FacilityView::id).toList());
+        return views.stream()
+                .map(view -> MunicipalFacilityResponse.from(view, provenance.getOrDefault(
+                        view.id(), RegistryPublicationService.Enrichment.hidden())))
                 .toList();
     }
 

@@ -5,13 +5,14 @@ import { useShareDraftStore } from '../state/shareDraftStore';
 import { LocationStep } from '../steps/LocationStep';
 
 const mockRequest = jest.fn(async () => null);
+const mockCanAskAgain = { current: false };
 
 jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
 jest.mock('@/features/map/hooks', () => ({
   useLocation: () => ({
     status: 'denied',
-    canAskAgain: false,
-    getCanAskAgain: () => false,
+    canAskAgain: mockCanAskAgain.current,
+    getCanAskAgain: () => mockCanAskAgain.current,
     position: null,
     accuracy: null,
     request: mockRequest,
@@ -21,7 +22,13 @@ jest.mock('@/features/map/hooks', () => ({
 }));
 
 describe('LocationStep after a permanent location denial', () => {
-  beforeEach(() => useShareDraftStore.getState().reset());
+  beforeEach(() => {
+    // React Native's Linking.openSettings is a shared jest.fn: its calls outlive a restored spy.
+    jest.clearAllMocks();
+    mockCanAskAgain.current = false;
+    useShareDraftStore.getState().reset();
+  });
+  afterEach(() => jest.restoreAllMocks());
 
   it('opens the system settings, where the permission can still be granted', () => {
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
@@ -30,5 +37,16 @@ describe('LocationStep after a permanent location denial', () => {
     fireEvent.press(screen.getByText('Ayarları aç'));
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(mockRequest).toHaveBeenCalledTimes(requestsBefore);
+  });
+
+  it('says it will ask while the system can still show its dialog', () => {
+    mockCanAskAgain.current = true;
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    renderWithProviders(<LocationStep />);
+    expect(screen.queryByText('Ayarları aç')).not.toBeOnTheScreen();
+    const requestsBefore = mockRequest.mock.calls.length;
+    fireEvent.press(screen.getByText('İzin ver'));
+    expect(mockRequest).toHaveBeenCalledTimes(requestsBefore + 1);
+    expect(openSettings).not.toHaveBeenCalled();
   });
 });

@@ -144,6 +144,9 @@ describe('a photo the server refuses', () => {
       <PhotoStep onRetake={jest.fn()} onPickGallery={jest.fn()} onCancelUpload={jest.fn()} onRetryUpload={jest.fn()} />,
     );
     expect(screen.getByText(tr['share.upload.quotaExceededMinutes'].replace('{minutes}', '10'))).toBeTruthy();
+    // The precise sentence wins over the catalogue's "within 24 hours": one wait on the screen.
+    expect(screen.queryByText(tr['apiError.MEDIA_QUOTA_EXCEEDED'])).not.toBeOnTheScreen();
+    expect(screen.queryByText(tr['share.upload.quotaExceeded'])).not.toBeOnTheScreen();
     first.unmount();
 
     useShareDraftStore.getState().setUpload('idle', 0);

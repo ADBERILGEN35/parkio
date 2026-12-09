@@ -101,7 +101,8 @@ same throttle: the same (account, client) pair and account counter (the client i
 `X-Parkio-Client-Ip`, as on login), admission before the comparison, and a wrong current password counted
 as a failure. Login and change-password therefore share one budget: alternating them gives no extra
 guesses, and a wait started on either holds both. A refused or throttled attempt is answered exactly like a
-wrong current password (`INVALID_CREDENTIALS`, no `Retry-After`); the warning log shows the difference, the
+wrong current password (`400 CURRENT_PASSWORD_INCORRECT`, no `Retry-After`; not the `401 INVALID_CREDENTIALS`
+of a login, which a client would take for a lost session); the warning log shows the difference, the
 `login_lockouts` counter stays login-only.
 
 **Account deletion (#563).** `DELETE /api/v1/account` checks the account's password the same way when

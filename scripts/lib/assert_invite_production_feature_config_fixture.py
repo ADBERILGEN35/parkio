@@ -24,6 +24,7 @@ def valid_model() -> dict:
                 }
             },
             "gateway-service": {"environment": dict(MODULE.GATEWAY_EXPECTED)},
+            "user-service": {"environment": dict(MODULE.USER_EXPECTED)},
             "web": {"build": {"args": dict(MODULE.WEB_EXPECTED)}},
         }
     }

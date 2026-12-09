@@ -15,7 +15,13 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Reference v1 outcome validation policy.
+ * Reference outcome validation policy.
+ *
+ * <p>Stored outcomes are never rewritten, so the rules of the first version stay here for replay:
+ * a context that names {@link OutcomePolicyConfig#FIRST_POLICY_VERSION} is evaluated with them.
+ * Since {@code outcome-validation-v2} a rejection is the last word on a spot whatever the
+ * community said before it, an illegal-or-risky report is an unconfirmed negative verification
+ * like the other two, and the primary reason is one of the reasons the deciding rule found.
  *
  * <p>Read-only: never mutates publication, availability, trust, or rewards.
  */
@@ -40,6 +46,7 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
         Duration validationAge = timeline.validationAgeAt(context.evaluatedAt());
         boolean windowOpen = evidence.isValidationWindowOpen(context.evaluatedAt());
         Set<OutcomeReason> reasons = new LinkedHashSet<>();
+        boolean firstVersion = OutcomePolicyConfig.FIRST_POLICY_VERSION.equals(context.policyVersion());
 
         if (!evidence.isPublished()) {
             reasons.add(OutcomeReason.NOT_YET_PUBLISHED);
@@ -61,14 +68,30 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
             }
         }
 
+        if (!firstVersion && evidence.status() == ParkingSpotStatus.REJECTED) {
+            OutcomeReason rejection = confirmedIncorrectReason(evidence, timeline);
+            reasons.add(rejection);
+            return build(evidence, context, OutcomeClassification.CONFIRMED_INCORRECT,
+                    rejection, reasons, validationAge, windowOpen);
+        }
+
         if (isConfirmedCorrect(evidence, timeline, reasons)) {
             return build(evidence, context, OutcomeClassification.CONFIRMED_CORRECT,
                     primaryConfirmedCorrect(evidence, timeline), reasons, validationAge, windowOpen);
         }
 
-        if (isConfirmedIncorrect(evidence, timeline, reasons)) {
-            return build(evidence, context, OutcomeClassification.CONFIRMED_INCORRECT,
-                    primaryConfirmedIncorrect(evidence, timeline), reasons, validationAge, windowOpen);
+        if (firstVersion) {
+            if (isConfirmedIncorrect(evidence, timeline, reasons)) {
+                return build(evidence, context, OutcomeClassification.CONFIRMED_INCORRECT,
+                        primaryConfirmedIncorrect(evidence, timeline), reasons, validationAge, windowOpen);
+            }
+        } else {
+            OutcomeReason confirmedIncorrect = confirmedIncorrectReason(evidence, timeline);
+            if (confirmedIncorrect != null) {
+                reasons.add(confirmedIncorrect);
+                return build(evidence, context, OutcomeClassification.CONFIRMED_INCORRECT,
+                        confirmedIncorrect, reasons, validationAge, windowOpen);
+            }
         }
 
         if (isExpiredWithoutEvidence(evidence, timeline, reasons)) {
@@ -77,9 +100,17 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
                     OutcomeReason.TIME_EXPIRED_NO_EVIDENCE, reasons, validationAge, windowOpen);
         }
 
-        if (isLikelyIncorrect(evidence, timeline, reasons)) {
-            return build(evidence, context, OutcomeClassification.LIKELY_INCORRECT,
-                    primaryLikelyIncorrect(evidence, timeline), reasons, validationAge, windowOpen);
+        if (firstVersion) {
+            if (isLikelyIncorrect(evidence, timeline, reasons)) {
+                return build(evidence, context, OutcomeClassification.LIKELY_INCORRECT,
+                        primaryLikelyIncorrect(evidence, timeline), reasons, validationAge, windowOpen);
+            }
+        } else {
+            OutcomeReason likelyIncorrect = likelyIncorrectReason(evidence, timeline, reasons);
+            if (likelyIncorrect != null) {
+                return build(evidence, context, OutcomeClassification.LIKELY_INCORRECT,
+                        likelyIncorrect, reasons, validationAge, windowOpen);
+            }
         }
 
         if (isLikelyCorrect(evidence, timeline, reasons)) {
@@ -112,6 +143,7 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
         return false;
     }
 
+    /** First version only: one illegal-or-risky report confirmed a spot as incorrect. */
     private static boolean isConfirmedIncorrect(
             OutcomeEvidence evidence, OutcomeTimeline timeline, Set<OutcomeReason> reasons) {
         if (evidence.status() == ParkingSpotStatus.REJECTED) {
@@ -138,6 +170,27 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
         return false;
     }
 
+    /** The reason a spot is confirmed incorrect, or {@code null} when it is not. */
+    private static OutcomeReason confirmedIncorrectReason(OutcomeEvidence evidence, OutcomeTimeline timeline) {
+        if (evidence.status() == ParkingSpotStatus.REJECTED) {
+            return timeline.hasSignalType(OutcomeSignalType.MODERATOR_REJECTED)
+                    ? OutcomeReason.MODERATOR_REJECTION
+                    : OutcomeReason.AI_REJECTION;
+        }
+        if (evidence.status() == ParkingSpotStatus.REVIEW_FAILED) {
+            return OutcomeReason.REVIEW_FAILED;
+        }
+        if (evidence.filledReportCount() >= OutcomePolicyConfig.FILLED_REPORTS_TERMINAL_MIN
+                || timeline.countSignalType(OutcomeSignalType.VERIFICATION_FILLED)
+                        >= OutcomePolicyConfig.FILLED_REPORTS_TERMINAL_MIN) {
+            return OutcomeReason.COMMUNITY_FILLED_REPORTS;
+        }
+        if (timeline.hasSignalType(OutcomeSignalType.AI_REJECTED)) {
+            return OutcomeReason.AI_REJECTION;
+        }
+        return null;
+    }
+
     private static boolean isExpiredWithoutEvidence(
             OutcomeEvidence evidence, OutcomeTimeline timeline, Set<OutcomeReason> reasons) {
         if (evidence.status() != ParkingSpotStatus.EXPIRED) {
@@ -150,6 +203,7 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
                 && timeline.countSignalType(OutcomeSignalType.VERIFICATION_AVAILABLE) == 0;
     }
 
+    /** First version only: every suspicious spot was put down to filled reports. */
     private static boolean isLikelyIncorrect(
             OutcomeEvidence evidence, OutcomeTimeline timeline, Set<OutcomeReason> reasons) {
         if (evidence.status() == ParkingSpotStatus.SUSPICIOUS) {
@@ -166,6 +220,30 @@ public final class DefaultOutcomePolicy implements OutcomePolicy {
             return true;
         }
         return false;
+    }
+
+    /**
+     * The primary reason a spot is likely incorrect, or {@code null} when it is not; adds every
+     * reason that applies. A negative verification outranks a single filled report, as it did for
+     * the first version. A suspicious spot without a filled report got there by negative
+     * verifications alone.
+     */
+    private static OutcomeReason likelyIncorrectReason(
+            OutcomeEvidence evidence, OutcomeTimeline timeline, Set<OutcomeReason> reasons) {
+        boolean filledReport = evidence.filledReportCount() >= 1
+                || timeline.hasSignalType(OutcomeSignalType.VERIFICATION_FILLED);
+        boolean negativeVerification = timeline.hasSignalType(OutcomeSignalType.VERIFICATION_INVALID)
+                || timeline.hasSignalType(OutcomeSignalType.VERIFICATION_WRONG_VEHICLE_SIZE)
+                || timeline.hasSignalType(OutcomeSignalType.VERIFICATION_ILLEGAL_OR_RISKY)
+                || (!filledReport && evidence.status() == ParkingSpotStatus.SUSPICIOUS);
+        if (filledReport) {
+            reasons.add(OutcomeReason.COMMUNITY_FILLED_REPORTS);
+        }
+        if (negativeVerification) {
+            reasons.add(OutcomeReason.NEGATIVE_VERIFICATION);
+            return OutcomeReason.NEGATIVE_VERIFICATION;
+        }
+        return filledReport ? OutcomeReason.COMMUNITY_FILLED_REPORTS : null;
     }
 
     private static boolean isLikelyCorrect(

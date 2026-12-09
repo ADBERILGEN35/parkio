@@ -9,8 +9,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.port.DecisionAuthorityObserverPort;
+import com.parkio.parking.application.port.DecisionShadowObserverPort;
 import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.application.port.ModerationMetricsPort;
@@ -40,6 +44,7 @@ import com.parkio.parking.domain.ParkingSpotStatusHistory;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.event.ParkingEvent;
 import com.parkio.parking.domain.event.ParkingSpotActivatedEvent;
+import com.parkio.parking.infrastructure.messaging.AiValidationEventsKafkaConsumer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,8 +56,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class DecisionAuthorityApplicationServiceTest {
@@ -69,6 +77,7 @@ class DecisionAuthorityApplicationServiceTest {
     private FakeSpots spots;
     private FakeOutbox outbox;
     private ParkingApplicationService parking;
+    private ModerationMetricsPort moderationMetrics;
     private RecordingAudit audit;
 
     @BeforeEach
@@ -77,6 +86,7 @@ class DecisionAuthorityApplicationServiceTest {
         outbox = new FakeOutbox();
         audit = new RecordingAudit();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        moderationMetrics = mock(ModerationMetricsPort.class);
         parking = new ParkingApplicationService(
                 spots,
                 mock(ParkingSpotVerificationRepository.class),
@@ -89,7 +99,7 @@ class DecisionAuthorityApplicationServiceTest {
                 new ParkingSearchSettings(1000, 10, 50000, 50),
                 mock(ParkingSessionService.class),
                 POLICY,
-                mock(ModerationMetricsPort.class),
+                moderationMetrics,
                 OutcomeEvaluationTriggerPort.noop(),
                 new ExposureShadowOrchestrator(
                         new ExposureShadowSettings(false, 0, 25),
@@ -222,6 +232,50 @@ class DecisionAuthorityApplicationServiceTest {
         verify(parkingMock, never()).applyAuthoritativeFullPublish(any(), any(), any());
     }
 
+    /** The validation service judges the photo it is given; the spot named next to it is not proof. */
+    @Test
+    void aiResultThatNamesAnotherPhotoDoesNotDecideAboutTheSpot() throws Exception {
+        ParkingSpot spot = createPending();
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.update(any(String.class), any(), any(), any())).thenReturn(1);
+        Acknowledgment ack = mock(Acknowledgment.class);
+        ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
+        AiValidationEventsKafkaConsumer consumer = new AiValidationEventsKafkaConsumer(
+                newService(DecisionAuthoritySettings.disabledDefaults()), jdbc, json, Clock.fixed(NOW, ZoneOffset.UTC),
+                new DecisionShadowOrchestrator(false, new DecisionEngine(), new EvidenceCollectionService(),
+                        DecisionShadowObserverPort.noop()));
+
+        consumer.onMessage(aiPassed(json, spot.id(), UUID.randomUUID()), "AiValidationCompleted", null, ack);
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
+        verify(jdbc, never()).update(any(String.class), any(), any(), any());
+        verify(ack).acknowledge();
+        verify(moderationMetrics).recordProcessingDuration(any(), eq("OTHER_PHOTO"));
+
+        consumer.onMessage(aiPassed(json, spot.id(), spot.mediaId()), "AiValidationCompleted", null, ack);
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+    }
+
+    private static ConsumerRecord<String, String> aiPassed(ObjectMapper json, UUID spotId, UUID mediaId)
+            throws Exception {
+        UUID eventId = UUID.randomUUID();
+        ObjectNode envelope = json.createObjectNode()
+                .put("eventId", eventId.toString())
+                .put("eventType", "AiValidationCompleted")
+                .put("aggregateType", "AiValidationResult")
+                .put("aggregateId", mediaId.toString())
+                .put("occurredAt", NOW.toString())
+                .put("version", 1);
+        envelope.set("payload", json.createObjectNode()
+                .put("eventId", eventId.toString())
+                .put("mediaId", mediaId.toString())
+                .put("parkingSpotId", spotId.toString())
+                .put("status", "PASSED"));
+        return new ConsumerRecord<>(
+                AiValidationEventsKafkaConsumer.TOPIC, 0, 0L, eventId.toString(), json.writeValueAsString(envelope));
+    }
+
     private DecisionAuthorityApplicationService newService(DecisionAuthoritySettings settings) {
         return new DecisionAuthorityApplicationService(
                 settings,
@@ -282,6 +336,24 @@ class DecisionAuthorityApplicationServiceTest {
         public List<ParkingSpot> findByOwnerUserId(UUID ownerUserId) {
             return List.of();
         }
+
+        @Override
+        public List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit) {
+            return List.of();
+        }
+
+        @Override
+        public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status) {
+            return false;
+        }
+
+        @Override
+        public void lockMediaForSpotCreation(UUID mediaId) {}
 
         @Override
         public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {

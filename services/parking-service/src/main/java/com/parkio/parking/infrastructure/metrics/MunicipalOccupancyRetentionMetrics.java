@@ -23,6 +23,7 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
     private final AtomicLong lastDurationMs = new AtomicLong(0);
     private Counter failureCounter;
     private Counter skippedCounter;
+    private Counter batchTimeoutCounter;
     private Counter deletedCounter;
     private Timer durationTimer;
 
@@ -44,6 +45,8 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
         failureCounter = Counter.builder("parkio.municipal.occupancy.retention.failures")
                 .register(registry);
         skippedCounter = Counter.builder("parkio.municipal.occupancy.retention.skipped")
+                .register(registry);
+        batchTimeoutCounter = Counter.builder("parkio.municipal.occupancy.retention.batch_timeouts")
                 .register(registry);
         deletedCounter = Counter.builder("parkio.municipal.occupancy.retention.deleted_rows")
                 .register(registry);
@@ -70,6 +73,11 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
     @Override
     public void recordSkipped(String reason) {
         skippedCounter.increment();
+    }
+
+    @Override
+    public void recordBatchTimeout() {
+        batchTimeoutCounter.increment();
     }
 
     /** Test helper — last success epoch seconds gauge value. */

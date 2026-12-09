@@ -22,6 +22,8 @@ public enum ParkingErrorCode {
     MEDIA_ACCESS_UNAVAILABLE,
     /** The referenced media is missing or has not passed media-service safety checks (not READY). */
     MEDIA_NOT_READY,
+    /** A spot uses up the referenced media: one photo makes one spot, unless its review failed. */
+    MEDIA_ALREADY_USED,
     /** WP-SPA-05 recommendations feature flag is off. */
     RECOMMENDATIONS_DISABLED,
     INVALID_DESTINATION,

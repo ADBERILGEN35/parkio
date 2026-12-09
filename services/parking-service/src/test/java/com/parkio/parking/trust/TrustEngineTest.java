@@ -88,6 +88,24 @@ class TrustEngineTest {
     }
 
     @Test
+    void scoreKeepsRisingForAReporterWithHundredsOfConfirmedOutcomes() {
+        TrustSnapshot snapshot = engine.initialSnapshot(subject(), TrustDomain.PARKING_REPORT_ACCURACY, contextAt("2026-07-28T10:00:00Z"));
+
+        for (int i = 0; i < 400; i++) {
+            int scoreBefore = snapshot.score().basisPoints();
+            snapshot = engine.evaluate(
+                            snapshot,
+                            ValidatedTrustEvidenceFactory.reporterEvidence(
+                                    outcome(OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 100),
+                                    subject().subjectId()),
+                            contextAt(Instant.parse("2026-07-28T10:00:00Z").plusSeconds(i)))
+                    .resultingSnapshot();
+            assertThat(snapshot.score().basisPoints()).isBetween(scoreBefore, 10_000);
+        }
+        assertThat(snapshot.confidence().basisPoints()).isEqualTo(10_000);
+    }
+
+    @Test
     void policyValidationRejectsNonMonotonicThresholds() {
         assertThatThrownBy(() -> new TrustPolicyConfig(
                 "bad",

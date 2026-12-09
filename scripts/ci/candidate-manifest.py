@@ -33,8 +33,29 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    expected = [s for s in (args.expect_services or "").split(",") if s.strip()]
+    problems = []
+    # actions/download-artifact (v5 and later) extracts each matching artifact into a directory named
+    # after it, except when the pattern matches exactly one: that one lands straight in the path (a
+    # dispatch for one service without acceptance). The flat layout is read only where it can only be
+    # that service's identity record: one expected service, no artifact directory beside it, and an
+    # image tagged parkio/<service>:candidate-<sha12>. Anything else stays unread and fails below.
+    entries = [(p, p.name) for p in sorted(root.iterdir()) if p.is_dir() and p.name.startswith("candidate-image-")]
+    if (root / "inspect.json").is_file():
+        sha12 = args.source_sha[:12]
+        flat = load(root / "inspect.json")
+        flat = flat[0] if isinstance(flat, list) and flat else flat
+        tag = ((flat.get("RepoTags") if isinstance(flat, dict) else None) or [None])[0]
+        if any(p.is_dir() and p.name.startswith("candidate-") for p in root.iterdir()):
+            problems.append("a flat identity record beside candidate-* artifact directories")
+        elif len(expected) != 1:
+            problems.append(f"a flat identity record (image {tag}) needs exactly one expected service, not {len(expected)}")
+        elif tag != f"parkio/{expected[0]}:candidate-{sha12}":
+            problems.append(f"the flat identity record holds image {tag}, not parkio/{expected[0]}:candidate-{sha12}")
+        else:
+            entries = [(root, f"candidate-image-{expected[0]}-{sha12}-meta")]
     images = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith("candidate-image-")):
+    for d, artifact in entries:
         inspect = load(d / "inspect.json")
         if not inspect:
             continue
@@ -43,12 +64,12 @@ def main() -> int:
         trivy = load(d / "trivy-summary.json") or {}
         sums = (d / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if (d / "SHA256SUMS").exists() else []
         tar_sum = next((line.split()[0] for line in sums if line.endswith("image.tar.gz")), None)
-        base = d.name[len("candidate-image-"):]
+        base = artifact[len("candidate-image-"):]
         if base.endswith("-meta"):
             base = base[: -len("-meta")]
         images.append({
             "service": base.rsplit("-", 1)[0],
-            "artifact": d.name,
+            "artifact": artifact,
             "tag": (image.get("RepoTags") or [None])[0],
             "image_id": image.get("Id"),
             "config_digest_note": "an OCI registry reports the image id as the config digest on push",
@@ -69,8 +90,6 @@ def main() -> int:
         result = load(d / "result.json") if d.exists() else None
         acceptance[name] = result if result is not None else {"status": "absent"}
 
-    problems = []
-    expected = [s for s in (args.expect_services or "").split(",") if s.strip()]
     found = {image["service"] for image in images}
     for service in expected:
         if service not in found:

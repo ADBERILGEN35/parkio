@@ -30,6 +30,7 @@ import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -227,6 +228,34 @@ class AccountErasureHttpIntegrationTest {
 
         assertThat(erasure.status(users.findByEmail(email).orElseThrow().id()).status())
                 .isEqualTo("IN_PROGRESS");
+    }
+
+    /**
+     * The gateway refuses an access token whose session epoch is not the account's current one. A deletion
+     * moves the epoch, so the tokens already issued stop working at once; a repeated request moves nothing.
+     */
+    @Test
+    void deletionOutdatesTheAccessTokensAlreadyIssuedOnce() throws Exception {
+        String email = registerAndVerify("erase-epoch-" + UUID.randomUUID() + "@example.com");
+        String access = accessToken(email);
+        UUID userId = users.findByEmail(email).orElseThrow().id();
+        long epochOfTheToken = sessionEpochClaim(access);
+        assertThat(authApplicationService.sessionEpoch(userId)).isEqualTo(epochOfTheToken);
+
+        MockHttpServletResponse deleted = deleteAccount(access, "203.0.113.91", PASSWORD);
+        long epochAfterDeletion = authApplicationService.sessionEpoch(userId);
+        var repeated = erasure.requestDeletion(userId, PASSWORD);
+
+        assertThat(deleted.getStatus()).isEqualTo(200);
+        assertThat(epochAfterDeletion).isGreaterThan(epochOfTheToken);
+        assertThat(repeated.erasureRequestId().toString())
+                .isEqualTo(objectMapper.readTree(deleted.getContentAsString()).get("erasureRequestId").asText());
+        assertThat(authApplicationService.sessionEpoch(userId)).isEqualTo(epochAfterDeletion);
+    }
+
+    private long sessionEpochClaim(String accessToken) throws Exception {
+        byte[] claims = Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]);
+        return objectMapper.readTree(claims).get("session_epoch").asLong();
     }
 
     private String accessToken(String email) throws Exception {

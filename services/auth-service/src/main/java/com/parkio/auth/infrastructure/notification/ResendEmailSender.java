@@ -121,14 +121,7 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
                             email.getFrom(), recipientEmail, email.getReplyTo(), subject, text, html))
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, response) -> {
-                        HttpStatusCode status = response.getStatusCode();
-                        throw new EmailDeliveryException(
-                                "Resend rejected transactional email with status "
-                                        + status.value()
-                                        + " ("
-                                        + statusClass(status)
-                                        + ")",
-                                null);
+                        throw failureFor(response.getStatusCode());
                     })
                     .toBodilessEntity();
             metrics.emailSent();
@@ -143,6 +136,7 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
             metrics.emailFailed();
             log.warn("Transactional email failed; provider=resend, template={}, emailHash={}, exception={}",
                     template, emailHash(recipientEmail), ex.getClass().getSimpleName());
+            // No answer was read (time-out, broken connection): the provider may have taken the message.
             throw new EmailDeliveryException("Resend transactional email delivery failed", ex);
         }
     }
@@ -156,6 +150,22 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
      */
     static String idempotencyKey(String template, String recipientEmail, String rawToken) {
         return "auth/" + template + "/" + emailHash(recipientEmail) + "/" + tokenFingerprint(rawToken);
+    }
+
+    /**
+     * An error status says the provider did not take the message, except 502, 504 and 524: a proxy in front of
+     * the provider sends those, so the message may still have gone out, as after a time-out.
+     */
+    static boolean saysNothingWasSent(HttpStatusCode status) {
+        int code = status.value();
+        return status.isError() && code != 502 && code != 504 && code != 524;
+    }
+
+    private static EmailDeliveryException failureFor(HttpStatusCode status) {
+        String answer = "status " + status.value() + " (" + statusClass(status) + ")";
+        return saysNothingWasSent(status)
+                ? EmailDeliveryException.refused("Resend rejected transactional email with " + answer)
+                : new EmailDeliveryException("Resend transactional email delivery failed with " + answer, null);
     }
 
     private static String statusClass(HttpStatusCode status) {

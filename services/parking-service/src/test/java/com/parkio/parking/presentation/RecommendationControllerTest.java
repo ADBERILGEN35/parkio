@@ -173,6 +173,36 @@ class RecommendationControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_RECOMMENDATION_RADIUS"));
     }
 
+    @Test
+    void unknownOutcomeTypeIsRejectedWithoutInternalDetails() throws Exception {
+        String body = """
+                {"evaluationId":"22222222-2222-2222-2222-222222222222","candidateOrdinal":0,"outcomeType":"X"}
+                """;
+        String response = mockMvc.perform(post("/api/v1/parking/recommendations/evaluation-outcomes")
+                        .header("X-User-Id", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RANKING_EVALUATION_OUTCOME"))
+                .andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(response.contains("com.parkio"), response);
+        org.junit.jupiter.api.Assertions.assertFalse(response.contains("No enum constant"), response);
+    }
+
+    @Test
+    void outcomeWithoutCandidateOrdinalIsRejected() throws Exception {
+        String body = """
+                {"evaluationId":"22222222-2222-2222-2222-222222222222","outcomeType":"RECOMMENDATION_SELECTED"}
+                """;
+        mockMvc.perform(post("/api/v1/parking/recommendations/evaluation-outcomes")
+                        .header("X-User-Id", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RANKING_EVALUATION_OUTCOME"));
+        Mockito.verifyNoInteractions(rankingEvaluationService);
+    }
+
     private String validBody() throws Exception {
         return objectMapper.writeValueAsString(java.util.Map.of(
                 "destination",

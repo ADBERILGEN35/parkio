@@ -4,7 +4,11 @@ import com.parkio.parking.outcome.OutcomeClassification;
 
 public final class OutcomePolicyConfig {
 
-    public static final OutcomePolicyVersion POLICY_VERSION = OutcomePolicyVersion.of("outcome-validation-v1");
+    /** The rules every outcome was written with before {@link #POLICY_VERSION}; kept so those rows replay. */
+    public static final OutcomePolicyVersion FIRST_POLICY_VERSION = OutcomePolicyVersion.of("outcome-validation-v1");
+
+    /** Stored outcomes are never rewritten, so a change of the rules takes a new version. */
+    public static final OutcomePolicyVersion POLICY_VERSION = OutcomePolicyVersion.of("outcome-validation-v2");
 
     public static final int CONFIRMED_CONFIDENCE = 90;
     public static final int LIKELY_CONFIDENCE = 70;

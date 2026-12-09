@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.domain.event.ParkingEvent;
 import com.parkio.parking.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.parking.infrastructure.config.KafkaTopicsConfig;
+import com.parkio.parking.infrastructure.config.OutboxRelaySchedulingConfig;
 import com.parkio.parking.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.Counter;
@@ -108,8 +109,15 @@ public class ParkingOutboxRelay {
                 .register(registry);
     }
 
-    @Scheduled(fixedDelayString = "${parkio.kafka.relay.poll-interval-ms:1000}")
-    @Transactional
+    /**
+     * One poll. The time limit is far above what a poll takes while Kafka is slow ({@code max.block.ms}
+     * plus the send timeout). When it is over, the statement that still waits, for a lock or anything
+     * else, is cancelled and the poll rolls back: a stuck poll gives its thread, its connection and its
+     * row locks back, and rows that were already acked are sent again by the next one.
+     */
+    @Scheduled(fixedDelayString = "${parkio.kafka.relay.poll-interval-ms:1000}",
+            scheduler = OutboxRelaySchedulingConfig.OUTBOX_RELAY_SCHEDULER)
+    @Transactional(timeoutString = "${parkio.kafka.relay.transaction-timeout-seconds:60}")
     public void publishPending() {
         List<OutboxEventEntity> batch = outbox.findUnpublishedBatchForUpdate(batchSize);
         if (batch.isEmpty()) {

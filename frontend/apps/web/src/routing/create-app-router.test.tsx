@@ -23,7 +23,6 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RegisterPage } from '@/pages/RegisterPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage';
-import { AdminShell } from '@/pages/admin/AdminShell';
 import {
   compileAppRoutes,
   createAppRouter,
@@ -132,6 +131,9 @@ vi.mock('@/pages/admin/AdminAuditPage', () => ({
     <span data-testid="lazy-route-marker">admin-audit-page</span>
   ),
 }));
+vi.mock('@/pages/admin/AdminShell', () => ({
+  AdminShell: () => <span data-testid="lazy-route-marker">admin-shell</span>,
+}));
 vi.mock('@/pages/admin/AdminSystemPage', () => ({
   AdminSystemPage: () => (
     <span data-testid="lazy-route-marker">admin-system-page</span>
@@ -206,7 +208,6 @@ const EXPECTED_EAGER_COMPONENTS: Partial<
   [ROUTE_COMPONENT_KEYS.ACCOUNT_PREPARING_PAGE]: AccountPreparingPage,
   [ROUTE_COMPONENT_KEYS.ACCOUNT_SUSPENDED_PAGE]: AccountSuspendedPage,
   [ROUTE_COMPONENT_KEYS.APPLICATION_SHELL]: AppShell,
-  [ROUTE_COMPONENT_KEYS.ADMIN_SHELL]: AdminShell,
   [ROUTE_COMPONENT_KEYS.NOT_FOUND_PAGE]: NotFoundPage,
 };
 
@@ -223,6 +224,7 @@ const EXPECTED_LAZY_MARKERS: Partial<Record<RouteComponentKey, string>> = {
   [ROUTE_COMPONENT_KEYS.GAMIFICATION_PAGE]: 'gamification-page',
   [ROUTE_COMPONENT_KEYS.LEADERBOARD_PAGE]: 'leaderboard-page',
   [ROUTE_COMPONENT_KEYS.MODERATION_PAGE]: 'moderation-page',
+  [ROUTE_COMPONENT_KEYS.ADMIN_SHELL]: 'admin-shell',
   [ROUTE_COMPONENT_KEYS.ADMIN_DASHBOARD_PAGE]: 'admin-dashboard-page',
   [ROUTE_COMPONENT_KEYS.ADMIN_USERS_PAGE]: 'admin-users-page',
   [ROUTE_COMPONENT_KEYS.ADMIN_USER_DETAIL_PAGE]: 'admin-user-detail-page',
@@ -474,8 +476,9 @@ describe('canonical route compiler', () => {
     expect(elementOf(routeById(routes, ROUTE_IDS.APPLICATION_SHELL)).type).toBe(
       AppShell,
     );
+    // Only administrators open it, so its module loads on demand like a page.
     expect(elementOf(routeById(routes, ROUTE_IDS.ADMIN_SHELL)).type).toBe(
-      AdminShell,
+      Suspense,
     );
     expect(elementOf(routeById(routes, ROUTE_IDS.NOT_FOUND)).type).toBe(
       NotFoundPage,

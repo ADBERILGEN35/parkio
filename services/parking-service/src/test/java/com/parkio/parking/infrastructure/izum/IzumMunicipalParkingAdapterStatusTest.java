@@ -19,7 +19,8 @@ class IzumMunicipalParkingAdapterStatusTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final IzumMunicipalParkingAdapter adapter = new IzumMunicipalParkingAdapter(
-            null, mapper, new IzumRecordValidator(), new IzumNormalizer(mapper), new IzumStatusObserver(registry));
+            null, mapper, new IzumRecordValidator(), new IzumNormalizer(mapper), new IzumStatusObserver(registry),
+            new IzumRejectedRecordObserver(registry));
 
     @Test void reportsUnknownStatusesAndPublishesTheRecordsAsBefore() throws IOException {
         List<NormalizedMunicipalOccupancy> before = adapter.normalizeOccupancy(fixture(), FETCHED_AT);

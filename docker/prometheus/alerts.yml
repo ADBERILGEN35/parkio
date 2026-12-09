@@ -776,6 +776,42 @@ groups:
           description: "The moderation timeout job in parking-service moved at least one spot to REVIEW_FAILED with reason STALE_BEFORE_PUBLICATION in the last hour: it got no review and no AI verdict before max-publishable-age (30m from submission by default), so it was never published. The owner sees that the review could not be completed. Find the spots in the parking-service log (reason=STALE_BEFORE_PUBLICATION) and check why their review stalled."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewexpired"
 
+  # Trust shadow job (parking-service). An outcome whose runs keep failing is set aside for a day at a time
+  # after five failed runs in a row, so it cannot fill every batch. The gauge reads the attempts table at most
+  # once a minute; it is 0 when nothing is set aside.
+  - name: parkio-trust-shadow
+    rules:
+      - alert: ParkioTrustOutcomesSetAside
+        expr: parkio_parking_trust_outcome_set_aside_current{service="parking-service"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Trust outcomes set aside after repeated failures"
+          description: "{{ $value | printf \"%.0f\" }} trust outcome(s) in parking-service failed 5 or more trust shadow runs in a row and are left out for a day at a time. Trust is a shadow computation and nothing a user sees depends on it, but these outcomes are not counted until the cause is fixed. Read last_failure in trust_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the update keeps failing (see the parking-service logs). Do not delete the rows by hand."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiotrustoutcomessetaside"
+
+      - alert: ParkioOutcomeTriggerDeadLettered
+        # parking-service registers the counter at 0 for every stage the trigger job can produce when
+        # it starts, so increase() sees a first dead letter. The second branch catches a series that
+        # appears already above 0 (a stage outside that set, or a dead letter before the first
+        # scrape), which increase() cannot see: it has no sample in the hour before the last hour.
+        expr: |
+          (
+            increase(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h]) > 0
+          )
+          or
+          (
+            parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"} > 0
+              unless present_over_time(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h] offset 1h)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outcome triggers dead-lettered ({{ $labels.stage }})"
+          description: "{{ $value | printf \"%.0f\" }} outcome trigger(s) in parking-service were dead-lettered in the last hour with stage {{ $labels.stage }}: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+
   - name: parkio-account-erasure
     rules:
       - alert: AccountErasureStuck
@@ -1073,6 +1109,48 @@ groups:
           summary: "NR budget gate unhealthy or exhausted"
           description: "NR budget-gate /health probe reported failure for >2m (HTTP 507 exhaustion or probe error while the gate container is running). Check /stats."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#nrbudgetgateexhausted"
+
+  # ===================================================================== #
+  # GAMIFICATION — rejection penalty waiting for parking-service (#896).   #
+  # ===================================================================== #
+  - name: parkio-gamification
+    rules:
+      - alert: GamificationRejectionPenaltiesWaiting
+        # Means: parking-service has stopped publishing ParkingSpotRejectionApplied (for example
+        # after a rollback to an image without it), so moderator rejections that name the owner
+        # are not penalised. Fires when both hold over the last 6h:
+        #  - owner-naming moderator decisions kept piling up past waiting-alert-after (1h): the
+        #    rises of parkio_gamification_rejection_penalty_waiting_count add up to more than 2.
+        #    Only rises are summed (5m steps), so the hourly retention delete, which lowers the
+        #    gauge, neither clears a real problem nor fires on its own;
+        #  - gamification-service handled no moderator ParkingSpotRejectionApplied
+        #    (parkio_gamification_rejection_applied_moderator_total, registered at 0 when the
+        #    service starts, so increase() sees the first one).
+        # Clears once a moderator applied event is handled again. A quiet night (no decisions)
+        # does not fire. Rows whose decision parking-service ignored stay counted and keep the gauge
+        # up; each adds to the sum once, when it passes waiting-alert-after.
+        expr: |
+          sum by (job, service) (
+            sum_over_time(
+              clamp_min(
+                parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}
+                  - parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"} offset 5m,
+                0
+              )[6h:5m]
+            )
+          ) > 2
+          unless on (job, service)
+          (
+            sum by (job, service) (
+              increase(parkio_gamification_rejection_applied_moderator_total{service="gamification-service"}[6h])
+            ) > 0
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "parking-service has stopped sending applied spot rejections"
+          description: "{{ $value | printf \"%.0f\" }} owner-naming moderator rejections started waiting over an hour for ParkingSpotRejectionApplied in the last 6h, and gamification-service handled no moderator ParkingSpotRejectionApplied in that time. Their owners are not penalised until it arrives. Check first which parking-service image runs (rolled back to one without the event?), then whether parking-service publishes to parkio.parking.spot and the parkio.gamification consumer lag on it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gamificationrejectionpenaltieswaiting"
 
   # ===================================================================== #
   # HEARTBEAT — always firing; its absence is the signal (U06, CL-F04).    #

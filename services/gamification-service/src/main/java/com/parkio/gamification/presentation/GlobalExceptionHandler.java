@@ -9,10 +9,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link GamificationException}s, request errors and infrastructure
@@ -39,7 +43,11 @@ public class GlobalExceptionHandler {
     }
 
     /** Invalid/missing query params (e.g. a non-numeric leaderboard limit). */
-    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class
+    })
     public ResponseEntity<ApiError> handleBadParam(Exception ex) {
         ApiError body = ApiError.of("MALFORMED_REQUEST", "Request parameters are malformed or missing.", clock.instant());
         return ResponseEntity.badRequest().body(body);
@@ -58,6 +66,22 @@ public class GlobalExceptionHandler {
         log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    /** A path this service does not serve (for example a client newer than the deployed service). */
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ApiError> handleNotFound(Exception ex) {
+        log.debug("No handler: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("NOT_FOUND", "Resource not found.", clock.instant()));
+    }
+
+    /** Wrong HTTP verb on a known path. */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiError.of("METHOD_NOT_ALLOWED", "HTTP method not allowed for this resource.",
+                        clock.instant()));
     }
 
     /** Catch-all: anything unmapped becomes a consistent 500 with no leaked detail. */

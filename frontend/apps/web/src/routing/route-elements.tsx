@@ -9,6 +9,7 @@ import {
 import { Outlet } from 'react-router-dom';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
+import { loadStaffCatalogues } from '@/i18n/catalogueBackend';
 import { AccountPreparingPage } from '@/pages/AccountPreparingPage';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
 import { CheckEmailPage } from '@/pages/CheckEmailPage';
@@ -19,7 +20,6 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RegisterPage } from '@/pages/RegisterPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage';
-import { AdminShell } from '@/pages/admin/AdminShell';
 import {
   ROUTE_COMPONENT_KEYS,
   type RouteComponentKey,
@@ -73,6 +73,31 @@ export function lazyComponent(
       // A failure here is not the visitor's: the render that needs the page reports it.
       load().catch(() => undefined);
     },
+  });
+}
+
+/** A staff page: its module and the staff catalogues arrive before it renders. */
+function staffPage(
+  loader: () => Promise<{ default: ComponentType }>,
+): RouteElementRegistration {
+  return lazyComponent(() =>
+    Promise.all([loader(), loadStaffCatalogues()]).then(([module]) => module),
+  );
+}
+
+const adminShell = staffPage(() =>
+  import('@/pages/admin/AdminShell').then((module) => ({
+    default: module.AdminShell,
+  })),
+);
+
+/** An administration page; the shell around it starts loading at the same time. */
+function adminPage(
+  loader: () => Promise<{ default: ComponentType }>,
+): RouteElementRegistration {
+  return staffPage(() => {
+    adminShell.preload?.();
+    return loader();
   });
 }
 
@@ -174,7 +199,7 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   [ROUTE_COMPONENT_KEYS.PRIVILEGED_BOUNDARY]: eager(
     PrivilegedRouteGroupOutlet,
   ),
-  [ROUTE_COMPONENT_KEYS.MODERATION_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.MODERATION_PAGE]: staffPage(() =>
     import('@/pages/ModerationPage').then((module) => ({
       default: module.ModerationPage,
     })),
@@ -182,43 +207,43 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   [ROUTE_COMPONENT_KEYS.ADMIN_BOUNDARY]: eager(
     AdministratorRouteGroupOutlet,
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_SHELL]: eager(AdminShell),
-  [ROUTE_COMPONENT_KEYS.ADMIN_DASHBOARD_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_SHELL]: adminShell,
+  [ROUTE_COMPONENT_KEYS.ADMIN_DASHBOARD_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminDashboardPage').then((module) => ({
       default: module.AdminDashboardPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_USERS_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_USERS_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminUsersPage').then((module) => ({
       default: module.AdminUsersPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_USER_DETAIL_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_USER_DETAIL_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminUserDetailPage').then((module) => ({
       default: module.AdminUserDetailPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_WAITLIST_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_WAITLIST_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminWaitlistPage').then((module) => ({
       default: module.AdminWaitlistPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_SECURITY_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_SECURITY_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminSecurityPage').then((module) => ({
       default: module.AdminSecurityPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ANALYTICS_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ANALYTICS_PAGE]: adminPage(() =>
     import('@/pages/AnalyticsPage').then((module) => ({
       default: module.AnalyticsPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_AUDIT_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_AUDIT_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminAuditPage').then((module) => ({
       default: module.AdminAuditPage,
     })),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_SYSTEM_PAGE]: lazyComponent(() =>
+  [ROUTE_COMPONENT_KEYS.ADMIN_SYSTEM_PAGE]: adminPage(() =>
     import('@/pages/admin/AdminSystemPage').then((module) => ({
       default: module.AdminSystemPage,
     })),

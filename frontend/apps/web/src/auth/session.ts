@@ -8,7 +8,8 @@ import {
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
-import type { AuthLifecycle, AuthStore } from './auth-store';
+import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
+import type { AuthLifecycle, AuthState, AuthStore } from './auth-store';
 import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
@@ -297,7 +298,7 @@ export function createAuthSession({
 
   const teardown = (
     broadcast: boolean,
-    options?: { readonly forAnotherAccount?: boolean },
+    options?: Parameters<AuthState['clearSession']>[0],
   ): boolean => {
     const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
@@ -310,8 +311,11 @@ export function createAuthSession({
 
   const unsubscribeRemoteSessionDestruction = crossTabSync.subscribe(() => {
     // Remote invalidation is terminal locally but is never echoed to other tabs.
-    teardown(false);
+    teardown(false, { endedElsewhere: true });
   });
+
+  /** True while the visitor's own sign-out clears this tab's state. */
+  let ownSignOutClearing = false;
 
   // A session starts or ends: its token appears or goes, or another account's session replaces it.
   const unsubscribeGeneration = authStore.subscribe((state, previous) => {
@@ -320,6 +324,18 @@ export function createAuthSession({
       (state.user?.id ?? null) !== (previous.user?.id ?? null)
     ) {
       generation += 1;
+    }
+    // An account leaves the tab, however its session ended: the next one must not continue its
+    // analytics session. Also when the store holds no user for it: a restricted session, or the
+    // visitor's own sign-out while the restore is still pending. Once per leave: the cleared
+    // state is anonymous, and a clear of an anonymous tab changes nothing.
+    const accountLeft = previous.user
+      ? state.user?.id !== previous.user.id
+      : state.lifecycle === 'anonymous' &&
+        previous.lifecycle !== 'anonymous' &&
+        (previous.lifecycle === 'account-restricted' || ownSignOutClearing);
+    if (accountLeft) {
+      resetProductAnalyticsIdentity().catch(() => undefined);
     }
   });
 
@@ -417,7 +433,7 @@ export function createAuthSession({
               authStore.getState().endBootstrap();
               return;
             }
-            authStore.getState().markRestorePending();
+            authStore.getState().markRestorePending(true);
             scheduleRestoreRetry();
             return;
           }
@@ -606,7 +622,7 @@ export function createAuthSession({
       } else {
         forgetSessionHint();
       }
-      teardown(true);
+      teardown(true, { endedElsewhere: true });
       return null;
     }
   };
@@ -717,7 +733,12 @@ export function createAuthSession({
         // session.
         const signOut = markSignOutPending();
         // Invalidate synchronously so an already in-flight refresh cannot win the race.
-        teardown(true);
+        ownSignOutClearing = true;
+        try {
+          teardown(true);
+        } finally {
+          ownSignOutClearing = false;
+        }
         try {
           // The revoke takes its turn with every tab's refreshes, so it presents the newest refresh
           // cookie: one in flight may be rotating the cookie this tab holds now (#735).

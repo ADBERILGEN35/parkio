@@ -9,10 +9,12 @@ import com.parkio.auth.application.command.ResendVerificationCommand;
 import com.parkio.auth.application.command.ResetPasswordCommand;
 import com.parkio.auth.application.command.RegisterCommand;
 import com.parkio.auth.application.command.VerifyEmailCommand;
+import com.parkio.auth.application.event.PreferredLocaleChangedEvent;
 import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.application.port.AccessTokenIssuer;
 import com.parkio.auth.application.port.AuthUserRepository;
+import com.parkio.auth.application.port.EmailDeliveryFailure;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.InboxEventRepository;
 import com.parkio.auth.application.port.OutboxEventAppender;
@@ -21,6 +23,7 @@ import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenHasher;
 import com.parkio.auth.application.port.RefreshTokenRepository;
+import com.parkio.auth.application.port.RefreshTokenSuccessors;
 import com.parkio.auth.application.port.RoleRepository;
 import com.parkio.auth.application.port.SecureTokenGenerator;
 import com.parkio.auth.application.result.AuthResult;
@@ -44,11 +47,15 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Authentication use cases: register, login, refresh, logout and current-user
@@ -58,12 +65,17 @@ import org.springframework.transaction.support.TransactionSynchronization;
  * <p>Methods that change state run in a single transaction so that, on
  * registration, the {@code auth_users}/{@code refresh_tokens} writes and the
  * {@code outbox_events} insert commit atomically (ai-context/06).
+ *
+ * <p>Use cases that hash a password, wait on the login throttle or call the e-mail provider are not
+ * transactional as a whole: they open short transactions around their database work only, so no pooled
+ * connection is held during the slow part.
  */
 @Service
 @Transactional
 public class AuthApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthApplicationService.class);
+    private static final Duration MAX_REFRESH_REUSE_GRACE = Duration.ofSeconds(60);
 
     private final AuthUserRepository authUsers;
     private final RoleRepository roles;
@@ -75,6 +87,7 @@ public class AuthApplicationService {
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenHasher refreshTokenHasher;
     private final SecureTokenGenerator tokenGenerator;
+    private final RefreshTokenSuccessors successors;
     private final LoginFailureTracker loginFailures;
     private final VerificationResendLimiter verificationResendLimiter;
     private final PasswordResetLimiter passwordResetLimiter;
@@ -83,10 +96,13 @@ public class AuthApplicationService {
     private final PasswordPolicy passwordPolicy;
     private final RegistrationGateService registrationGate;
     private final Clock clock;
+    private final TransactionOperations transactions;
     private final Duration refreshTokenTtl;
     private final Duration refreshAbsoluteTtl;
     private final Duration emailVerificationTtl;
     private final Duration passwordResetTtl;
+    private final Duration refreshReuseGrace;
+    private final Counter graceReplays;
 
     public AuthApplicationService(AuthUserRepository authUsers,
                                   RoleRepository roles,
@@ -106,13 +122,18 @@ public class AuthApplicationService {
                                   PasswordPolicy passwordPolicy,
                                   RegistrationGateService registrationGate,
                                   Clock clock,
+                                  TransactionOperations transactions,
                                   @Value("${parkio.security.jwt.refresh-token-ttl}") Duration refreshTokenTtl,
                                   @Value("${parkio.security.jwt.refresh-absolute-ttl:P90D}")
                                           Duration refreshAbsoluteTtl,
                                   @Value("${parkio.security.email-verification.token-ttl:PT24H}")
                                           Duration emailVerificationTtl,
                                   @Value("${parkio.security.password-reset.token-ttl:PT1H}")
-                                          Duration passwordResetTtl) {
+                                          Duration passwordResetTtl,
+                                  RefreshTokenSuccessors successors,
+                                  @Value("${parkio.security.jwt.refresh-reuse-grace:PT10S}")
+                                          Duration refreshReuseGrace,
+                                  MeterRegistry meterRegistry) {
         this.authUsers = authUsers;
         this.roles = roles;
         this.refreshTokens = refreshTokens;
@@ -131,16 +152,59 @@ public class AuthApplicationService {
         this.passwordPolicy = passwordPolicy;
         this.registrationGate = registrationGate;
         this.clock = clock;
+        this.transactions = transactions;
         this.refreshTokenTtl = refreshTokenTtl;
         this.refreshAbsoluteTtl = refreshAbsoluteTtl;
         this.emailVerificationTtl = emailVerificationTtl;
         this.passwordResetTtl = passwordResetTtl;
+        this.successors = successors;
+        if (refreshReuseGrace.isNegative() || refreshReuseGrace.compareTo(MAX_REFRESH_REUSE_GRACE) > 0) {
+            // Every second of the window is a second in which a stolen rotated token is not seen as reuse.
+            throw new IllegalStateException("parkio.security.jwt.refresh-reuse-grace must be between PT0S and "
+                    + MAX_REFRESH_REUSE_GRACE);
+        }
+        this.refreshReuseGrace = refreshReuseGrace;
+        this.graceReplays = Counter.builder("auth.refresh.grace.replay")
+                .description("Rotated refresh tokens answered once with their unused successor (grace window)")
+                .register(meterRegistry);
     }
 
+    /**
+     * The password is hashed before the transaction opens, and the verification e-mail goes out once the
+     * account has committed, so its link always belongs to a stored account. A failed delivery does not
+     * undo the registration: the account exists and the link can be requested again.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public RegisterResult register(RegisterCommand command) {
         String email = AuthUser.normalizeEmail(command.email());
         passwordPolicy.validate(command.rawPassword());
         registrationGate.assertRegistrationAllowed(email, command.inviteToken());
+        String passwordHash = passwordHasher.hash(command.rawPassword());
+        NewAccount account;
+        try {
+            account = transactions.execute(status -> createAccount(email, command, passwordHash));
+        } catch (DataIntegrityViolationException ex) {
+            // Two registrations of one address passed the check together; the unique index refused this one.
+            if (Boolean.TRUE.equals(transactions.execute(status -> authUsers.existsByEmail(email)))) {
+                throw new AuthException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
+            }
+            throw ex;
+        }
+        AuthUser saved = account.user();
+        try {
+            emailVerificationSender.sendVerificationLink(
+                    saved.email(), account.rawVerificationToken(), saved.preferredLocale());
+        } catch (RuntimeException ex) {
+            log.warn("Verification e-mail not sent after registration, it can be requested again; userId={}, cause={}",
+                    saved.id(), ex.getClass().getSimpleName());
+        }
+        return new RegisterResult(saved, account.verificationExpiresAt());
+    }
+
+    private record NewAccount(AuthUser user, String rawVerificationToken, Instant verificationExpiresAt) {
+    }
+
+    private NewAccount createAccount(String email, RegisterCommand command, String passwordHash) {
         // In INVITE mode the invite is checked before the e-mail (CL-F14.1): only a valid
         // invite holder may learn that an address is registered. A later rejection rolls
         // this transaction back, so the invite is not used up by a failed registration.
@@ -156,7 +220,6 @@ public class AuthApplicationService {
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant verificationExpiresAt = now.plus(emailVerificationTtl);
-        String passwordHash = passwordHasher.hash(command.rawPassword());
         AuthUser user = AuthUser.register(
                 email,
                 passwordHash,
@@ -168,12 +231,11 @@ public class AuthApplicationService {
                 now);
         AuthUser saved = authUsers.save(user);
 
-        outbox.append(UserRegisteredEvent.of(saved.id(), saved.email(), now));
-        emailVerificationSender.sendVerificationLink(saved.email(), rawVerificationToken, saved.preferredLocale());
-
-        return new RegisterResult(saved, verificationExpiresAt);
+        outbox.append(UserRegisteredEvent.of(saved.id(), saved.email(), saved.preferredLocale(), now));
+        return new NewAccount(saved, rawVerificationToken, verificationExpiresAt);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResult login(LoginCommand command) {
         String email = AuthUser.normalizeEmail(command.email());
         String clientKey = command.clientKey() == null || command.clientKey().isBlank()
@@ -189,7 +251,7 @@ public class AuthApplicationService {
             throw new LoginLockedException();
         }
 
-        AuthUser user = authUsers.findByEmail(email).orElse(null);
+        AuthUser user = transactions.execute(status -> authUsers.findByEmail(email).orElse(null));
         boolean passwordMatches;
         if (user == null) {
             // As costly as a wrong password for a real account, so the time does not tell an
@@ -216,7 +278,22 @@ public class AuthApplicationService {
         user.ensureCanAuthenticate();
         loginFailures.clearAfterSuccess(email, clientKey);
 
-        return issueTokens(user, null);
+        return transactions.execute(status -> issueTokens(lockForNewSession(user), null, null));
+    }
+
+    /**
+     * Locks the account row for the session a login is about to start. Whatever ends every session of an
+     * account takes the same lock, so it either committed first, which is noticed here and refuses the login,
+     * or it waits for this transaction and revokes the new session with the others.
+     */
+    private AuthUser lockForNewSession(AuthUser verified) {
+        AuthUser user = authUsers.findByIdForUpdate(verified.id())
+                .orElseThrow(() -> new AuthException(AuthErrorCode.CONFLICT));
+        user.ensureCanAuthenticate();
+        if (!user.passwordHash().equals(verified.passwordHash()) || user.sessionEpoch() != verified.sessionEpoch()) {
+            throw new AuthException(AuthErrorCode.CONFLICT);
+        }
+        return user;
     }
 
     public AuthUser verifyEmail(VerifyEmailCommand command) {
@@ -234,6 +311,7 @@ public class AuthApplicationService {
         return authUsers.save(user);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resendVerification(ResendVerificationCommand command) {
         String email = AuthUser.normalizeEmail(command.email());
         if (!verificationResendLimiter.tryAcquire(email)) {
@@ -241,11 +319,35 @@ public class AuthApplicationService {
                     Integer.toHexString(email.hashCode()));
             return;
         }
+        releasingWhenRefused(() -> verificationResendLimiter.release(email), () -> transactions
+                .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::awaitsVerification))
+                .ifPresent(this::sendThenStoreVerificationToken));
+    }
 
-        authUsers.findByEmail(email)
-                // Erasure clears emailVerified; the lock keeps a link off an account being erased or its tombstone.
-                .filter(user -> !user.emailVerified() && !user.status().isErasureLocked())
-                .ifPresent(user -> issueAndSendVerificationToken(user, user.preferredLocale()));
+    /**
+     * Runs work for which a request cooldown was taken. The cooldown is given back only when the mail provider
+     * answered that it did not take the message: nothing went out, and the next request must not be dropped.
+     * After any other failure the message may have been delivered, so the cooldown stays, or repeated requests
+     * could each send one. A failing release never hides the first failure.
+     */
+    private static void releasingWhenRefused(Runnable release, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException ex) {
+            if (ex instanceof EmailDeliveryFailure failure && failure.refusedByProvider()) {
+                try {
+                    release.run();
+                } catch (RuntimeException releaseFailure) {
+                    ex.addSuppressed(releaseFailure);
+                }
+            }
+            throw ex;
+        }
+    }
+
+    /** Erasure clears emailVerified; the lock keeps a link off an account being erased or its tombstone. */
+    private static boolean awaitsVerification(AuthUser user) {
+        return !user.emailVerified() && !user.status().isErasureLocked();
     }
 
     /**
@@ -259,18 +361,29 @@ public class AuthApplicationService {
         if (!verificationResendLimiter.tryAcquire(user.email())) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "Verification resend is on cooldown.");
         }
-        issueAndSendVerificationToken(user, user.preferredLocale());
+        releasingWhenRefused(
+                () -> verificationResendLimiter.release(user.email()), () -> sendThenStoreVerificationToken(user));
     }
 
-    private void issueAndSendVerificationToken(AuthUser user, EmailLocale locale) {
+    /**
+     * The link is sent first and stored once the provider has taken it, with no connection held during the
+     * call. A failed delivery therefore leaves the previous link valid, as when both ran in one transaction.
+     */
+    private void sendThenStoreVerificationToken(AuthUser user) {
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant expiresAt = now.plus(emailVerificationTtl);
-        user.issueEmailVerificationToken(refreshTokenHasher.hash(rawVerificationToken), expiresAt, now);
-        AuthUser saved = authUsers.save(user);
-        emailVerificationSender.sendVerificationLink(saved.email(), rawVerificationToken, locale);
+        emailVerificationSender.sendVerificationLink(user.email(), rawVerificationToken, user.preferredLocale());
+        transactions.executeWithoutResult(status -> authUsers.findById(user.id())
+                .filter(AuthApplicationService::awaitsVerification)
+                .ifPresent(current -> {
+                    current.issueEmailVerificationToken(
+                            refreshTokenHasher.hash(rawVerificationToken), expiresAt, now);
+                    authUsers.save(current);
+                }));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void forgotPassword(ForgotPasswordCommand command) {
         String email = AuthUser.normalizeEmail(command.email());
         if (!passwordResetLimiter.tryAcquire(email)) {
@@ -278,85 +391,98 @@ public class AuthApplicationService {
                     Integer.toHexString(email.hashCode()));
             return;
         }
+        // Written in the account's language, like the verification link: the page asking may be anyone's.
+        releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
+                .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::mayResetPassword))
+                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale())));
+    }
 
-        authUsers.findByEmail(email)
-                .filter(user -> user.emailVerified() && user.status().canAuthenticate())
-                .ifPresent(user -> {
-                    Instant now = clock.instant();
-                    passwordResetTokens.consumeActiveForUser(user.id(), now);
-                    String rawResetToken = tokenGenerator.generate();
+    private static boolean mayResetPassword(AuthUser user) {
+        return user.emailVerified() && user.status().canAuthenticate();
+    }
+
+    /** Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. */
+    private void sendThenStoreResetToken(AuthUser user, EmailLocale locale) {
+        Instant now = clock.instant();
+        String rawResetToken = tokenGenerator.generate();
+        passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, locale);
+        transactions.executeWithoutResult(status -> authUsers.findById(user.id())
+                .filter(AuthApplicationService::mayResetPassword)
+                .ifPresent(current -> {
+                    passwordResetTokens.consumeActiveForUser(current.id(), now);
                     PasswordResetToken resetToken = PasswordResetToken.issue(
-                            user.id(),
+                            current.id(),
                             refreshTokenHasher.hash(rawResetToken),
                             now.plus(passwordResetTtl),
                             now);
                     passwordResetTokens.save(resetToken);
-                    passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, command.locale());
-                });
+                }));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resetPassword(ResetPasswordCommand command) {
         passwordPolicy.validate(command.newPassword());
-        PasswordResetToken resetToken = passwordResetTokens.findByTokenHash(
-                        refreshTokenHasher.hash(command.rawToken()))
-                .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
+        String tokenHash = refreshTokenHasher.hash(command.rawToken());
         Instant now = clock.instant();
-        if (!resetToken.isActive(now)) {
-            throw new AuthException(AuthErrorCode.INVALID_RESET_TOKEN);
-        }
-
-        AuthUser user = authUsers.findById(resetToken.userId())
-                .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
-        if (!user.emailVerified() || !user.status().canAuthenticate()) {
-            throw new AuthException(AuthErrorCode.INVALID_RESET_TOKEN);
-        }
-
-        user.changePassword(passwordHasher.hash(command.newPassword()));
-        long newEpoch = user.bumpSessionEpoch();
-        authUsers.save(user);
-        resetToken.consume(now);
-        passwordResetTokens.save(resetToken);
-        int revoked = refreshTokens.revokeAllActiveForUser(
-                user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
+        // An unusable link is refused before any hashing; the write repeats the check under the account lock.
+        UUID userId = transactions.execute(status -> usableResetToken(tokenHash, now).userId());
+        String newPasswordHash = passwordHasher.hash(command.newPassword());
+        AuthUser user = transactions.execute(status -> storeResetPassword(userId, tokenHash, newPasswordHash, now));
         // The account's owner proved control of the mailbox and chose a new password: every client's
         // pair is cleared and the resetting client becomes known, so the owner can log in from it at
         // once, also while a distributed attack keeps the account's unknown clients waiting (CL-F15 v2).
         String resettingClientKey = command.clientKey();
         loginThrottleAfterCommit(() -> loginFailures.clearAfterPasswordReset(user.email(), resettingClientKey),
                 "counters not cleared after a password reset; they expire on their own", user.id());
+    }
+
+    private PasswordResetToken usableResetToken(String tokenHash, Instant now) {
+        PasswordResetToken resetToken = passwordResetTokens.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
+        if (!resetToken.isActive(now)) {
+            throw new AuthException(AuthErrorCode.INVALID_RESET_TOKEN);
+        }
+        return resetToken;
+    }
+
+    private AuthUser storeResetPassword(UUID userId, String tokenHash, String newPasswordHash, Instant now) {
+        AuthUser user = authUsers.findByIdForUpdate(userId)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
+        PasswordResetToken resetToken = usableResetToken(tokenHash, now);
+        if (!user.emailVerified() || !user.status().canAuthenticate()) {
+            throw new AuthException(AuthErrorCode.INVALID_RESET_TOKEN);
+        }
+
+        user.changePassword(newPasswordHash);
+        long newEpoch = user.bumpSessionEpoch();
+        authUsers.save(user);
+        resetToken.consume(now);
+        passwordResetTokens.save(resetToken);
+        int revoked = refreshTokens.revokeAllActiveForUser(
+                user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
         log.info("Password reset completed; userId={}, activeRefreshTokensRevoked={}, sessionEpoch={}",
                 user.id(), revoked, newEpoch);
+        return user;
     }
 
     /**
-     * Runs a login-throttle update once the surrounding transaction has committed (at once when there is
-     * none). Best effort: the throttle store being unavailable must not undo or fail a completed reset or
-     * refresh, and the throttle's entries expire on their own (CL-F15).
+     * A login-throttle update that follows a committed change. Callers run it after their transaction has
+     * ended, so no connection waits on the throttle store. Best effort: the store being unavailable must not
+     * undo or fail a completed reset or refresh, and the throttle's entries expire on their own (CL-F15).
      */
     private void loginThrottleAfterCommit(Runnable update, String failureNote, UUID userId) {
-        Runnable guarded = () -> {
-            try {
-                update.run();
-            } catch (RuntimeException ex) {
-                log.warn("Login throttle {}; userId={}", failureNote, userId);
-            }
-        };
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    guarded.run();
-                }
-            });
-        } else {
-            guarded.run();
+        try {
+            update.run();
+        } catch (RuntimeException ex) {
+            log.warn("Login throttle {}; userId={}", failureNote, userId);
         }
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void changePassword(ChangePasswordCommand command) {
         passwordPolicy.validate(command.newPassword());
-        AuthUser user = authUsers.findById(command.userId())
-                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+        AuthUser user = transactions.execute(status -> authUsers.findById(command.userId())
+                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND)));
         user.ensureCanAuthenticate();
         // H-06: the current password is checked on the account's login-throttle budget, exactly like a login:
         // admission claims the running waits first, a wrong password counts for this (account, client) pair and
@@ -369,7 +495,7 @@ public class AuthApplicationService {
         if (!wait.isZero()) {
             log.warn("Change-password throttled; userId={}, clientHash={}, retryAfterSeconds={}",
                     user.id(), Integer.toHexString(clientKey.hashCode()), wait.toSeconds());
-            throw new LoginLockedException();
+            throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
         if (!passwordHasher.matches(command.currentPassword(), user.passwordHash())) {
             LoginFailureTracker.LoginFailureOutcome outcome = loginFailures.recordFailure(user.email(), clientKey, now);
@@ -381,26 +507,78 @@ public class AuthApplicationService {
                         outcome.pairFailures(),
                         outcome.accountFailures(),
                         outcome.retryAt());
-                throw new LoginLockedException();
+                throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
             }
-            throw new AuthException(AuthErrorCode.INVALID_CREDENTIALS);
+            // Not the login's 401: to a signed-in client that status means its session has ended.
+            throw new AuthException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
+        }
+        if (command.newPassword().equals(command.currentPassword())) {
+            // Nothing would change, yet every session would be ended.
+            throw new AuthException(AuthErrorCode.PASSWORD_UNCHANGED);
         }
 
-        user.changePassword(passwordHasher.hash(command.newPassword()));
-        long newEpoch = user.bumpSessionEpoch();
-        authUsers.save(user);
-        int revoked = refreshTokens.revokeAllActiveForUser(
-                user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
+        String newPasswordHash = passwordHasher.hash(command.newPassword());
+        transactions.executeWithoutResult(status -> storeChangedPassword(user, newPasswordHash, now));
         // The right current password authenticates this client like a login: its pair is cleared and it becomes
         // known for the account, once the change has committed (the account counter stays).
         loginThrottleAfterCommit(() -> loginFailures.clearAfterSuccess(user.email(), clientKey),
                 "counters not cleared after a password change; they expire on their own", user.id());
+    }
+
+    private void storeChangedPassword(AuthUser verified, String newPasswordHash, Instant now) {
+        AuthUser user = authUsers.findByIdForUpdate(verified.id())
+                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+        user.ensureCanAuthenticate();
+        // The password proven before the lock must still be the account's: a change or reset committed since wins.
+        if (!user.passwordHash().equals(verified.passwordHash())) {
+            throw new AuthException(AuthErrorCode.CONFLICT);
+        }
+        user.changePassword(newPasswordHash);
+        long newEpoch = user.bumpSessionEpoch();
+        authUsers.save(user);
+        int revoked = refreshTokens.revokeAllActiveForUser(
+                user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
         log.info("Password changed; userId={}, activeRefreshTokensRevoked={}, sessionEpoch={}",
                 user.id(), revoked, newEpoch);
     }
 
-    @Transactional(noRollbackFor = AuthException.class)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResult refresh(RefreshTokenCommand command) {
+        AuthResult rotated;
+        try {
+            rotated = transactions.execute(status -> rotate(command, false));
+        } catch (OptimisticLockingFailureException lostRace) {
+            // Another request rotated or revoked this token meanwhile (a double click, two tabs): its version
+            // check failed and nothing of this attempt is stored. With the grace window on, it is presented
+            // once more, as the replay it now is, and gets the winner's successor; otherwise, or if the
+            // successor cannot be given, it is refused without ending anything.
+            rotated = refreshReuseGrace.isZero() ? null : transactions.execute(status -> rotate(command, true));
+            if (rotated == null) {
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
+        }
+        if (rotated == null) {
+            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        // The presented token was valid, unexpired, unrevoked and within the family's lifetime: the
+        // client stays known for the account (exempt from the account wait) without a password login,
+        // once the rotation has committed (CL-F15 v3). Never reached on a failed refresh.
+        if (command.clientKey() != null && !command.clientKey().isBlank()) {
+            AuthUser user = rotated.user();
+            String clientKey = command.clientKey();
+            loginThrottleAfterCommit(() -> loginFailures.refreshKnownClient(user.email(), clientKey),
+                    "known-client marker not refreshed after a token rotation; it expires on its own", user.id());
+        }
+        return rotated;
+    }
+
+    /**
+     * The database part of a refresh. Returns null for a refusal whose revocations must still commit (the
+     * caller then answers with the generic error); every other refusal throws and writes nothing.
+     * {@code afterLostRace}: this request just lost the rotation of the same token, so a rotated token is
+     * no sign of theft; it gets the grace replay or a plain refusal, never reuse detection.
+     */
+    private AuthResult rotate(RefreshTokenCommand command, boolean afterLostRace) {
         String tokenHash = refreshTokenHasher.hash(command.rawRefreshToken());
         RefreshToken existing = refreshTokens.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN));
@@ -409,33 +587,57 @@ public class AuthApplicationService {
         if (existing.isExpired(now)) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
+        // Only a token that was rotated away can turn up in other hands while its successor is in use. One
+        // ended any other way (sign-out, a password change, an operator, an earlier reuse detection) is
+        // refused like an unknown token: nothing is written and no other session is touched.
+        if (existing.isRevoked() && existing.revokedReason() != RefreshTokenRevocationReason.ROTATED) {
+            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        // The account row is locked before the token is acted on, as by everything that ends all of the
+        // account's sessions: such an operation either committed first, and then the version check on this
+        // token fails below, or it waits for this rotation and revokes the new token with the rest. The token
+        // is not read again, so two requests rotating one token still end in one winner and one plain refusal.
+        AuthUser user = authUsers.findByIdForUpdate(existing.userId()).orElse(null);
         if (existing.isRevoked()) {
-            existing.markReuseDetected();
-            refreshTokens.save(existing);
+            AuthResult replayed = replayUnusedSuccessor(command.rawRefreshToken(), existing, user, now);
+            if (replayed != null) {
+                return replayed;
+            }
+            if (afterLostRace) {
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),
                     RefreshTokenRevocationReason.REUSE_DETECTED,
                     now);
+            if (revokedCount == 0) {
+                // The family has already ended (its owner signed out, an operator ended it, or an earlier
+                // replay was detected): nothing is left to protect. Refused like an ended token, with nothing
+                // written, so replaying an old token cannot sign the user out of their other sessions again
+                // and again.
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
+            existing.markReuseDetected();
+            refreshTokens.save(existing);
             // Reuse means the family is compromised: also bump the session epoch so any
             // access token already minted from this session is rejected at the gateway
-            // within its cache TTL, not left valid until its 15-minute expiry. Committed
-            // despite the throw by noRollbackFor=AuthException. Tolerant of a missing user
-            // (keep the generic error) — the epoch bump is best-effort hardening.
-            authUsers.findById(existing.userId()).ifPresent(user -> {
+            // within its cache TTL, not left valid until its 15-minute expiry. Tolerant of a
+            // missing user (keep the generic error) — the epoch bump is best-effort hardening.
+            if (user != null) {
                 long newEpoch = user.bumpSessionEpoch();
                 authUsers.save(user);
                 log.warn(
                         "Refresh token reuse detected; userId={}, tokenFamilyId={}, activeTokensRevoked={}, "
                                 + "sessionEpoch={}",
                         existing.userId(), existing.tokenFamilyId(), revokedCount, newEpoch);
-            });
-            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
+            return null;
         }
         // Absolute session lifetime cap: the family has outlived its maximum age even
         // though this (current, non-revoked) token's sliding TTL is still valid. This is
         // a natural expiry, not reuse — revoke the remaining active family and reject with
         // the SAME generic error so a client cannot distinguish absolute from sliding
-        // expiry. noRollbackFor=AuthException commits the revocation despite the throw.
+        // expiry.
         if (existing.isFamilyAbsoluteLifetimeExceeded(now, refreshAbsoluteTtl)) {
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),
@@ -447,26 +649,46 @@ public class AuthApplicationService {
                     existing.userId(),
                     existing.tokenFamilyId(),
                     revokedCount);
-            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            return null;
         }
 
-        AuthUser user = authUsers.findById(existing.userId())
-                .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN));
+        if (user == null) {
+            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        }
         user.ensureCanAuthenticate();
 
         // Rotate: the presented token is revoked and a fresh one is issued.
         existing.revoke(RefreshTokenRevocationReason.ROTATED, now);
         refreshTokens.save(existing);
-        // The presented token was valid, unexpired, unrevoked and within the family's lifetime: the
-        // client stays known for the account (exempt from the account wait) without a password login,
-        // once the rotation has committed (CL-F15 v3). Never reached on a failed refresh.
-        if (command.clientKey() != null && !command.clientKey().isBlank()) {
-            String clientKey = command.clientKey();
-            loginThrottleAfterCommit(() -> loginFailures.refreshKnownClient(user.email(), clientKey),
-                    "known-client marker not refreshed after a token rotation; it expires on its own", user.id());
-        }
+        return issueTokens(user, existing, command.rawRefreshToken());
+    }
 
-        return issueTokens(user, existing);
+    /**
+     * The one replay a rotated token is allowed: shortly after its rotation, while its successor has not been
+     * used, answered with that same successor (the client lost the answer of the rotation). Returns null
+     * whenever any condition fails; the caller then treats the presentation as reuse. Runs under the account
+     * lock, so the successor cannot be rotated meanwhile; the claim itself is one conditional update, so of
+     * two replays at most one is granted and the other is reuse.
+     */
+    private AuthResult replayUnusedSuccessor(String rawToken, RefreshToken rotated, AuthUser user, Instant now) {
+        if (refreshReuseGrace.isZero() || user == null || !user.emailVerified() || !user.status().canAuthenticate()
+                || rotated.revokedAt() == null || now.isAfter(rotated.revokedAt().plus(refreshReuseGrace))
+                || rotated.isFamilyAbsoluteLifetimeExceeded(now, refreshAbsoluteTtl)) {
+            return null;
+        }
+        String rawSuccessor = successors.successorOf(rawToken);
+        RefreshToken successor = refreshTokens.findByTokenHash(refreshTokenHasher.hash(rawSuccessor))
+                .filter(candidate -> rotated.id().equals(candidate.parentTokenId()) && candidate.isActive(now))
+                .orElse(null);
+        if (successor == null || !refreshTokens.claimSuccessorReplay(
+                rotated.id(), successor.id(), now.minus(refreshReuseGrace), now)) {
+            return null;
+        }
+        IssuedAccessToken access = accessTokenIssuer.issue(user);
+        graceReplays.increment();
+        log.info("Rotated refresh token replayed within its grace window; userId={}, tokenFamilyId={}",
+                user.id(), rotated.tokenFamilyId());
+        return new AuthResult(user, access.token(), access.expiresAt(), rawSuccessor, successor.expiresAt());
     }
 
     public void logout(LogoutCommand command) {
@@ -492,7 +714,7 @@ public class AuthApplicationService {
      * access token (not the refresh cookie), so it works even without a refresh cookie.
      */
     public void logoutAll(UUID userId) {
-        AuthUser user = authUsers.findById(userId)
+        AuthUser user = authUsers.findByIdForUpdate(userId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
         Instant now = clock.instant();
         int revoked = refreshTokens.revokeAllActiveForUser(
@@ -532,7 +754,14 @@ public class AuthApplicationService {
         if (!claimEvent(event.eventId(), UserSuspendedEvent.TYPE)) {
             return;
         }
-        authUsers.findById(event.userId()).ifPresentOrElse(user -> {
+        authUsers.findByIdForUpdate(event.userId()).ifPresentOrElse(user -> {
+            if (user.hasRole(RoleName.SUPER_ADMIN) && !actsAsSuperAdmin(event.moderatorId())) {
+                // The admin API lets only a SUPER_ADMIN act on a SUPER_ADMIN; a moderation decision may not
+                // go around that rule.
+                log.warn("Ignoring UserSuspended event {} for a SUPER_ADMIN account {}: the moderator is not one",
+                        event.eventId(), user.id());
+                return;
+            }
             if (user.suspend(event.occurredAt())) {
                 // Bump the session epoch in the same save so existing access tokens are
                 // rejected at the gateway right away, alongside revoking the refresh tokens.
@@ -572,6 +801,33 @@ public class AuthApplicationService {
                 event.eventId(), event.userId()));
     }
 
+    private boolean actsAsSuperAdmin(UUID moderatorId) {
+        return moderatorId != null && authUsers.findById(moderatorId)
+                .filter(moderator -> moderator.status() == com.parkio.auth.domain.AuthUserStatus.ACTIVE)
+                .map(moderator -> moderator.hasRole(RoleName.SUPER_ADMIN))
+                .orElse(false);
+    }
+
+    /**
+     * The app language changed in user-service: auth-service's e-mails follow it. Deduplicated by
+     * {@code eventId}; the latest {@code occurredAt} wins, since an older change can arrive after a newer one.
+     * An unknown or erased account and a language auth-service does not support are ignored.
+     */
+    public void handlePreferredLocaleChanged(PreferredLocaleChangedEvent event) {
+        if (!claimEvent(event.eventId(), PreferredLocaleChangedEvent.TYPE)) {
+            return;
+        }
+        EmailLocale locale = EmailLocale.fromCode(event.preferredLocale()).orElse(null);
+        if (locale == null || event.authUserId() == null || event.occurredAt() == null) {
+            log.info("Ignoring PreferredLocaleChanged event {}: unsupported language or incomplete payload",
+                    event.eventId());
+            return;
+        }
+        boolean applied = authUsers.applyPreferredLocale(event.authUserId(), locale, event.occurredAt());
+        log.debug("PreferredLocaleChanged event {} for user {}: applied={}", event.eventId(), event.authUserId(),
+                applied);
+    }
+
     private boolean claimEvent(UUID eventId, String eventType) {
         return inbox.tryClaim(eventId, eventType, clock.instant());
     }
@@ -582,10 +838,12 @@ public class AuthApplicationService {
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
     }
 
-    private AuthResult issueTokens(AuthUser user, RefreshToken parent) {
+    private AuthResult issueTokens(AuthUser user, RefreshToken parent, String parentRaw) {
         IssuedAccessToken access = accessTokenIssuer.issue(user);
 
-        String rawRefreshToken = tokenGenerator.generate();
+        // A rotated token's successor is derived from it, so a replay inside the grace window can be answered
+        // with the same successor. A login starts from a random token.
+        String rawRefreshToken = parent == null ? tokenGenerator.generate() : successors.successorOf(parentRaw);
         Instant now = clock.instant();
         Instant refreshExpiresAt = now.plus(refreshTokenTtl);
         String tokenHash = refreshTokenHasher.hash(rawRefreshToken);

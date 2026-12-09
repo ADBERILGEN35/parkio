@@ -1,6 +1,9 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -9,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
+import com.parkio.parking.domain.exception.ParkingErrorCode;
+import com.parkio.parking.domain.exception.ParkingException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -119,6 +124,142 @@ class ParkingIdempotencyTest {
         assertThat(count("parking_spots")).isEqualTo(1);
         assertThat(count("parking_spot_status_history")).isEqualTo(1);
         assertThat(count("outbox_events")).isEqualTo(1);
+    }
+
+    /** One photo makes one spot; only the request that made the spot gets it back, by its key. */
+    @Test
+    void createFromAUsedPhotoIsRefusedAndTheFirstRequestIsStillReplayed() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        String firstKey = UUID.randomUUID().toString();
+        String firstBody = createBody(mediaId, "first");
+        MvcResult first = create(userId, firstKey, firstBody);
+        String spotId = com.jayway.jsonpath.JsonPath.read(
+                first.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(mediaId, "second")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_ALREADY_USED"));
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", firstKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(spotId));
+
+        assertThat(count("parking_spots")).isEqualTo(1);
+        assertThat(count("parking_spot_status_history")).isEqualTo(1);
+        assertThat(count("outbox_events")).isEqualTo(1);
+        // Neither the refusal nor the replay waited for media-service.
+        org.mockito.Mockito.verify(mediaReadiness).ensureMediaReady(mediaId, userId);
+    }
+
+    /** A spot whose review failed leaves its photo free: the owner is invited to share again. */
+    @Test
+    void photoOfASpotWhoseReviewFailedMakesANewSpot() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        create(userId, UUID.randomUUID().toString(), createBody(mediaId, "first"));
+        jdbc.update("UPDATE parking_spots SET status = 'REVIEW_FAILED'");
+
+        create(userId, UUID.randomUUID().toString(), createBody(mediaId, "again"));
+
+        assertThat(jdbc.queryForList("SELECT status FROM parking_spots", String.class))
+                .containsExactlyInAnyOrder("REVIEW_FAILED", "PENDING_VALIDATION");
+        // A new spot is made, so media-service is asked about the photo again.
+        org.mockito.Mockito.verify(mediaReadiness, org.mockito.Mockito.times(2)).ensureMediaReady(mediaId, userId);
+        // The new spot uses the photo up like any other.
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(mediaId, "third")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_ALREADY_USED"));
+    }
+
+    /** A stored answer does not depend on media-service, which may no longer vouch for the photo. */
+    @Test
+    void replayIsAnsweredFromItsRecordWithoutAskingMediaService() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        String body = createBody(UUID.randomUUID(), "stored");
+        MvcResult first = create(userId, key, body);
+        String spotId = com.jayway.jsonpath.JsonPath.read(first.getResponse().getContentAsString(), "$.id");
+        jdbc.update("UPDATE parking_spots SET status = 'REVIEW_FAILED'");
+        mediaServiceIsDown();
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(spotId));
+    }
+
+    /** The key's own conflict is reported, not what media-service says about the other photo. */
+    @Test
+    void usedKeyWithAnotherPhotoIsAKeyConflictWithoutAskingMediaService() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        create(userId, key, createBody(UUID.randomUUID(), "first"));
+        mediaServiceIsDown();
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(UUID.randomUUID(), "other photo")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
+    }
+
+    private void mediaServiceIsDown() {
+        doThrow(new ParkingException(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE))
+                .when(mediaReadiness).ensureMediaReady(any(), any());
+    }
+
+    /** The JSON mapper reads the string "NaN" as a number. */
+    @Test
+    void createWithACoordinateThatIsNotANumberIsRefused() throws Exception {
+        String body = createBody(UUID.randomUUID(), "nowhere").replace("41.0082", "\"NaN\"");
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), UUID.randomUUID())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(count("parking_spots")).isZero();
+    }
+
+    /** Without a limit the list is the whole history, which is what the released apps ask for. */
+    @Test
+    void mySpotsWithALimitReturnsTheNewestAndWithoutOneTheWholeList() throws Exception {
+        UUID owner = UUID.randomUUID();
+        for (int i = 0; i < 3; i++) {
+            create(owner, UUID.randomUUID().toString(), createBody(UUID.randomUUID(), "spot " + i));
+        }
+
+        List<String> all = mySpotIds(owner, "");
+        assertThat(all).hasSize(3);
+        assertThat(mySpotIds(owner, "?limit=2")).containsExactlyElementsOf(all.subList(0, 2));
+        assertThat(mySpotIds(owner, "?limit=200")).containsExactlyElementsOf(all);
+        for (String outOfRange : List.of("0", "201", "-1")) {
+            mockMvc.perform(authenticated(get("/api/v1/parking/my-spots?limit=" + outOfRange), owner))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+    }
+
+    private List<String> mySpotIds(UUID owner, String query) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(
+                mockMvc.perform(authenticated(get("/api/v1/parking/my-spots" + query), owner))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(),
+                "$[*].id");
     }
 
     @Test

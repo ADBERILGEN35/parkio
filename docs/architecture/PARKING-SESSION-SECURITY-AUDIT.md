@@ -59,6 +59,8 @@ Backend parking-service does not emit 429 itself. Edge limiting is on
 **gateway-service** Redis `RequestRateLimiter`
 (`parkio.gateway.rate.limit.rejected.count`). Session start/complete should
 inherit gateway route limits; treat sustained abuse as a gateway/tuning concern.
+The gateway answers a denial with `429 RATE_LIMITED` and `Retry-After` (whole
+seconds, at least 1: requested tokens over the route's replenish rate, rounded up).
 
 ### Event spoofing via gateway secret
 

@@ -2,7 +2,6 @@ import {
   MEDIA_MAX_FILE_SIZE_BYTES,
   buildCreateSpotFormSchema,
   isAllowedImageType,
-  isStrongPassword,
   isWithinPasswordByteLimit,
   passwordRequirementState,
   type ForgotPasswordFormValues,
@@ -20,13 +19,25 @@ function createPasswordSchema(t: SchemaTranslate) {
   return z
     .string()
     .min(12, t('validation:password.minLength'))
-    .max(100)
+    // 100 characters are always more than the 72-byte limit, so that message is the reason.
+    .max(100, t('validation:password.maxBytes'))
     .refine(isWithinPasswordByteLimit, {
       message: t('validation:password.maxBytes'),
     })
-    .refine(isStrongPassword, {
-      message: t('validation:password.strong'),
+    .refine(
+      (password) => {
+        const { length, lowercase, uppercase, digit } = passwordRequirementState(password);
+        return length && lowercase && uppercase && digit;
+      },
+      { message: t('validation:password.strong') },
+    )
+    .refine((password) => passwordRequirementState(password).notCommon, {
+      message: t('validation:password.common'),
     });
+}
+
+function createEmailSchema(t: SchemaTranslate) {
+  return z.string().email(t('validation:email.invalid')).max(255, t('validation:email.max'));
 }
 
 export function createLoginSchema(t: SchemaTranslate) {
@@ -38,7 +49,7 @@ export function createLoginSchema(t: SchemaTranslate) {
 
 export function createForgotPasswordSchema(t: SchemaTranslate) {
   return z.object({
-    email: z.string().email(t('validation:email.invalid')).max(255),
+    email: createEmailSchema(t),
   });
 }
 
@@ -78,7 +89,7 @@ export function createRegisterProfileSchema(t: SchemaTranslate) {
         .trim()
         .min(2, t('validation:displayName.min'))
         .max(50, t('validation:displayName.max')),
-      email: z.string().email(t('validation:email.invalid')).max(255),
+      email: createEmailSchema(t),
       phoneNumber: z
         .string()
         .trim()

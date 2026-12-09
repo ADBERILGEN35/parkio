@@ -12,16 +12,19 @@ import com.parkio.analytics.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -62,13 +65,17 @@ public class AnalyticsController {
         return OverviewResponse.from(analyticsService.getOverview());
     }
 
-    @Operation(summary = "Get daily snapshots")
+    @Operation(summary = "Get daily snapshots",
+            description = "UTC days from `from` to `to`, both inclusive (ISO dates, both optional). "
+                    + "Without a range: the latest 366 days. A range may cover at most 366 days.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/daily")
     public List<DailySnapshotResponse> getDaily(
-            @RequestHeader(value = ROLES_HEADER, required = false) String roles) {
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         requireAdmin(roles);
-        return analyticsService.getDailySnapshots().stream().map(DailySnapshotResponse::from).toList();
+        return analyticsService.getDailySnapshots(from, to).stream().map(DailySnapshotResponse::from).toList();
     }
 
     @Operation(summary = "Get user analytics snapshots")

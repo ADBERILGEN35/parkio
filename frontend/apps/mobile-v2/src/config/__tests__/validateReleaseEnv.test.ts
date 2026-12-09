@@ -116,6 +116,65 @@ describe('validate-release-env', () => {
     expect(result.stdout).not.toContain('user:pw');
   });
 
+  it('prints no part of a password that holds "/", "@" or ":", nor of a value that does not parse', () => {
+    const secretish = ['pa/ss', 'p@ss', 'p:ss'];
+    const values = [
+      // "/" ends the authority: the parser reads "user:12" as host and port, the rest as the path
+      'http://user:12/pa/ss@api.example.test/api/v1',
+      'https://user:pa/ss@api.example.test/api/v1',
+      'http://user:p@ss@api.example.test/api/v1',
+      'http://user:p:ss@api.example.test/api/v1',
+      'not a url p:ss p@ss pa/ss',
+    ];
+    for (const value of values) {
+      for (const profile of ['hosted-beta', 'development']) {
+        const result = validate(profile, {
+          ...(profile === 'development' ? { EXPO_PUBLIC_APP_ENV: 'development' } : {}),
+          EXPO_PUBLIC_API_BASE_URL: value,
+        });
+        const printed = `${result.stdout}${result.stderr}`;
+        for (const part of secretish) expect(printed).not.toContain(part);
+        expect(printed).not.toContain('user:');
+      }
+    }
+    expect(validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'not a url' }).stderr).toContain(
+      'must be a valid URL; the value set is not one (not printed)',
+    );
+  });
+
+  it('prints no query or fragment, on success or in a refusal', () => {
+    const query = '?key=test-value&x=1#frag-value';
+    const ok = validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: `https://api.example.test/api/v1${query}` });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('API_BASE_URL=https://api.example.test/api/v1');
+    const refused = validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: `http://api.example.test/api/v1${query}` });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('"http://api.example.test/api/v1"');
+    for (const printed of [ok.stdout + ok.stderr, refused.stdout + refused.stderr]) {
+      expect(printed).not.toContain('test-value');
+      expect(printed).not.toContain('frag-value');
+    }
+  });
+
+  it('prints no user-info in its refusals either', () => {
+    const refusals = [
+      // not a URL
+      validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'https://user:pw@exa mple.test/api' }),
+      // cleartext outside development
+      validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'http://user:pw@api.example.test/api/v1' }),
+      // cleartext to a host the opt-in does not cover
+      validate('hosted-beta', {
+        EXPO_PUBLIC_API_BASE_URL: 'http://user:pw@api.example.test/api/v1',
+        PARKIO_ALLOW_CLEARTEXT_API: '1',
+      }),
+    ];
+    for (const result of refusals) {
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('[validate-release-env]');
+      expect(result.stderr).not.toContain('user:pw');
+    }
+  });
+
   it('refuses a profile it does not know', () => {
     expect(validate('staging-typo').status).toBe(1);
   });

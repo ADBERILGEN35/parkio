@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
+import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
 import com.parkio.parking.application.geocoding.GeocodingService;
 import com.parkio.parking.presentation.dto.GeocodeResultResponse;
 import com.parkio.parking.presentation.dto.GeocodeSearchResponse;
@@ -65,15 +66,15 @@ public class PublicGeocodingController {
     @GetMapping
     public ResponseEntity<GeocodeSearchResponse> search(HttpServletRequest request) {
         ParsedQuery parsed = parseQuery(request);
-        List<GeocodeResult> results;
+        GeocodeSearchOutcome outcome;
         try {
-            results = geocodingService.search(parsed.query(), parsed.limit(), parsed.near());
+            outcome = geocodingService.search(parsed.query(), parsed.limit(), parsed.near());
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(BAD_REQUEST, ex.getMessage());
         }
         return ResponseEntity.ok()
                 .header("Cache-Control", SEARCH_CACHE)
-                .body(new GeocodeSearchResponse(toPublicResults(results)));
+                .body(new GeocodeSearchResponse(toPublicResults(outcome.results()), outcome.degraded()));
     }
 
     private static ParsedQuery parseQuery(HttpServletRequest request) {

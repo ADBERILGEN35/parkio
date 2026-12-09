@@ -1,0 +1,336 @@
+package com.parkio.parking.infrastructure.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.Snapshot;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.testsupport.PostgisTestImages;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * The facility-list occupancy reads return the newest snapshot of each listed facility and read one
+ * snapshot per facility for it, however long the stored history is.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class MunicipalOccupancyLatestSnapshotReadIT {
+    private static final Instant NEWEST = Instant.parse("2026-11-02T10:00:00Z");
+    private static final int HISTORY = 400;
+    private static final int FACILITIES = 30;
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
+            .withDatabaseName("parkio_occ_latest_it")
+            .withUsername("parkio")
+            .withPassword("parkio");
+
+    @Autowired MunicipalOccupancySnapshotRepositoryAdapter snapshots;
+    @Autowired JdbcClient jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("parkio.kafka.provision-topics", () -> "false");
+        registry.add("parkio.kafka.relay.enabled", () -> "false");
+        registry.add("parkio.kafka.moderation-consumer.enabled", () -> "false");
+        registry.add("parkio.kafka.ai-validation-consumer.enabled", () -> "false");
+        registry.add("parkio.lifecycle.parking-expiry.enabled", () -> "false");
+        registry.add("parkio.lifecycle.moderation-timeout.enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
+    }
+
+    @BeforeEach
+    void clean() {
+        jdbc.sql("DELETE FROM municipal_occupancy_snapshots").update();
+        jdbc.sql("DELETE FROM municipal_source_sync_runs").update();
+        jdbc.sql("DELETE FROM municipal_facility_source_links").update();
+        jdbc.sql("DELETE FROM municipal_parking_facilities").update();
+    }
+
+    @Test
+    void latestForFacilitiesReadsOneSnapshotPerFacility() {
+        List<UUID> withHistory = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true), NEWEST, i);
+            withHistory.add(facility);
+        }
+        UUID withoutSnapshots = insertFacility(FACILITIES + 1);
+        insertLink(withoutSnapshots, MunicipalSourceIdentity.IZUM, "izum-empty", true);
+        analyze();
+        List<UUID> asked = new ArrayList<>(withHistory);
+        asked.add(withoutSnapshots);
+        asked.add(UUID.randomUUID());
+
+        Measured<Map<UUID, Snapshot>> read = measure(() -> snapshots.latestForFacilities(asked));
+
+        assertThat(read.result()).containsOnlyKeys(withHistory);
+        for (int i = 1; i <= FACILITIES; i++) {
+            Snapshot newest = read.result().get(withHistory.get(i - 1));
+            assertThat(newest.fetchedAt()).isEqualTo(NEWEST);
+            assertThat(newest.occupiedSpaces()).isEqualTo(HISTORY);
+            assertThat(newest.availableSpaces()).isEqualTo(i);
+            assertThat(newest.capacityTotal()).isEqualTo(1000);
+            assertThat(newest.sourceAgeSeconds()).isNull();
+            assertThat(newest.valid()).isTrue();
+            assertThat(newest.available()).isTrue();
+        }
+        assertThat(read.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots each", FACILITIES, HISTORY)
+                .isLessThanOrEqualTo(asked.size());
+    }
+
+    @Test
+    void latestForFacilitiesAndSourceKeyReadsOneSnapshotPerLinkOfThatSource() {
+        Instant izumNewest = NEWEST.minusSeconds(3600);
+        List<UUID> izumOnly = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true), izumNewest, i);
+            izumOnly.add(facility);
+        }
+        // Linked to both sources: the İSPARK reading is the newer one, and only the İZUM one is asked for.
+        UUID both = insertFacility(100);
+        seedHistory(insertLink(both, MunicipalSourceIdentity.ISPARK, "ispark-100", true), NEWEST, 500);
+        seedHistory(insertLink(both, MunicipalSourceIdentity.IZUM, "izum-100", true), izumNewest, 100);
+        UUID isparkOnly = insertFacility(101);
+        seedHistory(insertLink(isparkOnly, MunicipalSourceIdentity.ISPARK, "ispark-101", true), NEWEST, 501);
+        UUID inactiveLink = insertFacility(102);
+        seedHistory(insertLink(inactiveLink, MunicipalSourceIdentity.IZUM, "izum-102", false), izumNewest, 102);
+        analyze();
+        List<UUID> asked = new ArrayList<>(izumOnly);
+        asked.addAll(List.of(both, isparkOnly, inactiveLink, UUID.randomUUID()));
+
+        Measured<Map<UUID, Snapshot>> read =
+                measure(() -> snapshots.latestForFacilitiesAndSourceKey(asked, MunicipalSourceIdentity.IZUM));
+
+        List<UUID> expected = new ArrayList<>(izumOnly);
+        expected.add(both);
+        assertThat(read.result()).containsOnlyKeys(expected);
+        assertThat(read.result().get(both).fetchedAt()).isEqualTo(izumNewest);
+        assertThat(read.result().get(both).availableSpaces()).isEqualTo(100);
+        for (int i = 1; i <= FACILITIES; i++) {
+            Snapshot newest = read.result().get(izumOnly.get(i - 1));
+            assertThat(newest.fetchedAt()).isEqualTo(izumNewest);
+            assertThat(newest.occupiedSpaces()).isEqualTo(HISTORY);
+            assertThat(newest.availableSpaces()).isEqualTo(i);
+        }
+        assertThat(read.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots per link", asked.size(), HISTORY)
+                .isLessThanOrEqualTo(asked.size());
+    }
+
+    @Test
+    void anInactiveSourceHasNoLatestSnapshots() {
+        UUID facility = insertFacility(1);
+        seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-1", true), NEWEST, 1);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbc.sql("UPDATE municipal_data_sources SET active = false WHERE source_key = :key")
+                    .param("key", MunicipalSourceIdentity.IZUM).update();
+
+            assertThat(snapshots.latestForFacilitiesAndSourceKey(List.of(facility), MunicipalSourceIdentity.IZUM))
+                    .isEmpty();
+            assertThat(snapshots.latestForFacilities(List.of(facility))).containsOnlyKeys(facility);
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    void bothReadsPlanOneIndexProbePerFacility() {
+        List<UUID> asked = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true), NEWEST, i);
+            if (i % 3 == 0) {
+                seedHistory(insertLink(facility, MunicipalSourceIdentity.ISPARK, "ispark-" + i, true), NEWEST, i);
+            }
+            asked.add(facility);
+        }
+        seedLinkedFacilitiesWithoutSnapshots(5_000);
+        analyze();
+
+        List<String> latest = explain(
+                MunicipalOccupancySnapshotRepositoryAdapter.LATEST_FOR_FACILITIES_SQL, asked, null);
+        List<String> latestOfSource = explain(
+                MunicipalOccupancySnapshotRepositoryAdapter.LATEST_FOR_FACILITIES_AND_SOURCE_KEY_SQL,
+                asked, MunicipalSourceIdentity.IZUM);
+
+        assertThat(snapshotScans(latest)).singleElement().asString()
+                .contains("Index Scan using idx_municipal_occupancy_snapshots_facility_fetched")
+                .containsPattern("\\(actual rows=1 loops=" + asked.size() + "\\)");
+        assertThat(snapshotScans(latestOfSource)).singleElement().asString()
+                .contains("Index Scan Backward using uq_municipal_occupancy_snapshots_dedupe")
+                .containsPattern("\\(actual rows=1 loops=" + asked.size() + "\\)");
+    }
+
+    private List<String> explain(String sql, List<UUID> facilityIds, String sourceKey) {
+        var statement = jdbc.sql("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) " + sql)
+                .param("facilityIds", facilityIds);
+        if (sourceKey != null) {
+            statement = statement.param("sourceKey", sourceKey);
+        }
+        List<String> plan = statement.query(String.class).list();
+        System.out.println("EXPLAIN, " + facilityIds.size() + " facilities, " + HISTORY + " snapshots per link:\n"
+                + String.join("\n", plan));
+        return plan;
+    }
+
+    private static List<String> snapshotScans(List<String> plan) {
+        return plan.stream().filter(line -> line.contains(" on municipal_occupancy_snapshots")).toList();
+    }
+
+    private record Measured<T>(T result, long snapshotRowsRead) {}
+
+    /** Runs the read in one transaction and reports how many snapshot rows the database read for it. */
+    private <T> Measured<T> measure(Supplier<T> read) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            long before = snapshotRowsRead();
+            T result = read.get();
+            return new Measured<>(result, snapshotRowsRead() - before);
+        });
+    }
+
+    /** Rows of the snapshot table read by sequential scans plus entries read from any of its indexes. */
+    private long snapshotRowsRead() {
+        return jdbc.sql("""
+                SELECT pg_stat_get_xact_tuples_returned(t.oid)
+                       + COALESCE((SELECT sum(pg_stat_get_xact_tuples_returned(i.indexrelid))
+                                   FROM pg_index i WHERE i.indrelid = t.oid), 0)
+                FROM pg_class t
+                WHERE t.oid = 'municipal_occupancy_snapshots'::regclass
+                """).query(Long.class).single();
+    }
+
+    private void analyze() {
+        jdbc.sql("ANALYZE municipal_occupancy_snapshots").update();
+        jdbc.sql("ANALYZE municipal_facility_source_links").update();
+    }
+
+    private UUID insertFacility(int index) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_parking_facilities(
+                  id,operator_name,facility_type,access_classification,display_name,address_text,
+                  latitude,longitude,location,capacity_total,active,lifecycle_state,created_at,updated_at)
+                VALUES (:id,'Op','OFF_STREET','PUBLIC',:name,'Addr',
+                  :lat,:lng,ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography,1000,true,'ACTIVE',now(),now())
+                """)
+                .param("id", id)
+                .param("name", "Facility " + index)
+                .param("lat", 38.40)
+                .param("lng", 27.10 + index * 0.0001)
+                .update();
+        return id;
+    }
+
+    private UUID insertLink(UUID facilityId, String sourceKey, String externalId, boolean active) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_facility_source_links(
+                  id,facility_id,source_id,external_id,source_name,source_metadata_json,raw_record_hash,
+                  first_seen_at,last_seen_at,last_successful_sync_at,active,created_at,updated_at)
+                SELECT :id,:facility,id,:external,'facility','{}',:hash,
+                  now(),now(),now(),:active,now(),now()
+                FROM municipal_data_sources WHERE source_key=:sourceKey
+                """)
+                .param("id", id)
+                .param("facility", facilityId)
+                .param("external", externalId)
+                .param("hash", externalId + "-v1")
+                .param("active", active)
+                .param("sourceKey", sourceKey)
+                .update();
+        return id;
+    }
+
+    /** Other facilities with one link each, so the link table has a realistic size for the planner. */
+    private void seedLinkedFacilitiesWithoutSnapshots(int count) {
+        jdbc.sql("""
+                INSERT INTO municipal_parking_facilities(
+                  id,operator_name,facility_type,access_classification,display_name,address_text,
+                  latitude,longitude,location,capacity_total,active,lifecycle_state,created_at,updated_at)
+                SELECT gen_random_uuid(),'Op','OFF_STREET','PUBLIC','Other ' || g,'Addr',
+                  39.0, 30.0 + g * 0.0001,
+                  ST_SetSRID(ST_MakePoint(30.0 + g * 0.0001, 39.0),4326)::geography,
+                  10,true,'ACTIVE',now(),now()
+                FROM generate_series(1, :count) AS g
+                """).param("count", count).update();
+        jdbc.sql("""
+                INSERT INTO municipal_facility_source_links(
+                  id,facility_id,source_id,external_id,source_name,source_metadata_json,raw_record_hash,
+                  first_seen_at,last_seen_at,last_successful_sync_at,active,created_at,updated_at)
+                SELECT gen_random_uuid(),f.id,s.id,'osm-' || f.id,'facility','{}','osm-v1',
+                  now(),now(),now(),true,now(),now()
+                FROM municipal_parking_facilities f
+                CROSS JOIN municipal_data_sources s
+                WHERE s.source_key = :sourceKey AND f.display_name LIKE 'Other %'
+                """).param("sourceKey", MunicipalSourceIdentity.OSM).update();
+    }
+
+    /**
+     * {@link #HISTORY} snapshots through the link, two minutes apart and ending at {@code newest}. The
+     * newest one carries {@code marker} as its free-space count; the older ones carry zero.
+     */
+    private void seedHistory(UUID linkId, Instant newest, int marker) {
+        UUID runId = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_source_sync_runs(
+                  id, source_id, correlation_id, started_at, completed_at, status,
+                  records_received, records_accepted, records_rejected, records_inserted,
+                  records_updated, records_unchanged, occupancy_inserted)
+                SELECT :id, source_id, :correlation, now(), now(), 'SUCCESS', 1, 1, 0, 0, 0, 0, 1
+                FROM municipal_facility_source_links WHERE id = :link
+                """)
+                .param("id", runId)
+                .param("correlation", "seed-" + marker)
+                .param("link", linkId)
+                .update();
+        jdbc.sql("""
+                INSERT INTO municipal_occupancy_snapshots(
+                  id, facility_id, source_id, source_link_id, sync_run_id, source_observed_at, fetched_at,
+                  timestamp_provenance, capacity_total, occupied_spaces, available_spaces,
+                  occupancy_status, raw_record_hash, created_at)
+                SELECT gen_random_uuid(), l.facility_id, l.source_id, l.id, :run, NULL,
+                       CAST(:newest AS timestamptz) - (:history - g) * interval '2 minutes',
+                       'FETCH', 1000, g, CASE WHEN g = :history THEN :marker ELSE 0 END,
+                       'LIVE', 'hash-' || g, now()
+                FROM municipal_facility_source_links l
+                CROSS JOIN generate_series(1, :history) AS g
+                WHERE l.id = :link
+                """)
+                .param("run", runId)
+                .param("newest", Timestamp.from(newest))
+                .param("history", HISTORY)
+                .param("marker", marker)
+                .param("link", linkId)
+                .update();
+    }
+}
