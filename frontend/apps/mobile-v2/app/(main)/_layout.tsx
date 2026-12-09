@@ -2,6 +2,9 @@ import { Redirect, Stack, usePathname } from 'expo-router';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
+// Inside the signed-in shell the app's providers are still there: a failed screen keeps them.
+export { AppErrorScreen as ErrorBoundary } from '@/providers/AppErrorBoundary';
+
 /** Authenticated shell — everything inside requires a session. */
 export default function MainLayout() {
   const theme = useTheme();

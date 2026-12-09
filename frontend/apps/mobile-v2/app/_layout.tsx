@@ -15,6 +15,7 @@ import { OfflineBanner } from '@/components/feedback/OfflineBanner';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
+import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
@@ -37,8 +38,14 @@ import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
+// Uncaught errors and unhandled rejections are recorded before the runtime's own handling.
+installGlobalErrorHandlers();
+
 // Foreground notifications render as a banner instead of being swallowed.
 configureForegroundHandling();
+
+// A screen that throws while rendering shows a recovery screen instead of closing the app.
+export { RootErrorBoundary as ErrorBoundary } from '@/providers/AppErrorBoundary';
 
 // Keep the native splash up until fonts + session restore settle.
 void SplashScreen.preventAutoHideAsync();

@@ -1,0 +1,134 @@
+import { readJson, writeJson } from './jsonStore';
+
+/**
+ * App-wide error recording. The app has no crash-reporting service and the analytics contract has
+ * no error event, so errors are kept on the device (the last {@link LOG_LIMIT}, without stack or
+ * payload) and logged. A reporting service or an analytics event can read from here later.
+ */
+export type AppErrorSource = 'render' | 'global' | 'rejection';
+
+export interface AppErrorRecord {
+  at: string;
+  source: AppErrorSource;
+  fatal: boolean;
+  name: string;
+  message: string;
+}
+
+const LOG_KEY = 'app-error-log';
+const LOG_LIMIT = 20;
+/** Messages can quote server data; keep only enough to recognise the error. */
+const MESSAGE_LIMIT = 200;
+
+let writes: Promise<void> = Promise.resolve();
+
+function describe(error: unknown): { name: string; message: string } {
+  if (error instanceof Error) {
+    return { name: error.name || 'Error', message: error.message.slice(0, MESSAGE_LIMIT) };
+  }
+  return { name: typeof error, message: String(error).slice(0, MESSAGE_LIMIT) };
+}
+
+function isRecord(value: unknown): value is AppErrorRecord {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as AppErrorRecord).at === 'string' &&
+    typeof (value as AppErrorRecord).name === 'string'
+  );
+}
+
+/** Records an error; the returned promise settles once it is stored. Never throws. */
+export function recordAppError(
+  error: unknown,
+  source: AppErrorSource,
+  fatal = false,
+): Promise<void> {
+  const record: AppErrorRecord = { at: new Date().toISOString(), source, fatal, ...describe(error) };
+  console.warn(`[app] ${source} error`, record.name, record.message);
+  writes = writes
+    .then(async () => {
+      const stored = await readJson<unknown>(LOG_KEY);
+      const previous = Array.isArray(stored) ? stored.filter(isRecord) : [];
+      await writeJson(LOG_KEY, [...previous, record].slice(-LOG_LIMIT));
+    })
+    .catch(() => undefined);
+  return writes;
+}
+
+/** The recorded errors, oldest first. */
+export async function readRecentAppErrors(): Promise<AppErrorRecord[]> {
+  await writes;
+  const stored = await readJson<unknown>(LOG_KEY);
+  return Array.isArray(stored) ? stored.filter(isRecord) : [];
+}
+
+type GlobalHandler = (error: unknown, isFatal?: boolean) => void;
+
+export interface GlobalErrorEnvironment {
+  errorUtils?: {
+    getGlobalHandler: () => GlobalHandler | undefined;
+    setGlobalHandler: (handler: GlobalHandler) => void;
+  };
+  promiseRejectionTracker?: (options: {
+    allRejections: boolean;
+    onUnhandled: (id: number, rejection: unknown) => void;
+    onHandled: (id: number) => void;
+  }) => void;
+}
+
+/** A fatal error ends the process in the previous handler: wait this long at most for the record. */
+const FATAL_RECORD_WAIT_MS = 1_000;
+
+function runtimeEnvironment(): GlobalErrorEnvironment {
+  const runtime = globalThis as {
+    ErrorUtils?: GlobalErrorEnvironment['errorUtils'];
+    HermesInternal?: { enablePromiseRejectionTracker?: GlobalErrorEnvironment['promiseRejectionTracker'] };
+  };
+  return {
+    errorUtils: runtime.ErrorUtils,
+    // In development React Native's own tracker shows rejections in LogBox; keep it there.
+    promiseRejectionTracker: __DEV__
+      ? undefined
+      : runtime.HermesInternal?.enablePromiseRejectionTracker?.bind(runtime.HermesInternal),
+  };
+}
+
+let installed = false;
+
+/**
+ * Records uncaught JS errors and unhandled promise rejections. The previous global handler still
+ * runs afterwards (in a release build it ends the process on a fatal error), so nothing that the
+ * runtime did before is lost. Installs once.
+ */
+export function installGlobalErrorHandlers(
+  environment: GlobalErrorEnvironment = runtimeEnvironment(),
+): void {
+  if (installed) return;
+  installed = true;
+  const { errorUtils, promiseRejectionTracker } = environment;
+  if (errorUtils) {
+    const previous = errorUtils.getGlobalHandler();
+    errorUtils.setGlobalHandler((error, isFatal) => {
+      const recorded = recordAppError(error, 'global', Boolean(isFatal));
+      if (!isFatal) {
+        previous?.(error, isFatal);
+        return;
+      }
+      const waited = new Promise<void>((settle) => setTimeout(settle, FATAL_RECORD_WAIT_MS));
+      void Promise.race([recorded, waited]).then(() => previous?.(error, isFatal));
+    });
+  }
+  promiseRejectionTracker?.({
+    allRejections: true,
+    onUnhandled: (_id, rejection) => {
+      void recordAppError(rejection, 'rejection');
+    },
+    onHandled: () => undefined,
+  });
+}
+
+export function __resetAppErrorsForTests(): void {
+  installed = false;
+  writes = Promise.resolve();
+}

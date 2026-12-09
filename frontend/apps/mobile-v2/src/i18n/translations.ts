@@ -53,6 +53,9 @@ export const tr = {
   // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
+  'common.crash.title': 'Bu ekran açılamadı',
+  'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
+  'common.crash.home': 'Başlangıca dön',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
 
@@ -1177,6 +1180,9 @@ export const en: Record<TranslationKey, string> = {
   'common.error.timeout': 'The request timed out. Please try again.',
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
+  'common.crash.title': 'This screen could not open',
+  'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
+  'common.crash.home': 'Back to the start',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
 
