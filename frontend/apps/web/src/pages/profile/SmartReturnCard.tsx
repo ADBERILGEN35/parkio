@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
@@ -123,9 +124,15 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
 
       {setupOpen ? (
         <div className="animate-fade-in-up">
-          <SmartReturnSettingsForm settings={settings} submitLabel={t('smartReturn.turnOn')} />
+          {/* A deleted home starts the form again without it. */}
+          <SmartReturnSettingsForm
+            key={String(settings.homeLatitude)}
+            settings={settings}
+            submitLabel={t('smartReturn.turnOn')}
+          />
         </div>
       ) : null}
+      <DeleteHomeControl settings={settings} />
 
       <PrivacyNote />
     </div>
@@ -542,12 +549,6 @@ function SmartReturnSettingsForm({
     setValue('homeLabel', place.secondary || place.primary, { shouldDirty: true, shouldValidate: true });
   };
 
-  const onRemoveHome = () => {
-    setValue('homeLatitude', null, { shouldDirty: true, shouldValidate: true });
-    setValue('homeLongitude', null, { shouldDirty: true, shouldValidate: true });
-    setValue('homeLabel', '', { shouldDirty: true });
-  };
-
   const toastCallbacks = {
     onSuccess: () => showSuccess(t('smartReturn.savedToast')),
     onError: () => showError(t('smartReturn.saveError')),
@@ -569,6 +570,7 @@ function SmartReturnSettingsForm({
 
   const turnOff = () => mutation.mutate({ enabled: false }, toastCallbacks);
 
+
   return (
     <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
       <HomeLocationField
@@ -576,7 +578,6 @@ function SmartReturnSettingsForm({
         label={homeLabel}
         error={errors.homeLatitude?.message}
         onSelect={onSelectPlace}
-        onRemove={onRemoveHome}
       />
 
       <Input
@@ -620,8 +621,58 @@ function SmartReturnSettingsForm({
             {t('smartReturn.turnOff')}
           </Button>
         ) : null}
+        {allowTurnOff ? <DeleteHomeControl settings={settings} /> : null}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * The one control that deletes the stored home (USER-05), offered only when the server has one.
+ * "Turn off" keeps the home; whether it should also forget it is open for the owner.
+ */
+function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
+  const { t } = useTranslation('settings');
+  const mutation = useUpdateSmartReturnSettingsMutation();
+  const [confirming, setConfirming] = useState(false);
+  if (settings.homeLatitude === null || settings.homeLongitude === null) return null;
+
+  const deleteHome = () => {
+    setConfirming(false);
+    mutation.mutate(
+      { enabled: false, clearHome: true },
+      {
+        // A user-service older than clearHome answers 200 and keeps the home: that is no deletion.
+        onSuccess: (next) =>
+          next.homeLatitude !== null || next.homeLongitude !== null
+            ? showError(t('smartReturn.deleteHomeFailed'))
+            : showSuccess(t('smartReturn.homeDeleted')),
+        onError: () => showError(t('smartReturn.saveError')),
+      },
+    );
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => setConfirming(true)}
+        disabled={mutation.isPending}
+        className="min-h-11 w-full text-error sm:w-auto"
+      >
+        {t('smartReturn.deleteHome')}
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        title={t('smartReturn.deleteHomeTitle')}
+        description={t('smartReturn.deleteHomeBody')}
+        cancelLabel={t('common:actions.cancel')}
+        confirmLabel={t('smartReturn.deleteHomeConfirm')}
+        onCancel={() => setConfirming(false)}
+        onConfirm={deleteHome}
+      />
+    </>
   );
 }
 
@@ -630,13 +681,11 @@ function HomeLocationField({
   label,
   error,
   onSelect,
-  onRemove,
 }: {
   hasHome: boolean;
   label: string;
   error?: string;
   onSelect: (place: GeocodeResult) => void;
-  onRemove: () => void;
 }) {
   const { t } = useTranslation('settings');
   const [editing, setEditing] = useState(!hasHome);
@@ -667,14 +716,6 @@ function HomeLocationField({
             className="flex min-h-11 items-center rounded-full px-sm text-label-sm font-semibold text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {t('smartReturn.change')}
-          </button>
-          <button
-            type="button"
-            aria-label={t('smartReturn.removeHomeAria')}
-            onClick={onRemove}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Icon name="close" className="text-[18px] leading-none" />
           </button>
         </div>
       </div>

@@ -1,10 +1,17 @@
-import { Icon, LoadingState, MetricCard, SoftBadge } from '@parkio/ui';
+import { Icon, MetricCard, SoftBadge } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { useMyProfileQuery, useMyStatsQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
 import { accountStatusTone, trustBandTone } from './accountVisuals';
+
+const IMPACT_TILES = [
+  { labelKey: 'impact.totalPoints', icon: 'stars' },
+  { labelKey: 'impact.currentLevel', icon: 'military_tech' },
+  { labelKey: 'impact.trustScore', icon: 'verified_user' },
+  { labelKey: 'impact.trustBand', icon: 'shield' },
+] as const;
 
 /**
  * Impact-first hero for `/profile`: identity plus the four read-only stat metrics.
@@ -36,13 +43,19 @@ export function ImpactHero() {
           <h2 className="m-0 break-words text-headline-md text-on-surface [overflow-wrap:anywhere]" title={heading}>
             {heading}
           </h2>
+          {/* The city has a line of its own, kept free while the profile loads: arriving inside the
+              badge row it made the row wrap on a phone and pushed the page down. */}
+          {city || profile.isPending ? (
+            <p className="m-0 mt-xs flex min-h-[1lh] min-w-0 items-center gap-xs text-body-md text-on-surface-variant">
+              {city ? (
+                <>
+                  <Icon name="location_on" className="shrink-0 text-[16px] leading-none" />
+                  <span className="truncate">{city}</span>
+                </>
+              ) : null}
+            </p>
+          ) : null}
           <div className="mt-xs flex min-w-0 flex-wrap items-center gap-sm">
-            {city ? (
-              <span className="flex min-w-0 max-w-full items-center gap-xs text-body-md text-on-surface-variant">
-                <Icon name="location_on" className="shrink-0 text-[16px] leading-none" />
-                <span className="truncate">{city}</span>
-              </span>
-            ) : null}
             {status ? (
               <SoftBadge tone={accountStatusTone(status)} icon="account_circle">
                 {enumLabel(status, t)}
@@ -58,7 +71,23 @@ export function ImpactHero() {
       </div>
 
       {stats.isPending ? (
-        <LoadingState label={t('impact.loading')} />
+        // The four tiles at their final size, so nothing below moves when the numbers arrive.
+        <div
+          role="status"
+          aria-label={t('impact.loading')}
+          aria-busy="true"
+          className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4"
+        >
+          {IMPACT_TILES.map(({ labelKey, icon }) => (
+            <MetricCard
+              key={labelKey}
+              dense
+              label={t(labelKey)}
+              icon={icon}
+              value={<span className="inline-block h-[0.9em] w-10 animate-pulse rounded bg-surface-container-high align-middle" />}
+            />
+          ))}
+        </div>
       ) : stats.data === undefined ? (
         <FriendlyApiErrorMessage error={stats.error} />
       ) : (

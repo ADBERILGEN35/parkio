@@ -298,4 +298,36 @@ describe('DiscoveryResults', () => {
     expect(screen.queryByTestId('discovery-refresh-failed')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
+
+  it('hands the map search and the distance a card shows to the spot page', async () => {
+    const withDist = withDistance(spots, center);
+    const search = { isPending: false, isError: false, error: null, data: spots };
+    const { router } = renderWithProviders(
+      <DiscoveryResults
+        search={search as unknown as UseQueryResult<PublicSpot[], Error>}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={withDist}
+        totalCount={withDist.length}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={availableStatuses(withDist)}
+        sort={defaultSort(true)}
+        onSortChange={() => undefined}
+        sortOptions={availableSorts(true)}
+        selectedId={null}
+        onSelect={() => undefined}
+      />,
+      { initialEntries: ['/map?lat=38.46&lng=27.21&place=Bornova'] },
+    );
+    const card = screen.getAllByRole('listitem')[0];
+    const shown = withDist.find((spot) => within(card).queryByText(spot.addressText ?? ''));
+
+    await userEvent.setup().click(within(card).getByRole('link', { name: 'View details' }));
+
+    expect(router.state.location.state).toEqual({
+      mapSearch: '?lat=38.46&lng=27.21&place=Bornova',
+      distanceMeters: shown?.distanceMeters,
+    });
+    expect(shown?.distanceMeters).toBeGreaterThan(0);
+  });
 });

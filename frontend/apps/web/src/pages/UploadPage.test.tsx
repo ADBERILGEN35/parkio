@@ -1,5 +1,5 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
-import { ParkioApiError, type MediaApi, type ParkingApi } from '@parkio/api-client';
+import { ParkioApiError, TimeoutError, type MediaApi, type ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -14,10 +14,16 @@ import {
   signInAs,
   withLocale,
 } from '@/test/utils';
+import { showError } from '@/lib/toast';
 import { UploadPage } from './UploadPage';
 import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
 
 // jsdom cannot decode images: by default the "reduced" photo is the chosen file itself.
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
+  showError: vi.fn(),
+}));
+
 vi.mock('./UploadPagePhoto', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./UploadPagePhoto')>()),
   prepareSpotPhoto: vi.fn(async (file: File) => ({ file, width: 1200, height: 900 })),
@@ -168,6 +174,7 @@ async function advanceToReview(user: User) {
 
 describe('UploadPage', () => {
   beforeEach(() => {
+    vi.mocked(showError).mockClear();
     runtime = createTestAppRuntime();
     mediaApi = runtime.sdk.mediaApi;
     parkingApi = runtime.sdk.parkingApi;
@@ -420,10 +427,59 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(
-      await screen.findByText(/already uploaded to your account and cannot be used again/),
+      await screen.findByText(/already used in one of your earlier shares, for example one that was rejected or could not be reviewed/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+  });
+
+  it('names the daily upload limit and when the next upload is possible', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(429, apiErrorBody('MEDIA_QUOTA_EXCEEDED', 'Daily upload limit reached'), {
+        retryAfterMs: 2.5 * 3_600_000,
+      }),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(
+      await screen.findByText(/reached today's photo upload limit.*you can upload again in 3 hours\./),
+    ).toBeInTheDocument();
+    // The draft is kept and nothing points to another photo: the same one goes up later.
+    expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();
+    // One sentence, one wait: no toast telling the user to review the details and retry.
+    expect(showError).not.toHaveBeenCalled();
+  });
+
+  it('explains a multi-scan photo that is too large to check and leads back to the photo step', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(422, apiErrorBody('PROGRESSIVE_IMAGE_TOO_LARGE', 'Progressive image too large')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/saved in a format that is too large to check/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+  });
+
+  it('says a stalled photo upload is a connection problem and keeps the draft', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(new TimeoutError());
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload & create spot' })).toBeEnabled();
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
@@ -440,6 +496,7 @@ describe('UploadPage', () => {
     // First attempt: upload succeeds, create fails — media is kept for retry.
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
     expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
 
     // Second attempt: create succeeds, photo is reused (no second upload).
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
@@ -515,7 +572,7 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     // Coordinates and the selected-location label reflect the chosen place.
     expect(screen.getByText('38.460000, 27.100000')).toBeInTheDocument();
@@ -538,7 +595,7 @@ describe('UploadPage', () => {
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Address (optional)'), 'My custom address');
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('My custom address');
   });
@@ -615,10 +672,10 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await user.clear(screen.getByLabelText('Search location'));
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Konağı Caddesi/ }));
 
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
   });
@@ -630,7 +687,7 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
 

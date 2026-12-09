@@ -13,6 +13,7 @@ import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, server } from '@/test/server';
+import { showError, showSuccess } from '@/lib/toast';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
@@ -138,6 +139,11 @@ function renderProfile(
     { initialEntries: props.initialEntries ?? ['/profile'] },
   );
 }
+
+vi.mock('@/lib/toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/toast')>();
+  return { ...actual, showError: vi.fn(actual.showError), showSuccess: vi.fn(actual.showSuccess) };
+});
 
 describe('ProfilePage', () => {
   beforeEach(() => {
@@ -265,10 +271,10 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Private by design');
-    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
     await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
 
-    expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Profil ve hesap' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('writes the avatar initial with the Turkish capital İ', async () => {
@@ -687,6 +693,33 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
   });
 
+  it('offers the language in the first profile section, once, and saves only the language', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        bodies.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Preferred language' });
+    expect(within(group).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(group).getByRole('radio', { name: 'Türkçe' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
+    expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
   it('does not show "Saved." again for an unsaved radius after a language switch', async () => {
     useProfileHandlers();
     let stored: UserPreference = { ...preferences };
@@ -709,10 +742,13 @@ describe('ProfilePage', () => {
     await user.clear(radius);
     await user.type(radius, '3000');
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    // The language lives in the first section now (E2E-WA-40).
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
 
     await waitFor(() => expect(stored.preferredLocale).toBe('tr'));
-    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(3000);
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(2000);
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
     expect(stored.preferredRadiusMeters).toBe(2000);
   });
@@ -720,11 +756,14 @@ describe('ProfilePage', () => {
   it('saves only the language when it is switched and does not call the other edits saved', async () => {
     useProfileHandlers();
     const bodies: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
     server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
       http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
         const body = (await request.json()) as Partial<UserPreference>;
         bodies.push(body);
-        return HttpResponse.json({ ...preferences, ...body });
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
       }),
     );
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
@@ -733,12 +772,14 @@ describe('ProfilePage', () => {
     const radius = await screen.findByLabelText('Radius in meters');
     await user.clear(radius);
     await user.type(radius, '5000');
-    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
 
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Yarıçap (metre)')).toHaveValue(5000);
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(1500);
   });
 
   it('shows a saved confirmation after saving preferences', async () => {
@@ -767,7 +808,7 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: /Enable Smart Return/ }));
     await user.type(await screen.findByLabelText('Home area'), 'Konak');
-    await user.click(await screen.findByRole('button', { name: /Konak/ }));
+    await user.click(await screen.findByRole('option', { name: /Konak/ }));
     await user.click(screen.getByRole('button', { name: 'Turn on Smart Return' }));
 
     expect(await screen.findByRole('button', { name: 'Yes, driving' })).toBeEnabled();
@@ -920,7 +961,7 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: /Enable Smart Return/ }));
     await user.type(await screen.findByLabelText('Home area'), 'Konak');
-    const options = await screen.findAllByRole('button', { name: /Konak/ });
+    const options = await screen.findAllByRole('option', { name: /Konak/ });
     await user.click(options[0]);
 
     // No raw coordinates are ever shown — only a friendly saved-area chip.
@@ -1149,6 +1190,94 @@ describe('ProfilePage', () => {
       );
       expect(screen.queryByText('Use HH:mm time')).not.toBeInTheDocument();
       expect(screen.queryByText('We could not save your settings. Please try again.')).not.toBeInTheDocument();
+    });
+
+    /** user-service with `clearHome` (#893) clears the home; `honoursClear: false` is an older one. */
+    function captureClearableSaves({ honoursClear = true } = {}) {
+      vi.mocked(showSuccess).mockClear();
+      vi.mocked(showError).mockClear();
+      const saves: unknown[] = [];
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+          const body = (await request.json()) as { enabled?: boolean; clearHome?: boolean };
+          saves.push(body);
+          const cleared =
+            body.clearHome && honoursClear ? { homeLatitude: null, homeLongitude: null, homeLabel: null } : {};
+          return HttpResponse.json({ ...serverSettings, enabled: body.enabled ?? true, ...cleared });
+        }),
+      );
+      return saves;
+    }
+
+    async function openSettings() {
+      renderProfile();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      return user;
+    }
+
+    it('keeps the home area when Smart Return is turned off', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureClearableSaves();
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Turn off Smart Return' }));
+
+      await waitFor(() => expect(saves).toEqual([{ enabled: false }]));
+      // Off, with the home still stored: the only way to delete it is still offered.
+      expect(await screen.findByRole('button', { name: 'Delete saved home area' })).toBeInTheDocument();
+    });
+
+    it('deletes the saved home area only after confirmation', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureClearableSaves();
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Delete your saved home area?' });
+      expect(within(dialog).getByText(/Smart Return is turned off/)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(saves).toEqual([]);
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+      );
+
+      await waitFor(() => expect(saves).toEqual([{ enabled: false, clearHome: true }]));
+      await waitFor(() => expect(screen.queryByText('Konak')).not.toBeInTheDocument());
+      expect(showSuccess).toHaveBeenCalledWith('Your saved home area was deleted.');
+      expect(screen.queryByRole('button', { name: 'Delete saved home area' })).not.toBeInTheDocument();
+    });
+
+    it('does not report a deletion the server did not make', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves({ honoursClear: false });
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+      );
+
+      await waitFor(() =>
+        expect(showError).toHaveBeenCalledWith(
+          'Your home area could not be deleted; the server may not support this yet. Please try again later.',
+        ),
+      );
+      expect(showSuccess).not.toHaveBeenCalledWith('Your saved home area was deleted.');
+    });
+
+    it('offers no deletion when no home area is stored', async () => {
+      useProfileHandlers(emptyVehicle, smartReturn);
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Enable Smart Return' }));
+      expect(await screen.findByLabelText('When do you usually head home?')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete saved home area' })).not.toBeInTheDocument();
     });
 
     it('edits the loaded time and saves the new one', async () => {

@@ -17,6 +17,12 @@
   "longitude": "Boylam",
   "radius": "Yarıçap (m, varsayılan 1000)",
   "limit": "Limit (varsayılan 10)",
+  "advancedErrors": {
+    "coordinate": "{{label}}: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.",
+    "number": "{{label}}: bir sayı girin.",
+    "required": "{{label}} zorunlu.",
+    "radiusRange": "{{label}}: 0'dan büyük ve en fazla {{max}} olmalı."
+  },
   "searchNearby": "Yakında ara",
   "searching": "Aranıyor...",
   "searchThisArea": "Bu alanda ara",
@@ -130,11 +136,19 @@
   "placeSearchRateLimited": "Biraz bekleyip tekrar deneyin.",
   "placeSearchBusy": "Arama şu an yoğun. Birazdan yeniden deneyin.",
   "placeSearchEmpty": "Yer bulunamadı",
+  "placeSearchCount_one": "{{count}} yer bulundu",
+  "placeSearchCount_other": "{{count}} yer bulundu",
   "marker": {
     "parkingSpot": "Topluluk park yeri, {{status}}",
     "parkingSpotNear": "{{address}} yakınında topluluk park yeri, {{status}}",
     "recentlyUpdated": "Yakın zamanda güncellendi",
     "freshness": "Tazelik {{freshness}}"
+  },
+  "maplibre": {
+    "mapTitle": "Harita",
+    "markerTitle": "Harita işaretçisi",
+    "toggleAttribution": "Harita kaynaklarını göster veya gizle",
+    "mapFeedback": "Bu haritayı iyileştir"
   },
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",
@@ -210,6 +224,7 @@
       "disabledDescription": "Belediye otopark keşfi bu derlemede kapalı.",
       "invalidIdTitle": "Geçersiz tesis bağlantısı",
       "invalidIdDescription": "Bu tesis URL’si geçerli değil. Haritaya dönüp bir belediye tesisi seçin.",
+      "refreshFailed": "Bu otopark yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
       "notFoundTitle": "Tesis bulunamadı",
       "notFoundDescription": "Bu bağlantı için belediye otopark tesisi yok.",
       "occupancyTitle": "Doluluk",
@@ -381,6 +396,7 @@
     "emptyTitle": "Bu hedefin yakınında uygun park seçeneği bulunamadı.",
     "emptyDescription": "Farklı bir hedef deneyin veya haritada yakındaki keşfe dönün.",
     "rankRecommended": "Önerilen",
+    "full": "Dolu",
     "rankOption": "{{n}}. seçenek",
     "channelMunicipal": "Belediye",
     "channelCommunity": "Topluluk",

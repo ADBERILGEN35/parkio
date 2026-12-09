@@ -98,6 +98,7 @@ export function PlaceSearch({
   const autocomplete = usePlaceAutocomplete({ searchFn, debounceMs, retry, near });
   const suggestions = autocomplete.results;
   const showDropdown = dropdownOpen && autocomplete.status !== 'idle';
+  const listShown = showDropdown && suggestions.length > 0;
 
   useEffect(() => {
     onInteractionChange?.(showDropdown);
@@ -213,8 +214,10 @@ export function PlaceSearch({
             onFocus={onFocus}
             onBlur={onBlur}
             role="combobox"
-            aria-expanded={showDropdown}
-            aria-controls={listboxId}
+            // Expanded only while there is a listbox to point at, not for loading, empty or error.
+            aria-expanded={listShown}
+            // Points at the list only while there is one: an id that names nothing breaks the pattern.
+            aria-controls={listShown ? listboxId : undefined}
             aria-autocomplete="list"
             aria-label={compact ? resolvedLabel : undefined}
             aria-activedescendant={highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined}
@@ -242,6 +245,7 @@ export function PlaceSearch({
           {showDropdown ? (
             <SuggestionsDropdown
               listboxId={listboxId}
+              label={resolvedLabel}
               optionId={optionId}
               status={autocomplete.status}
               results={suggestions}
@@ -251,8 +255,11 @@ export function PlaceSearch({
             />
           ) : null}
         </div>
+        {/* Never disabled: the list says "loading" from the first key press, and a press on a
+            disabled button only took the focus away, so the blur closed the list and the search
+            showed nothing (E2E-WC-27). A press now asks at once, or waits for the lookup on its way. */}
         {compact ? null : (
-          <Button type="submit" disabled={autocomplete.status === 'loading'} className="shrink-0">
+          <Button type="submit" className="shrink-0">
             <Icon name="search" className="text-[16px] leading-none" />
             {t('placeSearchSubmit')}
           </Button>
@@ -264,6 +271,7 @@ export function PlaceSearch({
 
 function SuggestionsDropdown({
   listboxId,
+  label,
   optionId,
   status,
   results,
@@ -272,6 +280,7 @@ function SuggestionsDropdown({
   onSelect,
 }: {
   listboxId: string;
+  label: string;
   optionId: (index: number) => string;
   status: AutocompleteStatus;
   results: GeocodeResult[];
@@ -294,38 +303,45 @@ function SuggestionsDropdown({
           <SkeletonBlock className="h-3 w-1/2" rounded="full" />
         </div>
       ) : null}
-      {status === 'error' ? (
-        <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
-      ) : null}
-      {status === 'rateLimited' || status === 'busy' ? (
-        <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
-          {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
-        </p>
-      ) : null}
-      {showEmpty ? (
-        <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
-      ) : null}
+      {/* One polite region, there from the first key press and empty while loading, says each
+          answer once: the count, nothing found, or a failure. */}
+      <div aria-live="polite" aria-atomic="true">
+        {status === 'success' && results.length > 0 ? (
+          <span className="sr-only">{t('placeSearchCount', { count: results.length })}</span>
+        ) : null}
+        {status === 'error' ? (
+          <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
+        ) : null}
+        {status === 'rateLimited' || status === 'busy' ? (
+          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
+            {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
+          </p>
+        ) : null}
+        {showEmpty ? (
+          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
+        ) : null}
+      </div>
       {results.length > 0 ? (
         <ul
           id={listboxId}
           role="listbox"
+          aria-label={label}
           className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
         >
-          {results.map((result, index) => (
-            <li
-              key={result.id}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === highlightedIndex}
-            >
-              <button
-                type="button"
-                // Keep input focus so the click registers before blur-close.
+          {results.map((result, index) => {
+            const secondary = result.secondary || result.displayName;
+            return (
+              // The option itself is chosen (no control inside it); the field keeps the focus.
+              <li
+                key={result.id}
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === highlightedIndex}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => onHover(index)}
                 onClick={() => onSelect(result)}
                 className={cn(
-                  'flex w-full flex-col items-start gap-0 px-md py-sm text-left transition-colors',
+                  'flex w-full cursor-pointer flex-col items-start gap-0 px-md py-sm text-left transition-colors',
                   index === highlightedIndex
                     ? 'bg-surface-container'
                     : 'hover:bg-surface-container-low',
@@ -334,12 +350,15 @@ function SuggestionsDropdown({
                 <span className="line-clamp-1 text-body-md font-medium text-on-surface">
                   {result.primary}
                 </span>
-                <span className="line-clamp-1 text-label-sm text-on-surface-variant">
-                  {result.secondary || result.displayName}
+                <span
+                  className="line-clamp-1 text-label-sm text-on-surface-variant"
+                  aria-hidden={secondary === result.primary || undefined}
+                >
+                  {secondary}
                 </span>
-              </button>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>

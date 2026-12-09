@@ -53,8 +53,11 @@ export function ActiveParkingSessionCard({
   const keepCompleteRef = useRef<HTMLButtonElement>(null);
   const keepCancelRef = useRef<HTMLButtonElement>(null);
 
+  // While the confirmed leave completes, the leave panel stays (busy) instead of the first question.
   const showStaleConfirm =
-    actions.requiresActiveConfirmation && actions.phase !== 'confirming-stale-leave';
+    actions.requiresActiveConfirmation &&
+    actions.phase !== 'confirming-stale-leave' &&
+    actions.phase !== 'completing';
   const showStaleLeaveConfirm =
     actions.phase === 'confirming-stale-leave' ||
     (actions.requiresActiveConfirmation && actions.phase === 'completing');

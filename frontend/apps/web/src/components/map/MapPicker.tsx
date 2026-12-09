@@ -7,6 +7,7 @@ import {
   isValidLatLng,
 } from './mapConfig';
 import { Recenter } from './Recenter';
+import { useMapLibreLocale } from './useMapLibreLocale';
 
 export interface MapPickerProps {
   latitude: number | null;
@@ -25,6 +26,7 @@ export function MapPicker({
   height = 280,
   fallbackCenter = DEFAULT_MAP_CENTER,
 }: MapPickerProps) {
+  const mapLibreLocale = useMapLibreLocale();
   const hasMarker = isValidLatLng(latitude, longitude);
   const center = hasMarker
     ? { lat: latitude as number, lng: longitude as number }
@@ -34,6 +36,7 @@ export function MapPicker({
     <Map
       initialViewState={{ longitude: center.lng, latitude: center.lat, zoom: DEFAULT_PICKER_ZOOM }}
       mapStyle={getMapStyle()}
+      locale={mapLibreLocale}
       dragRotate={false}
       pitchWithRotate={false}
       onClick={(event) => onPick(event.lngLat.lat, event.lngLat.lng)}

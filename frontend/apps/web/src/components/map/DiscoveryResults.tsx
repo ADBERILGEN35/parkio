@@ -4,6 +4,7 @@ import { spotStatusLabel } from '@/lib/localized-status';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { RefreshFailedNotice } from './RefreshFailedNotice';
@@ -72,6 +73,8 @@ export function DiscoveryResults({
   showRefreshFailedNotice = true,
 }: DiscoveryResultsProps) {
   const { t } = useTranslation('map');
+  // Read here once for every card: the spot page links back to this map search.
+  const { search: mapSearch } = useLocation();
   // A failed background refetch keeps the last results (TanStack keeps `data`): show them,
   // and say they could not be refreshed, instead of replacing them with the error.
   const refreshFailed = search.isError && search.data !== undefined;
@@ -175,6 +178,7 @@ export function DiscoveryResults({
               selectionFromMap={selectionFromMap}
               onSelect={() => onSelect(spot.id)}
               nowMs={nowMs}
+              mapSearch={mapSearch}
             />
           ))}
         </ul>
@@ -190,6 +194,7 @@ function SpotListItem({
   selectionFromMap,
   onSelect,
   nowMs,
+  mapSearch,
 }: {
   spot: SpotWithDistance;
   userVehicleType: VehicleType | null;
@@ -197,6 +202,7 @@ function SpotListItem({
   selectionFromMap: boolean;
   onSelect: () => void;
   nowMs: number | undefined;
+  mapSearch: string;
 }) {
   const ref = useRef<HTMLLIElement>(null);
 
@@ -214,6 +220,7 @@ function SpotListItem({
         selected={selected}
         onSelect={onSelect}
         nowMs={nowMs}
+        mapSearch={mapSearch}
       />
     </li>
   );

@@ -171,6 +171,7 @@
     "claimError": "Buraya park ettiğiniz kaydedilemedi.",
     "reportError": "Rapor gönderilemedi.",
     "duplicateReport": "Bu neden için bu park yerini zaten bildirdiniz.",
+    "reportOwnSpot": "Bu park yerini siz paylaştınız; bildiremezsiniz.",
     "spotGone": "Park yeri bulunamadı — süresi dolmuş veya kaldırılmış olabilir.",
     "alreadyVerified": "Bu park yerini zaten doğruladınız.",
     "actionUnavailable": "Bu park yeri artık bu işlem için uygun değil."
@@ -329,6 +330,7 @@
     "markReadError": "Bildirim okundu olarak işaretlenemedi.",
     "setTodaysReturn": "Bugünkü dönüşü ayarla",
     "openMap": "Haritayı aç",
+    "openMySpots": "Yerlerim'i aç",
     "content": {
       "levelUp": {
         "title": "Seviye atladınız!",
@@ -337,6 +339,10 @@
       "pointEarned": {
         "title": "Puan kazandınız",
         "body": "{{points}} puan kazandınız. Toplam: {{totalPoints}}."
+      },
+      "trustIncreased": {
+        "title": "Güven puanınız yükseldi",
+        "body": "Güven puanınız {{previousScore}} değerinden {{newScore}} değerine yükseldi."
       },
       "smartReturnPrompt": {
         "title": "Bugün arabayla mı gidiyorsunuz?",
@@ -388,6 +394,24 @@
         "moderationCaseResolved": {
           "title": "Güncelleme",
           "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
+        },
+        "spotRejected": {
+          "title": "Paylaşımınız reddedildi",
+          "bodyAi": "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.",
+          "bodyModerator": "Paylaştığınız park yeri bir moderatör tarafından reddedildi.",
+          "reason": "Neden: {{reason}}"
+        },
+        "spotReviewFailed": {
+          "title": "Paylaşımınız incelenemedi",
+          "body": "Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı. Dilerseniz yeniden paylaşabilirsiniz."
+        },
+        "parkingSessionReminder1": {
+          "title": "Aracınız hâlâ burada mı?",
+          "body": "Park oturumunuz hâlâ aktif. Hâlâ park halinde misiniz?"
+        },
+        "parkingSessionReminder2": {
+          "title": "Park oturumu yarın sonlanacak",
+          "body": "Onaylamazsanız park oturumunuz yarın otomatik olarak sonlandırılacak."
         }
       }
     },

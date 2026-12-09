@@ -16,9 +16,14 @@ import {
   MapSearchSkeleton,
 } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
-import { nearbySearchSchema, type NearbySearchFormValues } from '@parkio/validation';
+import {
+  NEARBY_LIMIT_MAX,
+  NEARBY_RADIUS_MAX_METERS,
+  nearbySearchSchema,
+  type NearbySearchFormValues,
+} from '@parkio/validation';
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type FieldError } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
@@ -388,8 +393,9 @@ export function MapPage({
       limit: 50,
     };
   }, [municipalRadiusMeters, params]);
+  // Roadside rows are shown in the municipal layer: no request while it is hidden.
   const roadsideSearch = useNearbyRoadsideSegmentsQuery(roadsideParams, {
-    enabled: municipalDiscoveryEnabled,
+    enabled: municipalDiscoveryEnabled && municipalLayerVisible,
   });
 
   const handleMunicipalRadiusMetersChange = useCallback((next: number) => {
@@ -1275,43 +1281,89 @@ export function MapPage({
         {t('searchThisArea')}
       </button>
     ) : null;
+  // Busy only while a search the user started loads: the background poll must not take the
+  // form away from someone typing in it.
+  const searchLoading = search.isFetching && (search.isPending || search.isPlaceholderData);
+  // The sentence for a refused value, by zod's issue kind, never the schema's English text. Kept
+  // here rather than taken from lib/fieldErrorMessage: that import tied this lazy page to a
+  // start-up chunk, and the build then folded on-demand map modules into the start-up files.
+  const numberError = (
+    error: FieldError | undefined,
+    label: string,
+    max: number,
+    own: Partial<Record<string, string>>,
+    min?: number,
+  ) => {
+    if (!error) return undefined;
+    const fallback =
+      error.type === 'too_big'
+        ? 'validation:field.numberMax'
+        : error.type === 'too_small'
+          ? 'validation:field.numberMin'
+          : error.type === 'invalid_type'
+            ? 'validation:field.wholeNumber'
+            : 'validation:field.invalid';
+    return t(own[error.type] ?? fallback, { label, min, max });
+  };
+  // An empty coordinate is missing; anything else zod could not read as a number gets the format hint.
+  const coordinateError = (field: 'lat' | 'lng', label: string, limit: number) => {
+    const empty = String(getValues(field) ?? '').trim() === '';
+    return numberError(
+      errors[field],
+      label,
+      limit,
+      { invalid_type: empty ? 'advancedErrors.required' : 'advancedErrors.coordinate' },
+      -limit,
+    );
+  };
+  // A Turkish keyboard types a decimal comma: one comma between digits is read as the point.
+  // Anything else ("0,5,1", "1a") reaches the schema unchanged and is refused there.
+  const decimalComma = {
+    setValueAs: (value: unknown) =>
+      typeof value === 'string' ? value.replace(/^(\s*-?\d+),(\d+\s*)$/, '$1.$2') : value,
+  };
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
-        disabled={search.isFetching}
+        disabled={searchLoading}
         className="m-0 flex flex-col gap-sm border-0 p-0"
       >
         <div className="grid grid-cols-2 gap-sm">
           <Input
             label={t('latitude')}
             inputMode="decimal"
-            error={errors.lat?.message}
-            {...register('lat')}
+            error={coordinateError('lat', t('latitude'), 90)}
+            {...register('lat', decimalComma)}
           />
           <Input
             label={t('longitude')}
             inputMode="decimal"
-            error={errors.lng?.message}
-            {...register('lng')}
+            error={coordinateError('lng', t('longitude'), 180)}
+            {...register('lng', decimalComma)}
           />
         </div>
         <div className="grid grid-cols-2 gap-sm">
           <Input
             label={t('radius')}
-            inputMode="numeric"
-            error={errors.radius?.message}
-            {...register('radius')}
+            // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
+            inputMode="decimal"
+            error={numberError(errors.radius, t('radius'), NEARBY_RADIUS_MAX_METERS, {
+              invalid_type: 'advancedErrors.number',
+              too_small: 'advancedErrors.radiusRange',
+              too_big: 'advancedErrors.radiusRange',
+            })}
+            {...register('radius', decimalComma)}
           />
           <Input
             label={t('limit')}
             inputMode="numeric"
-            error={errors.limit?.message}
+            error={numberError(errors.limit, t('limit'), NEARBY_LIMIT_MAX, {}, 1)}
             {...register('limit')}
           />
         </div>
-        <Button type="submit" disabled={search.isFetching} className="w-full">
+        <Button type="submit" disabled={searchLoading} className="w-full">
           <Icon name="travel_explore" className="text-[16px] leading-none" />
-          {search.isFetching ? t('searching') : t('searchNearby')}
+          {searchLoading ? t('searching') : t('searchNearby')}
         </Button>
       </fieldset>
     </form>
@@ -1321,6 +1373,8 @@ export function MapPage({
     // `clip`, where the browser has it: a hidden overflow can still be scrolled by script or by
     // focus, which moved the search bar and the map out of the viewport for good.
     <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
+      {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
+      {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
       {/* Full-bleed map canvas */}
       <div className="absolute inset-0 z-0">
         <Suspense fallback={<MapSearchSkeleton />}>
@@ -1399,7 +1453,7 @@ export function MapPage({
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
           <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
-            <h2 className="m-0 text-title-lg text-on-surface">{t('title')}</h2>
+            <h1 className="m-0 text-title-lg text-on-surface">{t('title')}</h1>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
             {centerLabel ? (

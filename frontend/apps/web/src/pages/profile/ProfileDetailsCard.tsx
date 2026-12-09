@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
-import { Button, Icon, Input, LoadingState } from '@parkio/ui';
+import { Button, Icon, Input } from '@parkio/ui';
 import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
@@ -26,13 +26,52 @@ export function ProfileDetailsCard() {
       description={t('profile.description')}
     >
       {query.isPending ? (
-        <LoadingState label={t('common:actions.loading')} />
+        <ProfileFormPlaceholder />
       ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <ProfileForm profile={query.data} />
       )}
     </SettingsSectionCard>
+  );
+}
+
+/**
+ * The form's rows at their final heights while the profile loads, so the account card below does
+ * not jump down when the data arrives. Nothing in it can be focused or typed into.
+ */
+function ProfileFormPlaceholder() {
+  const { t } = useTranslation(['settings', 'common']);
+  const loading = t('common:actions.loading');
+  return (
+    <div role="status" aria-label={loading} aria-busy="true">
+      <span className="sr-only">{loading}</span>
+      <div aria-hidden="true" className="flex flex-col gap-md">
+        <div className="rounded-2xl bg-surface-container p-md">
+          <p className="m-0 text-label-md">&nbsp;</p>
+          <p className="m-0 mt-xs text-label-sm">&nbsp;</p>
+        </div>
+        <FieldPlaceholder />
+        <div className="flex flex-col gap-xs">
+          <FieldPlaceholder />
+          <p className="m-0 text-label-sm">&nbsp;</p>
+        </div>
+        <FieldPlaceholder />
+        <Button type="button" disabled tabIndex={-1} className="invisible self-start">
+          {t('profile.save')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A labelled text field's box model (`Input`), without a field. */
+function FieldPlaceholder() {
+  return (
+    <div className="flex flex-col gap-xs">
+      <span className="text-label-sm">&nbsp;</span>
+      <div className="animate-pulse rounded-lg bg-surface-container px-md py-sm text-body-md">&nbsp;</div>
+    </div>
   );
 }
 
