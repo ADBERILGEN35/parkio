@@ -53,6 +53,9 @@ export const tr = {
   // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
+  'common.crash.title': 'Bu ekran açılamadı',
+  'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
+  'common.crash.home': 'Başlangıca dön',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
 
@@ -207,6 +210,7 @@ export const tr = {
   'auth.login.notVerified': 'Önce e-postanızı doğrulamanız gerekiyor.',
   'auth.login.notVerifiedCta': 'Doğrulama e-postasını tekrar gönder',
   'auth.login.persistenceFailed': 'Oturum bu cihazda güvenle kaydedilemedi. Tekrar deneyin.',
+  'auth.login.sessionEnded': 'Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.',
   'auth.register.title': 'Hesap oluştur',
   'auth.register.cta': 'Hesap oluştur',
   'auth.register.haveAccount': 'Zaten hesabınız var mı?',
@@ -519,6 +523,10 @@ export const tr = {
     'Yer "Dolu" olarak kapanır. Paylaşan +30, siz +10 puan kazanırsınız. Ücretsizdir — rezervasyon değildir.',
   'spot.claim.confirmCta': 'Buraya park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
+  'spot.claimed.title': 'Buraya park ettiniz.',
+  'spot.claimed.body':
+    'Park oturumunuz başladı. Arabanızın yerini haritada görebilir, ayrılırken oturumu bitirebilirsiniz.',
+  'spot.claimed.cta': 'Haritaya dön',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
@@ -557,6 +565,8 @@ export const tr = {
   'share.upload.scanning': 'Güvenlik taraması…',
   'share.upload.ready': 'Fotoğraf hazır',
   'share.upload.failed': 'Yükleme başarısız',
+  'share.upload.duplicate': 'Bu fotoğrafı daha önce yüklediniz. Yeni bir fotoğraf çekin veya seçin.',
+  'share.review.changePhoto': 'Fotoğrafı değiştir',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
   'share.upload.queued': 'Sırada',
   'share.upload.cancel': 'Yüklemeyi iptal et',
@@ -1007,6 +1017,7 @@ export const tr = {
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
   'parkingSession.terminal.rejectedTitle': 'İşlem yapılamadı',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
+  'parkingSession.terminal.offlineBody': 'İnternet bağlantınız yok, istek gönderilmedi. Bağlanınca tekrar deneyin.',
   'parkingSession.terminal.retry': 'Tekrar dene',
 
   // --- Return navigation + location share (S1-P0-10) ---
@@ -1176,6 +1187,9 @@ export const en: Record<TranslationKey, string> = {
   'common.error.timeout': 'The request timed out. Please try again.',
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
+  'common.crash.title': 'This screen could not open',
+  'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
+  'common.crash.home': 'Back to the start',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
 
@@ -1319,6 +1333,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.login.notVerified': 'You need to verify your email first.',
   'auth.login.notVerifiedCta': 'Resend verification email',
   'auth.login.persistenceFailed': 'Your session could not be saved securely on this device. Try again.',
+  'auth.login.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'auth.register.title': 'Create account',
   'auth.register.cta': 'Create account',
   'auth.register.haveAccount': 'Already have an account?',
@@ -1625,6 +1640,10 @@ export const en: Record<TranslationKey, string> = {
     'The spot closes as "Filled". The sharer earns +30 and you earn +10 points. Free — this is not a booking.',
   'spot.claim.confirmCta': 'I parked here',
   'spot.claim.success': 'Happy parking! +10 points',
+  'spot.claimed.title': 'You parked here.',
+  'spot.claimed.body':
+    'Your parking session has started. You can find your car on the map and end the session when you leave.',
+  'spot.claimed.cta': 'Back to map',
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
@@ -1661,6 +1680,8 @@ export const en: Record<TranslationKey, string> = {
   'share.upload.scanning': 'Security scan…',
   'share.upload.ready': 'Photo ready',
   'share.upload.failed': 'Upload failed',
+  'share.upload.duplicate': 'You already uploaded this photo. Take or choose a new one.',
+  'share.review.changePhoto': 'Change photo',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
   'share.upload.queued': 'Queued',
   'share.upload.cancel': 'Cancel upload',
@@ -2098,6 +2119,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.terminal.reconciling': 'Checking status…',
   'parkingSession.terminal.rejectedTitle': 'Could not update',
   'parkingSession.terminal.rejectedBody': 'The parking session could not be updated. Try again.',
+  'parkingSession.terminal.offlineBody': 'You are offline, so nothing was sent. Try again once you are connected.',
   'parkingSession.terminal.retry': 'Try again',
 
   // --- Return navigation + location share (S1-P0-10) ---

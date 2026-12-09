@@ -64,7 +64,7 @@ export function AdminDashboardPage() {
             </div>
           )}
           {dashboard.isSuccess ? (
-            <p className="mb-0 mt-md text-body-sm text-on-surface-variant">
+            <p className="mb-0 mt-md text-body-md text-on-surface-variant">
               {t('dashboard.verificationCountsNote')}
             </p>
           ) : null}

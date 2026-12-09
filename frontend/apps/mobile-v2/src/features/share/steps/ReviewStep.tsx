@@ -49,6 +49,7 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
   const uploadFailed = draft.uploadPhase === 'failed';
   const uploadCancelled = draft.uploadPhase === 'cancelled';
+  const uploadDuplicate = draft.uploadPhase === 'duplicate';
   const uploadOffline = draft.uploadPhase === 'offline';
 
   return (
@@ -89,6 +90,21 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
             {t('share.upload.failed')}
           </AppText>
           <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
+        </View>
+      )}
+      {uploadDuplicate && (
+        <View style={styles.uploadRow}>
+          <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
+          <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
+            {t('share.upload.duplicate')}
+          </AppText>
+          <Button
+            label={t('share.review.changePhoto')}
+            variant="tonal"
+            size="sm"
+            block={false}
+            onPress={() => useShareDraftStore.getState().setStep('photo')}
+          />
         </View>
       )}
       {uploadCancelled && (
