@@ -6,7 +6,6 @@ import {
   SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
   isClosedModerationStatus,
-  moderationActionsFor,
   type AppealStatus,
   type LegalStatus,
   type ModerationAppeal,
@@ -35,7 +34,7 @@ import {
 } from '@parkio/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -49,6 +48,7 @@ import { moderationKeys, parkingKeys } from '@/data/keys';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
+import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -108,6 +108,17 @@ function moderationLabel(t: TFunction<'moderation'>, group: string, value: strin
 export function ModerationPage() {
   const { t } = useTranslation('moderation');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const detailLabelId = useId();
+
+  // The detail sits beside a long list on a wide screen and after it on a phone: bring it into
+  // view and move focus there, so the selection visibly (and audibly) opens the case.
+  useEffect(() => {
+    const detail = detailRef.current;
+    if (!selectedCaseId || !detail) return;
+    detail.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    detail.focus({ preventScroll: true });
+  }, [selectedCaseId]);
 
   return (
     <PageShell title={t('title')}>
@@ -117,9 +128,19 @@ export function ModerationPage() {
           <div className="lg:col-span-1">
             <CasesCard selectedCaseId={selectedCaseId} onSelect={setSelectedCaseId} />
           </div>
-          <div className="lg:col-span-2">
+          <div
+            ref={detailRef}
+            tabIndex={-1}
+            role="region"
+            aria-labelledby={detailLabelId}
+            className="scroll-mt-[calc(var(--parkio-desktop-nav-height)+1rem)] focus:outline-none lg:col-span-2"
+          >
+            <span id={detailLabelId} className="sr-only">
+              {t('detail.title')}
+            </span>
             {selectedCaseId ? (
-              <CaseDetailCard caseId={selectedCaseId} />
+              // Keyed by case: the form, a typed note and the last result belong to one case only.
+              <CaseDetailCard key={selectedCaseId} caseId={selectedCaseId} />
             ) : (
               <Card title={t('detail.title')}>
                 <EmptyState
@@ -177,6 +198,11 @@ function SpotReviewQueueCard() {
   // parking-service applies a decision asynchronously, so a decided spot can come back in the
   // next fetch for a moment: it stays hidden here instead of offering a second decision.
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Spots someone else decided while this moderator was deciding them: they stay listed, with
+  // the refusal and the typed note, until the moderator removes them.
+  const [conflictedSpots, setConflictedSpots] = useState<ReadonlyMap<string, SpotReviewQueueItem>>(
+    () => new Map(),
+  );
 
   const query = useQuery({
     queryKey: moderationKeys.spotReviewQueue(),
@@ -184,7 +210,18 @@ function SpotReviewQueueCard() {
     refetchInterval: SPOT_REVIEW_REFRESH_MS,
   });
 
-  const waiting = query.data?.filter((item) => !decidedSpotIds.has(item.id)) ?? [];
+  const fetched = query.data?.filter((item) => !decidedSpotIds.has(item.id)) ?? [];
+  const fetchedIds = new Set(fetched.map((item) => item.id));
+  const waiting = [
+    ...fetched,
+    ...[...conflictedSpots.values()].filter((item) => !fetchedIds.has(item.id)),
+  ];
+  const updateConflicted = (update: (next: Map<string, SpotReviewQueueItem>) => void) =>
+    setConflictedSpots((previous) => {
+      const next = new Map(previous);
+      update(next);
+      return next;
+    });
 
   return (
     <Card>
@@ -221,6 +258,11 @@ function SpotReviewQueueCard() {
                   key={item.id}
                   item={item}
                   onDecided={() => setDecidedSpotIds((previous) => new Set(previous).add(item.id))}
+                  onDecidedByOther={() => updateConflicted((next) => next.set(item.id, item))}
+                  onDismiss={() => {
+                    updateConflicted((next) => next.delete(item.id));
+                    setDecidedSpotIds((previous) => new Set(previous).add(item.id));
+                  }}
                 />
               ))}
             </ul>
@@ -231,19 +273,63 @@ function SpotReviewQueueCard() {
   );
 }
 
+/** Whether an element is near the viewport; true at once where the browser cannot tell. */
+function useNearViewport<T extends Element>(): [RefObject<T | null>, boolean] {
+  const ref = useRef<T>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  useEffect(() => {
+    const element = ref.current;
+    if (near || !element) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+
+  return [ref, near];
+}
+
 function SpotReviewItem({
   item,
   onDecided,
+  onDecidedByOther,
+  onDismiss,
 }: {
   item: SpotReviewQueueItem;
   onDecided: () => void;
+  onDecidedByOther: () => void;
+  onDismiss: () => void;
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
   const noteId = useId();
   const ownSpotId = useId();
+  const photoRequiredId = useId();
   const [note, setNote] = useState('');
+  // The photo link is asked for only when the row comes near the screen: a long queue asking
+  // for every link at once runs into the gateway's rate limit.
+  const [itemRef, nearViewport] = useNearViewport<HTMLLIElement>();
+  const mediaQuery = useSpotMediaAccessUrlQuery(item.id, { enabled: nearViewport });
+  // The image's own load result, per link: a new link starts unseen again.
+  const [image, setImage] = useState<{ url: string; loaded: boolean } | null>(null);
+  const accessUrl = mediaQuery.data?.accessUrl;
+  const imageFailed = image !== null && image.url === accessUrl && !image.loaded;
+  // A spot is published only after its photo has been displayed; rejecting needs no photo.
+  const photoShown =
+    mediaQuery.isSuccess && image !== null && image.url === accessUrl && image.loaded;
+  const retryPhoto = () => {
+    setImage(null);
+    void mediaQuery.refetch();
+  };
   const deadlineMs = Date.parse(item.publishableUntil);
   const { nowMs, refresh } = useDeadlineClock(deadlineMs);
   const now = new Date(nowMs);
@@ -275,9 +361,14 @@ function SpotReviewItem({
       onDecided();
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
-    onError: () => {
+    onError: (error) => {
       // A 409 means another moderator decided first, or the spot's review already ended
       // (CASE_EXPIRED, #814): the next fetch leaves the spot out.
+      if (decidedByOther(error)) {
+        // The row stays, with the note, until the moderator removes it.
+        onDecidedByOther();
+        showError(t('spotReviews.decidedByOther'));
+      }
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -285,8 +376,11 @@ function SpotReviewItem({
     },
   });
 
+  const decidedElsewhere = decideMutation.isError && decidedByOther(decideMutation.error);
+
   const decide = (decision: SpotReviewDecision) => {
-    if (inFlight.current || ownSpot) return;
+    if (inFlight.current || ownSpot || decidedElsewhere) return;
+    if (decision === 'APPROVE' && !photoShown) return;
     // The countdown can lag behind the clock: check the time again before sending a decision.
     if (!(refresh() < deadlineMs)) return;
     inFlight.current = true;
@@ -294,13 +388,20 @@ function SpotReviewItem({
   };
 
   const msLeft = deadlineMs - nowMs;
-  const disabled = decideMutation.isPending || !windowOpen || ownSpot;
+  const disabled = decideMutation.isPending || !windowOpen || ownSpot || decidedElsewhere;
+  const publishBlockedByPhoto = !disabled && (mediaQuery.isError || imageFailed);
   const describedBy = ownSpot ? ownSpotId : undefined;
 
   return (
-    <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
+    <li ref={itemRef} className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <div className="flex flex-col gap-md sm:flex-row">
-        <SpotReviewPhoto spotId={item.id} />
+        <SpotReviewPhoto
+          query={mediaQuery}
+          imageFailed={imageFailed}
+          onImageLoad={(url) => setImage({ url, loaded: true })}
+          onImageError={(url) => setImage({ url, loaded: false })}
+          onRetry={retryPhoto}
+        />
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
           <p className="m-0 break-words text-body-md font-semibold text-on-surface">
             {item.addressText ?? `${item.latitude}, ${item.longitude}`}
@@ -378,12 +479,23 @@ function SpotReviewItem({
           maxLength={SPOT_REVIEW_NOTE_MAX_LENGTH}
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          disabled={disabled}
+          // Refused because someone else decided: the note stays readable, to copy elsewhere.
+          readOnly={decidedElsewhere}
+          disabled={disabled && !decidedElsewhere}
           aria-describedby={describedBy}
           className={TEXTAREA_CLASS}
         />
+        {publishBlockedByPhoto ? (
+          <p id={photoRequiredId} className="m-0 text-label-sm text-on-surface-variant">
+            {t('spotReviews.photoRequired')}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-sm">
-          <Button onClick={() => decide('APPROVE')} disabled={disabled} aria-describedby={describedBy}>
+          <Button
+            onClick={() => decide('APPROVE')}
+            disabled={disabled || !photoShown}
+            aria-describedby={publishBlockedByPhoto ? photoRequiredId : describedBy}
+          >
             <Icon name="check_circle" className="text-[16px] leading-none" />
             {t('spotReviews.approve')}
           </Button>
@@ -401,36 +513,68 @@ function SpotReviewItem({
           <FriendlyApiErrorMessage
             error={decideMutation.error}
             mapper={(error) =>
-              error.status === 409 && error.code !== 'CASE_EXPIRED'
+              decidedByOther(error)
                 ? t('spotReviews.alreadyDecided')
                 : mapModerationError(t, error)
             }
           />
+        ) : null}
+        {decidedElsewhere ? (
+          <Button variant="ghost" className="self-start" onClick={onDismiss}>
+            {t('spotReviews.dismissDecided')}
+          </Button>
         ) : null}
       </div>
     </li>
   );
 }
 
+/** A decision refused because the spot already has one; other 409s keep their own text. */
+function decidedByOther(error: unknown): boolean {
+  return isParkioApiError(error) && error.status === 409 && error.code === 'INVALID_CASE_STATE';
+}
+
 /** The submitted photo: parking-service lets a moderator open the photo of a spot in review. */
-function SpotReviewPhoto({ spotId }: { spotId: string }) {
+function SpotReviewPhoto({
+  query,
+  imageFailed,
+  onImageLoad,
+  onImageError,
+  onRetry,
+}: {
+  query: ReturnType<typeof useSpotMediaAccessUrlQuery>;
+  imageFailed: boolean;
+  onImageLoad: (url: string) => void;
+  onImageError: (url: string) => void;
+  onRetry: () => void;
+}) {
   const { t } = useTranslation('moderation');
-  const mediaQuery = useSpotMediaAccessUrlQuery(spotId);
+  const failed = query.isError || imageFailed;
 
   return (
     <div className="aspect-[4/3] w-full shrink-0 overflow-hidden rounded-lg bg-surface-container sm:w-48">
-      {mediaQuery.isSuccess ? (
-        <a href={mediaQuery.data.accessUrl} target="_blank" rel="noopener noreferrer">
+      {query.isSuccess && !imageFailed ? (
+        <a href={query.data.accessUrl} target="_blank" rel="noopener noreferrer">
           <img
-            src={mediaQuery.data.accessUrl}
+            src={query.data.accessUrl}
             alt={t('spotReviews.photoAlt')}
             className="h-full w-full object-cover"
+            onLoad={() => onImageLoad(query.data.accessUrl)}
+            onError={() => onImageError(query.data.accessUrl)}
           />
         </a>
       ) : (
-        <p className="m-0 flex h-full items-center justify-center p-sm text-center text-label-sm text-on-surface-variant">
-          {mediaQuery.isPending ? t('spotReviews.photoLoading') : t('spotReviews.photoUnavailable')}
-        </p>
+        <div className="flex h-full flex-col items-center justify-center gap-xs p-sm text-center">
+          <p className="m-0 text-label-sm text-on-surface-variant">
+            {failed ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
+          </p>
+          {failed ? (
+            <Button variant="ghost" onClick={onRetry} disabled={query.isFetching}>
+              <Icon name="refresh" className="text-[16px] leading-none" />
+              {t('spotReviews.photoRetry')}
+            </Button>
+          ) : null}
+        </div>
       )}
     </div>
   );
@@ -552,8 +696,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const { moderationApi, parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
-  // Only the actions moderation-service accepts from this caller (#678).
-  const actions = moderationActionsFor(useAuthStore((s) => s.roles));
+  const roles = useAuthStore((s) => s.roles);
 
   const query = useQuery({
     queryKey: moderationKeys.caseDetail(caseId),
@@ -615,6 +758,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors },
   } = useForm<ResolveCaseFormValues>({
     resolver: zodResolver(resolveCaseSchema),
@@ -654,6 +798,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   }
 
   const moderationCase = query.data;
+  // Only the actions moderation-service accepts from this caller (#678) for this kind of case.
+  const actions = caseActionsFor(roles, moderationCase.targetType);
   const terminal = isClosedModerationStatus(moderationCase.status);
   const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
@@ -772,7 +918,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         ) : (
           <>
             <div className="flex flex-col items-start gap-sm">
-              <Button variant="secondary" onClick={() => assignMutation.mutate()} disabled={pending}>
+              <Button
+                variant="secondary"
+                onClick={() => assignMutation.mutate()}
+                disabled={pending || ownSpot}
+                aria-describedby={resolveDescribedBy}
+              >
                 <Icon name="assignment_ind" className="text-[16px] leading-none" />
                 {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
               </Button>
@@ -822,11 +973,13 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   {t('detail.noteOptional')}
                   <textarea
                     rows={3}
+                    maxLength={DECISION_NOTE_MAX_LENGTH}
                     className={TEXTAREA_CLASS}
                     aria-describedby={resolveDescribedBy}
                     {...register('note')}
                   />
                 </label>
+                <NoteCounter length={watch('note')?.length ?? 0} />
                 {errors.note ? (
                   <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
                 ) : null}
@@ -950,6 +1103,7 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<ResolveAppealFormValues>({
     resolver: zodResolver(resolveAppealSchema),
@@ -990,8 +1144,14 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
 
         <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
           {t('appeals.resolutionNoteOptional')}
-          <textarea rows={2} className={TEXTAREA_CLASS} {...register('note')} />
+          <textarea
+            rows={2}
+            maxLength={DECISION_NOTE_MAX_LENGTH}
+            className={TEXTAREA_CLASS}
+            {...register('note')}
+          />
         </label>
+        <NoteCounter length={watch('note')?.length ?? 0} />
         {errors.note ? <p className="m-0 text-label-sm text-error">{errors.note.message}</p> : null}
 
         <Button type="submit" disabled={resolveMutation.isPending} className="self-start">
@@ -1007,6 +1167,16 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
         </div>
       ) : null}
     </form>
+  );
+}
+
+/** How much of a decision note's limit is used. */
+function NoteCounter({ length }: { length: number }) {
+  const { t } = useTranslation('moderation');
+  return (
+    <p className="m-0 self-end text-label-sm text-on-surface-variant">
+      {t('detail.noteCounter', { count: length, max: DECISION_NOTE_MAX_LENGTH })}
+    </p>
   );
 }
 
@@ -1032,11 +1202,12 @@ function mapModerationError(
 ): string | null {
   if (
     error.code === 'OWN_SPOT_DECISION' ||
+    error.code === 'OWN_CASE_DECISION' ||
     error.code === 'PARKING_UNAVAILABLE' ||
     error.code === 'CASE_EXPIRED'
   ) {
-    // The shared catalogue says why: a moderator's own spot, the check could not run (#808), or
-    // the spot's review ended before a decision (#814).
+    // The shared catalogue says why: a moderator's own spot or own account, the check could not
+    // run (#808), or the spot's review ended before a decision (#814).
     return null;
   }
   if (error.status === 403) {
@@ -1047,10 +1218,7 @@ function mapModerationError(
   if (error.status === 404) {
     return t('errors.notFound');
   }
-  if (error.status === 409) {
-    return error.code === 'INVALID_APPEAL_STATE'
-      ? t('errors.appealAlreadyResolved')
-      : t('errors.caseAlreadyClosed');
-  }
+  if (error.code === 'INVALID_APPEAL_STATE') return t('errors.appealAlreadyResolved');
+  if (error.code === 'INVALID_CASE_STATE') return t('errors.caseAlreadyClosed');
   return null;
 }

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,6 +28,20 @@ public interface NotificationDeliveryAttemptJpaRepository
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<NotificationDeliveryAttemptEntity> claimDueForUpdate(@Param("now") Instant now, @Param("limit") int limit);
+
+    /** One statement for a whole stale backlog; rows a worker is sending stay with that worker. */
+    @Modifying
+    @Query(value = """
+            UPDATE notification_delivery_attempts
+            SET status = 'SKIPPED', failure_reason = :reason, attempted_at = :now, next_attempt_at = NULL,
+                updated_at = :now, version = version + 1
+            WHERE id IN (
+                SELECT id FROM notification_delivery_attempts
+                WHERE status = 'PENDING' AND created_at < :cutoff
+                FOR UPDATE SKIP LOCKED)
+            """, nativeQuery = true)
+    int expirePendingCreatedBefore(@Param("cutoff") Instant cutoff, @Param("reason") String reason,
+                                   @Param("now") Instant now);
 
     boolean existsByNotificationIdAndChannel(UUID notificationId, NotificationChannel channel);
 

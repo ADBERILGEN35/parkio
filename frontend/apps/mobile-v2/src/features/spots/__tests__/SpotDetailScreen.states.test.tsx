@@ -36,7 +36,20 @@ jest.mock('@tanstack/react-query', () => {
 });
 
 jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
-jest.mock('@/features/spots/SpotActions', () => ({ SpotActions: () => null }));
+jest.mock('@/features/spots/SpotActions', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    SpotActions: ({ onClaimed }: { onClaimed?: () => void }) => (
+      <Pressable onPress={() => onClaimed?.()}>
+        <Text>mock-claim</Text>
+      </Pressable>
+    ),
+  };
+});
+jest.mock('@/features/parking/ActiveParkingSessionBanner', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { ActiveParkingSessionBanner: () => <Text>mock-active-session</Text> };
+});
 
 import SpotDetailScreen from '../../../../app/(main)/spots/[id]';
 
@@ -173,6 +186,28 @@ describe('SpotDetailScreen load states', () => {
       mockSpotQuery.mockReturnValue(failedPoll(error));
       const { getByText } = renderWithProviders(<SpotDetailScreen />);
       expect(getByText('Aktif')).toBeTruthy();
+    });
+
+    it('tells the claimer they parked here, not that the spot is gone', () => {
+      mockSpotQuery.mockReturnValue({ ...failed(null), isError: false, error: null, data: shown });
+      const { getByText, queryByText, rerender } = renderWithProviders(<SpotDetailScreen />);
+      fireEvent.press(getByText('mock-claim'));
+      mockSpotQuery.mockReturnValue(failedPoll(new NotFoundError(body('SPOT_NOT_FOUND'))));
+      rerender(<SpotDetailScreen />);
+      expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
+      expect(getByText('Buraya park ettiniz.')).toBeTruthy();
+      expect(getByText('mock-active-session')).toBeTruthy();
+    });
+
+    it('stops polling a spot that is gone, but not one that failed to load', () => {
+      mockSpotQuery.mockReturnValue(failedPoll(new NotFoundError(body('SPOT_NOT_FOUND'))));
+      renderWithProviders(<SpotDetailScreen />);
+      const { refetchInterval } = mockSpotQuery.mock.calls.at(-1)[0] as {
+        refetchInterval: (query: { state: { error: unknown } }) => number | false;
+      };
+      expect(refetchInterval({ state: { error: new NotFoundError(body('SPOT_NOT_FOUND')) } })).toBe(false);
+      expect(refetchInterval({ state: { error: new NetworkError() } })).toBe(30_000);
+      expect(refetchInterval({ state: { error: null } })).toBe(30_000);
     });
 
     it('shows the owner their own record, and loads it again', () => {

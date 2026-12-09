@@ -11,5 +11,5 @@ public record CreateReportRequest(
         @NotNull ModerationTargetType targetType,
         @NotNull UUID targetId,
         @NotNull ModerationReason reason,
-        @Size(max = 2000) String description) {
+        @Size(max = 1000) String description) {
 }

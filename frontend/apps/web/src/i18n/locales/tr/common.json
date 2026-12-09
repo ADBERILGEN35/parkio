@@ -95,7 +95,7 @@
     "facilityDetails": "Parkio — Belediye Tesisi",
     "mySpots": "Parkio — Yerlerim",
     "upload": "Parkio — Park Yeri Paylaş",
-    "profile": "Parkio — Ayarlar",
+    "profile": "Parkio — Profil",
     "reports": "Parkio — Raporlarım",
     "notifications": "Parkio — Bildirimler",
     "gamification": "Parkio — Katkılarım",
@@ -124,7 +124,8 @@
     "title": "Erişim reddedildi",
     "forbidden": "Yasak",
     "adminRequired": "Bu alan için yönetici rolü gerekir.",
-    "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir."
+    "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir.",
+    "goToMap": "Haritaya git"
   },
   "spotStatus": {
     "PENDING_VALIDATION": "Doğrulanıyor",

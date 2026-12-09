@@ -13,6 +13,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,31 @@ class ParkingEventsKafkaConsumerTest {
         ArgumentCaptor<ParkingSpotRejectedEvent> captor = ArgumentCaptor.forClass(ParkingSpotRejectedEvent.class);
         verify(service).handleParkingSpotRejected(captor.capture());
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void dispatchesParkingSpotReviewFailedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("previousStatus", "PENDING_REVIEW");
+        payload.put("reason", "STALE_BEFORE_PUBLICATION");
+        payload.put("attempts", 1);
+        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotReviewFailed", payload), "ParkingSpotReviewFailed", ack);
+
+        ArgumentCaptor<ParkingSpotReviewFailedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotReviewFailedEvent.class);
+        verify(service).handleParkingSpotReviewFailed(captor.capture());
+        assertThat(captor.getValue().ownerUserId()).isEqualTo(owner);
+        assertThat(captor.getValue().reason()).isEqualTo("STALE_BEFORE_PUBLICATION");
         verify(ack).acknowledge();
     }
 

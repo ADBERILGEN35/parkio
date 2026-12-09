@@ -6,13 +6,22 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { PulseMotif } from '@/components/ui/PulseMotif';
 import { AuthScreen } from '@/features/auth/AuthScreen';
+import {
+  recordVerificationResend,
+  verificationResendWaitSeconds,
+} from '@/features/auth/verificationResend';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useToast } from '@/providers/ToastProvider';
 
-const RESEND_COOLDOWN_S = 60;
+/** Registration itself starts no server cooldown: this pause only keeps the button from a double tap. */
+const AFTER_REGISTRATION_WAIT_S = 60;
+
+function formatWait(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
 
 export default function CheckEmailScreen() {
   const theme = useTheme();
@@ -22,7 +31,9 @@ export default function CheckEmailScreen() {
   const toast = useToast();
   const params = useLocalSearchParams<{ email?: string }>();
   const email = typeof params.email === 'string' ? params.email : '';
-  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_S);
+  const [cooldown, setCooldown] = useState(
+    () => verificationResendWaitSeconds(email) || AFTER_REGISTRATION_WAIT_S,
+  );
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
@@ -37,8 +48,9 @@ export default function CheckEmailScreen() {
     setSending(true);
     try {
       await authApi.resendVerification({ email, locale });
+      recordVerificationResend(email);
       toast.show(t('auth.checkEmail.resent'), 'success');
-      setCooldown(RESEND_COOLDOWN_S);
+      setCooldown(verificationResendWaitSeconds(email));
     } catch (raw) {
       toast.show(describeApiError(raw, t).message, 'error');
     } finally {
@@ -64,7 +76,7 @@ export default function CheckEmailScreen() {
       <Button
         label={
           cooldown > 0
-            ? t('auth.checkEmail.resendIn', { seconds: cooldown })
+            ? t('auth.checkEmail.resendIn', { time: formatWait(cooldown) })
             : t('auth.checkEmail.resend')
         }
         variant="tonal"
