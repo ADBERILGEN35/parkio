@@ -954,16 +954,19 @@ describe('MapPage', () => {
       return radii;
     }
 
-    it.each(['1,000', '50,000', '50.000'])('refuses %s, which could mean metres or thousands', async (typed) => {
-      const radii = await searchWithRadius(typed);
+    it.each(['1,000', '50,000', '50.000', '1,000.5', '1.000,5', '1 000', '1.000.000'])(
+      'refuses %s, which could mean metres or thousands',
+      async (typed) => {
+        const radii = await searchWithRadius(typed);
 
-      expect(
-        await screen.findByText(
-          'Radius (m, default 1000): type the radius in metres without separators, for example 50000.',
-        ),
-      ).toBeInTheDocument();
-      expect(radii).toEqual([]);
-    });
+        expect(
+          await screen.findByText(
+            'Radius (m, default 1000): type the radius in metres without separators, for example 50000.',
+          ),
+        ).toBeInTheDocument();
+        expect(radii).toEqual([]);
+      },
+    );
 
     it('says so in Turkish', async () => {
       await withLocale('tr');
@@ -984,6 +987,8 @@ describe('MapPage', () => {
       ['1.5', '1.5'],
       ['0.125', '0.125'],
       ['50000', '50000'],
+      ['1000.5', '1000.5'],
+      ['1234,5', '1234.5'],
     ])('still sends %s as %s', async (typed, sent) => {
       const radii = await searchWithRadius(typed);
 

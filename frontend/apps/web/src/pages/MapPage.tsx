@@ -212,8 +212,11 @@ function useSheetTopInset(overlay: HTMLElement | null): number {
  * `GET /parking/spots/nearby` call. Manual lat/lng (+ radius/limit),
  * click-to-set-center, and "Use my location" remain as an advanced fallback.
  */
-/** One to three digits, then a comma or a point and exactly three digits: may be thousands. */
-const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}[.,]\d{3}\s*$/;
+/**
+ * One to three digits, then groups of exactly three digits after a comma, a point or a space, and
+ * at most one decimal part: may be thousands ("50.000", "1,000.5", "1.000,5", "1 000").
+ */
+const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., ]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
 
