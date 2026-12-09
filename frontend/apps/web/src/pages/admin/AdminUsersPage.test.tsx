@@ -121,3 +121,71 @@ describe('AdminUsersPage search', () => {
     expect(router.state.location.pathname).toBe('/admin/users');
   });
 });
+
+// E2E-WD-33
+describe('AdminUsersPage search and paging', () => {
+  it('asks once after a pause in typing and keeps one history entry', async () => {
+    const searches: Array<string | null> = [];
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        searches.push(new URL(request.url).searchParams.get('q'));
+        return HttpResponse.json(page([ERASING_USER]));
+      }),
+    );
+    const { router } = renderPage();
+    await screen.findByRole('table');
+
+    await userEvent.setup().type(screen.getByRole('textbox', { name: /Search by email/ }), 'leav');
+
+    await waitFor(() => expect(searches).toContain('leav'));
+    expect(searches).toEqual([null, 'leav']);
+    expect(router.state.historyAction).toBe('REPLACE');
+    expect(router.state.location.search).toBe('?q=leav&page=0');
+  });
+
+  it('sends no request for the old search on the first page when typing on a later page', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(`${params.get('q') ?? ''}@${params.get('page')}`);
+        return HttpResponse.json(page([ERASING_USER]));
+      }),
+    );
+    const { router } = renderWithProviders(<AdminUsersPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/admin/users?q=old&page=3'],
+    });
+    await screen.findByRole('table');
+
+    await userEvent.setup().type(screen.getByRole('textbox', { name: /Search by email/ }), 'x');
+
+    await waitFor(() => expect(requests).toContain('oldx@0'));
+    expect(requests).toEqual(['old@3', 'oldx@0']);
+    expect(router.state.location.search).toBe('?q=oldx&page=0');
+  });
+
+  it('offers the last page for a page past the end', async () => {
+    const pages: Array<string | null> = [];
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        const requested = new URL(request.url).searchParams.get('page');
+        pages.push(requested);
+        return HttpResponse.json(
+          requested === '99'
+            ? { content: [], page: 99, size: 20, totalElements: 41, totalPages: 3 }
+            : { content: [ERASING_USER], page: 2, size: 20, totalElements: 41, totalPages: 3 },
+        );
+      }),
+    );
+    renderWithProviders(<AdminUsersPage />, { authRoles: ['ADMIN'], initialEntries: ['/admin/users?page=99'] });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Go to the last page' }));
+
+    expect(await screen.findByText('leaving@example.test')).toBeInTheDocument();
+    expect(pages).toEqual(['99', '2']);
+  });
+});
