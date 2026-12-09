@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>Flow: validate → cache lookup → (miss) provider call → cache store → return.
  * A {@link GeocodingUnavailableException} from the provider degrades to an empty
- * result set and is deliberately <em>not</em> cached (so an outage never poisons
+ * result set marked as degraded and is deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
  * coordinates directly and never touches this service.
  *
@@ -53,11 +53,12 @@ public class GeocodingService {
      * @param rawLimit optional cap; defaults to {@value #DEFAULT_LIMIT}, bounded 1–10
      * @param near     optional point to prefer (the visible map's centre); {@code null} searches
      *                 with no area preference
-     * @return ordered candidates (possibly empty)
+     * @return ordered candidates (possibly empty), marked degraded when the provider was not asked
+     *         or did not answer
      * @throws IllegalArgumentException when the query length or limit is out of range
      *         (mapped to HTTP 400 by the presentation layer)
      */
-    public List<GeocodeResult> search(String rawQuery, Integer rawLimit, GeocodeNear near) {
+    public GeocodeSearchOutcome search(String rawQuery, Integer rawLimit, GeocodeNear near) {
         String query = rawQuery == null ? "" : rawQuery.trim();
         if (query.length() < MIN_QUERY_LENGTH || query.length() > MAX_QUERY_LENGTH) {
             throw new IllegalArgumentException(
@@ -74,7 +75,7 @@ public class GeocodingService {
         String key = cacheKey(query, limit, point);
         Optional<List<GeocodeResult>> cached = cache.get(key);
         if (cached.isPresent()) {
-            return cached.get();
+            return GeocodeSearchOutcome.answered(cached.get());
         }
 
         List<GeocodeResult> results;
@@ -82,11 +83,11 @@ public class GeocodingService {
             results = provider.search(query, limit, point);
         } catch (GeocodingUnavailableException ex) {
             // Degrade to "no suggestions"; do not cache a failure.
-            return List.of();
+            return GeocodeSearchOutcome.unanswered();
         }
 
         cache.put(key, results);
-        return results;
+        return GeocodeSearchOutcome.answered(results);
     }
 
     /**

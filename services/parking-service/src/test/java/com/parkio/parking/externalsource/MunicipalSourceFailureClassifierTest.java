@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.core.JsonParseException;
 import java.net.ConnectException;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import javax.net.ssl.SSLException;
@@ -15,6 +16,25 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 class MunicipalSourceFailureClassifierTest {
+
+    /**
+     * A proxy port that accepts and resets, as HttpsURLConnection reports it while tunnelling (2,000 tries
+     * each, `29-reset-chain-probe.txt`): always "Connection reset" on Windows; on Linux mostly "Unexpected
+     * end of file from server", sometimes "Connection reset" or "Connection reset by peer". All are a
+     * plain SocketException under Spring's ResourceAccessException.
+     */
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "Connection reset",
+            "Connection reset by peer",
+            "Unexpected end of file from server"})
+    void aResetProxyConnectionIsAConnectionFailureOnWindowsAndLinux(String message) {
+        Throwable wrapped = new ResourceAccessException(
+                "I/O error on GET request for \"https://localhost/park\": " + message, new SocketException(message));
+
+        assertThat(MunicipalSourceFailureClassifier.classify(wrapped))
+                .isEqualTo(MunicipalSourceFailureCategory.CONNECTION_REFUSED);
+    }
 
     @Test
     void classifiesReadTimeoutThroughResourceAccessWrapper() {

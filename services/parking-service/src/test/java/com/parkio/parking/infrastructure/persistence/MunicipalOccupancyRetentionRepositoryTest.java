@@ -31,6 +31,9 @@ class MunicipalOccupancyRetentionRepositoryTest {
         jdbc = JdbcClient.create(ds);
         repo = new MunicipalOccupancySnapshotRepositoryAdapter(jdbc);
         jdbc.sql("DROP TABLE IF EXISTS municipal_occupancy_snapshots").update();
+        jdbc.sql("DROP TABLE IF EXISTS municipal_data_sources").update();
+        // Every snapshot's source is a row of municipal_data_sources (a foreign key in the real schema).
+        jdbc.sql("CREATE TABLE municipal_data_sources (id UUID PRIMARY KEY)").update();
         jdbc.sql("""
                 CREATE TABLE municipal_occupancy_snapshots (
                     id UUID PRIMARY KEY,
@@ -137,6 +140,9 @@ class MunicipalOccupancyRetentionRepositoryTest {
     }
 
     private void insertAt(UUID id, UUID facilityId, UUID sourceId, Instant fetchedAt) {
+        jdbc.sql("MERGE INTO municipal_data_sources (id) KEY (id) VALUES (:sourceId)")
+                .param("sourceId", sourceId)
+                .update();
         jdbc.sql("""
                 INSERT INTO municipal_occupancy_snapshots (id, facility_id, source_id, fetched_at)
                 VALUES (:id, :facilityId, :sourceId, :fetchedAt)

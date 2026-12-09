@@ -297,6 +297,10 @@ parkio:
       failure-window-seconds: ${PARKIO_MUNICIPAL_SLA_FAILURE_WINDOW_SECONDS:86400}
     # MUNI-SYNC-RESILIENCE-01: actionable stale RUNNING recovery (≠ SLA observe-only threshold).
     sync:
+      # Startup recovery ends every run that was RUNNING before this process started (FAILED,
+      # stale_run_recovered), whatever its age: it assumes one parking-service instance. With two, a
+      # starting instance ends the other's run; that run can then neither reconcile nor complete
+      # (ownership is checked at both steps), so the source is synced twice and nothing is lost.
       stale-run-recovery-enabled: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_RECOVERY_ENABLED:true}
       stale-running-threshold: ${PARKIO_MUNICIPAL_SYNC_STALE_RUNNING_THRESHOLD:20m}
       stale-run-watchdog-enabled: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_WATCHDOG_ENABLED:true}
@@ -429,6 +433,9 @@ parkio:
       retention: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION:P7D}
       batch-size: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BATCH_SIZE:1000}
       max-batches-per-run: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_BATCHES:500}
+      # PostgreSQL statement_timeout of each retention statement, set per batch transaction. A batch
+      # cut off by it rolls back and ends the run as a failure (batch_timeouts and failures counters).
+      statement-timeout: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_STATEMENT_TIMEOUT:PT30S}
       require-backup-gate: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_REQUIRE_BACKUP_GATE:true}
       backup-stamp-dir: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BACKUP_STAMP_DIR:/var/backups/parkio}
       backup-max-age: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BACKUP_MAX_AGE:PT36H}
@@ -629,6 +636,10 @@ resilience4j:
         failure-rate-threshold: 50
         wait-duration-in-open-state: 30s
         permitted-number-of-calls-in-half-open-state: 2
+        # Our own limiter or bulkhead turning a call away says nothing about the provider's health.
+        ignore-exceptions:
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+          - io.github.resilience4j.bulkhead.BulkheadFullException
   bulkhead:
     instances:
       geocoding:

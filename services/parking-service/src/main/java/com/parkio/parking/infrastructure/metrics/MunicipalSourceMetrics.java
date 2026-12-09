@@ -18,6 +18,8 @@ import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -74,7 +76,9 @@ public class MunicipalSourceMetrics {
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
                 .register(registry);
-        Gauge.builder("parkio.municipal.source.seconds_since_success", state.secondsSinceSuccess, AtomicLong::get)
+        // Read against the clock: a stored number would stop growing when runs stop ending, which is
+        // exactly when its age alerts are needed.
+        Gauge.builder("parkio.municipal.source.seconds_since_success", state, this::secondsSinceSuccess)
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
                 .register(registry);
@@ -216,7 +220,10 @@ public class MunicipalSourceMetrics {
                         "source_key", sourceKey, "outcome", "reactivated")
                 .increment(result.recordsReactivated());
         SourceGaugeState syncState = stateFor(sourceKey);
-        if (syncState != null) {
+        // A failed or skipped run carries no link count: the gauge keeps the last completed run's.
+        if (syncState != null
+                && (result.status() == MunicipalSyncRunStatus.SUCCESS
+                        || result.status() == MunicipalSyncRunStatus.PARTIAL_SUCCESS)) {
             syncState.lastActiveLinkCount.set(result.activeLinkCount());
         }
         if (result.incompleteSnapshotSkipped()) {
@@ -274,6 +281,21 @@ public class MunicipalSourceMetrics {
         ispark.previousConsecutiveFailures.set(ispark.consecutiveFailures.get());
         applySnapshot(osm, osmSnapshot());
         osm.previousConsecutiveFailures.set(osm.consecutiveFailures.get());
+    }
+
+    /**
+     * Refreshes the SLA gauges between runs. They otherwise change only when a run ends, so a source
+     * whose job is gone or hangs would keep its last values.
+     */
+    public void refreshBetweenRuns() {
+        for (String sourceKey : List.of(IZUM, ISPARK, OSM)) {
+            try {
+                applySnapshot(stateFor(sourceKey), snapshotFor(sourceKey));
+            } catch (RuntimeException ex) {
+                log.warn("municipal_source_gauge_refresh_failed sourceKey={} reason={}",
+                        sourceKey, ex.getClass().getSimpleName());
+            }
+        }
     }
 
     /** Refresh OSM SLA gauges after operator import without requiring a MunicipalSyncResult. */
@@ -348,12 +370,13 @@ public class MunicipalSourceMetrics {
         return null;
     }
 
-    private static void applySnapshot(SourceGaugeState state, MunicipalSourceHealthService.Snapshot snapshot) {
+    private void applySnapshot(SourceGaugeState state, MunicipalSourceHealthService.Snapshot snapshot) {
         if (snapshot == null) {
             return;
         }
         state.consecutiveFailures.set(snapshot.consecutiveFailures());
-        state.secondsSinceSuccess.set(snapshot.secondsSinceSuccess());
+        state.successAge.set(
+                new SuccessAge(snapshot.secondsSinceSuccess(), registry.config().clock().monotonicTime()));
         if (snapshot.evaluation().lastSuccessAt() != null) {
             state.lastSuccessEpochSeconds.set(snapshot.evaluation().lastSuccessAt().getEpochSecond());
         } else {
@@ -370,9 +393,21 @@ public class MunicipalSourceMetrics {
         state.occupancyFreshness.set(snapshot.occupancyFreshness());
     }
 
+    /** The snapshot's age plus the time since the snapshot; a source that never succeeded (-1) has no age. */
+    private double secondsSinceSuccess(SourceGaugeState state) {
+        SuccessAge age = state.successAge.get();
+        if (age.secondsAtSnapshot() < 0) {
+            return age.secondsAtSnapshot();
+        }
+        long sinceSnapshot = registry.config().clock().monotonicTime() - age.snapshotNanos();
+        return age.secondsAtSnapshot() + TimeUnit.NANOSECONDS.toSeconds(Math.max(0, sinceSnapshot));
+    }
+
+    private record SuccessAge(long secondsAtSnapshot, long snapshotNanos) {}
+
     private static final class SourceGaugeState {
         private final AtomicInteger consecutiveFailures = new AtomicInteger();
-        private final AtomicLong secondsSinceSuccess = new AtomicLong(-1);
+        private final AtomicReference<SuccessAge> successAge = new AtomicReference<>(new SuccessAge(-1, 0));
         private final AtomicLong lastSuccessEpochSeconds = new AtomicLong(-1);
         private final AtomicLong lastRunEpochSeconds = new AtomicLong(-1);
         private final AtomicInteger staleRunningOperations = new AtomicInteger();

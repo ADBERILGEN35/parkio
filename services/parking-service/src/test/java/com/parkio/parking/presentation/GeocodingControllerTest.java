@@ -1,5 +1,6 @@
 package com.parkio.parking.presentation;
 
+import static com.parkio.parking.application.geocoding.GeocodeSearchOutcome.answered;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
+import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
 import com.parkio.parking.application.geocoding.GeocodingService;
 import java.time.Clock;
 import java.time.Instant;
@@ -49,11 +51,12 @@ class GeocodingControllerTest {
 
     @Test
     void returnsResultsWrappedInEnvelope() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of(
-                new GeocodeResult("123", "Konak Pier, İzmir", "Konak Pier", "Konak, İzmir", 38.42, 27.14)));
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of(
+                new GeocodeResult("123", "Konak Pier, İzmir", "Konak Pier", "Konak, İzmir", 38.42, 27.14))));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "Konak Pier").header("X-User-Id", USER_ID))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.degraded").value(false))
                 .andExpect(jsonPath("$.results.length()").value(1))
                 .andExpect(jsonPath("$.results[0].id").value("123"))
                 .andExpect(jsonPath("$.results[0].primary").value("Konak Pier"))
@@ -65,8 +68,8 @@ class GeocodingControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"Konak", "Alsancak", "Karşıyaka", "Vali Nevzat Ayaz Lisesi"})
     void commonTurkishPlaceQueriesReturnOkWhenProviderHasResults(String query) throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of(
-                new GeocodeResult("tr-1", query + ", İzmir", query, "İzmir", 38.42, 27.14)));
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of(
+                new GeocodeResult("tr-1", query + ", İzmir", query, "İzmir", 38.42, 27.14))));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", query).header("X-User-Id", USER_ID))
                 .andExpect(status().isOk())
@@ -75,11 +78,12 @@ class GeocodingControllerTest {
     }
 
     @Test
-    void providerDegradationSurfacesAsEmptyResults() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+    void providerDegradationSurfacesAsEmptyResultsMarkedDegraded() throws Exception {
+        when(service.search(any(), any(), any())).thenReturn(GeocodeSearchOutcome.unanswered());
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "nowhere").header("X-User-Id", USER_ID))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.degraded").value(true))
                 .andExpect(jsonPath("$.results.length()").value(0));
     }
 
@@ -103,7 +107,7 @@ class GeocodingControllerTest {
 
     @Test
     void withoutLatAndLngTheServiceGetsNoNearPoint() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "Konak Pier").header("X-User-Id", USER_ID))
                 .andExpect(status().isOk());
@@ -113,7 +117,7 @@ class GeocodingControllerTest {
 
     @Test
     void latAndLngArePassedToTheServiceAsTheNearPoint() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
 
         mockMvc.perform(get("/api/v1/geocoding/search")
                         .param("q", "Konak Pier")

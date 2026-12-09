@@ -1,6 +1,7 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.parkio.parking.application.geocoding.GeocodeSearchOutcome.answered;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -17,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
+import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
 import com.parkio.parking.application.geocoding.GeocodingService;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,7 +41,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class PublicGeocodingControllerTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Set<String> ENVELOPE_KEYS = Set.of("results");
+    private static final Set<String> ENVELOPE_KEYS = Set.of("results", "degraded");
     private static final Set<String> RESULT_KEYS =
             Set.of("id", "displayName", "primary", "secondary", "lat", "lng");
 
@@ -58,12 +60,13 @@ class PublicGeocodingControllerTest {
 
     @Test
     void searchReturnsNoStoreCacheAndSafeEnvelope() throws Exception {
-        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(List.of(
-                new GeocodeResult("n1", "Alsancak, İzmir", "Alsancak", "İzmir", 38.439, 27.145)));
+        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(answered(List.of(
+                new GeocodeResult("n1", "Alsancak, İzmir", "Alsancak", "İzmir", 38.439, 27.145))));
 
         MvcResult result = mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.degraded").value(false))
                 .andExpect(jsonPath("$.results.length()").value(1))
                 .andExpect(jsonPath("$.results[0].id").value("n1"))
                 .andExpect(jsonPath("$.results[0].primary").value("Alsancak"))
@@ -77,7 +80,7 @@ class PublicGeocodingControllerTest {
 
     @Test
     void usesDefaultServiceLimitWhenLimitOmitted() throws Exception {
-        when(service.search(eq("Konak"), eq(null), isNull())).thenReturn(List.of());
+        when(service.search(eq("Konak"), eq(null), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Konak"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results").isArray());
@@ -86,15 +89,29 @@ class PublicGeocodingControllerTest {
 
     @Test
     void acceptsMaxLimitBoundary() throws Exception {
-        when(service.search(eq("Forum"), eq(10), isNull())).thenReturn(List.of());
+        when(service.search(eq("Forum"), eq(10), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Forum").param("limit", "10"))
                 .andExpect(status().isOk());
         verify(service).search("Forum", 10, null);
     }
 
     @Test
+    void aSearchTheProviderDidNotAnswerIsAnEmptyListMarkedDegraded() throws Exception {
+        when(service.search(any(), any(), any())).thenReturn(GeocodeSearchOutcome.unanswered());
+
+        MvcResult result = mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.degraded").value(true))
+                .andExpect(jsonPath("$.results.length()").value(0))
+                .andReturn();
+
+        assertExactPublicSerialization(result.getResponse().getContentAsString());
+    }
+
+    @Test
     void zeroResultsAreOkEmptyList() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "nowhere-xyz"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results.length()").value(0));
@@ -102,7 +119,7 @@ class PublicGeocodingControllerTest {
 
     @Test
     void providerDegradationSurfacesAsEmptyResults() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results.length()").value(0));
@@ -110,7 +127,7 @@ class PublicGeocodingControllerTest {
 
     @Test
     void trimsQueryBeforeServiceCall() throws Exception {
-        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(List.of());
+        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "  Alsancak  "))
                 .andExpect(status().isOk());
         verify(service).search("Alsancak", null, null);
@@ -118,8 +135,8 @@ class PublicGeocodingControllerTest {
 
     @Test
     void turkishUnicodeQueryIsAccepted() throws Exception {
-        when(service.search(eq("Karşıyaka"), eq(null), isNull())).thenReturn(List.of(
-                new GeocodeResult("tr", "Karşıyaka, İzmir", "Karşıyaka", "İzmir", 38.46, 27.11)));
+        when(service.search(eq("Karşıyaka"), eq(null), isNull())).thenReturn(answered(List.of(
+                new GeocodeResult("tr", "Karşıyaka, İzmir", "Karşıyaka", "İzmir", 38.46, 27.11))));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Karşıyaka"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].primary").value("Karşıyaka"));
@@ -145,7 +162,7 @@ class PublicGeocodingControllerTest {
 
     @Test
     void acceptsMinimumQueryLengthBoundary() throws Exception {
-        when(service.search(eq("abc"), eq(null), isNull())).thenReturn(List.of());
+        when(service.search(eq("abc"), eq(null), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "abc"))
                 .andExpect(status().isOk());
         verify(service).search("abc", null, null);
@@ -154,7 +171,7 @@ class PublicGeocodingControllerTest {
     @Test
     void acceptsMaximumQueryLengthBoundary() throws Exception {
         String max = "a".repeat(256);
-        when(service.search(eq(max), eq(null), isNull())).thenReturn(List.of());
+        when(service.search(eq(max), eq(null), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", max))
                 .andExpect(status().isOk());
         verify(service).search(max, null, null);
@@ -228,7 +245,7 @@ class PublicGeocodingControllerTest {
             "Alsancak & Konak"
     })
     void treatsHostileStringsAsPlainTextOrRejectsViaServiceBounds(String query) throws Exception {
-        when(service.search(eq(query), eq(null), isNull())).thenReturn(List.of());
+        when(service.search(eq(query), eq(null), isNull())).thenReturn(answered(List.of()));
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", query))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results").isArray());
@@ -237,10 +254,10 @@ class PublicGeocodingControllerTest {
 
     @Test
     void filtersMalformedCoordinatesFromPublicResponse() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of(
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of(
                 new GeocodeResult("bad", "Bad", "Bad", "", Double.NaN, 27.14),
                 new GeocodeResult("ok", "Ok", "Ok", "İzmir", 38.42, 27.14),
-                new GeocodeResult("oor", "OOR", "OOR", "", 91.0, 27.14)));
+                new GeocodeResult("oor", "OOR", "OOR", "", 91.0, 27.14))));
 
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak"))
                 .andExpect(status().isOk())
@@ -250,8 +267,8 @@ class PublicGeocodingControllerTest {
 
     @Test
     void spoofedIdentityHeadersDoNotPersonalizeOrChangeBehavior() throws Exception {
-        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(List.of(
-                new GeocodeResult("n1", "Alsancak", "Alsancak", "İzmir", 38.43, 27.14)));
+        when(service.search(eq("Alsancak"), eq(null), isNull())).thenReturn(answered(List.of(
+                new GeocodeResult("n1", "Alsancak", "Alsancak", "İzmir", 38.43, 27.14))));
 
         String anonymous = mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak"))
                 .andExpect(status().isOk())
@@ -275,7 +292,7 @@ class PublicGeocodingControllerTest {
 
     @Test
     void acceptsLatAndLngAndPassesThemToTheServiceAsTheNearPoint() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
 
         mvc.perform(get("/api/v1/public/geocoding/search")
                         .param("q", "Alsancak")
@@ -296,7 +313,7 @@ class PublicGeocodingControllerTest {
             "' 38.42 ', ' 27.14 '"
     })
     void acceptsCoordinatesAtTheEdgesOfTheValidRange(String lat, String lng) throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(List.of());
+        when(service.search(any(), any(), any())).thenReturn(answered(List.of()));
 
         mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Alsancak").param("lat", lat).param("lng", lng))
                 .andExpect(status().isOk());

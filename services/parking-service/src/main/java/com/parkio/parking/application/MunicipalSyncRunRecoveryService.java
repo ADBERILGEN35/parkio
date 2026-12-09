@@ -42,14 +42,21 @@ public class MunicipalSyncRunRecoveryService {
      * @return number of rows terminalized
      */
     public int recoverStaleRunning() {
-        MunicipalSourceProperties.Sync sync = properties.getSync();
-        if (!sync.isStaleRunRecoveryEnabled()) {
+        return recoverRunningStartedBefore(clock.instant().minus(properties.getSync().getStaleRunningThreshold()));
+    }
+
+    /**
+     * Recovers the RUNNING rows that started before the given instant, whatever their age.
+     *
+     * @return number of rows terminalized
+     */
+    public int recoverRunningStartedBefore(Instant startedBefore) {
+        if (!properties.getSync().isStaleRunRecoveryEnabled()) {
             return 0;
         }
         Instant completedAt = clock.instant();
-        Instant olderThan = completedAt.minus(sync.getStaleRunningThreshold());
         try {
-            List<RecoveredRunView> recovered = runs.recoverStaleRunning(olderThan, completedAt);
+            List<RecoveredRunView> recovered = runs.recoverStaleRunning(startedBefore, completedAt);
             if (!recovered.isEmpty()) {
                 metrics.recordStaleDetected(recovered.size());
             }
