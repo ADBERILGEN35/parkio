@@ -152,6 +152,11 @@ internal endpoint. See the parking-service README for the full flow.
 - The stored image is upright (the EXIF orientation is applied) and its longest edge
   is at most 2048 px. A larger photo is scaled down while it is decoded, so the memory
   one upload takes does not grow with the photo's pixel count (see Upload capacity).
+- A JPEG stored in several scans (a progressive one) makes the decoder hold all of its
+  coefficients outside the Java heap, about three bytes a pixel, and redraw the image
+  once per scan. Such a JPEG is refused (`422 INVALID_IMAGE`) when that would take more
+  than 36 MiB (above about 12.5 megapixels with halved chroma) or when it has 32 scans or
+  more. Photos from phone cameras are stored in one scan and are not affected.
 - Transparent PNG input is flattened onto a white background. ICC profiles are not
   preserved; stored bytes contain only the normalized image pixels.
 - Stored `contentType`, object-key extension, response `contentType`, and signed URL
@@ -159,9 +164,11 @@ internal endpoint. See the parking-service README for the full flow.
 - Duplicate detection uses the checksum of the normalized stored bytes, not the
   original upload bytes, so deduplication matches what is actually persisted.
 - An upload whose normalized bytes match a file of the same owner that is not deleted
-  returns that file (`200`, same `mediaId`) instead of storing a copy; a claimed region
-  sent with it replaces the stored one. Two such uploads at once take turns, so both get
-  the same media. Another owner's identical file and a deleted file do not count (CL-F38c).
+  returns that file in its current state (`200`, same `mediaId`) instead of storing a
+  copy; a claimed region sent with it replaces the stored one. Two such uploads at once
+  take turns, so both get the same media. Another owner's identical file and a deleted
+  file do not count (CL-F38c). A match with a file in state `REJECTED` (no upload path
+  stores one today) is still refused with `409 DUPLICATE_MEDIA`.
 - **Malware scan** and **image normalization** (see below) are blocking checks before
   storage.
 
@@ -185,11 +192,14 @@ the worst case of one upload (84 MiB with the 10 MB file limit: 64 MiB to decode
 and encode, plus two copies of the file), and half of the connection pool after one
 connection is left for other requests (an upload holds one connection and briefly needs
 a second). It is never below one and is logged at startup (`Upload slots: ...`): 2 with
-the hosted-beta container (768 MB, 65 % heap, pool of 8), 1 with a 224 MB heap.
+the hosted-beta container (768 MB, 65 % heap, pool of 8), 1 with a 224 MB heap. Outside
+the heap one upload takes at most 36 MiB more, and only for a progressive JPEG.
 
-One account may make `daily-limit` uploads in any 24 hours. Deleted uploads count;
-uploads that returned a photo the owner already had do not. The next upload answers
-`429 RATE_LIMITED` before the scan.
+One account may store `daily-limit` uploads in any 24 hours; the next new photo answers
+`429 RATE_LIMITED` and stores nothing. Deleted uploads count. An upload that returned a
+photo the owner already had does not count and is answered at the limit too: the limit
+is checked where a new file would be stored. Refused uploads store nothing and do not
+count; the gateway's rate limit bounds those.
 
 | Property | Env | Default |
 |----------|-----|---------|
