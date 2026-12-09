@@ -72,7 +72,7 @@
     "title": "Kullanıcılar",
     "subtitle": "Kimlik doğrulama hesaplarını arayın ve inceleyin.",
     "filters": "Filtreler",
-    "searchLabel": "E-posta veya kimlik ara",
+    "searchLabel": "E-postayla ara ya da kullanıcı kimliğini yapıştır",
     "searchPlaceholder": "kullanici@ornek.com veya UUID",
     "statusLabel": "Durum",
     "accounts": "Hesaplar",
@@ -149,7 +149,8 @@
       "auditTitle": "Yönetim geçmişi",
       "auditEmptyTitle": "Denetim olayı yok",
       "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
-      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir."
+      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.",
+      "ownAccountNote": "Bu sizin hesabınız. Kendinizi panelden askıya alamazsınız; gerekirse bunu başka bir yönetici yapar."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",
