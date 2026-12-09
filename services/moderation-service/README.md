@@ -93,9 +93,11 @@ the application service (defense in depth, fail closed).
 - A spot review decision records what the moderator decided, not its effect. parking-service
   applies it only to a spot still in `PENDING_REVIEW`, and an approval that reaches it at or
   after the spot's `max-publishable-age` fails the spot (`REVIEW_FAILED`) instead of publishing it.
-- The one-decision-per-spot check is not atomic: two decisions made at the same moment can
-  both be recorded. parking-service applies them in the order they arrive and ignores a
-  queue decision once the spot has left `PENDING_REVIEW`.
+- A queue decision checks again, under the spot's lock, that the spot has no decision yet, so
+  two queue decisions, or a queue decision after a case decision, made at the same moment end
+  with one recorded. A decision on a case users reported may still follow a queue decision
+  (staff can take a published spot down); parking-service applies decisions in the order they
+  arrive and ignores a queue decision once the spot has left `PENDING_REVIEW`.
 - A moderator never decides on a spot they submitted (owner decision, #808): approving it
   would publish the spot and earn its owner the upload reward. A queue decision, or the
   resolution of a case about a spot, by the moderator who submitted the spot is refused with
@@ -190,6 +192,9 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   photo, on the spot (#821). ai-validation reports a spot photo for the upload (no spot id)
   and for the spot; the result that names the spot links the media to it
   (`media_spot_links`) and moves a case the upload's result opened on the media to the spot.
+  After a re-share of the photo the link follows the new spot (the one whose review has not
+  failed, the newer one, or the one whose creation moderation saw), so a later result for the
+  media alone reaches the live spot; the gap is described in `event-contracts.md`.
   Only a media object no result linked to a spot gets a `MEDIA` case.
 - `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media

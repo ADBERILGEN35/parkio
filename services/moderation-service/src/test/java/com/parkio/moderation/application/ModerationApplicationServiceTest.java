@@ -111,7 +111,7 @@ class ModerationApplicationServiceTest {
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks, targetLock, spotOwners,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         uncheckedReports = new ArrayList<>();
-        intake = new ReportIntake(service, spotSubmitters, spotOwners, uncheckedReports::add);
+        intake = new ReportIntake(service, spotSubmitters, spotOwners, mediaSpots, uncheckedReports::add);
     }
 
     @Test
@@ -1641,6 +1641,86 @@ class ModerationApplicationServiceTest {
         assertThat(outbox.events).isEmpty();
     }
 
+    @Test
+    void aUserCannotReportAPhotoOfTheirOwnSpot() {
+        UUID user = UUID.randomUUID();
+        UUID ownSpot = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        mediaSpots.link(photo, ownSpot, NOW);
+        Mockito.when(spotOwners.isOwnedBy(ownSpot, user)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(user, ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+        assertThat(reports.byId).isEmpty();
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        // Anyone else may still report the photo.
+        UserReport other = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.MEDIA, photo, ModerationReason.FAKE_PHOTO, null));
+        assertThat(other.caseId()).isNotNull();
+    }
+
+    @Test
+    void aUserCannotReportAPhotoOfTheirOwnSpotWhenOnlyParkingKnowsTheOwner() {
+        UUID user = UUID.randomUUID();
+        UUID ownSpot = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        mediaSpots.link(photo, ownSpot, NOW);
+        spotSubmitters.submitterBySpot.put(ownSpot, user);
+
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(user, ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+        assertThat(spotSubmitters.askedAbout).containsExactly(ownSpot);
+        assertThat(reports.byId).isEmpty();
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        UserReport other = intake.file(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null));
+        assertThat(other.caseId()).isNotNull();
+    }
+
+    @Test
+    void aPhotoReportIsTakenUncheckedWhileParkingCannotSayWhoSharedItsSpot() {
+        UUID spot = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        mediaSpots.link(photo, spot, NOW);
+        spotSubmitters.unavailable = true;
+
+        UserReport report = intake.file(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(report.caseId()).isNotNull();
+        assertThat(uncheckedReports).hasSize(1);
+    }
+
+    @Test
+    void aQueueDecisionThatAnotherDecisionOvertookWhileItWaitedForTheSpotIsRefused() {
+        UUID spot = UUID.randomUUID();
+        UUID otherModerator = UUID.randomUUID();
+        // The other decision commits while this one waits for the spot's lock.
+        spotLocks.whileWaiting = () -> {
+            ModerationCase decided = ModerationCase.openSpotReview(spot, NOW);
+            decided.resolve(ModerationAction.APPROVE, null, NOW);
+            cases.save(decided);
+        };
+
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, otherModerator, ModerationAction.REJECT, "late")))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
     // --- the review queue decides only spots parking-service knows ----------------------------
 
     @Test
@@ -1746,7 +1826,8 @@ class ModerationApplicationServiceTest {
         SpotSubmitterCheck wrongSecret = (spotId, userId) -> {
             throw new SpotSubmitterCheck.Unavailable(SpotSubmitterCheck.FailureKind.CLIENT_ERROR);
         };
-        ReportIntake misconfigured = new ReportIntake(service, wrongSecret, spotOwners, uncheckedReports::add);
+        ReportIntake misconfigured = new ReportIntake(service, wrongSecret, spotOwners, mediaSpots,
+                uncheckedReports::add);
 
         UserReport report = misconfigured.file(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.WRONG_LOCATION, null));
@@ -2083,15 +2164,22 @@ class ModerationApplicationServiceTest {
     /** Records which spots were locked, in order; the real lock is pinned by SpotReviewFailurePostgresIT. */
     private static final class FakeSpotLocks implements SpotModerationLock {
         private final List<UUID> locked = new ArrayList<>();
+        /** Runs once, inside the next lock call: what another transaction committed meanwhile. */
+        private Runnable whileWaiting;
 
         @Override
         public void lock(UUID parkingSpotId) {
-            locked.add(parkingSpotId);
+            lock(parkingSpotId, null);
         }
 
         @Override
         public void lock(UUID parkingSpotId, Instant createdAtIfNew) {
             locked.add(parkingSpotId);
+            Runnable meanwhile = whileWaiting;
+            whileWaiting = null;
+            if (meanwhile != null) {
+                meanwhile.run();
+            }
         }
     }
 

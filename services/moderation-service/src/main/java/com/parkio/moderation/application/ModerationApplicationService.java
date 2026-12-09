@@ -161,6 +161,11 @@ public class ModerationApplicationService {
                 && spotOwners.isOwnedBy(command.targetId(), command.reporterUserId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report a spot you shared.");
         }
+        if (command.targetType() == ModerationTargetType.MEDIA && mediaSpots.findSpotOf(command.targetId())
+                .filter(spot -> spotOwners.isOwnedBy(spot, command.reporterUserId())).isPresent()) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "You cannot report a photo of a spot you shared.");
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
@@ -386,11 +391,10 @@ public class ModerationApplicationService {
      * would ignore the decision.
      *
      * <p>A spot that already has a moderator decision is refused ({@code INVALID_CASE_STATE}),
-     * so a second moderator or a stale queue page cannot decide it again. The check is not
-     * atomic: two decisions made at the same moment (two from the queue, or one from the queue
-     * and one on the spot's open case) can both be recorded. parking-service applies them in
-     * the order they arrive and ignores a queue decision once the spot has left
-     * {@code PENDING_REVIEW}, so the spot ends in one state while the audit keeps both.
+     * so a second moderator or a stale queue page cannot decide it again. The check is repeated
+     * under the spot's lock, which every decision on the spot takes, so a queue decision that waited
+     * there while another decision on the spot committed is refused too. A later decision on a case
+     * users reported is not refused this way: staff may still take a published spot down.
      *
      * <p>The audit records the moderator's decision, not its effect: parking-service checks the
      * spot's time to publish when the approval arrives, and fails the spot as stale instead of
@@ -421,9 +425,14 @@ public class ModerationApplicationService {
         if (submitter == SpotSubmitterCheck.Answer.SUBMITTED) {
             throw ownSpotDecision();
         }
-        // The spot's review may have failed while parking-service answered (see resolveCase).
+        // The spot's review may have failed, or another decision committed, while parking-service
+        // answered or this waited for the lock (see resolveCase); under the lock both checks are exact.
         spotLock.lock(command.spotId());
         refuseIfSpotReviewEnded(command.spotId());
+        if (cases.hasSpotDecision(command.spotId())) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "This spot already has a moderation decision.");
+        }
         Instant now = clock.instant();
         ModerationCase reviewCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, command.spotId())
                 .filter(openCase -> !reports.existsByCaseId(openCase.id()))
