@@ -25,7 +25,6 @@ public class MunicipalOccupancyRetentionService {
             boolean skipped,
             String skipReason,
             Instant cutoff,
-            long eligibleBefore,
             int deletedRows,
             int batches,
             long durationMs) {}
@@ -74,6 +73,10 @@ public class MunicipalOccupancyRetentionService {
         this.metrics = metrics == null ? NoopMetrics.INSTANCE : metrics;
     }
 
+    /**
+     * Counts the eligible snapshots: every snapshot older than the cutoff, two probes each. For an operator
+     * dry run only; a cleanup run does not count first, so its cost stays bounded by its batches.
+     */
     public Preview preview() {
         Instant cutoff = clock.instant().minus(retention);
         return new Preview(cutoff, snapshots.count(), snapshots.countExpiredExcludingLatest(cutoff));
@@ -85,11 +88,10 @@ public class MunicipalOccupancyRetentionService {
             String deny = backupGate.denyReason();
             if (deny != null && !deny.isBlank()) {
                 metrics.recordSkipped(deny);
-                return new Result(false, true, deny, null, 0, 0, 0, 0);
+                return new Result(false, true, deny, null, 0, 0, 0);
             }
         }
         Instant cutoff = started.minus(retention);
-        long eligible = snapshots.countExpiredExcludingLatest(cutoff);
         int deleted = 0;
         int batches = 0;
         try {
@@ -106,7 +108,7 @@ public class MunicipalOccupancyRetentionService {
             }
             long durationMs = Math.max(0, Duration.between(started, clock.instant()).toMillis());
             metrics.recordSuccess(deleted, durationMs, clock.instant());
-            return new Result(true, false, null, cutoff, eligible, deleted, batches, durationMs);
+            return new Result(true, false, null, cutoff, deleted, batches, durationMs);
         } catch (RetentionStatementTimedOutException ex) {
             log.warn("municipal_occupancy_retention_batch_timed_out batch={} deletedBefore={} cutoff={}",
                     batches + 1, deleted, cutoff);
