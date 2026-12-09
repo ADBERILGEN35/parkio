@@ -25,10 +25,12 @@ export function OfflineBanner() {
   if (online) return null;
 
   return (
+    // It informs only: it takes no clicks, and on desktop it sits below the fixed header, so the
+    // pages that are already loaded stay reachable from the menu.
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 top-0 z-[2000] flex justify-center px-sm pt-sm"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[2000] flex justify-center px-sm pt-sm md:top-[var(--parkio-desktop-nav-height)]"
     >
       <div className="glass-panel flex max-w-lg items-center gap-sm rounded-full px-md py-sm text-label-sm font-medium text-on-surface shadow-lg">
         <Icon name="wifi_off" className="text-[18px] leading-none text-warning" />
