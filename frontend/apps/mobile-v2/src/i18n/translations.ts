@@ -164,6 +164,7 @@ export const tr = {
   'publicExplore.location.prompt': 'Yakınınızdakileri görmek için konumunuzu kullanın',
   'publicExplore.location.denied': 'Konum kapalı — İzmir civarı gösteriliyor',
   'publicExplore.location.allow': 'Konumu aç',
+  'publicExplore.location.unavailable': 'Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.',
   'publicExplore.search.placeholder': 'Nereye gideceksiniz?',
   'publicExplore.search.minLengthHint': 'En az 3 karakter yazın',
   'publicExplore.search.noResults': 'Yer bulunamadı',
@@ -288,6 +289,8 @@ export const tr = {
   'map.permission.openSettings': 'Ayarları aç',
   'map.location.denied': 'Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.unavailable': 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
+  'map.location.approximate':
+    'Konumunuz yalnızca yaklaşık olarak biliniyor. Yakındaki park yerleri eksik görünebilir; haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.state.offline': 'Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.',
   'map.state.rateLimited': 'Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.',
   'map.state.retry': 'Tekrar deneyin',
@@ -1299,6 +1302,7 @@ export const en: Record<TranslationKey, string> = {
   'publicExplore.location.prompt': 'Use your location to see what’s nearby',
   'publicExplore.location.denied': 'Location off — showing the İzmir area',
   'publicExplore.location.allow': 'Enable location',
+  'publicExplore.location.unavailable': "Couldn't get your location. You can search for a place instead.",
   'publicExplore.search.placeholder': 'Where are you going?',
   'publicExplore.search.minLengthHint': 'Type at least 3 characters',
   'publicExplore.search.noResults': 'No places found',
@@ -1417,6 +1421,8 @@ export const en: Record<TranslationKey, string> = {
   'map.permission.openSettings': 'Open settings',
   'map.location.denied': 'Location permission was not granted. Move the map and search this area.',
   'map.location.unavailable': "Couldn't get your location. Move the map and search this area.",
+  'map.location.approximate':
+    'Only your approximate location is known, so nearby spots may be missing. Move the map and search this area.',
   'map.state.offline': "You're offline. Try again when you're connected.",
   'map.state.rateLimited': 'Too many requests. Wait a moment and try again.',
   'map.state.retry': 'Try again',

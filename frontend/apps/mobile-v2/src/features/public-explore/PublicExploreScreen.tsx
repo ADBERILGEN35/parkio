@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DEFAULT_MAP_CENTER,
@@ -22,6 +22,8 @@ import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
+import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
+import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
@@ -46,6 +48,10 @@ import { selectPublicFacilityForPreview } from '@/features/public-explore/select
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
+/** Results count as "near you" while their origin is this close to the user's position. */
+const NEAR_USER_ORIGIN_METERS = 250;
+const LOCATION_FIX_TIMEOUT_MS = 10_000;
+
 /**
  * Anonymous public Explore — municipal facilities from public explore +
  * destination search via public geocoding. Never calls private parking/geocoding.
@@ -55,7 +61,7 @@ export function PublicExploreScreen() {
   const t = useT();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const location = useLocation();
+  const location = useLocation({ refreshOnResume: true, fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS });
   // Screen clock (#669): ages cached live occupancy on the markers and the sheet.
   const nowMs = useNowTick(30_000);
   const mapRef = useRef<MapSurfaceHandle>(null);
@@ -67,7 +73,20 @@ export function PublicExploreScreen() {
   const [gpsAdopted, setGpsAdopted] = useState(false);
   const [searchActive, setSearchActive] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mapReady, setMapReady] = useState(false);
+  // Bumped on every map ready: a reloaded map document (theme change, retry) starts empty, so
+  // the effects below send everything again. Zero until the first document is ready.
+  const [mapRevision, setMapRevision] = useState(0);
+  const mapReady = mapRevision > 0;
+  const [locateFailed, setLocateFailed] = useState(false);
+  const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // Android Back closes the sheet only while Explore is the screen on top.
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
   const [authGate, setAuthGate] = useState<{
     intent: AuthGateIntent;
     facilityId?: string;
@@ -107,9 +126,10 @@ export function PublicExploreScreen() {
   }
 
   // Cached occupancy ages from the device time the snapshot arrived (#669).
+  const receivedAtMs = useAnswerReceivedAt(exploreQuery);
   const freshnessClock = useMemo(
-    () => ({ nowMs, receivedAtMs: exploreQuery.dataUpdatedAt }),
-    [nowMs, exploreQuery.dataUpdatedAt],
+    () => ({ nowMs, receivedAtMs }),
+    [nowMs, receivedAtMs],
   );
 
   const envelope = exploreQuery.data;
@@ -167,12 +187,13 @@ export function PublicExploreScreen() {
     mapRef.current?.setSpots([]);
     mapRef.current?.setMunicipalFacilities(markers);
     mapRef.current?.setSelectedMunicipal(selectedId);
-  }, [mapReady, markers, selectedId]);
+  }, [mapReady, mapRevision, markers, selectedId]);
 
+  const approximateLocation = Boolean(location.approximate);
   useEffect(() => {
     if (!mapReady) return;
-    mapRef.current?.setUserLocation(userLocation);
-  }, [mapReady, userLocation]);
+    mapRef.current?.setUserLocation(userLocation, { approximate: approximateLocation });
+  }, [mapReady, mapRevision, userLocation, approximateLocation]);
 
   useEffect(() => {
     if (!mapReady) return;
@@ -185,25 +206,45 @@ export function PublicExploreScreen() {
     } else {
       mapRef.current?.setDestinationMarker(null);
     }
-  }, [mapReady, selectedDestination]);
+  }, [mapReady, mapRevision, selectedDestination]);
 
-  // Fit discoveryOrigin (user or destination) + renderable municipal pins.
+  // Fit discoveryOrigin (user or destination) + renderable municipal pins; with none, centre
+  // the origin, so a place without facilities is not shown over a map of another area.
+  const answerSettled =
+    !exploreQuery.isFetching && !exploreQuery.isPlaceholderData && exploreQuery.isSuccess;
+  // The cards over the top of the map must not hide pins (CSS px equal dp in the WebView).
+  const frameTopPadding = insets.top + 8 + topOverlayHeight + 16;
   useEffect(() => {
     if (!mapReady || exploreQuery.isFetching) return;
-    if (markers.length === 0) return;
     const revision = discoveryFrameRevision(
       discoveryOrigin,
       markers.map((m) => m.id),
     );
     if (framedRevisionRef.current === revision) return;
+    if (markers.length === 0) {
+      if (!answerSettled) return;
+      framedRevisionRef.current = revision;
+      const isDefault =
+        discoveryOrigin.lat === DEFAULT_MAP_CENTER.lat &&
+        discoveryOrigin.lng === DEFAULT_MAP_CENTER.lng;
+      mapRef.current?.flyTo({
+        ...discoveryOrigin,
+        zoom: isDefault ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM,
+        silent: true,
+      });
+      return;
+    }
     const frame = buildFitDiscoveryFrame(
       discoveryOrigin,
       markers.map((m) => ({ lat: m.lat, lng: m.lng })),
+      { topPadding: frameTopPadding },
     );
     if (!frame) return;
     framedRevisionRef.current = revision;
     mapRef.current?.fitBounds({ ...frame, silent: true });
-  }, [mapReady, exploreQuery.isFetching, discoveryOrigin, markers]);
+    // The overlay height is read when framing, not a reason to frame again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, mapRevision, exploreQuery.isFetching, answerSettled, discoveryOrigin, markers]);
 
   const applyDiscoveryOrigin = useCallback((origin: LatLng) => {
     setDiscoveryOrigin(origin);
@@ -213,6 +254,7 @@ export function PublicExploreScreen() {
 
   const onPickPlace = useCallback(
     (place: GeocodeResult) => {
+      setLocateFailed(false);
       setSelectedDestination(place);
       setSelectedId(null);
       applyDiscoveryOrigin({ lat: place.lat, lng: place.lng });
@@ -234,19 +276,18 @@ export function PublicExploreScreen() {
   const locate = useCallback(async () => {
     const position = (await location.request()) ?? (await location.refresh());
     if (!position) {
-      // Denial / unavailable — do not silently clear a valid destination.
-      if (selectedDestination) return;
-      applyDiscoveryOrigin(DEFAULT_MAP_CENTER);
-      mapRef.current?.flyTo({ ...DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM, silent: true });
+      // Keep what is shown (a destination or an earlier fix) and say why nothing moved.
+      setLocateFailed(true);
       return;
     }
     // Successful locate clears destination and rediscovers around user.
+    setLocateFailed(false);
     setSelectedDestination(null);
     setGpsAdopted(true);
     applyDiscoveryOrigin(position);
-    mapRef.current?.setUserLocation(position);
+    mapRef.current?.setUserLocation(position, { approximate: approximateLocation });
     mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
-  }, [applyDiscoveryOrigin, location, selectedDestination]);
+  }, [applyDiscoveryOrigin, approximateLocation, location]);
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);
@@ -288,12 +329,41 @@ export function PublicExploreScreen() {
 
   const sheetOpen = selectedFacility != null;
   const showDiscoveryChrome = !sheetOpen && !searchActive;
-  const showLocationHint =
-    !searchActive && (location.status === 'denied' || location.status === 'unknown');
+  // With a destination chosen the map shows that place, so the hint appears only to explain a
+  // locate that did not work.
+  let locationHint: 'prompt' | 'denied' | 'off' | 'unavailable' | null = null;
+  if (!searchActive) {
+    if (location.status === 'denied') {
+      if (!selectedDestination) locationHint = 'denied';
+      else if (locateFailed) locationHint = 'off';
+    } else if (location.status === 'unknown') {
+      if (!selectedDestination) locationHint = 'prompt';
+    } else if (locateFailed) {
+      locationHint = 'unavailable';
+    }
+  }
+  const locationHintText =
+    locationHint === 'denied'
+      ? t('publicExplore.location.denied')
+      : locationHint === 'off'
+        ? t('map.permission.title')
+        : locationHint === 'unavailable'
+          ? t('publicExplore.location.unavailable')
+          : t('publicExplore.location.prompt');
+  const settingsOnly = location.status === 'denied' && !location.canAskAgain;
 
-  // Truthful summary origin: never label destination/default as "near you".
+  // Truthful summary origin: "near you" only while the results are around the user's position.
+  // An old fix (background re-reads failed) no longer says where the user is.
+  const fixCurrent =
+    location.fixedAt != null && nowMs - location.fixedAt <= LOCATION_FIX_CURRENT_MS;
+  const originNearUser =
+    userLocation != null &&
+    fixCurrent &&
+    haversineMeters(userLocation, discoveryOrigin) <= NEAR_USER_ORIGIN_METERS;
   const summaryOrigin =
-    selectedDestination == null && userLocation != null ? 'user-location' : 'area';
+    selectedDestination == null && userLocation != null && originNearUser
+      ? 'user-location'
+      : 'area';
 
   // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
   if (serverOff || serverOffNow) {
@@ -307,14 +377,21 @@ export function PublicExploreScreen() {
         initialCenter={mapCenter}
         initialZoom={DEFAULT_MAP_ZOOM}
         interactiveSpots
-        onReady={() => setMapReady(true)}
+        onReady={() => {
+          framedRevisionRef.current = null;
+          setMapRevision((revision) => revision + 1);
+        }}
         onMunicipalTap={onMunicipalTap}
         onMapTap={clearSelection}
         onMoveEnd={(event) => setMapCenter({ lat: event.lat, lng: event.lng })}
         style={styles.map}
       />
 
-      <View style={[styles.topOverlay, { top: insets.top + 8 }]} pointerEvents="box-none">
+      <View
+        style={[styles.topOverlay, { top: insets.top + 8 }]}
+        pointerEvents="box-none"
+        onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
+      >
         {!searchActive ? (
           <Glass radius={20} style={styles.headerGlass} contentStyle={styles.headerContent}>
             <View style={styles.headerText}>
@@ -360,14 +437,24 @@ export function PublicExploreScreen() {
           onPress={() => openAuthGate('contribute')}
         />
 
-        {showLocationHint ? (
+        {locationHint ? (
           <Glass radius={16} style={styles.locationHint} contentStyle={styles.locationHintContent}>
-            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-              {location.status === 'denied'
-                ? t('publicExplore.location.denied')
-                : t('publicExplore.location.prompt')}
+            <AppText
+              variant="bodySm"
+              color={theme.colors.onSurfaceVariant}
+              style={styles.locationHintText}
+              accessibilityLiveRegion="polite"
+            >
+              {locationHintText}
             </AppText>
-            {location.status !== 'denied' || location.canAskAgain ? (
+            {settingsOnly ? (
+              <Button
+                label={t('map.permission.openSettings')}
+                variant="ghost"
+                size="sm"
+                onPress={() => void Linking.openSettings()}
+              />
+            ) : location.status !== 'granted' ? (
               <Button
                 label={t('publicExplore.location.allow')}
                 variant="ghost"
@@ -400,6 +487,7 @@ export function PublicExploreScreen() {
         distanceMeters={selectedDistance}
         freshnessClock={freshnessClock}
         onClose={clearSelection}
+        closeOnBack={focused}
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}
         onOpenDetail={onOpenFacilityDetailGate}
@@ -444,6 +532,7 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1, gap: 2 },
   locationHint: { alignSelf: 'stretch' },
+  locationHintText: { flex: 1 },
   locationHintContent: {
     flexDirection: 'row',
     alignItems: 'center',

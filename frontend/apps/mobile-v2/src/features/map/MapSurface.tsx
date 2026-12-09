@@ -1,7 +1,9 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,10 +61,31 @@ export interface MapSurfaceHandle {
     padding?: { top: number; bottom: number; left: number; right: number };
     silent?: boolean;
   }) => void;
-  setUserLocation: (location: LatLng | null) => void;
+  /** `approximate`: drawn as a wide area, not as an exact dot. */
+  setUserLocation: (location: LatLng | null, options?: { approximate?: boolean }) => void;
   /** Reload the map document after a failure (the error overlay's retry; #683 list fallback). */
   retry: () => void;
 }
+
+/**
+ * A map document that has not booted by then is treated as failed (`timeout`), so its owner can
+ * show the list fallback instead of an empty map.
+ */
+export const MAP_BOOT_TIMEOUT_MS = 10_000;
+
+/** Renderer deaths restarted silently before the map shows its error state with the retry. */
+const MAX_DOCUMENT_RESTARTS = 2;
+
+/** Camera commands: a fresh document must not replay a move that was meant for the old view. */
+const CAMERA_OPS = new Set(['flyTo', 'jumpTo', 'fitBounds']);
+
+interface QueuedCommand {
+  op: unknown;
+  script: string;
+}
+
+/** Ids of the map documents built by this app run; messages name the document that sent them. */
+let nextMapDocumentId = 1;
 
 export interface MapMoveEvent extends LatLng {
   zoom: number;
@@ -74,7 +97,10 @@ export interface MapSurfaceProps {
   initialZoom: number;
   /** Interactive spot markers (main map); pickers pass false. */
   interactiveSpots?: boolean;
+  /** The map document can take markers and camera commands (it booted). */
   onReady?: () => void;
+  /** MapLibre finished loading the first view (every tile in view loaded or failed). */
+  onLoad?: () => void;
   /** Fired when the WebView map reports an init/runtime error. */
   onError?: (code: string) => void;
   onSpotTap?: (id: string) => void;
@@ -88,8 +114,10 @@ export interface MapSurfaceProps {
 
 /**
  * The WebView map renderer. Imperative bridge via ref; commands sent before
- * the map's `ready` event are queued and flushed on load. Rebuilds only when
- * the theme mode flips (marker/count state is re-pushed by the owner).
+ * the map document boots are queued and flushed then. Markers and the camera
+ * need no tiles, so readiness does not wait for MapLibre `load`. Rebuilds only
+ * when the theme mode flips (marker/count state is re-pushed by the owner on
+ * the next `onReady`).
  */
 export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function MapSurface(
   {
@@ -97,6 +125,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     initialZoom,
     interactiveSpots = true,
     onReady,
+    onLoad,
     onError,
     onSpotTap,
     onMunicipalTap,
@@ -111,24 +140,36 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const t = useT();
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
-  const queueRef = useRef<string[]>([]);
+  const loadedRef = useRef(false);
+  // The current document has booted or reported an error.
+  const reportedRef = useRef(false);
+  const queueRef = useRef<QueuedCommand[]>([]);
   const retryPendingRef = useRef(false);
+  const restartCountRef = useRef(0);
   const [webViewEpoch, setWebViewEpoch] = useState(0);
   const [mapErrorCode, setMapErrorCode] = useState<string | null>(null);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
   // Test-only injection. __DEV__ hard-gate: never active in release/production bundles
   // even if EXPO_PUBLIC_FORCE_MAP_INIT_FAIL is somehow present at build time.
   // Not actual GPU capability loss — see mapHtml hasWebGl2 probe for that path.
   const forceInitFailure =
     __DEV__ && process.env.EXPO_PUBLIC_FORCE_MAP_INIT_FAIL === 'true';
+  const emitMove = onMove !== undefined;
 
-  const html = useMemo(() => {
+  const mapDocument = useMemo(() => {
     const dark = theme.mode === 'dark';
-    return buildMapHtml({
+    const documentId = `map-${nextMapDocumentId++}`;
+    const html = buildMapHtml({
+      documentId,
       center: initialCenter,
       zoom: initialZoom,
       mode: theme.mode,
       interactiveSpots,
       forceInitFailure,
+      emitMove,
       colors: {
         fresh: dark ? '#4D8DFF' : '#0050CB',
         aging: dark ? '#FFB955' : '#A06500',
@@ -145,22 +186,70 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         communityGlyph: '#FFFFFF',
       },
     });
+    return { documentId, html };
     // Theme flip or forced-init test flag warrants a rebuild.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme.mode, forceInitFailure, webViewEpoch]);
+  }, [theme.mode, forceInitFailure, emitMove, webViewEpoch]);
+
+  // A new document starts without the bridge: queue commands until it boots, and give up on it
+  // if it never does (blocked script, hung renderer).
+  const html = mapDocument.html;
+  const documentIdRef = useRef(mapDocument.documentId);
+  useLayoutEffect(() => {
+    documentIdRef.current = mapDocument.documentId;
+    readyRef.current = false;
+    loadedRef.current = false;
+    reportedRef.current = false;
+  }, [mapDocument]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (reportedRef.current) return;
+      reportedRef.current = true;
+      setMapErrorCode('timeout');
+      if (retryPendingRef.current) {
+        retryPendingRef.current = false;
+        trackProductEvent('retry_outcome', { retryOutcome: 'failed' });
+      }
+      onErrorRef.current?.('timeout');
+    }, MAP_BOOT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [html]);
 
   const dispatch = useCallback((payload: Record<string, unknown>) => {
     const script = buildParkioDispatchScript(payload);
     if (!readyRef.current) {
-      queueRef.current.push(script);
+      queueRef.current.push({ op: payload.op, script });
       return;
     }
     webViewRef.current?.injectJavaScript(script);
   }, []);
 
+  // The WebView's renderer died (Android) or its content process ended (iOS): the page is gone and
+  // a reload would boot the same document again. Start a new one, so the boot, queue and
+  // watchdog run as on first load; commands sent until it boots are queued for it. A renderer that
+  // keeps dying ends in the error state, so the owner can offer its list fallback.
+  const restartDocument = useCallback(() => {
+    readyRef.current = false;
+    if (restartCountRef.current >= MAX_DOCUMENT_RESTARTS) {
+      reportedRef.current = true;
+      setMapErrorCode('renderer-gone');
+      if (retryPendingRef.current) {
+        retryPendingRef.current = false;
+        trackProductEvent('retry_outcome', { retryOutcome: 'failed' });
+      }
+      onErrorRef.current?.('renderer-gone');
+      return;
+    }
+    restartCountRef.current += 1;
+    queueRef.current = queueRef.current.filter((command) => !CAMERA_OPS.has(String(command.op)));
+    setMapErrorCode(null);
+    setWebViewEpoch((epoch) => epoch + 1);
+  }, []);
+
   const retryMap = useCallback(() => {
     trackProductEvent('retry_attempted');
     retryPendingRef.current = true;
+    restartCountRef.current = 0;
     readyRef.current = false;
     queueRef.current = [];
     setMapErrorCode(null);
@@ -192,7 +281,12 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
           padding,
           silent,
         }),
-      setUserLocation: (location) => dispatch({ op: 'setUserLocation', location }),
+      setUserLocation: (location, options) =>
+        dispatch({
+          op: 'setUserLocation',
+          location,
+          approximate: Boolean(options?.approximate),
+        }),
       retry: retryMap,
     }),
     [dispatch, retryMap],
@@ -207,24 +301,32 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         }
         const message = decoded.message;
         switch (message.type) {
+          case 'boot':
           case 'ready': {
-            readyRef.current = true;
-            setMapErrorCode(null);
-            const queued = queueRef.current;
-            queueRef.current = [];
-            for (const script of queued) {
-              webViewRef.current?.injectJavaScript(script);
+            // A late message from a document that has been replaced (theme change, retry).
+            if (message.doc !== documentIdRef.current) break;
+            // `ready` (tiles loaded) follows `boot` in the same document; only the first counts.
+            if (!readyRef.current) {
+              readyRef.current = true;
+              reportedRef.current = true;
+              setMapErrorCode(null);
+              const queued = queueRef.current;
+              queueRef.current = [];
+              for (const { script } of queued) {
+                webViewRef.current?.injectJavaScript(script);
+              }
+              if (retryPendingRef.current) {
+                retryPendingRef.current = false;
+                trackProductEvent('retry_outcome', { retryOutcome: 'succeeded' });
+              }
+              onReady?.();
             }
-            if (retryPendingRef.current) {
-              retryPendingRef.current = false;
-              trackProductEvent('retry_outcome', { retryOutcome: 'succeeded' });
+            if (message.type === 'ready' && !loadedRef.current) {
+              loadedRef.current = true;
+              onLoad?.();
             }
-            onReady?.();
             break;
           }
-          case 'boot':
-            // Informational only — readiness is gated on MapLibre `load` → ready.
-            break;
           case 'spotTap':
             onSpotTap?.(message.id);
             break;
@@ -248,6 +350,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
           case 'error':
             console.warn('[map] webview error:', message.code);
             readyRef.current = false;
+            reportedRef.current = true;
             setMapErrorCode(message.code);
             if (retryPendingRef.current) {
               retryPendingRef.current = false;
@@ -267,7 +370,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         // Never let untrusted WebView input crash the native handler.
       }
     },
-    [onError, onMapTap, onMove, onMoveEnd, onMunicipalTap, onReady, onSpotTap],
+    [onError, onLoad, onMapTap, onMove, onMoveEnd, onMunicipalTap, onReady, onSpotTap],
   );
 
   const onShouldStartLoadWithRequest = useCallback(
@@ -292,6 +395,8 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         ref={webViewRef}
         source={{ html }}
         onMessage={handleMessage}
+        onRenderProcessGone={restartDocument}
+        onContentProcessDidTerminate={restartDocument}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
         onOpenWindow={() => {
           // Block window.open / target=_blank from becoming an external browser.
