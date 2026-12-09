@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -37,6 +41,8 @@ class CorsConfigTest {
     // The gateway's own origin — must differ from DEV_ORIGIN so the request is treated
     // as cross-origin and the CORS filter engages (CorsUtils.isCorsRequest).
     private static final String GATEWAY_LOGIN_URL = "http://localhost:8080/api/v1/auth/login";
+    private static final String APP = "https://app.parkio.test";
+    private static final String MARKETING = "https://parkio.test";
 
     private final CorsConfig corsConfig = new CorsConfig();
 
@@ -186,6 +192,92 @@ class CorsConfigTest {
         assertThatThrownBy(() -> corsConfig.corsWebFilter(props(List.of("*"), true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("wildcard");
+    }
+
+    /**
+     * The marketing site posts the public waitlist form and nothing else, without credentials.
+     * It gets exactly that: an origin that may read credentialed responses could also call the
+     * refresh-cookie endpoints as whoever is signed in to the app.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/waitlist", "/api/v1/waitlist/confirm", "/api/v1/waitlist/withdraw"})
+    void publicOriginMayPostTheWaitlistFormWithoutCredentials(String path) {
+        CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(APP, MARKETING));
+
+        for (HttpMethod method : List.of(HttpMethod.OPTIONS, HttpMethod.POST)) {
+            MockServerWebExchange exchange = send(filter, method, path, MARKETING);
+            HttpHeaders headers = exchange.getResponse().getHeaders();
+            assertThat(exchange.getResponse().getStatusCode()).isNotEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(headers.getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo(MARKETING);
+            assertThat(headers.getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).isNull();
+        }
+        assertThat(send(filter, HttpMethod.OPTIONS, path, MARKETING).getResponse().getHeaders()
+                .getAccessControlAllowMethods()).containsExactly(HttpMethod.POST);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/auth/refresh-token", "/api/v1/auth/csrf", "/api/v1/auth/login",
+            "/api/v1/users/me", "/api/v1/waitlist/export", "/api/v1/waitlist/resend"})
+    void publicOriginGetsNothingOutsideTheWaitlistForm(String path) {
+        // Still refused when the same origin is left on the app list: the narrower grant wins.
+        for (String appOrigins : List.of(APP, APP + "," + MARKETING)) {
+            CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(appOrigins, MARKETING));
+
+            for (HttpMethod method : List.of(HttpMethod.OPTIONS, HttpMethod.POST)) {
+                MockServerWebExchange exchange = send(filter, method, path, MARKETING);
+                assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(exchange.getResponse().getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+                        .isNull();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/auth/refresh-token", "/api/v1/waitlist", "/api/v1/waitlist/export"})
+    void appOriginKeepsCredentialsOnEveryPathNextToAPublicOrigin(String path) {
+        CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(APP, MARKETING));
+
+        for (HttpMethod method : List.of(HttpMethod.OPTIONS, HttpMethod.POST)) {
+            HttpHeaders headers = send(filter, method, path, APP).getResponse().getHeaders();
+            assertThat(headers.getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo(APP);
+            assertThat(headers.getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).isEqualTo("true");
+        }
+    }
+
+    /** Unset, no origin is public: every allowed origin keeps the configuration it has always had. */
+    @Test
+    void baseProfileHasNoPublicOriginUnlessConfigured() throws IOException {
+        assertThat(bindCorsProperties("application.yml").getPublicOrigins()).isEmpty();
+    }
+
+    /** A wildcard would make every origin a public one, the apps included. */
+    @Test
+    void wildcardPublicOriginFailsFast() {
+        assertThatThrownBy(() -> corsConfig.corsWebFilter(appAndPublicOrigins(APP, "*")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("public origins");
+    }
+
+    private static MockServerWebExchange send(CorsWebFilter filter, HttpMethod method, String path, String origin) {
+        MockServerHttpRequest.BodyBuilder request = MockServerHttpRequest
+                .method(method, "https://api.parkio.test" + path)
+                .header(HttpHeaders.ORIGIN, origin);
+        if (method == HttpMethod.OPTIONS) {
+            request.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "content-type");
+        }
+        MockServerWebExchange exchange = MockServerWebExchange.from(request.build());
+        filter.filter(exchange, noOpChain()).block();
+        return exchange;
+    }
+
+    /** Bound from the property names operators set, with credentials on as in every deployment. */
+    private static CorsProperties appAndPublicOrigins(String appOrigins, String publicOrigins) {
+        return new Binder(new MapConfigurationPropertySource(Map.of(
+                "parkio.gateway.cors.allowed-origins", appOrigins,
+                "parkio.gateway.cors.public-origins", publicOrigins,
+                "parkio.gateway.cors.allow-credentials", "true")))
+                .bind("parkio.gateway.cors", CorsProperties.class).get();
     }
 
     private HttpHeaders runPreflight(CorsWebFilter filter) {

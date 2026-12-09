@@ -337,6 +337,10 @@ parkio:
       # Lock down to the real web/app origins in each environment. Empty by
       # default â†’ no cross-origin browser access is permitted (safe default).
       allowed-origins: ${PARKIO_CORS_ALLOWED_ORIGINS:}
+      # The marketing site's origin goes here, not above: it may post the public waitlist
+      # form without credentials and gets nothing else, so a script on that site cannot
+      # use a signed-in visitor's refresh cookie. Wins over an entry in the list above.
+      public-origins: ${PARKIO_CORS_PUBLIC_ORIGINS:}
       allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
       allowed-headers: "*"
       # Default ON because the SPA's only supported mode is credentialed CORS: it sends
