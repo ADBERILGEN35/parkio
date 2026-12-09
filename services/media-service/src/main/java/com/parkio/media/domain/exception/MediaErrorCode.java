@@ -26,6 +26,9 @@ public enum MediaErrorCode {
     ACCOUNT_ERASED,
     /** The upload cannot be taken right now and nothing was stored; retry later (mapped to 503). */
     SERVICE_UNAVAILABLE,
-    /** The account reached its daily upload limit; nothing was stored (mapped to 429). */
-    RATE_LIMITED
+    /**
+     * The account reached its daily upload limit; nothing was stored (mapped to 429, with the
+     * time until a place comes free). Not the gateway's {@code RATE_LIMITED}, which passes in seconds.
+     */
+    MEDIA_QUOTA_EXCEEDED
 }

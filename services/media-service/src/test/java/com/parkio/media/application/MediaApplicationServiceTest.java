@@ -42,6 +42,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -115,7 +116,7 @@ class MediaApplicationServiceTest {
         assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{73, 73, 73})))
                 .isInstanceOf(MediaException.class)
                 .extracting(e -> ((MediaException) e).errorCode())
-                .isEqualTo(MediaErrorCode.RATE_LIMITED);
+                .isEqualTo(MediaErrorCode.MEDIA_QUOTA_EXCEEDED);
 
         assertThat(storage.objects).hasSize(2);
         assertThat(mediaFiles.byId).hasSize(2);
@@ -138,7 +139,7 @@ class MediaApplicationServiceTest {
         assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{81, 81, 81})))
                 .isInstanceOf(MediaException.class)
                 .extracting(e -> ((MediaException) e).errorCode())
-                .isEqualTo(MediaErrorCode.RATE_LIMITED);
+                .isEqualTo(MediaErrorCode.MEDIA_QUOTA_EXCEEDED);
         assertThat(mediaFiles.byId).hasSize(2);
     }
 
@@ -160,7 +161,32 @@ class MediaApplicationServiceTest {
         assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{78, 78, 78})))
                 .isInstanceOf(MediaException.class)
                 .extracting(e -> ((MediaException) e).errorCode())
-                .isEqualTo(MediaErrorCode.RATE_LIMITED);
+                .isEqualTo(MediaErrorCode.MEDIA_QUOTA_EXCEEDED);
+    }
+
+    @Test
+    void theRefusalAtTheDailyLimitSaysWhenAPlaceComesFree() {
+        MediaApplicationService limited = serviceWithDailyLimit(2);
+        UUID owner = UUID.randomUUID();
+        uploadedHoursAgo(owner, 20);
+        uploadedHoursAgo(owner, 1);
+
+        // At the limit: when the oldest counted upload is a day old.
+        MediaException atLimit = (MediaException) catchThrowable(
+                () -> limited.upload(jpeg(owner, new byte[]{82, 82, 82})));
+        assertThat(atLimit.retryAfter()).contains(Duration.ofHours(4));
+
+        // Above it, as after the limit was lowered: the oldest leaving the window frees no place yet.
+        uploadedHoursAgo(owner, 10);
+        MediaException aboveLimit = (MediaException) catchThrowable(
+                () -> limited.upload(jpeg(owner, new byte[]{82, 82, 82})));
+        assertThat(aboveLimit.retryAfter()).contains(Duration.ofHours(14));
+    }
+
+    private void uploadedHoursAgo(UUID owner, int hours) {
+        MediaFile earlier = MediaFile.create(owner, "bucket", "media/" + owner + "/" + hours + ".jpg", "image/jpeg",
+                10, "checksum-of-the-upload-" + hours, null, NOW.minus(Duration.ofHours(hours)));
+        mediaFiles.byId.put(earlier.id(), earlier);
     }
 
     @Test
@@ -1190,9 +1216,13 @@ class MediaApplicationServiceTest {
         }
 
         @Override
-        public long countUploadedSince(UUID ownerUserId, Instant since) {
+        public Optional<Instant> findUploadFillingLimit(UUID ownerUserId, Instant since, int limit) {
             return byId.values().stream()
-                    .filter(m -> m.isOwnedBy(ownerUserId) && m.createdAt().isAfter(since)).count();
+                    .filter(m -> m.isOwnedBy(ownerUserId) && m.createdAt().isAfter(since))
+                    .map(MediaFile::createdAt)
+                    .sorted(Comparator.reverseOrder())
+                    .skip(limit - 1L)
+                    .findFirst();
         }
     }
 

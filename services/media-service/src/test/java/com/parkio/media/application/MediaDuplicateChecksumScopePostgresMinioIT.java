@@ -9,6 +9,8 @@ import static org.mockito.Mockito.doAnswer;
 import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.result.MediaUploadResult;
 import com.parkio.media.domain.MediaStatus;
+import com.parkio.media.domain.exception.MediaErrorCode;
+import com.parkio.media.domain.exception.MediaException;
 import com.parkio.media.infrastructure.storage.MinioMediaStorageAdapter;
 import com.parkio.media.testsupport.TestImages;
 import io.minio.BucketExistsArgs;
@@ -58,6 +60,8 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     private static final String ACCESS_KEY = "parkio-test";
     private static final String SECRET_KEY = "parkio-test-secret";
     private static final String BUCKET = "parkio-media-duplicate-scope-it";
+    /** {@code parkio.media.upload.daily-limit}, at its default. */
+    private static final int DAILY_LIMIT = 50;
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -196,6 +200,55 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
                 .isOne();
+        assertThat(objectsOf(owner)).hasSize(1);
+    }
+
+    /**
+     * One place is left under the daily limit and two different photos arrive at once. The second
+     * starts while the first has stored its object but not committed: it waits for the first and
+     * is then refused, instead of both taking the last place.
+     */
+    @Test
+    void twoNewPhotosAtOnceCannotBothTakeTheLastPlaceUnderTheDailyLimit() throws Exception {
+        UUID owner = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, content_type, file_size,
+                                         checksum, status)
+                SELECT gen_random_uuid(), ?, ?, ? || n, 'image/jpeg', 1, 'earlier-upload-' || n, 'DELETED'
+                FROM generate_series(1, ?) AS n
+                """, owner, BUCKET, "media/" + owner + "/earlier-", DAILY_LIMIT - 1);
+        CountDownLatch firstStored = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (firstStored.getCount() == 1) {
+                firstStored.countDown();
+                release.await(60, TimeUnit.SECONDS);
+            }
+            return stored;
+        }).when(storage).store(anyString(), any(), anyString());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<MediaUploadResult> first = pool.submit(() -> media.upload(
+                    new UploadMediaCommand(owner, "image/jpeg", TestImages.jpeg(32, 32, 0x2D4E6F))));
+            assertThat(firstStored.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<MediaUploadResult> second = pool.submit(() -> media.upload(
+                    new UploadMediaCommand(owner, "image/jpeg", TestImages.jpeg(32, 32, 0x6F4E2D))));
+            assertThatThrownBy(() -> second.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+
+            assertThat(first.get(30, TimeUnit.SECONDS).created()).isTrue();
+            assertThatThrownBy(() -> second.get(30, TimeUnit.SECONDS))
+                    .cause()
+                    .isInstanceOf(MediaException.class)
+                    .extracting(refusal -> ((MediaException) refusal).errorCode())
+                    .isEqualTo(MediaErrorCode.MEDIA_QUOTA_EXCEEDED);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
+                .isEqualTo(DAILY_LIMIT);
         assertThat(objectsOf(owner)).hasSize(1);
     }
 

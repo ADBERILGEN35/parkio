@@ -29,6 +29,7 @@ import com.parkio.media.domain.exception.MediaException;
 import com.parkio.media.shared.Checksums;
 import com.parkio.media.shared.ImageContentTypeDetector;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -215,13 +216,17 @@ public class MediaApplicationService {
         }
 
         Instant now = clock.instant();
-        // Counted only where a new file would be stored: a photo the owner already has was
+        // Checked only where a new file would be stored: a photo the owner already has was
         // answered above, at the limit too, and adds nothing to the count.
-        if (constraints.limitsDailyUploads()
-                && mediaFiles.countUploadedSince(ownerUserId, now.minus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW))
-                        >= constraints.dailyUploadLimit()) {
-            throw new MediaException(MediaErrorCode.RATE_LIMITED,
-                    "Daily upload limit reached. Please try again later.");
+        if (constraints.limitsDailyUploads()) {
+            Optional<Instant> fillsLimit = mediaFiles.findUploadFillingLimit(ownerUserId,
+                    now.minus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW), constraints.dailyUploadLimit());
+            if (fillsLimit.isPresent()) {
+                // A place comes free when that upload has left the window.
+                throw new MediaException(MediaErrorCode.MEDIA_QUOTA_EXCEEDED,
+                        "Daily upload limit reached. Please try again later.",
+                        Duration.between(now, fillsLimit.get().plus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW)));
+            }
         }
         String objectKey = generateObjectKey(ownerUserId, normalizedContentType);
         // Recorded and committed before the PUT is sent: if its outcome stays unknown (timeout,

@@ -20,6 +20,12 @@ public interface MediaFileRepository {
      */
     Optional<MediaFile> findLiveDuplicateForUpload(UUID ownerUserId, String checksum);
 
-    /** Files {@code ownerUserId} uploaded after {@code since}, deleted ones included. */
-    long countUploadedSince(UUID ownerUserId, Instant since);
+    /**
+     * When {@code ownerUserId} uploaded {@code limit} files or more after {@code since}, deleted
+     * ones included: the upload time of the {@code limit}-th newest of them, the one whose leaving
+     * the window frees a place under the limit. Empty while there are fewer. The owner's other new
+     * uploads wait at this call until the current transaction ends, so two of them cannot both
+     * take the last place. Must be called inside a transaction.
+     */
+    Optional<Instant> findUploadFillingLimit(UUID ownerUserId, Instant since, int limit);
 }

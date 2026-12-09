@@ -52,6 +52,9 @@ public class GlobalExceptionHandler {
         if (code == MediaErrorCode.SERVICE_UNAVAILABLE) {
             response.header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
+        // Whole seconds, rounded up: a caller that waits as told is not refused once more.
+        ex.retryAfter().ifPresent(wait -> response.header(HttpHeaders.RETRY_AFTER,
+                Long.toString(Math.max(1, wait.plusNanos(999_999_999).toSeconds()))));
         return response.body(ApiError.of(code.name(), ex.getMessage(), clock.instant()));
     }
 
@@ -150,7 +153,7 @@ public class GlobalExceptionHandler {
             case ACCOUNT_ERASED -> HttpStatus.FORBIDDEN;
             case MEDIA_INFECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
             case MEDIA_SCAN_UNAVAILABLE, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+            case MEDIA_QUOTA_EXCEEDED -> HttpStatus.TOO_MANY_REQUESTS;
         };
     }
 }

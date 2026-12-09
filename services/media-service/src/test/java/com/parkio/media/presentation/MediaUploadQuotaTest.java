@@ -57,10 +57,14 @@ class MediaUploadQuotaTest {
         mockMvc.perform(upload(owner, RED)).andExpect(status().isCreated());
         mockMvc.perform(upload(owner, GREEN)).andExpect(status().isCreated());
 
-        mockMvc.perform(upload(owner, BLUE))
+        String retryAfter = mockMvc.perform(upload(owner, BLUE))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+                .andExpect(jsonPath("$.code").value("MEDIA_QUOTA_EXCEEDED"))
+                .andReturn().getResponse().getHeader("Retry-After");
 
+        // A place comes free when the first of the two uploads, made a moment ago, is a day old.
+        assertThat(retryAfter).isNotNull();
+        assertThat(Long.parseLong(retryAfter)).isBetween(86_400L - 120, 86_400L);
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner)).isEqualTo(2);
         verify(storage, times(2)).store(anyString(), any(byte[].class), anyString());
