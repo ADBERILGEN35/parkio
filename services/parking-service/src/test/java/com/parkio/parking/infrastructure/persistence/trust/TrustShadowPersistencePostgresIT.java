@@ -8,6 +8,7 @@ import com.parkio.parking.application.RewardShadowRowProcessor;
 import com.parkio.parking.application.TrustShadowProjectionConflictException;
 import com.parkio.parking.application.TrustShadowRowProcessor;
 import com.parkio.parking.application.event.UserErasureRequestedEvent;
+import com.parkio.parking.infrastructure.persistence.TrustShadowAttemptsAdapter;
 import com.parkio.parking.application.fraud.ValidatedOutcomeForFraud;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.TrustLedgerPort;
@@ -63,6 +64,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -158,9 +160,15 @@ class TrustShadowPersistencePostgresIT {
     @Autowired
     private MeterRegistry meters;
 
+    @Autowired
+    private TrustShadowAttemptsAdapter attempts;
+
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
 
     private static final AtomicBoolean FAIL_EVERY_SNAPSHOT_UPSERT = new AtomicBoolean(false);
+
+    /** Runs inside the row transaction, after its ledger write and before its snapshot write. */
+    private static final AtomicReference<Runnable> BEFORE_SNAPSHOT_WRITE = new AtomicReference<>(() -> { });
 
     private static final int FAILED_RUNS_BEFORE_SET_ASIDE = 5;
 
@@ -168,6 +176,7 @@ class TrustShadowPersistencePostgresIT {
     void cleanDatabase() {
         FAIL_NEXT_SNAPSHOT_UPSERT.set(false);
         FAIL_EVERY_SNAPSHOT_UPSERT.set(false);
+        BEFORE_SNAPSHOT_WRITE.set(() -> { });
         jdbc.update("DELETE FROM trust_snapshot");
         jdbc.update("DELETE FROM trust_ledger");
         jdbc.update("DELETE FROM pending_reward_ledger");
@@ -299,6 +308,7 @@ class TrustShadowPersistencePostgresIT {
         assertThat(claim(1)).extracting(candidate -> candidate.outcomeRecord().recordId())
                 .containsExactly(readable.outcomeRecord().recordId());
         assertThat(meters.counter("parkio.parking.trust.outcome.set_aside").count()).isEqualTo(setAsideBefore + 1);
+        assertThat(attempts.countSetAside()).isEqualTo(1);
 
         // A day later it gets one run again, so a build that can read it picks it up unaided.
         jdbc.update("UPDATE trust_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
@@ -388,6 +398,53 @@ class TrustShadowPersistencePostgresIT {
                 .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
         assertThat(next).extracting(ValidatedOutcomeForTrust::reporterUserId)
                 .containsExactly(AccountErasureHandler.ERASED_USER_SENTINEL);
+    }
+
+    /**
+     * The other order: a row transaction has passed the owner fence and is writing when the
+     * owner's erasure starts. The erasure waits for that transaction and then re-keys what it
+     * wrote, so nothing stays under the erased user.
+     */
+    @Test
+    void erasureThatStartsWhileARowTransactionHoldsTheFenceWaitsAndReKeysItsRows() throws Exception {
+        UUID erased = UUID.randomUUID();
+        candidate(erased, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+        assertThat(batch).hasSize(1);
+        CountDownLatch rowWriting = new CountDownLatch(1);
+        CountDownLatch releaseRow = new CountDownLatch(1);
+        BEFORE_SNAPSHOT_WRITE.set(() -> {
+            rowWriting.countDown();
+            try {
+                releaseRow.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> row = pool.submit(() -> processor.process(batch.get(0)));
+            assertThat(rowWriting.await(15, TimeUnit.SECONDS)).isTrue();
+            Future<?> erasing = pool.submit(() -> erasure.handle(new UserErasureRequestedEvent(
+                    UUID.randomUUID(), UUID.randomUUID(), erased, Instant.now())));
+            Thread.sleep(1_000);
+            assertThat(erasing.isDone()).as("erasure waits for the row transaction").isFalse();
+
+            releaseRow.countDown();
+            row.get(15, TimeUnit.SECONDS);
+            erasing.get(15, TimeUnit.SECONDS);
+        } finally {
+            releaseRow.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger WHERE subject_id = ?", Long.class, erased))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_snapshot WHERE subject_id = ?", Long.class, erased))
+                .isZero();
     }
 
     @Test
@@ -875,6 +932,7 @@ class TrustShadowPersistencePostgresIT {
                         throw new TrustShadowProjectionConflictException(
                                 "forced test conflict", new RuntimeException("forced"));
                     }
+                    BEFORE_SNAPSHOT_WRITE.get().run();
                     adapter.replaceLocked(subject, domain, nextSnapshot);
                 }
             };
