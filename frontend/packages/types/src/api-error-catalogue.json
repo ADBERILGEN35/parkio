@@ -63,6 +63,10 @@
     "tr": "Güvenlik doğrulaması başarısız oldu. Sayfayı yenileyip yeniden deneyin.",
     "en": "The security check failed. Refresh the page and try again."
   },
+  "CURRENT_PASSWORD_INCORRECT": {
+    "tr": "Mevcut şifre hatalı.",
+    "en": "Current password is incorrect."
+  },
   "DEVICE_TOKEN_NOT_FOUND": {
     "tr": "Bu cihaz bildirimler için kayıtlı değil.",
     "en": "This device is not registered for notifications."
@@ -314,6 +318,10 @@
   "PASSWORD_TOO_LONG": {
     "tr": "Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.",
     "en": "Password must be at most 72 bytes; letters such as ş, ğ or ü count as two."
+  },
+  "PASSWORD_UNCHANGED": {
+    "tr": "Yeni şifre mevcut şifrenizle aynı olamaz.",
+    "en": "The new password must be different from your current password."
   },
   "PRIVILEGE_ESCALATION": {
     "tr": "Bu rol değişikliğine izin verilmiyor.",

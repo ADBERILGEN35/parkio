@@ -466,7 +466,7 @@ public class AuthApplicationService {
         if (!wait.isZero()) {
             log.warn("Change-password throttled; userId={}, clientHash={}, retryAfterSeconds={}",
                     user.id(), Integer.toHexString(clientKey.hashCode()), wait.toSeconds());
-            throw new LoginLockedException();
+            throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
         if (!passwordHasher.matches(command.currentPassword(), user.passwordHash())) {
             LoginFailureTracker.LoginFailureOutcome outcome = loginFailures.recordFailure(user.email(), clientKey, now);
@@ -478,9 +478,14 @@ public class AuthApplicationService {
                         outcome.pairFailures(),
                         outcome.accountFailures(),
                         outcome.retryAt());
-                throw new LoginLockedException();
+                throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
             }
-            throw new AuthException(AuthErrorCode.INVALID_CREDENTIALS);
+            // Not the login's 401: to a signed-in client that status means its session has ended.
+            throw new AuthException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
+        }
+        if (command.newPassword().equals(command.currentPassword())) {
+            // Nothing would change, yet every session would be ended.
+            throw new AuthException(AuthErrorCode.PASSWORD_UNCHANGED);
         }
 
         String newPasswordHash = passwordHasher.hash(command.newPassword());

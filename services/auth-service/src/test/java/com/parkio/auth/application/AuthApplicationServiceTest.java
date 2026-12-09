@@ -858,7 +858,7 @@ class AuthApplicationServiceTest {
                 new ChangePasswordCommand(userId, "wrong", "FreshStrong123")))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
 
         service.changePassword(new ChangePasswordCommand(userId, VALID_PASSWORD, "FreshStrong123"));
 
@@ -869,6 +869,24 @@ class AuthApplicationServiceTest {
         assertThat(refresh.isRevoked()).isTrue();
         assertThat(refresh.revokedReason()).isEqualTo(RefreshTokenRevocationReason.PASSWORD_CHANGED);
         assertThat(service.sessionEpoch(userId)).isEqualTo(before + 1);
+    }
+
+    /** Changing the password to itself would end every session for nothing: it is refused, nothing changes. */
+    @Test
+    void changePasswordRefusesTheCurrentPasswordAsTheNewOne() {
+        AuthResult session = registerVerifiedAndLogin("same@example.com");
+        UUID userId = session.user().id();
+        long epoch = service.sessionEpoch(userId);
+
+        assertThatThrownBy(() -> service.changePassword(
+                new ChangePasswordCommand(userId, VALID_PASSWORD, VALID_PASSWORD, CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode().name())
+                .isEqualTo("PASSWORD_UNCHANGED");
+
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(session.refreshToken())).orElseThrow()
+                .isRevoked()).isFalse();
     }
 
     /**
@@ -887,14 +905,14 @@ class AuthApplicationServiceTest {
                     .isInstanceOf(AuthException.class)
                     .isNotInstanceOf(LoginLockedException.class)
                     .extracting(e -> ((AuthException) e).errorCode())
-                    .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                    .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
         assertThatThrownBy(() -> service.changePassword(
                 new ChangePasswordCommand(userId, "wrong-password", NEW_PASSWORD, CLIENT)))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage())
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage())
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         assertThat(loginFailures.retryAfter("change@example.com", CLIENT, clock.instant()))
                 .isEqualTo(Duration.ofSeconds(30));
 
@@ -902,7 +920,7 @@ class AuthApplicationServiceTest {
         assertThatThrownBy(() -> service.changePassword(
                 new ChangePasswordCommand(userId, VALID_PASSWORD, NEW_PASSWORD, CLIENT)))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage());
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage());
         assertThat(failureCount("change@example.com", CLIENT)).isEqualTo(5);
         assertThat(passwordHasher.matches(VALID_PASSWORD, authUsers.findById(userId).orElseThrow().passwordHash()))
                 .isTrue();
