@@ -70,7 +70,7 @@ describe('a mutation started while offline', () => {
     const send = vi.fn().mockRejectedValue(new NetworkError());
     const onError = vi.fn();
     const observer = new MutationObserver(client, { mutationFn: send, onError });
-    observer.mutate().catch(() => undefined);
+    observer.mutate(undefined).catch(() => undefined);
     return { client, send, onError, observer };
   }
 
