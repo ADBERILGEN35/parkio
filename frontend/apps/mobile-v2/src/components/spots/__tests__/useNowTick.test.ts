@@ -26,3 +26,20 @@ describe('useNowTick (#669)', () => {
     expect(result.current).toBe(start + 10 * 60_000);
   });
 });
+
+describe('useNowTick when paused', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('reads the clock again as soon as it runs again', () => {
+    const start = Date.parse('2026-11-30T10:00:00Z');
+    jest.useFakeTimers({ now: start });
+    const { result, rerender } = renderHook(({ enabled }: { enabled: boolean }) => useNowTick(60_000, enabled), {
+      initialProps: { enabled: true },
+    });
+    rerender({ enabled: false });
+    jest.setSystemTime(start + 10 * 60_000);
+    rerender({ enabled: true });
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current).toBe(start + 10 * 60_000);
+  });
+});

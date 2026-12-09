@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
@@ -204,7 +204,13 @@ export function LocationStep() {
       ) : null}
 
       {device.status === 'denied' && !location ? (
-        <Button label={t('map.permission.openSettings')} variant="tonal" size="md" onPress={() => void device.request()} />
+        <Button
+          label={t('map.permission.openSettings')}
+          variant="tonal"
+          size="md"
+          // A permanent denial answers the request at once, with no dialog: only Settings can grant it.
+          onPress={() => void (device.getCanAskAgain() ? device.request() : Linking.openSettings())}
+        />
       ) : null}
     </View>
   );
