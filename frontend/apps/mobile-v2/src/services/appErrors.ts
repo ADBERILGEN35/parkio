@@ -41,11 +41,20 @@ export function redactErrorMessage(message: string): string {
     .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[token]');
 }
 
+/**
+ * The part of a message that redaction reads. A cut inside a word drops that word: half a token is
+ * too short for the patterns to recognise.
+ */
+function readablePart(message: string): string {
+  if (message.length <= REDACTION_INPUT_LIMIT) return message;
+  return message.slice(0, REDACTION_INPUT_LIMIT).replace(/\S+$/, '');
+}
+
 function describe(error: unknown): { name: string; message: string } {
   const raw = error instanceof Error ? error.message : String(error);
   return {
     name: error instanceof Error ? error.name || 'Error' : typeof error,
-    message: redactErrorMessage(raw.slice(0, REDACTION_INPUT_LIMIT)).slice(0, MESSAGE_LIMIT),
+    message: redactErrorMessage(readablePart(raw)).slice(0, MESSAGE_LIMIT),
   };
 }
 

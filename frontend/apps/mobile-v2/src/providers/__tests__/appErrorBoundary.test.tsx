@@ -220,6 +220,19 @@ describe('recorded error messages', () => {
     expect(record.message.length).toBeLessThanOrEqual(200);
   });
 
+  // The long query string is replaced by a short marker, which pulls the tail of the read part
+  // into the kept 200 characters: a token cut in half there must not survive as its first half.
+  it('keep no part of a token that the read limit cuts in half', async () => {
+    const token = ['opaque', 'value'].join('-').repeat(6);
+    const head = `fetch failed /spots?${'q'.repeat(1_900)}`;
+    const padding = ' '.repeat(2_000 - 24 - head.length);
+    await recordAppError(new Error(`${head}${padding}${token} trailing words`), 'global');
+
+    const [record] = await readRecentAppErrors();
+    expect(record.message).toContain('?[redacted]');
+    expect(record.message).not.toContain(token.slice(0, 12));
+  });
+
   it('are forgotten when cleared at sign-out', async () => {
     await recordAppError(new Error('first'), 'global');
 
