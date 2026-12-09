@@ -663,7 +663,7 @@ how `notification-service` consumes it.
   gives the reason as a code. It carries no moderator id, no moderator note and no free text,
   and none may be added: a consumer may show every field to the owner.
 - **Consumers:** `notification-service` (`ParkingEventsKafkaConsumer`, group `parkio.notification`),
-  to tell the owner; see the section above. `gamification-service` (`ParkingEventsKafkaConsumer`,
+  to tell the owner; see "ParkingSpotRejectionApplied: notification-service consumer". `gamification-service` (`ParkingEventsKafkaConsumer`,
   group `parkio.gamification`) and `analytics-service` (`ParkingEventsKafkaConsumer`, group
   `parkio.analytics`) join it with `ParkingSpotRejectedByModerator` for the owner penalty and the
   rejection count; see "Rejection penalty and rejection count" below. Nobody is penalised from the
@@ -803,8 +803,9 @@ not an implemented restore guard.
 ## PointsEarnedEvent
 
 - **Producer:** `gamification-service`
-- **Expected consumers:** `notification-service` (inform user), `user-service`
-  (level/contribution projection), `analytics-service`. Planned.
+- **Consumers:** all on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
+  `notification-service` (inform user), `user-service` (points projection, see Ordering),
+  `analytics-service` (`POINTS_EARNED`).
 - **Envelope:** `eventType=PointsEarned`.
 
 | Field | Type | Required | Meaning |
@@ -823,8 +824,9 @@ not an implemented restore guard.
 ## PointsDeductedEvent
 
 - **Producer:** `gamification-service`
-- **Expected consumers:** `notification-service`, `user-service` (projection),
-  `analytics-service`. Planned.
+- **Consumers:** on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
+  `notification-service` (warn the user), `user-service` (points projection, see Ordering).
+  analytics-service does not consume it.
 - **Envelope:** `eventType=PointsDeducted`.
 
 | Field | Type | Required | Meaning |
@@ -1112,6 +1114,5 @@ When you add, change, or consume an event:
 2. Adding a field → optional, append-only (no registry-breaking change).
 3. Any rename/removal/repurpose → introduce a **new event type/version**; keep the
    old until all listed consumers migrate.
-4. Keep the **consumer lists** current as Kafka wiring is implemented (today most
-   consumers are "planned"; gamification consumes the parking events via direct
-   handler calls until the relay/consumer is built).
+4. Keep the **consumer lists** current as Kafka wiring changes: name the consumer class and
+   group, and mark a consumer "planned" only while no `@KafkaListener` handles the type.
