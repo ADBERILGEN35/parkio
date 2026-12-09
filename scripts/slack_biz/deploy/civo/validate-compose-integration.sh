@@ -156,6 +156,9 @@ PARKING_ISPARK_PROXY_DEFAULTS = {
     "PARKIO_MUNICIPAL_ISPARK_PROXY_PORT": "3128",
 }
 PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
+# PKREC-02: the ranking's favourite factor stays off while user-service favourites are off (application.yml
+# says true; with favourites off every lookup answers 404). The check below pins both off together.
+PARKING_ALLOWED |= {"PARKIO_SPA_RANKING_FAVOURITES_ENABLED"}
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -480,6 +483,11 @@ check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s
       not feed_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
 proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
+uenv = dis["services"].get("user-service", {}).get("environment", {})
+check("ranking favourite factor off with user-service favourites off by example/default",
+      penv.get("PARKIO_SPA_RANKING_FAVOURITES_ENABLED") == "false"
+      and uenv.get("PARKIO_SPA_FAVOURITES_ENABLED") == "false",
+      f"ranking={penv.get('PARKIO_SPA_RANKING_FAVOURITES_ENABLED')} favourites={uenv.get('PARKIO_SPA_FAVOURITES_ENABLED')}")
 check("parking İSPARK proxy off (no host, port 3128) by example/default",
       not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})

@@ -35,12 +35,21 @@ PARKING_EXPECTED = {
     "PARKIO_SPA_RECOMMENDATIONS_ENABLED": "true",
     "PARKIO_SPA_RANKING_ENABLED": "true",
     "PARKIO_SPA_RANKING_STRATEGY": "DETERMINISTIC_V1",
+    "PARKIO_SPA_RANKING_FAVOURITES_ENABLED": "false",
     "PARKIO_SPA_RANKING_SHADOW_ENABLED": "false",
     "PARKIO_SPA_RANKING_SHADOW_SAMPLE_RATE": "0.0",
     "PARKIO_SPA_RANKING_EVALUATION_ENABLED": "false",
     "PARKIO_SPA_RANKING_EVALUATION_ROLLUP_ENABLED": "false",
 }
 GATEWAY_EXPECTED = {"PARKIO_PUBLIC_EXPLORE_ENABLED": "false"}
+# PKREC-02: saved places, favourites and recents stay off; the ranking favourite factor above stays
+# off with them, since every favourite lookup answers 404 while favourites are off.
+USER_EXPECTED = {
+    "PARKIO_SPA_SAVED_PLACES_ENABLED": "false",
+    "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED": "false",
+    "PARKIO_SPA_FAVOURITES_ENABLED": "false",
+    "PARKIO_SPA_RECENTS_ENABLED": "false",
+}
 WEB_EXPECTED = {
     "VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED": "true",
     "VITE_PUBLIC_EXPLORE_ENABLED": "false",
@@ -75,6 +84,8 @@ def validate(model: dict[str, Any], mode: str = "off", authorization: str = "") 
     web = require_mapping(services.get("web"), "web")
     web_build = require_mapping(web.get("build"), "web.build")
     web_args = require_mapping(web_build.get("args"), "web.build.args")
+    user = require_mapping(services.get("user-service"), "user-service")
+    user_env = require_mapping(user.get("environment"), "user-service.environment")
     auth = require_mapping(services.get("auth-service"), "auth-service")
     auth_env = require_mapping(auth.get("environment"), "auth-service.environment")
 
@@ -88,6 +99,14 @@ def validate(model: dict[str, Any], mode: str = "off", authorization: str = "") 
             errors.append(
                 f"parking-service.environment.{key} expected {expected!r}, "
                 f"got {str(parking_env[key])!r}"
+            )
+    for key, expected in USER_EXPECTED.items():
+        if key not in user_env:
+            errors.append(f"user-service.environment.{key} is absent")
+        elif str(user_env[key]) != expected:
+            errors.append(
+                f"user-service.environment.{key} expected {expected!r}, "
+                f"got {str(user_env[key])!r}"
             )
     for key, expected in web_expected.items():
         if key not in web_args:
@@ -112,6 +131,12 @@ def validate(model: dict[str, Any], mode: str = "off", authorization: str = "") 
         and str(parking_env.get("PARKIO_MUNICIPAL_ENABLED", "")) != "true"
     ):
         errors.append("municipal discovery frontend/backend parity is broken")
+    # The ranking favourite factor needs user-service favourites.
+    if (
+        str(parking_env.get("PARKIO_SPA_RANKING_FAVOURITES_ENABLED", "")) == "true"
+        and str(user_env.get("PARKIO_SPA_FAVOURITES_ENABLED", "")) != "true"
+    ):
+        errors.append("ranking favourites need user-service favourites")
 
     if errors:
         raise ValueError("; ".join(errors))
@@ -123,6 +148,7 @@ def validate(model: dict[str, Any], mode: str = "off", authorization: str = "") 
         "registrationMode": "closed",
         "parkingEnvironment": {key: str(parking_env[key]) for key in PARKING_EXPECTED},
         "gatewayEnvironment": {key: str(gateway_env[key]) for key in GATEWAY_EXPECTED},
+        "userEnvironment": {key: str(user_env[key]) for key in USER_EXPECTED},
         "webBuildArguments": {key: str(web_args[key]) for key in WEB_EXPECTED},
     }
 

@@ -109,6 +109,10 @@ services:
       # hosted-beta env may set true. Weights/timeouts stay application.yml defaults.
       PARKIO_SPA_RECOMMENDATIONS_ENABLED: ${PARKIO_SPA_RECOMMENDATIONS_ENABLED:-false}
       PARKIO_SPA_RANKING_ENABLED: ${PARKIO_SPA_RANKING_ENABLED:-false}
+      # PKREC-02: the favourite factor asks user-service for the visitor's favourites. application.yml
+      # defaults to true, but user-service favourites (PARKIO_SPA_FAVOURITES_ENABLED) are off, and then every
+      # lookup answers 404 and logs a warning. Off here until both are turned on together.
+      PARKIO_SPA_RANKING_FAVOURITES_ENABLED: ${PARKIO_SPA_RANKING_FAVOURITES_ENABLED:-false}
       # WP-SPA-14: AI ranking shadow FRAMEWORK (local challenger). Defaults false / 0.0.
       PARKIO_SPA_RANKING_SHADOW_ENABLED: ${PARKIO_SPA_RANKING_SHADOW_ENABLED:-false}
       PARKIO_SPA_RANKING_SHADOW_SAMPLE_RATE: ${PARKIO_SPA_RANKING_SHADOW_SAMPLE_RATE:-0.0}
