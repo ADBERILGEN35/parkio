@@ -448,6 +448,80 @@ describe('ProfilePage', () => {
     expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555');
   });
 
+  it('does not send a saved field back after another device changed it', async () => {
+    useProfileHandlers();
+    let stored: Profile = { ...profile };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<Profile>;
+        bodies.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Phone number'), '+90 555 000 00 01');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+
+    // The phone app changes the number; this tab refetches.
+    stored = { ...stored, phoneNumber: '+90 555 000 00 99' };
+    await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555 000 00 99'),
+    );
+
+    const city = screen.getByLabelText('City');
+    await user.clear(city);
+    await user.type(city, 'Ankara');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ city: 'Ankara' });
+  });
+
+  it('offers no profile save while nothing was changed', async () => {
+    useProfileHandlers();
+    renderProfile();
+
+    await screen.findByLabelText('Phone number');
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+
+  it('does not show "Saved." again for an unsaved radius after a language switch', async () => {
+    useProfileHandlers();
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        stored = { ...stored, ...((await request.json()) as Partial<UserPreference>) };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile({ initialEntries: ['/profile?section=notifications'] });
+    const user = userEvent.setup();
+
+    const radius = await screen.findByLabelText('Radius in meters');
+    await user.clear(radius);
+    await user.type(radius, '2000');
+    await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+
+    await user.clear(radius);
+    await user.type(radius, '3000');
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+
+    await waitFor(() => expect(stored.preferredLocale).toBe('tr'));
+    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(3000);
+    expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
+    expect(stored.preferredRadiusMeters).toBe(2000);
+  });
+
   it('saves only the language when it is switched and does not call the other edits saved', async () => {
     useProfileHandlers();
     const bodies: unknown[] = [];

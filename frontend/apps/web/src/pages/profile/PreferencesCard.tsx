@@ -23,6 +23,7 @@ import {
   getProductAnalyticsConsent,
   setProductAnalyticsConsent,
 } from '@/services/productAnalytics';
+import { useFollowServerValues } from './useFollowServerValues';
 
 export function PreferencesCard() {
   const { t } = useTranslation('settings');
@@ -91,16 +92,15 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     watch,
     setValue,
     reset,
+    getValues,
     formState: { errors, isDirty },
   } = useForm<PreferencesUpdateFormValues>({
     resolver: zodResolver(preferencesUpdateSchema),
     defaultValues: serverValues,
   });
 
-  // Newer server data (another tab, a refetch) replaces the fields the user has not touched.
-  useEffect(() => {
-    reset(serverValues, { keepDirtyValues: true });
-  }, [reset, serverValues]);
+  // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
+  useFollowServerValues({ getValues, reset, setValue }, serverValues);
 
   const preferredLocale = watch('preferredLocale') ?? locale;
   const [analyticsOptIn, setAnalyticsOptIn] = useState(

@@ -3,7 +3,7 @@ import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/ty
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -13,6 +13,7 @@ import { useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
+import { useFollowServerValues } from './useFollowServerValues';
 
 const VEHICLE_ICONS: Record<VehicleType, string> = {
   MOTORCYCLE: 'two_wheeler',
@@ -66,16 +67,16 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
     handleSubmit,
     watch,
     reset,
+    getValues,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<VehicleUpsertFormValues>({
     resolver: zodResolver(vehicleUpsertSchema),
     defaultValues: serverValues,
   });
 
-  // Newer server data (another tab, a refetch) replaces the fields the user has not touched.
-  useEffect(() => {
-    reset(serverValues, { keepDirtyValues: true });
-  }, [reset, serverValues]);
+  // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
+  useFollowServerValues({ getValues, reset, setValue }, serverValues);
   const typeLabelId = useId();
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
