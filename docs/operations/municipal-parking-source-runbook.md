@@ -144,8 +144,12 @@ their own scheduler, which has a `municipal-sync-` thread for each source. A slo
 delays only that source's next run. It does not delay the other feeds, or the jobs on the default `scheduling-1`
 thread: `ParkingOutboxRelay`, which publishes parking spot and session events and erasure
 acknowledgements every second, the spot-expiry and moderation-timeout jobs, the stale-run watchdog
-and the retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
-publishing back by about 87s, or 171s for a stall mid-body.
+and the outbox and inbox retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
+publishing back by about 87s, or 171s for a stall mid-body. The occupancy retention job (default off)
+runs on a `municipal-retention-` thread of its own, so a long cleanup holds up neither of them. Each of
+its batches deletes the oldest replaced snapshots of one source through the `(source_id, fetched_at)`
+index and checks for a newer snapshot through the `(facility_id, fetched_at)` index, so a batch reads
+about as many rows as it deletes; the newest snapshot of every facility and source is always kept.
 
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  

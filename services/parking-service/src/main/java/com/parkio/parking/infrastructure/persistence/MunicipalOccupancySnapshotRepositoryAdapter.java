@@ -202,44 +202,55 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
         return jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots").query(Long.class).single();
     }
 
+    /**
+     * A snapshot {@code o} older than the cutoff that is not the newest snapshot of its facility and source
+     * (newest by {@code fetched_at}, then by {@code id}): the newest one is kept, however old. The newest
+     * one is found per row, by one probe of {@code idx_municipal_occupancy_snapshots_facility_fetched}; a
+     * correlated scalar subquery cannot be turned into a join over the whole table.
+     */
+    private static final String REPLACED_BEFORE_CUTOFF = """
+            o.fetched_at < :cutoff
+            AND o.id <> (SELECT n.id FROM municipal_occupancy_snapshots n
+                         WHERE n.facility_id = o.facility_id AND n.source_id = o.source_id
+                         ORDER BY n.fetched_at DESC, n.id DESC
+                         LIMIT 1)
+            """;
+
+    /**
+     * Up to {@code :batchSize} replaced snapshots of one source, oldest first, read in time order from
+     * {@code idx_municipal_occupancy_snapshots_source_fetched}: a batch reads about as many rows as it deletes.
+     */
+    static final String REPLACED_OF_SOURCE_SQL = """
+            SELECT o.id FROM municipal_occupancy_snapshots o
+            WHERE o.source_id = :sourceId AND %s
+            ORDER BY o.fetched_at ASC
+            LIMIT :batchSize
+            """.formatted(REPLACED_BEFORE_CUTOFF);
+
     @Override
     public long countExpiredExcludingLatest(Instant cutoff) {
-        Long count = jdbc.sql("""
-                WITH ranked AS (
-                    SELECT id, fetched_at,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY facility_id, source_id
-                               ORDER BY fetched_at DESC, id DESC
-                           ) AS rn
-                    FROM municipal_occupancy_snapshots
-                )
-                SELECT count(*)::bigint
-                FROM ranked
-                WHERE rn > 1 AND fetched_at < :cutoff
-                """).param("cutoff", Timestamp.from(cutoff)).query(Long.class).optional().orElse(0L);
+        Long count = jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots o WHERE " + REPLACED_BEFORE_CUTOFF)
+                .param("cutoff", Timestamp.from(cutoff)).query(Long.class).optional().orElse(0L);
         return count == null ? 0L : count;
     }
 
+    /** Deletes up to {@code batchSize} replaced snapshots, one source after the other. */
     @Override
     public int deleteExpiredExcludingLatest(Instant cutoff, int batchSize) {
-        if (batchSize <= 0) {
-            return 0;
+        int deleted = 0;
+        for (UUID sourceId : jdbc.sql("SELECT id FROM municipal_data_sources ORDER BY id").query(UUID.class).list()) {
+            if (deleted >= batchSize) {
+                break;
+            }
+            // ARRAY(...) runs the selection once, before the delete, which then finds each row by its
+            // primary key; "id IN (...)" may be planned as a join over a scan of the whole table.
+            deleted += jdbc.sql("DELETE FROM municipal_occupancy_snapshots WHERE id = ANY(ARRAY("
+                            + REPLACED_OF_SOURCE_SQL + "))")
+                    .param("sourceId", sourceId)
+                    .param("cutoff", Timestamp.from(cutoff))
+                    .param("batchSize", batchSize - deleted)
+                    .update();
         }
-        return jdbc.sql("""
-                DELETE FROM municipal_occupancy_snapshots
-                WHERE id IN (
-                    SELECT id FROM (
-                        SELECT id, fetched_at,
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY facility_id, source_id
-                                   ORDER BY fetched_at DESC, id DESC
-                               ) AS rn
-                        FROM municipal_occupancy_snapshots
-                    ) ranked
-                    WHERE rn > 1 AND fetched_at < :cutoff
-                    ORDER BY fetched_at ASC, id ASC
-                    LIMIT :batchSize
-                )
-                """).param("cutoff", Timestamp.from(cutoff)).param("batchSize", batchSize).update();
+        return deleted;
     }
 }

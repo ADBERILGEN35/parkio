@@ -1,0 +1,247 @@
+package com.parkio.parking.infrastructure.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.testsupport.PostgisTestImages;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * A batch of the occupancy retention reads about as many snapshot rows as it deletes, however long the
+ * stored history is, and keeps the newest snapshot of every facility and source.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class MunicipalOccupancyRetentionDeleteIT {
+    private static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
+    private static final Instant CUTOFF = NOW.minus(Duration.ofDays(7));
+    private static final int HISTORY = 400;
+    private static final int FACILITIES = 30;
+    private static final int BATCH = 100;
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
+            .withDatabaseName("parkio_occ_retention_it")
+            .withUsername("parkio")
+            .withPassword("parkio");
+
+    @Autowired MunicipalOccupancySnapshotRepositoryAdapter snapshots;
+    @Autowired JdbcClient jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("parkio.kafka.provision-topics", () -> "false");
+        registry.add("parkio.kafka.relay.enabled", () -> "false");
+        registry.add("parkio.kafka.moderation-consumer.enabled", () -> "false");
+        registry.add("parkio.kafka.ai-validation-consumer.enabled", () -> "false");
+        registry.add("parkio.lifecycle.parking-expiry.enabled", () -> "false");
+        registry.add("parkio.lifecycle.moderation-timeout.enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
+    }
+
+    @BeforeEach
+    void clean() {
+        jdbc.sql("DELETE FROM municipal_occupancy_snapshots").update();
+        jdbc.sql("DELETE FROM municipal_source_sync_runs").update();
+        jdbc.sql("DELETE FROM municipal_facility_source_links").update();
+        jdbc.sql("DELETE FROM municipal_parking_facilities").update();
+    }
+
+    @Test
+    void aBatchReadsAboutAsManySnapshotsAsItDeletes() {
+        seed();
+        long rows = count();
+        explainBatchOfIzum();
+
+        Measured batch = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH));
+
+        assertThat(batch.deleted()).isEqualTo(BATCH);
+        assertThat(count()).isEqualTo(rows - BATCH);
+        // Each deleted row: one entry of the source index, one probe for a newer row. A ranking of the
+        // table reads all of it.
+        assertThat(batch.snapshotRowsRead())
+                .as("snapshot rows read to delete %d of %d", BATCH, rows)
+                .isLessThanOrEqualTo(4L * BATCH);
+    }
+
+    @Test
+    void repeatedBatchesKeepOnlyTheNewestSnapshotOfEachFacilityAndSourceAndThoseInsideTheWindow() {
+        List<UUID> links = seed();
+        long eligible = snapshots.countExpiredExcludingLatest(CUTOFF);
+        long recent = jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots WHERE fetched_at >= :cutoff")
+                .param("cutoff", Timestamp.from(CUTOFF)).query(Long.class).single();
+
+        long deleted = 0;
+        for (int batch; (batch = snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH)) > 0; ) {
+            deleted += batch;
+        }
+
+        assertThat(deleted).isEqualTo(eligible);
+        assertThat(snapshots.countExpiredExcludingLatest(CUTOFF)).isZero();
+        // The links whose whole history is older than the cutoff keep their newest snapshot.
+        long oldOnlyLinks = links.size() / 3;
+        assertThat(count()).isEqualTo(recent + oldOnlyLinks);
+        for (UUID link : links) {
+            Instant newest = jdbc.sql("SELECT max(fetched_at) FROM municipal_occupancy_snapshots WHERE source_link_id = :link")
+                    .param("link", link).query(Timestamp.class).single().toInstant();
+            assertThat(newest).isIn(NOW, CUTOFF.minus(Duration.ofDays(3)));
+        }
+    }
+
+    /**
+     * {@link #FACILITIES} facilities with an İZUM link each, {@link #HISTORY} hourly snapshots per link. Two
+     * of three links have history up to now; every third stopped ten days ago, so all its snapshots are
+     * older than the cutoff.
+     */
+    private List<UUID> seed() {
+        List<UUID> links = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            UUID izum = insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i);
+            seedHistory(izum, i % 3 == 0 ? CUTOFF.minus(Duration.ofDays(3)) : NOW);
+            links.add(izum);
+        }
+        analyze();
+        return links;
+    }
+
+    private void explainBatchOfIzum() {
+        UUID izum = jdbc.sql("SELECT id FROM municipal_data_sources WHERE source_key = :key")
+                .param("key", MunicipalSourceIdentity.IZUM).query(UUID.class).single();
+        List<String> plan = jdbc.sql("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "
+                        + MunicipalOccupancySnapshotRepositoryAdapter.REPLACED_OF_SOURCE_SQL)
+                .param("sourceId", izum)
+                .param("cutoff", Timestamp.from(CUTOFF))
+                .param("batchSize", BATCH)
+                .query(String.class).list();
+        System.out.println("EXPLAIN, one retention batch of " + BATCH + " over " + count() + " snapshots:\n"
+                + String.join("\n", plan));
+    }
+
+    private long count() {
+        return jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots").query(Long.class).single();
+    }
+
+    private record Measured(int deleted, long snapshotRowsRead) {}
+
+    private Measured measure(Supplier<Integer> delete) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            long before = snapshotRowsRead();
+            int deleted = delete.get();
+            return new Measured(deleted, snapshotRowsRead() - before);
+        });
+    }
+
+    /** Rows of the snapshot table read by sequential scans plus entries read from any of its indexes. */
+    private long snapshotRowsRead() {
+        return jdbc.sql("""
+                SELECT pg_stat_get_xact_tuples_returned(t.oid)
+                       + COALESCE((SELECT sum(pg_stat_get_xact_tuples_returned(i.indexrelid))
+                                   FROM pg_index i WHERE i.indrelid = t.oid), 0)
+                FROM pg_class t
+                WHERE t.oid = 'municipal_occupancy_snapshots'::regclass
+                """).query(Long.class).single();
+    }
+
+    private void analyze() {
+        jdbc.sql("ANALYZE municipal_occupancy_snapshots").update();
+    }
+
+    private UUID insertFacility(int index) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_parking_facilities(
+                  id,operator_name,facility_type,access_classification,display_name,address_text,
+                  latitude,longitude,location,capacity_total,active,lifecycle_state,created_at,updated_at)
+                VALUES (:id,'Op','OFF_STREET','PUBLIC',:name,'Addr',
+                  :lat,:lng,ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography,1000,true,'ACTIVE',now(),now())
+                """)
+                .param("id", id)
+                .param("name", "Facility " + index)
+                .param("lat", 38.40)
+                .param("lng", 27.10 + index * 0.0001)
+                .update();
+        return id;
+    }
+
+    private UUID insertLink(UUID facilityId, String sourceKey, String externalId) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_facility_source_links(
+                  id,facility_id,source_id,external_id,source_name,source_metadata_json,raw_record_hash,
+                  first_seen_at,last_seen_at,last_successful_sync_at,active,created_at,updated_at)
+                SELECT :id,:facility,id,:external,'facility','{}',:hash,
+                  now(),now(),now(),true,now(),now()
+                FROM municipal_data_sources WHERE source_key=:sourceKey
+                """)
+                .param("id", id)
+                .param("facility", facilityId)
+                .param("external", externalId)
+                .param("hash", externalId + "-v1")
+                .param("sourceKey", sourceKey)
+                .update();
+        return id;
+    }
+
+    /** {@link #HISTORY} snapshots through the link, one hour apart and ending at {@code newest}. */
+    private void seedHistory(UUID linkId, Instant newest) {
+        UUID runId = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO municipal_source_sync_runs(
+                  id, source_id, correlation_id, started_at, completed_at, status,
+                  records_received, records_accepted, records_rejected, records_inserted,
+                  records_updated, records_unchanged, occupancy_inserted)
+                SELECT :id, source_id, :correlation, now(), now(), 'SUCCESS', 1, 1, 0, 0, 0, 0, 1
+                FROM municipal_facility_source_links WHERE id = :link
+                """)
+                .param("id", runId)
+                .param("correlation", "seed-" + linkId)
+                .param("link", linkId)
+                .update();
+        jdbc.sql("""
+                INSERT INTO municipal_occupancy_snapshots(
+                  id, facility_id, source_id, source_link_id, sync_run_id, source_observed_at, fetched_at,
+                  timestamp_provenance, capacity_total, occupied_spaces, available_spaces,
+                  occupancy_status, raw_record_hash, created_at)
+                SELECT gen_random_uuid(), l.facility_id, l.source_id, l.id, :run, NULL,
+                       CAST(:newest AS timestamptz) - (:history - g) * interval '1 hour',
+                       'FETCH', 1000, g, 0, 'LIVE', 'hash-' || g, now()
+                FROM municipal_facility_source_links l
+                CROSS JOIN generate_series(1, :history) AS g
+                WHERE l.id = :link
+                """)
+                .param("run", runId)
+                .param("newest", Timestamp.from(newest))
+                .param("history", HISTORY)
+                .param("link", linkId)
+                .update();
+    }
+}

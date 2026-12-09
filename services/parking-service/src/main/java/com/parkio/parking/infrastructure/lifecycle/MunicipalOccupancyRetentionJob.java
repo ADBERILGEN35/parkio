@@ -4,6 +4,7 @@ import com.parkio.parking.application.MunicipalOccupancyRetentionService;
 import com.parkio.parking.application.MunicipalOccupancyRetentionService.Preview;
 import com.parkio.parking.application.MunicipalOccupancyRetentionService.Result;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.infrastructure.config.MunicipalSyncSchedulingConfig;
 import com.parkio.parking.infrastructure.metrics.MunicipalOccupancyRetentionMetrics;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -68,7 +69,9 @@ public class MunicipalOccupancyRetentionJob {
         }
     }
 
-    @Scheduled(cron = "${parkio.lifecycle.municipal-occupancy-retention.cron:0 0 4 * * *}")
+    @Scheduled(
+            cron = "${parkio.lifecycle.municipal-occupancy-retention.cron:0 0 4 * * *}",
+            scheduler = MunicipalSyncSchedulingConfig.MUNICIPAL_RETENTION_SCHEDULER)
     public void scheduledCleanup() {
         runRetention("cron");
     }
