@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { useEffect, useId } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useId, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { useT } from '@/i18n/LocaleProvider';
@@ -32,11 +32,28 @@ function debugLog(message: string): void {
  * animations on Animated.View have swallowed Pressable onPress inside Modal on
  * physical devices even when UIAutomator reported the buttons as clickable.
  */
+function useKeyboardShown(): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    // iOS announces the keyboard before it moves; Android only after.
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => setShown(true));
+    const hide = Keyboard.addListener(hideEvent, () => setShown(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return shown;
+}
+
 export function Sheet({ visible, onClose, title, children }: SheetProps) {
   const theme = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
   const instanceId = useId();
+  const keyboardShown = useKeyboardShown();
 
   useEffect(() => {
     sheetMountCount += 1;
@@ -96,7 +113,8 @@ export function Sheet({ visible, onClose, title, children }: SheetProps) {
             shadows.ambientDeep,
             {
               backgroundColor: theme.colors.surface,
-              paddingBottom: insets.bottom + 16,
+              // Above the keyboard the home indicator / gesture bar inset is not there: no gap.
+              paddingBottom: (keyboardShown ? 0 : insets.bottom) + 16,
               elevation: 16,
             },
           ]}
