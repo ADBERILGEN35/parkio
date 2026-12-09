@@ -12,6 +12,8 @@ import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 
 /** Answers that leave open whether the command ran: a retry must be recognised as the same one. */
 const UNSETTLED_KINDS = new Set(['network', 'timeout', 'server', 'rate-limit', 'cancellation']);
+/** The first request with this key is still running: the retry must ask for its outcome. */
+const IN_PROGRESS_CODES = new Set(['IDEMPOTENCY_REQUEST_IN_PROGRESS']);
 const intentKeys = new Map<string, string>();
 
 /**
@@ -26,7 +28,9 @@ async function withIntentKey<T>(intent: string, send: (key: string) => Promise<T
     intentKeys.delete(intent);
     return result;
   } catch (error) {
-    if (!isParkioSdkError(error) || !UNSETTLED_KINDS.has(error.kind)) intentKeys.delete(intent);
+    const unsettled =
+      isParkioSdkError(error) && (UNSETTLED_KINDS.has(error.kind) || IN_PROGRESS_CODES.has(error.code));
+    if (!unsettled) intentKeys.delete(intent);
     throw error;
   }
 }

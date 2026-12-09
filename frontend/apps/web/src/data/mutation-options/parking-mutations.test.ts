@@ -127,6 +127,21 @@ describe('parking mutation options', () => {
     expect(keys[2]).not.toBe(keys[1]);
   });
 
+  it('claim keeps its key while the first request with it is still running', async () => {
+    const sdk = createSdk();
+    const claimSpot = vi.mocked(sdk.parkingApi.claimSpot);
+    claimSpot.mockRejectedValueOnce(
+      new ConflictError(apiErrorBody('IDEMPOTENCY_REQUEST_IN_PROGRESS', 'Request in progress')),
+    );
+    const options = createClaimSpotMutationOptions(sdk, createTestQueryClient(), spotId);
+
+    await expect(options.mutationFn()).rejects.toBeInstanceOf(ConflictError);
+    await options.mutationFn();
+
+    const keys = claimSpot.mock.calls.map((call) => call[1]);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   it('verify takes a new key after a definitive refusal', async () => {
     const sdk = createSdk();
     const verifySpot = vi.mocked(sdk.parkingApi.verifySpot);
