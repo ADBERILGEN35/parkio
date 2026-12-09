@@ -62,6 +62,46 @@ class SessionEpochCacheTest {
         assertThat(cache.get(USER_ID, 7L).isEmpty()).isTrue();
     }
 
+    /** Lookups can overlap an epoch bump, and the one that read the old epoch may answer last. */
+    @Test
+    void lateAnswerWithAnOlderEpochDoesNotReplaceANewerOne() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
+        SessionEpochCache cache = new SessionEpochCache(clock, properties(Duration.ofSeconds(30)));
+        cache.put(USER_ID, 5L, 5L);
+        clock.advance(Duration.ofSeconds(10));
+
+        cache.put(USER_ID, 4L, 4L);
+
+        assertThat(cache.get(USER_ID, 4L).getAsLong()).isEqualTo(5L);
+        // Nor does the late answer keep the entry alive: it still ends with its own TTL.
+        clock.advance(Duration.ofSeconds(20));
+        assertThat(cache.get(USER_ID, 5L).isEmpty()).isTrue();
+    }
+
+    @Test
+    void keepsATokenEpochAlreadyRefusedWhenTheSameEpochIsReadAgain() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
+        SessionEpochCache cache = new SessionEpochCache(clock, properties(Duration.ofSeconds(30)));
+        cache.put(USER_ID, 4L, 6L);
+
+        cache.put(USER_ID, 4L, 4L);
+
+        assertThat(cache.get(USER_ID, 6L).isPresent()).isTrue();
+    }
+
+    /** After a database recovery the epoch is lower than the cached one; one TTL later it is taken up. */
+    @Test
+    void expiredEntryIsReplacedByALowerEpoch() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
+        SessionEpochCache cache = new SessionEpochCache(clock, properties(Duration.ofSeconds(30)));
+        cache.put(USER_ID, 9L, 9L);
+        clock.advance(Duration.ofSeconds(30));
+
+        cache.put(USER_ID, 7L, 7L);
+
+        assertThat(cache.get(USER_ID, 7L).getAsLong()).isEqualTo(7L);
+    }
+
     private static SessionEpochProperties properties(Duration ttl) {
         SessionEpochProperties properties = new SessionEpochProperties();
         properties.setCacheTtl(ttl);

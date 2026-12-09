@@ -22,8 +22,8 @@ import org.springframework.stereotype.Component;
 public class SessionEpochCache {
 
     /**
-     * {@code decidesUpTo} is the newest token epoch the lookup behind this entry answered for:
-     * the epoch itself, or a higher token epoch that the lookup refused.
+     * {@code decidesUpTo} is the newest token epoch the lookups behind this entry answered for:
+     * the epoch itself, or a higher token epoch that a lookup refused.
      */
     private record Entry(long epoch, long decidesUpTo, Instant expiresAt) {
     }
@@ -60,8 +60,28 @@ public class SessionEpochCache {
         return tokenEpoch <= entry.decidesUpTo() ? OptionalLong.of(entry.epoch()) : OptionalLong.empty();
     }
 
-    /** Stores the epoch a lookup returned for a request whose token carried {@code tokenEpoch}. */
-    public void put(String userId, long epoch, long tokenEpoch) {
-        entries.put(userId, new Entry(epoch, Math.max(epoch, tokenEpoch), clock.instant().plus(ttl)));
+    /**
+     * Stores the epoch a lookup returned for a request whose token carried {@code tokenEpoch}
+     * and returns the epoch the cache holds afterwards.
+     *
+     * <p>Lookups can overlap an epoch bump and answer out of order, so an unexpired entry never
+     * moves backwards: an older epoch that arrives late does not replace a newer one, which
+     * would let the superseded session back in until the entry expires. A lookup ends within
+     * its request timeout, far inside the TTL, so the newer entry is still there to compare
+     * with. An expired entry is simply replaced, so a lower epoch after a database recovery
+     * is taken up one TTL later.
+     */
+    public long put(String userId, long epoch, long tokenEpoch) {
+        Instant now = clock.instant();
+        Entry read = new Entry(epoch, Math.max(epoch, tokenEpoch), now.plus(ttl));
+        return entries.merge(userId, read, (held, incoming) -> {
+            if (!now.isBefore(held.expiresAt())) {
+                return incoming;
+            }
+            long decidesUpTo = Math.max(held.decidesUpTo(), incoming.decidesUpTo());
+            return incoming.epoch() < held.epoch()
+                    ? new Entry(held.epoch(), decidesUpTo, held.expiresAt())
+                    : new Entry(incoming.epoch(), decidesUpTo, incoming.expiresAt());
+        }).epoch();
     }
 }

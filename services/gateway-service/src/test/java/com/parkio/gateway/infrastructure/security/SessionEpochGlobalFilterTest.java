@@ -27,6 +27,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 /**
  * Edge access-token revocation via session epoch: a token whose epoch matches the
@@ -169,6 +170,41 @@ class SessionEpochGlobalFilterTest {
 
         // That lookup also taught the gateway the new epoch: the superseded token stops at once,
         // and the new session is served from the cache again.
+        ServerWebExchange superseded = protectedExchange(2L);
+        CapturingChain supersededChain = new CapturingChain();
+        filter.filter(superseded, supersededChain).block();
+        CapturingChain newSessionAgain = new CapturingChain();
+        filter.filter(protectedExchange(3L), newSessionAgain).block();
+
+        assertThat(supersededChain.wasInvoked()).isFalse();
+        assertThat(superseded.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(newSessionAgain.wasInvoked()).isTrue();
+        verify(client, times(2)).fetchCurrentEpoch(USER_ID);
+    }
+
+    /**
+     * Two lookups overlap an epoch bump and answer out of order: the one that read the old epoch
+     * comes back after the one that read the new epoch.
+     */
+    @Test
+    void lookupThatReadTheOldEpochAndAnswersLastDoesNotPutTheSupersededSessionBack() {
+        Sinks.One<Long> readBeforeTheBump = Sinks.one();
+        Sinks.One<Long> readAfterTheBump = Sinks.one();
+        when(client.fetchCurrentEpoch(USER_ID)).thenReturn(readBeforeTheBump.asMono(), readAfterTheBump.asMono());
+        ServerWebExchange inFlight = protectedExchange(2L);
+        CapturingChain inFlightChain = new CapturingChain();
+        CapturingChain newSession = new CapturingChain();
+        filter.filter(inFlight, inFlightChain).subscribe();
+        filter.filter(protectedExchange(3L), newSession).subscribe();
+
+        readAfterTheBump.emitValue(3L, Sinks.EmitFailureHandler.FAIL_FAST);
+        readBeforeTheBump.emitValue(2L, Sinks.EmitFailureHandler.FAIL_FAST);
+
+        assertThat(newSession.wasInvoked()).isTrue();
+        // The gateway already holds epoch 3 when the older answer arrives.
+        assertThat(inFlightChain.wasInvoked()).isFalse();
+        assertThat(inFlight.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
         ServerWebExchange superseded = protectedExchange(2L);
         CapturingChain supersededChain = new CapturingChain();
         filter.filter(superseded, supersededChain).block();
