@@ -455,12 +455,15 @@ public class AccountErasureApplicationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void replayLocalErasureForRestore(UUID authUserId, Instant erasedAt) {
         Instant now = erasureTime();
+        // The account row is locked before its sessions are ended, as everywhere a session starts or all of
+        // them end. A refresh in flight has then committed its new token before the revocation looks for the
+        // account's tokens, and neither of the two waits for a row the other holds.
+        AuthUser user = users.findByIdForUpdate(authUserId).orElse(null);
         if (!tombstones.existsById(authUserId)) {
             tombstones.save(new ErasedUserTombstoneEntity(authUserId, erasedAt));
         }
         refreshTokens.revokeAllActiveForUser(authUserId, RefreshTokenRevocationReason.ACCOUNT_ERASURE, now);
         passwordResets.consumeActiveForUser(authUserId, now);
-        AuthUser user = users.findById(authUserId).orElse(null);
         if (user == null || user.status() == AuthUserStatus.ERASED) {
             return;
         }

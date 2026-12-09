@@ -69,7 +69,7 @@ class AuthOutboxRelayKafkaIT {
         UUID userId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         Instant occurredAt = Instant.parse("2026-06-09T12:00:00Z");
-        UserRegisteredEvent domainEvent = new UserRegisteredEvent(eventId, userId, "rider@parkio.example", occurredAt);
+        UserRegisteredEvent domainEvent = new UserRegisteredEvent(eventId, userId, "rider@parkio.example", occurredAt, "en");
         OutboxEventEntity row = new OutboxEventEntity(UUID.randomUUID(), eventId, UserRegisteredEvent.AGGREGATE_TYPE,
                 userId, UserRegisteredEvent.TYPE, objectMapper.writeValueAsString(domainEvent), occurredAt, false);
 
@@ -101,6 +101,7 @@ class AuthOutboxRelayKafkaIT {
             UserRegisteredEvent roundTrip = objectMapper.treeToValue(envelope.get("payload"), UserRegisteredEvent.class);
             assertThat(roundTrip.userId()).isEqualTo(userId);
             assertThat(roundTrip.email()).isEqualTo("rider@parkio.example");
+            assertThat(roundTrip.locale()).isEqualTo("en");
             assertThat(roundTrip.occurredAt()).isEqualTo(occurredAt);
         } finally {
             producerFactory.destroy();

@@ -23,12 +23,14 @@ import com.parkio.auth.infrastructure.web.ClientIdentityResolver;
 import com.parkio.auth.presentation.dto.ForgotPasswordRequest;
 import com.parkio.auth.presentation.dto.LoginRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * Verifies login outcome counters increment on the login path — counters only,
@@ -151,6 +153,24 @@ class AuthLoginMetricsTest {
                 new ForgotPasswordRequest("user@example.com", "en"), new MockHttpServletRequest());
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
+    }
+
+    /** Of two rotations of one token only one wins. The loser's cookie is by then the winner's, so it stays. */
+    @Test
+    void aRefreshThatLosesTheRotationRaceKeepsItsCookie() {
+        when(authService.refresh(any())).thenThrow(
+                new ObjectOptimisticLockingFailureException(Object.class, "synthetic-id"));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Origin", "http://localhost:5173");
+        request.setCookies(new Cookie(refreshCookieProperties().getName(), "synthetic-value"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> controller.refresh(request, response, null))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+
+        assertThat(response.getHeaders("Set-Cookie")).isEmpty();
     }
 
     private static RefreshCookieProperties refreshCookieProperties() {
