@@ -22,6 +22,7 @@ import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
+import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   municipalAccessLabels,
@@ -344,8 +345,12 @@ export function PublicExploreScreen() {
   const settingsOnly = location.status === 'denied' && !location.canAskAgain;
 
   // Truthful summary origin: "near you" only while the results are around the user's position.
+  // An old fix (background re-reads failed) no longer says where the user is.
+  const fixCurrent =
+    location.fixedAt != null && nowMs - location.fixedAt <= LOCATION_FIX_CURRENT_MS;
   const originNearUser =
     userLocation != null &&
+    fixCurrent &&
     haversineMeters(userLocation, discoveryOrigin) <= NEAR_USER_ORIGIN_METERS;
   const summaryOrigin =
     selectedDestination == null && userLocation != null && originNearUser

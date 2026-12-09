@@ -25,6 +25,8 @@ export interface LocationState {
   getCanAskAgain: () => boolean;
   position: LatLng | null;
   accuracy: number | null;
+  /** Device time of the fix behind {@link position}; a failed background re-read keeps an older one. */
+  fixedAt?: number | null;
   /**
    * Why the last attempt gave no position (#683): `denied` when permission was refused,
    * `unavailable` when it was granted but no fix came. Null after a fix. Always set by
@@ -45,13 +47,15 @@ export interface LocationState {
 export interface UseLocationOptions {
   /**
    * Read the permission and the position again when the app comes back to the foreground
-   * (and on {@link LocationState.recheck}). Moves under {@link LOCATION_MOVE_THRESHOLD_M} keep the
-   * current position, so screens do not redo work for GPS jitter.
+   * (and on {@link LocationState.recheck}). Such a background re-read keeps the current position
+   * for moves under {@link LOCATION_MOVE_THRESHOLD_M}, so screens do not redo work for GPS jitter.
+   * Explicit `request()` and `refresh()` calls always take the new fix.
    */
   refreshOnResume?: boolean;
   /**
-   * Give up on a fix after this long: the position stays unknown (`unavailable`) instead of
-   * waiting without an end. A fix that arrives later is still used.
+   * Stop waiting for the first fix on mount, and for background re-reads, after this long: the
+   * position is reported `unavailable` instead of staying unknown without an end. A fix that
+   * arrives later is still used. Explicit `request()` and `refresh()` calls wait for their fix.
    */
   fixTimeoutMs?: number;
 }
@@ -72,33 +76,42 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
   const [position, setPosition] = useState<LatLng | null>(null);
   const positionRef = useRef<LatLng | null>(null);
   const [accuracy, setAccuracy] = useState<number | null>(null);
+  const [fixedAt, setFixedAt] = useState<number | null>(null);
   const [error, setError] = useState<LocationError | null>(null);
   const [coarsePermission, setCoarsePermission] = useState(false);
   const lastReadAtRef = useRef(0);
 
-  const applyFix = useCallback((location: Location.LocationObject): LatLng => {
+  /** `keepIfClose`: a background re-read keeps the current position for a small move. */
+  const applyFix = useCallback((location: Location.LocationObject, keepIfClose: boolean): LatLng => {
     const next = { lat: location.coords.latitude, lng: location.coords.longitude };
     const previous = positionRef.current;
     setError(null);
-    if (previous && haversineMeters(previous, next) < LOCATION_MOVE_THRESHOLD_M) {
+    setAccuracy(location.coords.accuracy ?? null);
+    setFixedAt(Date.now());
+    if (keepIfClose && previous && haversineMeters(previous, next) < LOCATION_MOVE_THRESHOLD_M) {
       return previous;
     }
     positionRef.current = next;
     setPosition(next);
-    setAccuracy(location.coords.accuracy ?? null);
     return next;
   }, []);
 
-  /** `quiet`: a background re-read; its failure keeps an earlier position without an error. */
-  const readPosition = useCallback(async (quiet = false): Promise<LatLng | null> => {
+  /**
+   * `quiet`: a background re-read; its failure keeps an earlier position without an error.
+   * `bounded`: stop waiting after `fixTimeoutMs` (mount and background reads only).
+   */
+  const readPosition = useCallback(async (
+    { quiet = false, bounded = false }: { quiet?: boolean; bounded?: boolean } = {},
+  ): Promise<LatLng | null> => {
     lastReadAtRef.current = Date.now();
     const fix = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
+    const apply = (location: Location.LocationObject) => applyFix(location, quiet);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const location =
-        fixTimeoutMs === undefined
+        fixTimeoutMs === undefined || !bounded
           ? await fix
           : await Promise.race([
               fix,
@@ -107,9 +120,9 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
               }),
             ]);
       if (location) {
-        return applyFix(location);
+        return apply(location);
       }
-      fix.then(applyFix).catch(() => undefined);
+      fix.then(apply).catch(() => undefined);
     } catch {
       // No fix: reported below.
     } finally {
@@ -130,14 +143,20 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
       if (current.granted) {
         setStatus('granted');
         if (initial) {
-          void readPosition();
+          void readPosition({ bounded: true });
         } else if (Date.now() - lastReadAtRef.current >= RECHECK_MIN_INTERVAL_MS) {
-          void readPosition(true);
+          void readPosition({ quiet: true, bounded: true });
         }
       } else if (initial) {
         setStatus(current.canAskAgain ? 'unknown' : 'denied');
       } else {
-        // Revoked in Settings, or still refused: a refusal already shown stays `denied`.
+        // Revoked in Settings, or an "Allow once" grant expired: the last fix is no longer the
+        // user's position to show.
+        positionRef.current = null;
+        setPosition(null);
+        setAccuracy(null);
+        setFixedAt(null);
+        // A refusal already shown stays `denied`.
         setStatus((previous) =>
           !current.canAskAgain ? 'denied' : previous === 'granted' ? 'unknown' : previous,
         );
@@ -185,6 +204,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     getCanAskAgain: () => canAskAgainRef.current,
     position,
     accuracy,
+    fixedAt,
     error,
     approximate:
       position !== null &&

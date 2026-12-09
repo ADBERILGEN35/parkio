@@ -124,20 +124,106 @@ describe('useLocation keeps the position and the permission current', () => {
     await waitFor(() => expect(result.current.position).toEqual({ lat: 38.447, lng: 27.14 }));
   });
 
-  it('keeps the same position for a move of a few metres', async () => {
+  it('keeps the position for GPS jitter on a background re-read, with the new accuracy', async () => {
     jest.useFakeTimers({ now: 1_000_000 });
     mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
-    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14));
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14, 80));
     const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
     await waitFor(() => expect(result.current.position).not.toBeNull());
     const first = result.current.position;
 
     jest.setSystemTime(1_000_000 + 60_000);
-    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42005, 27.14));
+    // About 5 m away.
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42005, 27.14, 12));
     await resume();
 
-    await waitFor(() => expect(mocked.getCurrentPositionAsync).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.accuracy).toBe(12));
     expect(result.current.position).toBe(first);
+    expect(result.current.fixedAt).toBe(1_000_000 + 60_000);
+  });
+
+  it('share step: an explicit refresh takes a better fix a few metres away', async () => {
+    // LocationStep: request() first, then "Konumuma git" calls refresh().
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true } as never);
+    mocked.requestForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync
+      .mockResolvedValueOnce(fix(38.42, 27.14, 80))
+      // About 20 m away, much more accurate.
+      .mockResolvedValueOnce(fix(38.42018, 27.14, 12));
+    const { result } = renderHook(() => useLocation());
+    await waitFor(() => expect(mocked.getForegroundPermissionsAsync).toHaveBeenCalled());
+
+    await act(async () => {
+      await result.current.request();
+    });
+    expect(result.current.accuracy).toBe(80);
+
+    let refreshed: unknown = null;
+    await act(async () => {
+      refreshed = await result.current.refresh();
+    });
+    expect(refreshed).toEqual({ lat: 38.42018, lng: 27.14 });
+    expect(result.current.position).toEqual({ lat: 38.42018, lng: 27.14 });
+    expect(result.current.accuracy).toBe(12);
+  });
+
+  it('Smart Return picker: refresh after the mount fix takes the new fix', async () => {
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync
+      .mockResolvedValueOnce(fix(38.42, 27.14, 60))
+      .mockResolvedValueOnce(fix(38.42018, 27.14, 10));
+    const { result } = renderHook(() => useLocation());
+    await waitFor(() => expect(result.current.position).toEqual({ lat: 38.42, lng: 27.14 }));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.position).toEqual({ lat: 38.42018, lng: 27.14 });
+    expect(result.current.accuracy).toBe(10);
+  });
+
+  it('park here: a request granted indoors waits for its fix past the mount timeout', async () => {
+    jest.useFakeTimers();
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true } as never);
+    mocked.requestForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    let deliver: (value: unknown) => void = () => undefined;
+    mocked.getCurrentPositionAsync.mockReturnValue(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }) as never,
+    );
+    const { result } = renderHook(() => useLocation({ fixTimeoutMs: 8_000 }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    let requested: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      requested = result.current.request();
+      await jest.advanceTimersByTimeAsync(15_000);
+    });
+    expect(result.current.error ?? null).toBeNull();
+
+    await act(async () => {
+      deliver(fix(38.42, 27.14));
+      await requested;
+    });
+    await expect(requested).resolves.toEqual({ lat: 38.42, lng: 27.14 });
+  });
+
+  it('drops the position when the permission is revoked in Settings', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14));
+    const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
+    await waitFor(() => expect(result.current.position).not.toBeNull());
+
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: true } as never);
+    await resume();
+
+    await waitFor(() => expect(result.current.status).toBe('unknown'));
+    expect(result.current.position).toBeNull();
+    expect(result.current.fixedAt ?? null).toBeNull();
   });
 
   it('notices a permission granted in Settings', async () => {

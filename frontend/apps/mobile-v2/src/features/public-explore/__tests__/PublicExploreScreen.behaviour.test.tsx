@@ -112,6 +112,7 @@ function location(overrides: Record<string, unknown> = {}) {
     getCanAskAgain: () => true,
     position: HOME,
     accuracy: 10,
+    fixedAt: Date.now(),
     error: null,
     request: jest.fn(async () => HOME),
     refresh: jest.fn(async () => HOME),
@@ -205,6 +206,21 @@ describe('PublicExploreScreen map behaviour', () => {
       expect.objectContaining({ lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng }),
     );
     expect(screen.getByText('Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.')).toBeTruthy();
+  });
+
+  it('stops saying "near you" once the only fix is old', () => {
+    mockLocation = location({ position: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    expect(screen.getByText('Konumunuza yakın 1 belediye otoparkı')).toBeTruthy();
+
+    // Background re-reads failed: the shown position is from 11 minutes ago.
+    mockLocation = location({ fixedAt: Date.now() - 11 * 60_000 });
+    view.rerender(<PublicExploreScreen />);
+    expect(screen.queryByText('Konumunuza yakın 1 belediye otoparkı')).toBeNull();
+    expect(screen.getByText('Bu bölgede 1 belediye otoparkı')).toBeTruthy();
   });
 
   it('does not claim the İzmir area is shown while a destination elsewhere is chosen', () => {
