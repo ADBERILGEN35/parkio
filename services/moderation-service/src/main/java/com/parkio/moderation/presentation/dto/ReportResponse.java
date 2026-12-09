@@ -25,10 +25,16 @@ public record ReportResponse(
      * id with the sentinel; the free text, written by or about that account, is not shown.
      */
     public static ReportResponse forStaff(UserReport r) {
+        return forStaff(r, false);
+    }
+
+    /** The staff view; with {@code reporterWithheld}, neither who wrote the report nor its text. */
+    public static ReportResponse forStaff(UserReport r, boolean reporterWithheld) {
         boolean erasedParty = ERASED.equals(r.reporterUserId())
                 || (r.targetType() == ModerationTargetType.USER && ERASED.equals(r.targetId()));
-        return new ReportResponse(r.id(), r.reporterUserId(), r.targetType(), r.targetId(),
-                r.reason(), erasedParty ? null : r.description(), r.caseId(), r.createdAt());
+        return new ReportResponse(r.id(), reporterWithheld ? null : r.reporterUserId(), r.targetType(),
+                r.targetId(), r.reason(), erasedParty || reporterWithheld ? null : r.description(), r.caseId(),
+                r.createdAt());
     }
 
     public static ReportResponse from(UserReport r) {

@@ -124,11 +124,19 @@ class ConcurrentReportsPostgresIT {
     }
 
     @Test
-    void theStaffListLeavesOutReportsAboutTheViewersAccountAndSpotsAndOrdersTiesById() {
+    void theStaffListLeavesOutReportsAboutTheViewersAccountSpotsAndPhotosAndOrdersTiesById() {
         UUID viewer = UUID.randomUUID();
         UUID ownSpot = UUID.randomUUID();
+        UUID ownSpotPhoto = UUID.randomUUID();
         new TransactionTemplate(transactionManager).executeWithoutResult(
                 tx -> spotOwners.recordOwner(ownSpot, viewer, Instant.parse("2026-03-01T07:45:10Z")));
+        jdbc.update("INSERT INTO media_spot_links (media_id, parking_spot_id) VALUES (?, ?)", ownSpotPhoto, ownSpot);
+        // Known to be the viewer's only through the photo's link to their spot.
+        UserReport aboutPhoto = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.MEDIA, ownSpotPhoto, ModerationReason.OLD_PHOTO, "old"));
+        // A spot no local record names an owner for: the viewer might own it.
+        UserReport aboutUnknownSpot = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.WRONG_LOCATION, "moved"));
         UserReport aboutAccount = service.createReport(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.USER, viewer, ModerationReason.SPAM_BEHAVIOR, null));
         UserReport aboutSpot = service.createReport(new CreateReportCommand(UUID.randomUUID(),
@@ -139,22 +147,35 @@ class ConcurrentReportsPostgresIT {
                 ModerationTargetType.USER, UUID.randomUUID(), ModerationReason.SPAM_BEHAVIOR, null));
         // Newer than anything else in the table, and at the same instant: only the id orders them.
         Timestamp same = Timestamp.from(Instant.parse("2099-01-01T00:00:00Z"));
-        for (UserReport report : List.of(aboutAccount, aboutSpot, first, second)) {
+        for (UserReport report : List.of(aboutAccount, aboutSpot, aboutPhoto, aboutUnknownSpot, first, second)) {
             jdbc.update("UPDATE user_reports SET created_at = ? WHERE id = ?", same, report.id());
         }
-        List<UUID> tied = new ArrayList<>(List.of(first.id(), second.id()));
+        List<UUID> tied = new ArrayList<>(List.of(first.id(), second.id(), aboutUnknownSpot.id()));
         tied.sort(SpotOwners.SPOT_LOCK_ORDER); // PostgreSQL's uuid order
 
-        assertThat(service.listReports(true, viewer, false, 0, 1)).extracting(UserReport::id)
-                .containsExactly(tied.get(0));
-        assertThat(service.listReports(true, viewer, false, 1, 1)).extracting(UserReport::id)
-                .containsExactly(tied.get(1));
-        assertThat(service.listReports(false, viewer, false, 0, 200)).extracting(UserReport::id)
-                .doesNotContain(aboutAccount.id(), aboutSpot.id());
-        // A super admin sees the reports about their account, never those about their spots.
-        assertThat(service.listReports(false, viewer, true, 0, 200)).extracting(UserReport::id)
-                .contains(aboutAccount.id())
-                .doesNotContain(aboutSpot.id());
+        // The hidden reports are left out before paging: three pages of one hold exactly the visible ties.
+        for (int page = 0; page < 3; page++) {
+            assertThat(service.listReports(true, viewer, false, page, 1)).extracting(l -> l.report().id())
+                    .containsExactly(tied.get(page));
+        }
+        assertThat(service.listReports(true, viewer, false, 0, 3)).extracting(l -> l.report().id())
+                .containsExactlyElementsOf(tied);
+        assertThat(service.listReports(false, viewer, false, 0, 200)).extracting(l -> l.report().id())
+                .doesNotContain(aboutAccount.id(), aboutSpot.id(), aboutPhoto.id());
+        // The unknown spot's report is listed, but a moderator does not learn who wrote it.
+        assertThat(service.listReports(true, viewer, false, 0, 3))
+                .filteredOn(l -> l.report().id().equals(aboutUnknownSpot.id()))
+                .singleElement().satisfies(l -> assertThat(l.reporterWithheld()).isTrue());
+        assertThat(service.listReports(true, viewer, false, 0, 3))
+                .filteredOn(l -> !l.report().id().equals(aboutUnknownSpot.id()))
+                .allSatisfy(l -> assertThat(l.reporterWithheld()).isFalse());
+        // A super admin sees the reports about their account and the unknown spot's in full, never those
+        // about their own spots or photos of them.
+        assertThat(service.listReports(false, viewer, true, 0, 200)).extracting(l -> l.report().id())
+                .contains(aboutAccount.id(), aboutUnknownSpot.id())
+                .doesNotContain(aboutSpot.id(), aboutPhoto.id());
+        assertThat(service.listReports(true, viewer, true, 0, 3))
+                .allSatisfy(l -> assertThat(l.reporterWithheld()).isFalse());
     }
 
     @Test
@@ -216,10 +237,10 @@ class ConcurrentReportsPostgresIT {
                 .extracting(UserReport::id)
                 .containsExactlyInAnyOrder(first.id(), second.id());
         assertThat(service.listCaseReports(first.caseId(), staff, false, 0, 1)).hasSize(1);
-        assertThat(service.listReports(true, staff, false, null, null)).extracting(UserReport::id)
+        assertThat(service.listReports(true, staff, false, null, null)).extracting(l -> l.report().id())
                 .contains(caseless.id())
                 .doesNotContain(first.id(), second.id());
-        assertThat(service.listReports(false, staff, false, null, null)).extracting(UserReport::id)
+        assertThat(service.listReports(false, staff, false, null, null)).extracting(l -> l.report().id())
                 .contains(first.id(), second.id(), caseless.id());
     }
 

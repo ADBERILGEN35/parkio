@@ -635,8 +635,10 @@ class ModerationControllerTest {
         com.parkio.moderation.domain.UserReport kept = new com.parkio.moderation.domain.UserReport(
                 UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
                 ModerationReason.SPAM_BEHAVIOR, "still shown", null, CLOCK.instant());
-        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any()))
-                .thenReturn(List.of(byErased, aboutErased, kept));
+        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any())).thenReturn(List.of(
+                new com.parkio.moderation.application.StaffListedReport(byErased, false),
+                new com.parkio.moderation.application.StaffListedReport(aboutErased, false),
+                new com.parkio.moderation.application.StaffListedReport(kept, false)));
         when(service.listCaseReports(any(), any(), anyBoolean(), any(), any())).thenReturn(List.of(byErased));
 
         mockMvc.perform(get("/api/v1/moderation/reports")
@@ -652,6 +654,24 @@ class ModerationControllerTest {
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].description").value(nullValue()));
+    }
+
+    @Test
+    void aListedReportWhoseSpotOwnerIsUnknownShowsNeitherReporterNorText() throws Exception {
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
+                ModerationReason.FAKE_PHOTO, "who wrote this", null, CLOCK.instant());
+        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any())).thenReturn(List.of(
+                new com.parkio.moderation.application.StaffListedReport(report, true)));
+
+        mockMvc.perform(get("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].reporterUserId").value(nullValue()))
+                .andExpect(jsonPath("$[0].description").value(nullValue()))
+                .andExpect(jsonPath("$[0].reason").value("FAKE_PHOTO"))
+                .andExpect(jsonPath("$[0].targetId").value(report.targetId().toString()));
     }
 
     @Test

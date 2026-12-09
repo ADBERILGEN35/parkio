@@ -173,7 +173,9 @@ public class ModerationController {
 
     @Operation(summary = "List reports (moderator)",
             description = "Newest first. withoutCase=true lists only the reports that opened or fed no case. "
-                    + "Reports about the caller's own account (SUPER_ADMIN excepted) or own spots are left out. "
+                    + "Reports about the caller's own account (SUPER_ADMIN excepted) or own spots are left out; "
+                    + "for a spot or photo whose owner moderation cannot tell, reporterUserId and description are "
+                    + "null (SUPER_ADMIN excepted). "
                     + "Paged: page from 0, size 1-200 (default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/reports")
@@ -186,7 +188,7 @@ public class ModerationController {
         UUID viewerId = requireModerator(userId, roles);
         requireValidPage(page);
         return moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size).stream()
-                .map(ReportResponse::forStaff)
+                .map(listed -> ReportResponse.forStaff(listed.report(), listed.reporterWithheld()))
                 .toList();
     }
 

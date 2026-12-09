@@ -1791,9 +1791,13 @@ class ModerationApplicationServiceTest {
                         org.assertj.core.groups.Tuple.tuple(secondReporter, ModerationReason.FAKE_PHOTO,
                                 "not this street"));
         assertThat(second.caseId()).isEqualTo(first.caseId());
-        assertThat(service.listReports(true, staff, false, null, null)).extracting(UserReport::id)
+        assertThat(service.listReports(true, staff, false, null, null)).extracting(l -> l.report().id())
                 .containsExactly(caseless.id());
-        assertThat(service.listReports(false, staff, false, null, null)).hasSize(3);
+        assertThat(service.listReports(false, staff, false, null, null)).hasSize(3)
+                .allSatisfy(l -> assertThat(l.reporterWithheld())
+                        .isEqualTo(l.report().targetType() == ModerationTargetType.PARKING_SPOT));
+        assertThat(service.listReports(false, staff, true, null, null))
+                .allSatisfy(l -> assertThat(l.reporterWithheld()).isFalse());
         assertThatThrownBy(() -> service.listCaseReports(UUID.randomUUID(), staff, false, null, null))
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
@@ -1812,7 +1816,7 @@ class ModerationApplicationServiceTest {
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
                 .isEqualTo(ModerationErrorCode.OWN_CASE_DECISION);
-        assertThat(service.listReports(false, moderator, false, null, null)).extracting(UserReport::id)
+        assertThat(service.listReports(false, moderator, false, null, null)).extracting(l -> l.report().id())
                 .containsExactly(other.id());
         // A super admin is exempt here, as from deciding the case.
         assertThat(service.listCaseReports(aboutModerator.caseId(), moderator, true, null, null))
@@ -1956,12 +1960,13 @@ class ModerationApplicationServiceTest {
 
         /** Spot ownership is the adapter's SQL (ConcurrentReportsPostgresIT); only the account rule here. */
         @Override
-        public List<UserReport> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
-                                           int page, int size) {
+        public List<Listed> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
+                                       int page, int size) {
             return byId.values().stream()
                     .filter(r -> !withoutCaseOnly || r.caseId() == null)
                     .filter(r -> !hideAboutViewerAccount
                             || !(r.targetType() == ModerationTargetType.USER && r.targetId().equals(viewerId)))
+                    .map(r -> new Listed(r, r.targetType() != ModerationTargetType.USER))
                     .toList();
         }
     }

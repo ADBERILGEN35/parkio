@@ -289,14 +289,18 @@ public class ModerationApplicationService {
      * A page of reports for staff, newest first. With {@code withoutCaseOnly}, only the reports that
      * opened or fed no case: those with a reason that opens no case, and those about a spot whose
      * review had ended. Reports about the viewer's own account (unless a super admin views) and about
-     * spots moderation knows to be theirs ({@code spot_owners}, or a case that names them as owner) are
-     * left out.
+     * spots moderation knows to be theirs, or photos of them, are left out. A report about a spot or a
+     * photo whose owner moderation cannot tell is listed with its reporter withheld, unless a super
+     * admin views: the viewer might be its owner. {@link #listCaseReports} shows it in full once
+     * parking-service settles who owns the spot.
      */
     @Transactional(readOnly = true)
-    public List<UserReport> listReports(boolean withoutCaseOnly, UUID viewerId, boolean viewerIsSuperAdmin,
+    public List<StaffListedReport> listReports(boolean withoutCaseOnly, UUID viewerId, boolean viewerIsSuperAdmin,
                                         Integer page, Integer size) {
-        return reports.findRecent(withoutCaseOnly, viewerId, !viewerIsSuperAdmin, pageIndex(page),
-                pageSize(size));
+        return reports.findRecent(withoutCaseOnly, viewerId, !viewerIsSuperAdmin, pageIndex(page), pageSize(size))
+                .stream()
+                .map(listed -> new StaffListedReport(listed.report(), listed.ownerUnknown() && !viewerIsSuperAdmin))
+                .toList();
     }
 
     public ModerationCase assignCase(UUID caseId, UUID moderatorId) {

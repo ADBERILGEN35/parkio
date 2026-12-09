@@ -26,12 +26,20 @@ public interface UserReportRepository {
     List<UserReport> findByCaseId(UUID caseId, int page, int size);
 
     /**
-     * One page of every report, newest first (ties by id), or only of those that opened or fed no case.
-     * Leaves out the reports about the viewer's own spots, as far as moderation knows them
-     * ({@code spot_owners}, or a case naming the viewer as owner), and, with
-     * {@code hideAboutViewerAccount}, those about the viewer's account. For staff only: it names the
-     * reporters.
+     * A report in a staff list. {@code ownerUnknown}: it is about a spot or a photo whose owner
+     * moderation cannot tell ({@code spot_owners}, the photo's spot link and the case name nobody), so
+     * the viewer might be the owner.
      */
-    List<UserReport> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
-                                int page, int size);
+    record Listed(UserReport report, boolean ownerUnknown) {
+    }
+
+    /**
+     * One page of every report, newest first (ties by id), or only of those that opened or fed no case.
+     * Leaves out, before paging, the reports about the viewer's own spots and photos of them, as far as
+     * moderation knows them ({@code spot_owners}, directly or through {@code media_spot_links}, or a case
+     * naming the viewer as owner), and, with {@code hideAboutViewerAccount}, those about the viewer's
+     * account. For staff only: it names the reporters.
+     */
+    List<Listed> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
+                            int page, int size);
 }
