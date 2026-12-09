@@ -342,6 +342,33 @@ describe('AdminUserDetailPage action errors', () => {
     expect(toast.showError).not.toHaveBeenCalledWith(backendText);
   });
 
+  // E2E-WD-39: another tab suspended the account first.
+  it('closes the dialog after a refusal and shows the account as it is now, with the reason', async () => {
+    getUser.mockReset().mockResolvedValueOnce(lastSuperAdmin).mockResolvedValue({
+      ...lastSuperAdmin,
+      user: { ...lastSuperAdmin.user, status: 'SUSPENDED' },
+    });
+    suspendUser.mockRejectedValue(
+      toParkioError(400, {
+        code: 'INVALID_ADMIN_ACTION',
+        message: 'User is already suspended.',
+        traceId: 'trace-39',
+        timestamp: '2026-12-09T10:00:00Z',
+      }),
+    );
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Yeniden etkinleştir' })).toBeInTheDocument();
+    expect(getUser).toHaveBeenCalledTimes(2);
+    const alert = screen.getAllByRole('alert').find((node) => node.textContent?.includes('İşlem reddedildi'));
+    expect(alert).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
+    expect(alert).toHaveTextContent('INVALID_ADMIN_ACTION');
+    expect(alert).not.toHaveTextContent('User is already suspended.');
+  });
+
   it('toasts the generic failure for an error without an API response', async () => {
     suspendUser.mockRejectedValue(new Error('socket hang up'));
     renderPage(['SUPER_ADMIN']);

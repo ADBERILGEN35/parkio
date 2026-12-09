@@ -150,7 +150,8 @@
       "auditEmptyTitle": "No audit events",
       "auditEmptyDescription": "No admin actions recorded for this user yet.",
       "erasureLockedNote": "This account is deleted or being deleted. Only actions that take access away are available.",
-      "ownAccountNote": "This is your own account. You cannot suspend yourself or change your own roles from the panel; another admin can if needed."
+      "ownAccountNote": "This is your own account. You cannot suspend yourself or change your own roles from the panel; another admin can if needed.",
+      "refusedRefreshed": "The action was refused. The page now shows the account as it is now."
     },
     "toast": {
       "actionCompleted": "Admin action completed",

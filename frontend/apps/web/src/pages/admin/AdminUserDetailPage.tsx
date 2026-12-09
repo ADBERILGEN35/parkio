@@ -75,11 +75,17 @@ export function AdminUserDetailPage() {
       await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
       await qc.invalidateQueries({ queryKey: adminKeys.dashboard() });
     },
-    onError: (error) => {
+    onError: async (error) => {
       // The shared catalogue's message for the code (#674); an error's own message is never shown.
       showError(
         isParkioApiError(error) ? describeLocalizedApiError(error, t).message : t('users.toast.actionFailed'),
       );
+      // A refusal usually means the account changed meanwhile (another tab or admin): close the
+      // dialog and show the account as it is now, with the refusal above it.
+      if (isParkioApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 401) {
+        setPending(null);
+        await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
+      }
     },
   });
 
@@ -184,6 +190,12 @@ export function AdminUserDetailPage() {
         / {user.id}
       </p>
       <div className="flex flex-col gap-lg">
+        {mutate.isError && pending == null ? (
+          <div role="alert" className="flex flex-col gap-xs">
+            <FriendlyApiErrorMessage error={mutate.error} />
+            <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+          </div>
+        ) : null}
         <Card title={t('users.detail.overview')}>
           <dl className="grid grid-cols-1 gap-sm sm:grid-cols-2">
             <div>
