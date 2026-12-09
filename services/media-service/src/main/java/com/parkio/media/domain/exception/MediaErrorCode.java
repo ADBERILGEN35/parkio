@@ -3,7 +3,7 @@ package com.parkio.media.domain.exception;
 /** Stable, domain-level error codes for media operations (mapped to HTTP in presentation). */
 public enum MediaErrorCode {
     MEDIA_NOT_FOUND,
-    /** The owner already has this file, but it is not servable; a servable one is returned instead. */
+    /** The owner already has this file, but it was rejected; one that is usable is returned instead. */
     DUPLICATE_MEDIA,
     UNSUPPORTED_MEDIA_TYPE,
     FILE_TOO_LARGE,
@@ -21,6 +21,6 @@ public enum MediaErrorCode {
     ACCOUNT_ERASED,
     /** The upload cannot be taken right now and nothing was stored; retry later (mapped to 503). */
     SERVICE_UNAVAILABLE,
-    /** The account reached its daily upload limit; nothing was scanned or stored (mapped to 429). */
+    /** The account reached its daily upload limit; nothing was stored (mapped to 429). */
     RATE_LIMITED
 }

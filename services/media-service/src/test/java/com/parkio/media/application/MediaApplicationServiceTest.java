@@ -105,7 +105,7 @@ class MediaApplicationServiceTest {
     }
 
     @Test
-    void anUploadPastTheDailyLimitIsRefusedBeforeTheScanAndStoresNothing() {
+    void anUploadPastTheDailyLimitIsRefusedAndStoresNothing() {
         MediaApplicationService limited = serviceWithDailyLimit(2);
         UUID owner = UUID.randomUUID();
         limited.upload(jpeg(owner, new byte[]{71, 71, 71}));
@@ -116,9 +116,29 @@ class MediaApplicationServiceTest {
                 .extracting(e -> ((MediaException) e).errorCode())
                 .isEqualTo(MediaErrorCode.RATE_LIMITED);
 
-        assertThat(scanner.scanCount).isEqualTo(2);
         assertThat(storage.objects).hasSize(2);
+        assertThat(mediaFiles.byId).hasSize(2);
         assertThat(outbox.events).hasSize(2).allMatch(MediaUploadedEvent.class::isInstance);
+    }
+
+    @Test
+    void aRepeatedUploadNeitherCountsTowardsTheDailyLimitNorIsRefusedAtIt() {
+        MediaApplicationService limited = serviceWithDailyLimit(2);
+        UUID owner = UUID.randomUUID();
+        UploadMediaCommand photo = jpeg(owner, new byte[]{79, 79, 79});
+        UUID mediaId = limited.upload(photo).mediaId();
+        limited.upload(photo);
+        limited.upload(photo);
+        // Still the second upload of two, after three of the same photo.
+        limited.upload(jpeg(owner, new byte[]{80, 80, 80}));
+
+        // At the limit the photo the owner already has is still answered; a new one is not.
+        assertThat(limited.upload(photo).mediaId()).isEqualTo(mediaId);
+        assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{81, 81, 81})))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.RATE_LIMITED);
+        assertThat(mediaFiles.byId).hasSize(2);
     }
 
     @Test
@@ -561,15 +581,26 @@ class MediaApplicationServiceTest {
     }
 
     @Test
-    void aLiveDuplicateThatIsNotReadyIsStillRefused() {
+    void aRepeatedUploadOfAPhotoStillBeingScannedReturnsItInItsCurrentState() {
         UUID owner = UUID.randomUUID();
         byte[] content = {9, 8, 7, 6, 3};
-        MediaFile ready = mediaFiles.byId.get(service.upload(jpeg(owner, content)).mediaId());
-        mediaFiles.byId.clear();
-        MediaFile unscanned = MediaFile.create(owner, ready.bucketName(), ready.objectKey(), ready.contentType(),
-                ready.fileSize(), ready.checksum(), null, NOW);
-        mediaFiles.byId.put(unscanned.id(), unscanned);
-        outbox.events.clear();
+        MediaFile unscanned = leaveOwnerWith(owner, content, MediaStatus.PENDING_SCAN);
+
+        MediaUploadResult again = service.upload(jpeg(owner, content));
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.mediaId()).isEqualTo(unscanned.id());
+        assertThat(again.status()).isEqualTo(MediaStatus.PENDING_SCAN);
+        assertThat(storage.objects).hasSize(1);
+        assertThat(mediaFiles.byId).hasSize(1);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void aRepeatedUploadOfARejectedPhotoIsStillRefusedAsADuplicate() {
+        UUID owner = UUID.randomUUID();
+        byte[] content = {9, 8, 7, 6, 2};
+        leaveOwnerWith(owner, content, MediaStatus.REJECTED);
 
         assertThatThrownBy(() -> service.upload(jpeg(owner, content)))
                 .isInstanceOf(MediaException.class)
@@ -577,16 +608,30 @@ class MediaApplicationServiceTest {
                 .isEqualTo(MediaErrorCode.DUPLICATE_MEDIA);
 
         assertThat(storage.objects).hasSize(1);
+        assertThat(mediaFiles.byId).hasSize(1);
         assertRejectedEvent(MediaValidationType.DUPLICATE);
+    }
+
+    /** The owner's only file of {@code content} is in {@code status}; nothing has been announced yet. */
+    private MediaFile leaveOwnerWith(UUID owner, byte[] content, MediaStatus status) {
+        MediaFile ready = mediaFiles.byId.get(service.upload(jpeg(owner, content)).mediaId());
+        MediaFile file = new MediaFile(UUID.randomUUID(), owner, ready.bucketName(), ready.objectKey(),
+                ready.contentType(), ready.fileSize(), ready.checksum(), null, null, status, NOW, NOW, null, null);
+        mediaFiles.byId.clear();
+        mediaFiles.byId.put(file.id(), file);
+        outbox.events.clear();
+        return file;
     }
 
     @Test
     void anotherOwnersIdenticalFileDoesNotBlockAnUpload() {
         byte[] content = {9, 8, 7, 6, 5};
-        service.upload(jpeg(UUID.randomUUID(), content));
+        MediaUploadResult first = service.upload(jpeg(UUID.randomUUID(), content));
 
         MediaUploadResult second = service.upload(jpeg(UUID.randomUUID(), content));
 
+        assertThat(second.created()).isTrue();
+        assertThat(second.mediaId()).isNotEqualTo(first.mediaId());
         assertThat(second.status()).isEqualTo(MediaStatus.READY);
         assertThat(mediaFiles.byId).hasSize(2);
         assertThat(storage.objects).hasSize(2);

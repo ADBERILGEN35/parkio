@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.testsupport.TestImages;
 import java.util.UUID;
@@ -63,6 +64,20 @@ class MediaUploadQuotaTest {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner)).isEqualTo(2);
         verify(storage, times(2)).store(anyString(), any(byte[].class), anyString());
+    }
+
+    @Test
+    void aPhotoTheAccountAlreadyHasIsAnsweredAtTheLimitAndDoesNotCount() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String first = JsonPath.read(mockMvc.perform(upload(owner, RED)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.mediaId");
+        mockMvc.perform(upload(owner, RED)).andExpect(status().isOk());
+        mockMvc.perform(upload(owner, GREEN)).andExpect(status().isCreated());
+
+        mockMvc.perform(upload(owner, RED))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mediaId").value(first));
+        mockMvc.perform(upload(owner, BLUE)).andExpect(status().isTooManyRequests());
     }
 
     @Test

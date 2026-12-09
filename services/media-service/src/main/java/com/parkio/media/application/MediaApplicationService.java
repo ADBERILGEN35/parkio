@@ -171,15 +171,6 @@ public class MediaApplicationService {
                     "File content does not match the declared image type.");
         }
 
-        // Before the scan: an account past its daily limit costs one count, not a scan and a decode.
-        if (constraints.limitsDailyUploads()
-                && mediaFiles.countUploadedSince(ownerUserId,
-                        clock.instant().minus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW))
-                        >= constraints.dailyUploadLimit()) {
-            throw new MediaException(MediaErrorCode.RATE_LIMITED,
-                    "Daily upload limit reached. Please try again later.");
-        }
-
         // Malware scan BEFORE storing: infected/unscanned bytes never reach storage.
         // Fail-closed — a scan that cannot run rejects the upload (no media becomes READY).
         MediaScanner.ScanReport scanReport;
@@ -219,6 +210,14 @@ public class MediaApplicationService {
         }
 
         Instant now = clock.instant();
+        // Counted only where a new file would be stored: a photo the owner already has was
+        // answered above, at the limit too, and adds nothing to the count.
+        if (constraints.limitsDailyUploads()
+                && mediaFiles.countUploadedSince(ownerUserId, now.minus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW))
+                        >= constraints.dailyUploadLimit()) {
+            throw new MediaException(MediaErrorCode.RATE_LIMITED,
+                    "Daily upload limit reached. Please try again later.");
+        }
         String objectKey = generateObjectKey(ownerUserId, normalizedContentType);
         // Recorded and committed before the PUT is sent: if its outcome stays unknown (timeout,
         // broken connection, 5xx, crash), the store may still apply it at any later time, and an
@@ -261,13 +260,14 @@ public class MediaApplicationService {
     }
 
     /**
-     * The owner uploaded a file they already have: the upload is answered with that file, so a
-     * retry after a lost response, or a share started again, goes on with the same media id.
-     * Nothing is stored, recorded or announced again; a claimed region sent with the upload
-     * replaces the stored one, as the owner's own region update would.
+     * The owner uploaded a file they already have: the upload is answered with that file in the
+     * state it is in, so a retry after a lost response, or a share started again, goes on with
+     * the same media id. Nothing is stored, recorded or announced again; a claimed region sent
+     * with the upload replaces the stored one, as the owner's own region update would. A file
+     * that was rejected cannot answer an upload as its result: that match stays a refusal.
      */
     private MediaUploadResult existingMedia(MediaFile media, ClaimedRegion claimedRegion) {
-        if (!media.isReady()) {
+        if (media.status() == MediaStatus.REJECTED) {
             reject(media.ownerUserId(), MediaValidationType.DUPLICATE, "Duplicate normalized checksum",
                     media.checksum());
             throw new MediaException(MediaErrorCode.DUPLICATE_MEDIA, "This file has already been uploaded.");
