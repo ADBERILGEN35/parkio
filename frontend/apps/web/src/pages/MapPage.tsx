@@ -233,6 +233,9 @@ export function MapPage({
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
+  // Bumped when the user asks to be taken somewhere (locate, a chosen place): the map goes there
+  // even when the centre and zoom it is given are the ones it already had.
+  const [recenterRequest, setRecenterRequest] = useState(0);
   const [centerLabel, setCenterLabel] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [smartReturnBannerOpen, setSmartReturnBannerOpen] = useState(true);
@@ -704,9 +707,13 @@ export function MapPage({
     formState: { errors },
   } = useForm<NearbySearchFormValues>({ resolver: zodResolver(nearbySearchSchema) });
 
+  // True once any search has been committed; the on-mount location answer must not replace it.
+  const searchCommittedRef = useRef(false);
   const runSearch = useCallback(
-    (values: NearbySearchParams) => {
+    (values: NearbySearchParams, { reveal = true }: { reveal?: boolean } = {}) => {
+      searchCommittedRef.current = true;
       setParams(values);
+      if (!reveal) return;
       if (!isDesktop) setSheetState('half');
       setAdvancedOpen(false);
     },
@@ -744,6 +751,7 @@ export function MapPage({
   const selectPlace = (result: GeocodeResult) => {
     applyCoords(result.lat, result.lng);
     setMapZoom(LOCATED_ZOOM);
+    setRecenterRequest((request) => request + 1);
     setCenterLabel(result.secondary || result.primary);
     runSearch({ lat: result.lat, lng: result.lng, ...currentOptionalSearchFields() });
   };
@@ -769,19 +777,24 @@ export function MapPage({
     if (!isDesktop) setSheetState('half');
   }, [applyCoords, assistant.destination, isDesktop, runSearch]);
 
-  /** Map click / manual coordinate edits update the same center source of truth. */
+  /**
+   * A click on the map background moves the search to that point. It searches quietly: the
+   * sheet and an open coordinate form stay as they are, since the user is working on the map.
+   */
   const handlePickCenter = (lat: number, lng: number) => {
-    applyCoords(lat, lng);
+    const point = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    applyCoords(point.lat, point.lng);
     setCenterLabel(t('selectedMapPoint'));
+    runSearch({ ...point, ...currentOptionalSearchFields() }, { reveal: false });
   };
 
   /**
-   * Resolve the browser location. `autoSearch` is used by the on-mount attempt
-   * to immediately run a nearby search; the manual "Use my location" button
-   * only fills coordinates and lets the user press Search.
+   * Resolve the browser location, take the map there and search around it. `initial` marks
+   * the on-mount attempt: its answer is dropped when the user has searched somewhere in the
+   * meantime (a chosen place, a picked point), so a slow fix never overrides that choice.
    */
   const runGeolocation = useCallback(
-    ({ autoSearch }: { autoSearch: boolean }) => {
+    ({ initial }: { initial: boolean }) => {
       const geolocation =
         typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
       if (!geolocation) {
@@ -793,16 +806,16 @@ export function MapPage({
       setGeoError(null);
       geolocation.getCurrentPosition(
         (position) => {
+          setGeoStatus('idle');
+          if (initial && searchCommittedRef.current) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
           setValue('lat', lat, { shouldValidate: true });
           setValue('lng', lng, { shouldValidate: true });
           setMapZoom(LOCATED_ZOOM);
+          setRecenterRequest((request) => request + 1);
           setCenterLabel(t('currentLocation'));
-          setGeoStatus('idle');
-          if (autoSearch) {
-            runSearch({ lat, lng, ...currentOptionalSearchFields() });
-          }
+          runSearch({ lat, lng, ...currentOptionalSearchFields() });
         },
         (error) => {
           setGeoStatus('error');
@@ -822,7 +835,7 @@ export function MapPage({
     if (smartReturnMode) return;
     if (autoLocatedRef.current) return;
     autoLocatedRef.current = true;
-    runGeolocation({ autoSearch: true });
+    runGeolocation({ initial: true });
   }, [runGeolocation, smartReturnMode]);
 
   // Only a new home area moves the map: a refetch that changes the rest, such as today's state after
@@ -844,7 +857,7 @@ export function MapPage({
     runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, radius: 1000 });
   }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude, t]);
 
-  const locate = () => runGeolocation({ autoSearch: false });
+  const locate = () => runGeolocation({ initial: false });
 
   const mapCommunitySpots = communityLayerVisible ? visibleSpots : [];
   const mapMunicipalFacilities =
@@ -1063,6 +1076,7 @@ export function MapPage({
           <NearbySpotsMap
             center={center}
             zoom={mapZoom}
+            recenterRequest={recenterRequest}
             spots={mapUnavailable ? [] : mapCommunitySpots}
             municipalFacilities={mapUnavailable ? [] : mapMunicipalFacilities}
             onPickCenter={handlePickCenter}

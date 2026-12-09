@@ -63,7 +63,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     selectionSummary,
     fanOutMunicipalMarkers,
     onViewCenterChange,
+    recenterRequest = 0,
   }: {
+    recenterRequest?: number;
     center: { lat: number; lng: number };
     onPickCenter: (lat: number, lng: number) => void;
     spots?: PublicSpot[];
@@ -88,6 +90,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         {selectionSummary}
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
+      <span data-testid="stub-recenter-request">{recenterRequest}</span>
       <span data-testid="stub-spot-count">{spots.length}</span>
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
@@ -478,6 +481,7 @@ describe('MapPage', () => {
   });
 
   it('fills the coordinate fields when a location is picked on the map', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
     renderWithProviders(<MapPage />);
     const user = userEvent.setup();
 
@@ -2628,5 +2632,108 @@ describe('MapPage keeps discovery results current (#669)', () => {
 
     await advance(2 * 60_000);
     expect(facilityRequests).toBe(requestsWhenHidden);
+  });
+});
+
+describe('MapPage searches where the user points the map', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
+    );
+    stubGeolocation(undefined);
+  });
+
+  /** One nearby spot around the centre with latitude `lat`; any other centre has none. */
+  function serveSpotOnlyAt(lat: string) {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+        HttpResponse.json(new URL(request.url).searchParams.get('lat') === lat ? [spot] : []),
+      ),
+    );
+  }
+
+  function locateAt(latitude: number, longitude: number) {
+    stubGeolocation({
+      getCurrentPosition: (success) =>
+        success({ coords: { latitude, longitude } } as GeolocationPosition),
+    });
+  }
+
+  async function searchPlaceInKarsiyaka(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1'));
+  }
+
+  it('searches at a point picked on the map and leaves the sheet where it is', async () => {
+    serveSpotOnlyAt('41.5');
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('searches around the user when "Use my location" is pressed after another place', async () => {
+    serveSpotOnlyAt('38.5');
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    await searchPlaceInKarsiyaka(user);
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0'));
+
+    await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    expect(screen.getByText(/Near your current location/)).toBeInTheDocument();
+  });
+
+  it('sends the map back when "Use my location" finds the position it already had', async () => {
+    serveSpotOnlyAt('38.5');
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    const requests = Number(screen.getByTestId('stub-recenter-request').textContent);
+
+    // The user has panned away. The fix is the same, so the centre the map is given does not change.
+    await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('stub-recenter-request')).toHaveTextContent(String(requests + 1)),
+    );
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+  });
+
+  it('keeps the place the user chose when the first location answer arrives late', async () => {
+    serveSpotOnlyAt('38.46');
+    let answerLocation: PositionCallback | undefined;
+    stubGeolocation({
+      getCurrentPosition: (success) => {
+        answerLocation = success;
+      },
+    });
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await searchPlaceInKarsiyaka(user);
+
+    act(() => answerLocation?.({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition));
+
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+    expect(screen.getByText(/Near Karşıyaka, İzmir/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
   });
 });

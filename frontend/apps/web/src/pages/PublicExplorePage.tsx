@@ -82,6 +82,9 @@ export function PublicExplorePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
+  // Bumped by each successful locate: the map returns to the user and is framed again even when
+  // the position is the one it already had and the user has only panned away.
+  const [recenterRequest, setRecenterRequest] = useState(0);
   // Place search prefers the area the user is looking at, wherever they panned the map (#811).
   const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(mapCenter);
   /** API discovery / map framing origin (defaults to Konak; not user position). */
@@ -199,10 +202,10 @@ export function PublicExplorePage() {
 
   const discoveryFrameRevision = useMemo(
     () =>
-      `${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}:${municipalFacilities
+      `${recenterRequest}:${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}:${municipalFacilities
         .map((facility) => facility.id)
         .join(',')}`,
-    [discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
+    [recenterRequest, discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
   );
 
   const flagOff = !frontendConfig.features.publicExplore;
@@ -304,6 +307,7 @@ export function PublicExplorePage() {
     setUserLocation(next);
     setMapCenter(next);
     setMapZoom(LOCATED_ZOOM);
+    setRecenterRequest((request) => request + 1);
     setDiscoveryOrigin(next);
     setSelectedId(null);
   }, [t]);
@@ -571,6 +575,7 @@ export function PublicExplorePage() {
               <NearbySpotsMap
                 center={mapCenter}
                 zoom={mapZoom}
+                recenterRequest={recenterRequest}
                 spots={[]}
                 // When the style never loaded (CL-F20) the list fallback replaces the map; markers left on the
                 // dead map would still take keyboard focus behind that list (WCAG 2.4.11, Asana 1219147334320125).
