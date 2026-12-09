@@ -80,10 +80,13 @@ account status on every protected route:
    `UserStatusClient`). That endpoint returns only `{ userId, status }` — no profile
    data — and is **internal-only** (the gateway routes only `/api/v1/**`, so
    `/internal/**` is never publicly reachable).
-3. **Only `ACTIVE` is allowed through.** Any other status (`SUSPENDED`/`BANNED`/…), or
-   an unknown/not-yet-provisioned account (user-service `404`), is rejected with a
-   `403` `ApiError` (`code: ACCOUNT_NOT_ACTIVE`). A single code is used so the edge
-   does not leak whether an account exists or its exact moderation state.
+3. **Only `ACTIVE` is allowed through.** Any other status (`SUSPENDED`/`BANNED`/…) is
+   rejected with a `403` `ApiError` (`code: ACCOUNT_NOT_ACTIVE`). A single code is used
+   so the edge does not leak the account's exact moderation state. An account whose
+   profile does not exist yet (user-service `404`: the profile is created from the
+   registration event, a moment after the account can sign in) is refused with `503`
+   (`code: ACCOUNT_SETUP_PENDING`), which the apps retry and show as "your account is
+   being prepared" instead of the suspended screen.
 4. **Fail closed.** If the status cannot be determined (user-service unreachable,
    timeout, or unexpected error) the request is rejected with `503`
    (`code: USER_STATUS_UNAVAILABLE`) rather than being let through on an unknown status.

@@ -307,6 +307,18 @@ class AuthenticatedDownstreamFailureHttpIT {
         assertThat(downstreamCalls).hasValue(0);
     }
 
+    /** user-service has no profile for the account yet: a temporary state, not a suspension. */
+    @Test
+    void anAccountWithoutAProfileYetIsRefusedAsStillBeingSetUp() {
+        statusLookupStatus.set(404);
+
+        get("/api/v1/gamification/profile", token(userId, 0, RoleName.USER))
+                .expectStatus().isEqualTo(503)
+                .expectBody().jsonPath("$.code").isEqualTo("ACCOUNT_SETUP_PENDING");
+
+        assertThat(downstreamCalls).hasValue(0);
+    }
+
     private void assertNoAuthenticationErrorOrLeak(String body, String token) throws Exception {
         assertThat(body).isNotBlank()
                 .doesNotContain("INVALID_TOKEN")

@@ -19,6 +19,10 @@
     "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
     "en": "Please verify your email before signing in."
   },
+  "ACCOUNT_SETUP_PENDING": {
+    "tr": "Hesabınız hazırlanıyor. Lütfen birkaç saniye sonra yeniden deneyin.",
+    "en": "Your account is being prepared. Please try again in a few seconds."
+  },
   "ACTIVE_PARKING_SESSION_EXISTS": {
     "tr": "Zaten etkin bir park oturumunuz var.",
     "en": "You already have an active parking session."

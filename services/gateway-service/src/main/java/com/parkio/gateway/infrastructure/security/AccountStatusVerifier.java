@@ -14,10 +14,10 @@ import reactor.core.publisher.Mono;
 /**
  * The live account-status decision, shared by {@link AccountStatusGlobalFilter} (routed
  * traffic) and {@link WaitlistAdminSecurityWebFilter} (local waitlist admin controllers)
- * so both enforce one contract: only {@code ACTIVE} passes, any other or unknown status is
- * rejected with {@code 403}, and an undeterminable status fails closed with {@code 503}.
- * Resolved statuses are briefly cached ({@link UserStatusCache}). {@code onActive} is only
- * subscribed for an active account.
+ * so both enforce one contract: only {@code ACTIVE} passes, any other status is rejected with
+ * {@code 403}, and an account without a profile yet or an undeterminable status is refused with
+ * {@code 503}. Resolved statuses are briefly cached ({@link UserStatusCache}). {@code onActive}
+ * is only subscribed for an active account.
  */
 @Component
 public class AccountStatusVerifier {
@@ -54,7 +54,12 @@ public class AccountStatusVerifier {
                         statusCache.put(authUserId, lookup.status());
                         return decide(exchange, lookup.status(), onActive);
                     }
-                    return reject(exchange); // 404 from user-service → treat as non-active
+                    // No profile yet: user-service creates it from the registration event, a moment
+                    // after the account can sign in. Refused all the same, but as a temporary state
+                    // the apps retry, not as a suspension, and not cached, so the next request sees
+                    // the profile as soon as it exists.
+                    return errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "ACCOUNT_SETUP_PENDING",
+                            "Your account is being prepared. Please try again in a few seconds.");
                 })
                 .onErrorResume(UserStatusUnavailableException.class, ex ->
                         errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "USER_STATUS_UNAVAILABLE",
@@ -66,8 +71,8 @@ public class AccountStatusVerifier {
     }
 
     private Mono<Void> reject(ServerWebExchange exchange) {
-        // A single code for "not active" (incl. unknown/suspended/banned) avoids leaking
-        // whether an account exists or its exact moderation state.
+        // A single code for every status but ACTIVE (suspended, banned, deleted, unrecognised)
+        // avoids leaking the account's exact moderation state.
         return errorWriter.write(exchange, HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVE",
                 "Your account is not active.");
     }

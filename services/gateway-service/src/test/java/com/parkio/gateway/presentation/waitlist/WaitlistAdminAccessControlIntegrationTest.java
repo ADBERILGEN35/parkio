@@ -227,8 +227,10 @@ class WaitlistAdminAccessControlIntegrationTest {
         }
         String unknownId = UUID.randomUUID().toString();
         when(userStatusClient.fetchStatus(unknownId)).thenReturn(Mono.just(UserStatusLookup.notFound()));
+        // No profile yet: denied all the same, as an account still being set up.
         exchange(HttpMethod.GET, "/api/v1/waitlist/export", token(unknownId, "ADMIN", 0L))
-                .expectStatus().isForbidden();
+                .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectBody().jsonPath("$.code").isEqualTo("ACCOUNT_SETUP_PENDING");
         assertNoAdminRepositoryCalls();
     }
 
