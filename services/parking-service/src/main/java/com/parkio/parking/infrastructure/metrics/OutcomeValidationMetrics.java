@@ -5,6 +5,7 @@ import com.parkio.parking.outcome.history.OutcomeEvaluationTrigger;
 import com.parkio.parking.application.outcome.OutcomeProcessingFailureStage;
 import com.parkio.parking.application.outcome.OutcomeProcessingResult;
 import com.parkio.parking.application.port.OutcomeOperationalizationObserverPort;
+import com.parkio.parking.infrastructure.lifecycle.OutcomeValidationTriggerJob;
 import com.parkio.parking.outcome.OutcomeClassification;
 import com.parkio.parking.outcome.OutcomeEvaluation;
 import com.parkio.parking.outcome.OutcomeReason;
@@ -119,6 +120,13 @@ public class OutcomeValidationMetrics implements OutcomeOperationalizationObserv
         this.triggerReceivedByType = countersByTrigger(registry, "parkio.parking.outcome.trigger.received.by_type", "received");
         this.failureCounters = countersByFailure(registry);
         this.confidenceBandCounters = countersByConfidenceBand(registry);
+        // At 0 from the start, so increase() in ParkioOutcomeTriggerDeadLettered sees the first dead
+        // letter of each stage. A stage outside this set still gets its series on first use.
+        deadLettered(OutcomeValidationTriggerJob.UNREADABLE_TRIGGER);
+        deadLettered(OutcomeValidationTriggerJob.PERSISTENCE_FAILURE);
+        for (OutcomeProcessingFailureStage stage : OutcomeProcessingFailureStage.values()) {
+            deadLettered(stage.name());
+        }
     }
 
     @Override
@@ -207,11 +215,14 @@ public class OutcomeValidationMetrics implements OutcomeOperationalizationObserv
 
     @Override
     public void recordTriggerDeadLettered(String stage) {
-        Counter.builder("parkio.parking.outcome.trigger.dead_lettered")
+        deadLettered(stage).increment();
+    }
+
+    private Counter deadLettered(String stage) {
+        return Counter.builder("parkio.parking.outcome.trigger.dead_lettered")
                 .description("Outcome triggers dead-lettered after their failure limit, by last failure stage")
                 .tag("stage", stage)
-                .register(registry)
-                .increment();
+                .register(registry);
     }
 
     @Override

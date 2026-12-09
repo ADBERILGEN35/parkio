@@ -530,6 +530,33 @@ tests:
         alertname: ParkioOutcomeTriggerDeadLettered
         exp_alerts: []
 
+  - name: a dead-lettered trigger series born at 1 fires, and clears an hour later
+    interval: 1m
+    input_series:
+      # A stage outside the series registered at start: the series appears with its first dead letter.
+      - series: 'parkio_parking_outcome_trigger_dead_lettered_total{job="parkio-services",service="parking-service",stage="UNKNOWN"}'
+        values: '_x10 1x130'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioOutcomeTriggerDeadLettered
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              stage: UNKNOWN
+            exp_annotations:
+              summary: "Outcome triggers dead-lettered (UNKNOWN)"
+              description: "1 outcome trigger(s) in parking-service were dead-lettered in the last hour with stage UNKNOWN: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+      - eval_time: 135m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+
   - name: account erasure stuck fires after SLA
     interval: 1m
     input_series:

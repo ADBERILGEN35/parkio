@@ -792,7 +792,19 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiotrustoutcomessetaside"
 
       - alert: ParkioOutcomeTriggerDeadLettered
-        expr: increase(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h]) > 0
+        # parking-service registers the counter at 0 for every stage the trigger job can produce when
+        # it starts, so increase() sees a first dead letter. The second branch catches a series that
+        # appears already above 0 (a stage outside that set, or a dead letter before the first
+        # scrape), which increase() cannot see: it has no sample in the hour before the last hour.
+        expr: |
+          (
+            increase(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h]) > 0
+          )
+          or
+          (
+            parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"} > 0
+              unless present_over_time(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h] offset 1h)
+          )
         labels:
           severity: warning
         annotations:
