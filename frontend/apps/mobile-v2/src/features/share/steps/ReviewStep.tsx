@@ -98,6 +98,13 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
           <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
             {t('share.upload.duplicate')}
           </AppText>
+          <Button
+            label={t('share.review.changePhoto')}
+            variant="tonal"
+            size="sm"
+            block={false}
+            onPress={() => useShareDraftStore.getState().setStep('photo')}
+          />
         </View>
       )}
       {uploadCancelled && (
