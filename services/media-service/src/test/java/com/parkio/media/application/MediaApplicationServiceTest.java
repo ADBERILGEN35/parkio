@@ -484,21 +484,57 @@ class MediaApplicationServiceTest {
     }
 
     @Test
-    void uploadRejectsDuplicateChecksum() {
+    void uploadingAPhotoAgainReturnsTheOwnersExistingMedia() {
         UUID owner = UUID.randomUUID();
         byte[] content = {9, 8, 7, 6, 5};
-        service.upload(jpeg(owner, content));
+        MediaUploadResult first = service.upload(jpeg(owner, content));
+
+        MediaUploadResult again = service.upload(jpeg(owner, content));
+
+        assertThat(first.created()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.mediaId()).isEqualTo(first.mediaId());
+        assertThat(again.status()).isEqualTo(MediaStatus.READY);
+        // Nothing was stored, recorded or announced for the repeated upload.
+        assertThat(storage.objects).hasSize(1);
+        assertThat(mediaFiles.byId).hasSize(1);
+        assertThat(objectWrites.events).hasSize(3);
+        assertThat(validationResults.all).hasSize(4);
+        assertThat(outbox.events).singleElement().isInstanceOf(MediaUploadedEvent.class);
+    }
+
+    @Test
+    void aRepeatedUploadCarriesItsClaimedRegionOverToTheExistingMedia() {
+        UUID owner = UUID.randomUUID();
+        byte[] content = {9, 8, 7, 6, 4};
+        MediaUploadResult first = service.upload(jpeg(owner, content));
+        ClaimedRegion region = new ClaimedRegion(0.1, 0.2, 0.3, 0.4);
+
+        MediaUploadResult again = service.upload(
+                new UploadMediaCommand(owner, "image/jpeg", jpeg(owner, content).content(), region));
+
+        assertThat(again.mediaId()).isEqualTo(first.mediaId());
+        assertThat(again.claimedRegion()).isEqualTo(region);
+        assertThat(mediaFiles.byId.get(first.mediaId()).claimedRegion()).isEqualTo(region);
+    }
+
+    @Test
+    void aLiveDuplicateThatIsNotReadyIsStillRefused() {
+        UUID owner = UUID.randomUUID();
+        byte[] content = {9, 8, 7, 6, 3};
+        MediaFile ready = mediaFiles.byId.get(service.upload(jpeg(owner, content)).mediaId());
+        mediaFiles.byId.clear();
+        MediaFile unscanned = MediaFile.create(owner, ready.bucketName(), ready.objectKey(), ready.contentType(),
+                ready.fileSize(), ready.checksum(), null, NOW);
+        mediaFiles.byId.put(unscanned.id(), unscanned);
+        outbox.events.clear();
 
         assertThatThrownBy(() -> service.upload(jpeg(owner, content)))
                 .isInstanceOf(MediaException.class)
                 .extracting(e -> ((MediaException) e).errorCode())
                 .isEqualTo(MediaErrorCode.DUPLICATE_MEDIA);
 
-        // Only the first upload was stored; the duplicate was not re-stored.
         assertThat(storage.objects).hasSize(1);
-        assertThat(mediaFiles.byId).hasSize(1);
-        // One uploaded event + one rejected (duplicate) event.
-        assertThat(outbox.events).hasSize(2);
         assertRejectedEvent(MediaValidationType.DUPLICATE);
     }
 
@@ -1045,9 +1081,9 @@ class MediaApplicationServiceTest {
         }
 
         @Override
-        public boolean existsLiveDuplicate(UUID ownerUserId, String checksum) {
-            return byId.values().stream().anyMatch(m -> m.isOwnedBy(ownerUserId)
-                    && m.checksum().equals(checksum) && !m.isDeleted());
+        public Optional<MediaFile> findLiveDuplicateForUpload(UUID ownerUserId, String checksum) {
+            return byId.values().stream().filter(m -> m.isOwnedBy(ownerUserId)
+                    && m.checksum().equals(checksum) && !m.isDeleted()).findFirst();
         }
     }
 

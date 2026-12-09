@@ -12,8 +12,10 @@ public interface MediaFileRepository {
     Optional<MediaFile> findById(UUID id);
 
     /**
-     * Whether {@code ownerUserId} already has a file with this normalized checksum that is not
-     * deleted. Other owners' files and deleted files never count (CL-F38c).
+     * The file of {@code ownerUserId} with this normalized checksum that is not deleted, if any.
+     * Other owners' files and deleted files never count (CL-F38c). The owner's other uploads of
+     * the same file wait at this call until the current transaction ends, so the later one finds
+     * the file the earlier one committed. Must be called inside a transaction.
      */
-    boolean existsLiveDuplicate(UUID ownerUserId, String checksum);
+    Optional<MediaFile> findLiveDuplicateForUpload(UUID ownerUserId, String checksum);
 }

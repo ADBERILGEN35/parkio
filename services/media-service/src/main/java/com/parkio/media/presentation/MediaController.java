@@ -129,7 +129,9 @@ public class MediaController {
                         // A successful upload always passed the malware scan (scan-before-store).
                         mediaMetrics.uploadAccepted();
                         mediaMetrics.scanClean();
-                        return IdempotentResponse.first(201, UploadMediaResponse.from(result));
+                        // 200, not 201, when the owner already had this file: the body is that file.
+                        return IdempotentResponse.first(
+                                result.created() ? 201 : 200, UploadMediaResponse.from(result));
                     });
         } catch (MediaException ex) {
             recordUploadFailureMetrics(ex);

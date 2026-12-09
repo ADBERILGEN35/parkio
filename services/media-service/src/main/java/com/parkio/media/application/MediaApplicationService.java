@@ -15,6 +15,7 @@ import com.parkio.media.application.port.OutboxEventAppender;
 import com.parkio.media.application.result.MediaAccessUrl;
 import com.parkio.media.application.result.MediaBinaryContent;
 import com.parkio.media.application.result.MediaUploadResult;
+import com.parkio.media.domain.ClaimedRegion;
 import com.parkio.media.domain.MediaFile;
 import com.parkio.media.domain.MediaStatus;
 import com.parkio.media.domain.MediaValidationOutcome;
@@ -30,6 +31,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import io.micrometer.core.instrument.Counter;
@@ -116,10 +118,11 @@ public class MediaApplicationService {
 
     /**
      * Validates the upload (non-empty, allowed mime, magic-byte match, within size
-     * limit, not a duplicate), <b>scans the bytes for malware</b>, then stores them
+     * limit), <b>scans the bytes for malware</b>, then stores them
      * under a generated key and persists metadata, validation results and a
      * {@code MediaUploaded} outbox event in one transaction. The media becomes
-     * {@link MediaStatus#READY} (servable) only after a clean scan.
+     * {@link MediaStatus#READY} (servable) only after a clean scan. A file the owner
+     * already has is not stored again: the upload is answered with that file.
      *
      * <p>The scan runs <em>before</em> anything is stored, so infected or unscanned
      * bytes never reach object storage. An infected scan records a {@code MediaRejected}
@@ -201,9 +204,9 @@ public class MediaApplicationService {
         String checksum = Checksums.sha256Hex(normalizedContent);
         // Per owner and ignoring deleted files: another user's identical file must neither block
         // this upload nor reveal that it exists (CL-F38c).
-        if (mediaFiles.existsLiveDuplicate(ownerUserId, checksum)) {
-            reject(ownerUserId, MediaValidationType.DUPLICATE, "Duplicate normalized checksum", checksum);
-            throw new MediaException(MediaErrorCode.DUPLICATE_MEDIA, "This file has already been uploaded.");
+        Optional<MediaFile> duplicate = mediaFiles.findLiveDuplicateForUpload(ownerUserId, checksum);
+        if (duplicate.isPresent()) {
+            return existingMedia(duplicate.get(), command.claimedRegion());
         }
 
         Instant now = clock.instant();
@@ -239,13 +242,33 @@ public class MediaApplicationService {
             outbox.append(MediaUploadedEvent.of(media, now));
             // From the commit on, the media row accounts for the object.
             objectWrites.forgetWithCaller(writeId);
-            return MediaUploadResult.from(media);
+            return MediaUploadResult.created(media);
         } catch (RuntimeException ex) {
             if (!cleanupManagedByTransaction) {
                 cleanupStoredObject(cleanup);
             }
             throw ex;
         }
+    }
+
+    /**
+     * The owner uploaded a file they already have: the upload is answered with that file, so a
+     * retry after a lost response, or a share started again, goes on with the same media id.
+     * Nothing is stored, recorded or announced again; a claimed region sent with the upload
+     * replaces the stored one, as the owner's own region update would.
+     */
+    private MediaUploadResult existingMedia(MediaFile media, ClaimedRegion claimedRegion) {
+        if (!media.isReady()) {
+            reject(media.ownerUserId(), MediaValidationType.DUPLICATE, "Duplicate normalized checksum",
+                    media.checksum());
+            throw new MediaException(MediaErrorCode.DUPLICATE_MEDIA, "This file has already been uploaded.");
+        }
+        if (claimedRegion != null && !claimedRegion.equals(media.claimedRegion())) {
+            media.setClaimedRegion(claimedRegion, clock.instant());
+            media = mediaFiles.save(media);
+        }
+        log.info("Upload returned the owner's existing media mediaId={}", media.id());
+        return MediaUploadResult.existing(media);
     }
 
     /** Metadata for the owner (or moderator/admin); unauthorized reads see NOT_FOUND. */

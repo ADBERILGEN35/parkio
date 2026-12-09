@@ -3,6 +3,7 @@ package com.parkio.media.domain.exception;
 /** Stable, domain-level error codes for media operations (mapped to HTTP in presentation). */
 public enum MediaErrorCode {
     MEDIA_NOT_FOUND,
+    /** The owner already has this file, but it is not servable; a servable one is returned instead. */
     DUPLICATE_MEDIA,
     UNSUPPORTED_MEDIA_TYPE,
     FILE_TOO_LARGE,

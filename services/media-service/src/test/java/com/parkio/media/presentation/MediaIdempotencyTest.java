@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -84,6 +85,27 @@ class MediaIdempotencyTest {
         assertThat(count("media_validation_results")).isEqualTo(4);
         assertThat(count("outbox_events")).isEqualTo(1);
         assertThat(count("idempotency_records")).isEqualTo(1);
+        verify(storage, times(1)).store(anyString(), any(byte[].class), anyString());
+    }
+
+    @Test
+    void theSamePhotoUnderANewKeyReturnsTheExistingMediaWithoutAnotherStorageWrite() throws Exception {
+        UUID userId = UUID.randomUUID();
+        MvcResult first = mockMvc.perform(uploadRequest(userId, UUID.randomUUID().toString(), "spot.jpg", JPEG))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String mediaId = com.jayway.jsonpath.JsonPath.read(
+                first.getResponse().getContentAsString(), "$.mediaId");
+
+        mockMvc.perform(uploadRequest(userId, UUID.randomUUID().toString(), "again.jpg", JPEG))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Location", "/api/v1/media/" + mediaId))
+                .andExpect(jsonPath("$.mediaId").value(mediaId))
+                .andExpect(jsonPath("$.status").value("READY"));
+
+        assertThat(count("media_files")).isEqualTo(1);
+        assertThat(count("media_validation_results")).isEqualTo(4);
+        assertThat(count("outbox_events")).isEqualTo(1);
         verify(storage, times(1)).store(anyString(), any(byte[].class), anyString());
     }
 
