@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -263,15 +264,19 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
             """;
 
     /**
-     * Up to {@code :batchSize} replaced snapshots of one source, oldest first, read in time order from
-     * {@code idx_municipal_occupancy_snapshots_source_fetched}: a batch reads about as many rows as it deletes.
+     * Up to {@code :batchSize} replaced snapshots of one source from {@code :from} on, oldest first, read in
+     * time order from {@code idx_municipal_occupancy_snapshots_source_fetched}: a batch reads the rows it
+     * deletes and the kept rows between them, once.
      */
     static final String REPLACED_OF_SOURCE_SQL = """
-            SELECT o.id FROM municipal_occupancy_snapshots o
-            WHERE o.source_id = :sourceId AND %s
+            SELECT o.id, o.fetched_at FROM municipal_occupancy_snapshots o
+            WHERE o.source_id = :sourceId AND o.fetched_at >= :from AND %s
             ORDER BY o.fetched_at ASC
             LIMIT :batchSize
             """.formatted(REPLACED_BEFORE_CUTOFF);
+
+    /** Earlier than any stored snapshot: the {@code :from} of a source's first batch. */
+    static final Instant FROM_THE_START = Instant.parse("1900-01-01T00:00:00Z");
 
     @Override
     public long countExpiredExcludingLatest(Instant cutoff) {
@@ -282,27 +287,45 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
         });
     }
 
-    /** Deletes up to {@code batchSize} replaced snapshots, one source after the other, in one transaction. */
+    /**
+     * Deletes up to {@code batchSize} replaced snapshots in one transaction, one source after the other,
+     * starting at {@code from}: the source it names from its time on, then the sources after it.
+     */
     @Override
-    public int deleteExpiredExcludingLatest(Instant cutoff, int batchSize) {
+    public RetentionBatch deleteExpiredExcludingLatest(Instant cutoff, int batchSize, RetentionPosition from) {
         return guarded("delete batch", () -> {
+            List<UUID> sources = from == null
+                    ? jdbc.sql("SELECT id FROM municipal_data_sources ORDER BY id").query(UUID.class).list()
+                    : jdbc.sql("SELECT id FROM municipal_data_sources WHERE id >= :from ORDER BY id")
+                            .param("from", from.sourceId()).query(UUID.class).list();
             int deleted = 0;
-            for (UUID sourceId : jdbc.sql("SELECT id FROM municipal_data_sources ORDER BY id").query(UUID.class).list()) {
-                if (deleted >= batchSize) {
-                    break;
-                }
-                // ARRAY(...) runs the selection once, before the delete, which then finds each row by its
-                // primary key; "id IN (...)" may be planned as a join over a scan of the whole table.
-                deleted += jdbc.sql("DELETE FROM municipal_occupancy_snapshots WHERE id = ANY(ARRAY("
-                                + REPLACED_OF_SOURCE_SQL + "))")
+            for (UUID sourceId : sources) {
+                Instant start = from != null && sourceId.equals(from.sourceId()) ? from.fetchedAt() : FROM_THE_START;
+                int wanted = batchSize - deleted;
+                List<Candidate> candidates = jdbc.sql(REPLACED_OF_SOURCE_SQL)
                         .param("sourceId", sourceId)
+                        .param("from", Timestamp.from(start))
                         .param("cutoff", Timestamp.from(cutoff))
-                        .param("batchSize", batchSize - deleted)
-                        .update();
+                        .param("batchSize", wanted)
+                        .query((rs, row) -> new Candidate(
+                                rs.getObject("id", UUID.class), rs.getTimestamp("fetched_at").toInstant()))
+                        .list();
+                if (!candidates.isEmpty()) {
+                    deleted += jdbc.sql("DELETE FROM municipal_occupancy_snapshots WHERE id IN (:ids)")
+                            .param("ids", candidates.stream().map(Candidate::id).toList())
+                            .update();
+                }
+                if (candidates.size() == wanted) {
+                    // Rows at the last time may remain (cut by the limit): the next batch starts at that time.
+                    return new RetentionBatch(deleted,
+                            new RetentionPosition(sourceId, candidates.get(candidates.size() - 1).fetchedAt()));
+                }
             }
-            return deleted;
+            return new RetentionBatch(deleted, null);
         });
     }
+
+    private record Candidate(UUID id, Instant fetchedAt) {}
 
     /**
      * Runs a retention step in a transaction whose statements PostgreSQL cancels after

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionBatch;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.testsupport.PostgisTestImages;
@@ -45,6 +46,7 @@ class MunicipalOccupancyRetentionDeleteIT {
     private static final int HISTORY = 400;
     private static final int FACILITIES = 30;
     private static final int BATCH = 100;
+    private static final int STOPPED = 300;
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
@@ -97,9 +99,9 @@ class MunicipalOccupancyRetentionDeleteIT {
         long rows = count();
         String plan = explainBatchOf(MunicipalSourceIdentity.ISPARK);
 
-        Measured batch = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH));
+        Measured<Integer> batch = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH));
 
-        assertThat(batch.deleted()).isEqualTo(BATCH);
+        assertThat(batch.value()).isEqualTo(BATCH);
         assertThat(count()).isEqualTo(rows - BATCH);
         // Each deleted row: one entry of the source index and one of the composite index for the newest
         // snapshot of its facility and source; each kept old row the batch passes (ANPARK's, one per
@@ -111,6 +113,47 @@ class MunicipalOccupancyRetentionDeleteIT {
         System.out.println("snapshot rows read by one batch: " + batch.snapshotRowsRead());
         assertThat(plan).contains(
                 "using idx_municipal_occupancy_snapshots_source_facility_fetched on municipal_occupancy_snapshots n");
+    }
+
+    /**
+     * The old rows a run keeps (here the single snapshot of each of {@link #STOPPED} facilities whose İSPARK
+     * feed stopped long ago, older than every deletable row) are read by the first batch of the run only:
+     * the next batch starts where the first one stopped.
+     */
+    @Test
+    void aLaterBatchOfARunDoesNotReadTheKeptRowsAgain() {
+        seedSeveralSources();
+        for (int i = 1; i <= STOPPED; i++) {
+            UUID facility = insertFacility(1000 + i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.ISPARK, "ispark-stopped-" + i),
+                    CUTOFF.minus(Duration.ofDays(90)), 1);
+        }
+        analyze();
+
+        Measured<RetentionBatch> first = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH, null));
+        Measured<RetentionBatch> second = measure(
+                () -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH, first.value().next()));
+        System.out.println("snapshot rows read by the first and second batch: "
+                + first.snapshotRowsRead() + ", " + second.snapshotRowsRead());
+
+        assertThat(first.value().deleted()).isEqualTo(BATCH);
+        assertThat(second.value().deleted()).isEqualTo(BATCH);
+        assertThat(second.snapshotRowsRead())
+                .as("rows read by the second batch, with %d kept rows before the first batch's end", STOPPED)
+                .isLessThanOrEqualTo(4L * BATCH + 3L * FACILITIES);
+
+        // The rest of the run, batch after batch, leaves nothing eligible and keeps every newest row.
+        RetentionBatch batch = second.value();
+        while (batch.next() != null) {
+            batch = snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH, batch.next());
+        }
+        assertThat(snapshots.countExpiredExcludingLatest(CUTOFF)).isZero();
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM municipal_occupancy_snapshots o
+                JOIN municipal_data_sources s ON s.id = o.source_id WHERE s.source_key = :key
+                """).param("key", MunicipalSourceIdentity.ISPARK).query(Long.class).single())
+                .as("one İSPARK snapshot per facility")
+                .isEqualTo(FACILITIES + STOPPED);
     }
 
     /**
@@ -203,6 +246,7 @@ class MunicipalOccupancyRetentionDeleteIT {
         List<String> plan = jdbc.sql("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "
                         + MunicipalOccupancySnapshotRepositoryAdapter.REPLACED_OF_SOURCE_SQL)
                 .param("sourceId", source)
+                .param("from", Timestamp.from(MunicipalOccupancySnapshotRepositoryAdapter.FROM_THE_START))
                 .param("cutoff", Timestamp.from(CUTOFF))
                 .param("batchSize", BATCH)
                 .query(String.class).list();
@@ -216,13 +260,13 @@ class MunicipalOccupancyRetentionDeleteIT {
         return jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots").query(Long.class).single();
     }
 
-    private record Measured(int deleted, long snapshotRowsRead) {}
+    private record Measured<T>(T value, long snapshotRowsRead) {}
 
-    private Measured measure(Supplier<Integer> delete) {
+    private <T> Measured<T> measure(Supplier<T> delete) {
         return new TransactionTemplate(transactionManager).execute(status -> {
             long before = snapshotRowsRead();
-            int deleted = delete.get();
-            return new Measured(deleted, snapshotRowsRead() - before);
+            T value = delete.get();
+            return new Measured<>(value, snapshotRowsRead() - before);
         });
     }
 

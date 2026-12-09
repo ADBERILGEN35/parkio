@@ -69,7 +69,21 @@ public interface MunicipalOccupancySnapshotRepository {
      * @throws RetentionStatementTimedOutException when a statement of the batch ran past the retention's
      *     statement timeout; the batch's deletes are rolled back
      */
-    int deleteExpiredExcludingLatest(Instant cutoff, int batchSize);
+    default int deleteExpiredExcludingLatest(Instant cutoff, int batchSize) {
+        return deleteExpiredExcludingLatest(cutoff, batchSize, null).deleted();
+    }
+
+    /**
+     * Like {@link #deleteExpiredExcludingLatest(Instant, int)}, but starting at {@code from} (null: from the
+     * start), so that a run's batches do not read again the kept rows an earlier batch already passed.
+     */
+    RetentionBatch deleteExpiredExcludingLatest(Instant cutoff, int batchSize, RetentionPosition from);
+
+    /** Where a batch stopped: the source it was deleting from and the time of the last row it took. */
+    record RetentionPosition(UUID sourceId, Instant fetchedAt) {}
+
+    /** Rows a batch deleted and where the next batch starts; {@code next} is null when nothing is left. */
+    record RetentionBatch(int deleted, RetentionPosition next) {}
 
     /** A retention statement was cancelled by its statement timeout. */
     final class RetentionStatementTimedOutException extends RuntimeException {

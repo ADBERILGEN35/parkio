@@ -10,11 +10,14 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.MunicipalOccupancyRetentionService.Result;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionBatch;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionPosition;
 import com.parkio.parking.infrastructure.metrics.MunicipalOccupancyRetentionMetrics;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -28,7 +31,9 @@ class MunicipalOccupancyRetentionJobTest {
     @Test
     void aRunDeletesInBatchesWithoutCountingTheEligibleSnapshotsFirst() {
         MunicipalOccupancySnapshotRepository snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(snapshots.deleteExpiredExcludingLatest(any(), anyInt())).thenReturn(1000, 7);
+        when(snapshots.deleteExpiredExcludingLatest(any(), anyInt(), any())).thenReturn(
+                new RetentionBatch(1000, new RetentionPosition(UUID.randomUUID(), NOW.minus(Duration.ofDays(20)))),
+                new RetentionBatch(7, null));
         MunicipalOccupancyRetentionJob job = new MunicipalOccupancyRetentionJob(
                 snapshots,
                 Clock.fixed(NOW, ZoneOffset.UTC),

@@ -1,6 +1,8 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionBatch;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionPosition;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import java.time.Clock;
 import java.time.Duration;
@@ -95,16 +97,17 @@ public class MunicipalOccupancyRetentionService {
         int deleted = 0;
         int batches = 0;
         try {
+            // Each batch continues where the previous one stopped, so the old rows a run keeps (the newest
+            // of a facility whose feed stopped) are read once per run, not once per batch.
+            RetentionPosition position = null;
             while (batches < maxBatchesPerRun) {
-                int batch = snapshots.deleteExpiredExcludingLatest(cutoff, batchSize);
-                if (batch <= 0) {
-                    break;
-                }
-                deleted += batch;
+                RetentionBatch batch = snapshots.deleteExpiredExcludingLatest(cutoff, batchSize, position);
+                deleted += batch.deleted();
                 batches++;
-                if (batch < batchSize) {
+                if (batch.next() == null) {
                     break;
                 }
+                position = batch.next();
             }
             long durationMs = Math.max(0, Duration.between(started, clock.instant()).toMillis());
             metrics.recordSuccess(deleted, durationMs, clock.instant());
