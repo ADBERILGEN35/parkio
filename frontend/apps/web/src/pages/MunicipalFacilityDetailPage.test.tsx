@@ -134,6 +134,38 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     await waitFor(() => expect(getDetailHits()).toBe(1));
   });
 
+  it('keeps a loaded facility when a refresh fails, says so and offers a retry', async () => {
+    const facility = makeMunicipalFacility({ id: FACILITY_ID });
+    let detailHits = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+        detailHits += 1;
+        return detailHits === 2
+          ? HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 })
+          : HttpResponse.json(facility);
+      }),
+    );
+    const { queryClient } = renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+
+    // What a refetch on returning to the tab does while the server is failing.
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+
+    expect(await screen.findByTestId('municipal-facility-refresh-failed')).toHaveTextContent(
+      "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
+    );
+    expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+    expect(screen.queryByTestId('municipal-facility-detail-error')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('municipal-facility-refresh-failed')).not.toBeInTheDocument(),
+    );
+    expect(detailHits).toBe(3);
+  });
+
   it('renders live İZUM occupancy metrics without OSM static wording', async () => {
     stubFacility({
       contributingSourceKeys: ['izmir-izum-otoparklar'],
