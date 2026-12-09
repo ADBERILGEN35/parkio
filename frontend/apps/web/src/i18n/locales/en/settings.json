@@ -42,6 +42,8 @@
     "city": "City",
     "basics": "Profile basics: {{done}}/{{total}} complete",
     "missing": "Still missing: {{items}}",
+    "basicsComplete": "All profile basics are filled in.",
+    "displayNameRequired": "Your display name can be changed but not removed.",
     "save": "Save profile",
     "saving": "Saving…",
     "savedToast": "Profile saved.",

@@ -299,6 +299,69 @@ describe('ProfilePage', () => {
     expect(screen.getByText('Ankara')).toBeInTheDocument();
   });
 
+  it('clears the phone number and the city when the fields are emptied', async () => {
+    useProfileHandlers();
+    const filled: Profile = { ...profile, phoneNumber: '+90 532 000 00 01', city: 'İzmir' };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json(filled)),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...filled, phoneNumber: null, city: null });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.clear(await screen.findByLabelText('Phone number'));
+    await user.clear(screen.getByLabelText('City'));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '', city: '' }]));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+
+  it('refuses an emptied display name instead of reporting it saved', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(profile);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.clear(await screen.findByLabelText('Display name'));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    expect(
+      await screen.findByText('Your display name can be changed but not removed.'),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
+  it('sends only the changed fields, so a save does not undo a newer value saved elsewhere', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<Profile>;
+        bodies.push(body);
+        return HttpResponse.json({ ...profile, ...body });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Phone number'), '+90 555 111 22 33');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '+90 555 111 22 33' }]));
+  });
+
   it('shows a saved confirmation after saving preferences', async () => {
     useProfileHandlers();
     renderProfile();

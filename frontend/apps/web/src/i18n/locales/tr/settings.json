@@ -42,6 +42,8 @@
     "city": "Şehir",
     "basics": "Profil temelleri: {{done}}/{{total}} tamam",
     "missing": "Eksik: {{items}}",
+    "basicsComplete": "Profil temellerinin hepsi dolu.",
+    "displayNameRequired": "Görünen adınızı değiştirebilirsiniz ama silemezsiniz.",
     "save": "Profili kaydet",
     "saving": "Kaydediliyor…",
     "savedToast": "Profil kaydedildi.",

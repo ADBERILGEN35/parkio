@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { Profile } from '@parkio/types';
+import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { Button, Icon, Input, LoadingState } from '@parkio/ui';
 import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -24,7 +25,7 @@ export function ProfileDetailsCard() {
     >
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <ProfileForm profile={query.data} />
@@ -46,26 +47,43 @@ function ProfileForm({ profile }: { profile: Profile }) {
     onError: () => showError(t('profile.saveError')),
   });
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ProfileUpdateFormValues>({
-    resolver: zodResolver(profileUpdateSchema),
-    defaultValues: {
+  const serverValues = useMemo<ProfileUpdateFormValues>(
+    () => ({
       displayName: profile.displayName ?? '',
       phoneNumber: profile.phoneNumber ?? '',
       city: profile.city ?? '',
-    },
+    }),
+    [profile.displayName, profile.phoneNumber, profile.city],
+  );
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors, isDirty },
+  } = useForm<ProfileUpdateFormValues>({
+    resolver: zodResolver(profileUpdateSchema),
+    defaultValues: serverValues,
   });
 
-  // Empty fields are omitted from the PATCH body (backend leaves them unchanged).
+  // Newer server data (another tab, a refetch) replaces the fields the user has not touched.
+  useEffect(() => {
+    reset(serverValues, { keepDirtyValues: true });
+  }, [reset, serverValues]);
+
+  // The PATCH carries only the fields that differ from the stored profile: absent means "leave
+  // unchanged", and an empty string clears the phone number or the city.
   const onSubmit = handleSubmit((values) => {
-    mutation.mutate({
-      displayName: values.displayName || undefined,
-      phoneNumber: values.phoneNumber || undefined,
-      city: values.city || undefined,
-    });
+    if (values.displayName === '' && serverValues.displayName !== '') {
+      setError('displayName', { message: t('profile.displayNameRequired') });
+      return;
+    }
+    const body: UpdateProfileRequest = {};
+    if (values.displayName !== serverValues.displayName) body.displayName = values.displayName;
+    if (values.phoneNumber !== serverValues.phoneNumber) body.phoneNumber = values.phoneNumber;
+    if (values.city !== serverValues.city) body.city = values.city;
+    mutation.mutate(body);
   });
 
   const profileBasics = [
@@ -87,14 +105,14 @@ function ProfileForm({ profile }: { profile: Profile }) {
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
             {missingBasics.length > 0
               ? t('profile.missing', { items: missingBasics.join(', ') })
-              : t('actions.saved', { ns: 'common' })}
+              : t('profile.basicsComplete')}
           </p>
         </div>
         <Input label={t('profile.displayName')} error={errors.displayName?.message} {...register('displayName')} />
         <Input label={t('profile.phoneNumber')} autoComplete="tel" error={errors.phoneNumber?.message} {...register('phoneNumber')} />
         <Input label={t('profile.city')} error={errors.city?.message} {...register('city')} />
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
-        {mutation.isSuccess ? (
+        {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
             {t('actions.saved', { ns: 'common' })}
