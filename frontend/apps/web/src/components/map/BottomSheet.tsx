@@ -135,7 +135,9 @@ export function BottomSheet({
     if (collapsed) {
       node.setAttribute('inert', '');
       if (node.contains(document.activeElement)) {
-        handleRef.current?.focus();
+        // Without the scroll a focus brings: the sheet is still sliding, and the browser
+        // would scroll the page under it to reach the handle.
+        handleRef.current?.focus({ preventScroll: true });
       }
       return;
     }

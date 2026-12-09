@@ -158,7 +158,7 @@ public class SmartReturnScheduler {
     public SmartReturnSchedulerTickSummary sendMorningPrompts() {
         if (!enabled) {
             SmartReturnSchedulerTickSummary summary = SmartReturnSchedulerTickSummary.disabled();
-            log.info("Smart Return morning prompt tick skipped: {}", summary);
+            log.debug("Smart Return morning prompt tick skipped: {}", summary);
             return summary;
         }
         Instant started = clock.instant();
@@ -273,7 +273,7 @@ public class SmartReturnScheduler {
     public SmartReturnSchedulerTickSummary runReturnChecks() {
         if (!enabled) {
             SmartReturnSchedulerTickSummary summary = SmartReturnSchedulerTickSummary.disabled();
-            log.info("Smart Return return-check tick skipped: {}", summary);
+            log.debug("Smart Return return-check tick skipped: {}", summary);
             return summary;
         }
         Instant now = clock.instant();

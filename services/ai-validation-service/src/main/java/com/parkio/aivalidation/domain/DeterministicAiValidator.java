@@ -3,6 +3,7 @@ package com.parkio.aivalidation.domain;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -28,6 +29,14 @@ public final class DeterministicAiValidator {
     public static final String MODERATION_DECISION_PREFIX = "moderation_decision:";
     public static final String MODERATION_SIGNAL_PREFIX = "moderation_signal:";
     public static final String REVIEW_EXPLANATION_KEY = "share.validation.reviewBody";
+    /**
+     * Infrastructure failure reasons that are likely gone a few minutes later: provider timeout,
+     * rate limit, 5xx, connection failure or open breaker, and media-service unavailable.
+     * Refusals, truncated or malformed answers, 4xx and photo-specific media failures repeat
+     * on every attempt, so they stay final.
+     */
+    public static final Set<String> TRANSIENT_INFRASTRUCTURE_REASONS =
+            Set.of("timeout", "http_429", "http_5xx", "unavailable", "media_unavailable");
 
     private final ContentRiskClassifier contentRiskClassifier;
 
@@ -167,6 +176,15 @@ public final class DeterministicAiValidator {
                 50, MODERATION_SIGNAL_PREFIX + "usable=" + signals.imageUsable(), now));
         findings.add(AiValidationFinding.of(AiValidationType.PARKING_SPACE_VISIBILITY, null,
                 50, MODERATION_SIGNAL_PREFIX + "legalityConcern=" + signals.possibleSafetyOrLegalityConcern(), now));
+    }
+
+    /** True when the result is a fail-closed answer to a temporary infrastructure failure. */
+    public static boolean isTransientInfrastructureFailure(AiValidationResult result) {
+        return result.findings().stream()
+                .map(AiValidationFinding::message)
+                .filter(m -> m != null && m.startsWith(VISION_OUTCOME_INFRA_PREFIX))
+                .map(m -> m.substring(VISION_OUTCOME_INFRA_PREFIX.length()))
+                .anyMatch(TRANSIENT_INFRASTRUCTURE_REASONS::contains);
     }
 
     private static int seedOf(UUID mediaId) {

@@ -1,13 +1,13 @@
 import { Image, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { isCataloguedErrorCode } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { FreshnessRing } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { useShareDraftStore } from '../state/shareDraftStore';
+import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface PhotoStepProps {
   onRetake: () => void;
@@ -27,8 +27,11 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
   const phase = useShareDraftStore((s) => s.uploadPhase);
   const progress = useShareDraftStore((s) => s.uploadProgress);
   const errorCode = useShareDraftStore((s) => s.uploadErrorCode);
-  // The server refused this picture: a retry gets the same answer, another picture may not.
-  const refused = phase === 'duplicate' || (phase === 'failed' && errorCode !== null);
+  const retryAt = useShareDraftStore((s) => s.uploadRetryAt);
+  const quotaReached = phase === 'failed' && errorCode === PHOTO_QUOTA_CODE;
+  // The server refused this picture: a retry gets the same answer, another picture may not. At
+  // the daily limit another picture is refused too; a retry later works.
+  const refused = phase === 'duplicate' || (phase === 'failed' && errorCode !== null && !quotaReached);
 
   const status = (() => {
     switch (phase) {
@@ -45,10 +48,7 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
       case 'failed':
         return {
           icon: 'alert-circle-outline' as const,
-          label:
-            errorCode && isCataloguedErrorCode(errorCode)
-              ? t(`apiError.${errorCode}`)
-              : t('share.upload.failed'),
+          label: uploadFailureLabel(errorCode, retryAt, t),
           tone: colors.error,
         };
       case 'duplicate':

@@ -1,7 +1,7 @@
 {
   "page": {
     "eyebrow": "Ayarlar",
-    "title": "Hesap ve tercihler",
+    "title": "Profil",
     "description": "Profilinizi, aracınızı ve bildirim tercihlerinizi yönetin."
   },
   "sections": {
@@ -27,8 +27,9 @@
     "radiusLabel": "Tercih edilen arama yarıçapı",
     "radiusSliderAria": "Tercih edilen arama yarıçapı kaydırıcısı",
     "radiusMeters": "Yarıçap (metre)",
-    "radiusHelp": "Yakındaki aramanın etrafınızda baktığı mesafe {{min}} m ile {{maxKm}} km arasındadır.",
-    "notificationsEnabled": "Bildirimler açık",
+    "radiusHelp": "Hesabınızda saklanır, {{min}} m ile {{maxKm}} km arasında olabilir. Haritadaki yakındaki arama bunu henüz kullanmıyor.",
+    "notificationsEnabled": "Telefon uygulamasında anlık bildirimler",
+    "analyticsConsent": "Anonim ürün analitikleri (isteğe bağlı)",
     "save": "Tercihleri kaydet",
     "saving": "Kaydediliyor…",
     "savedToast": "Tercihler kaydedildi.",
@@ -39,9 +40,12 @@
     "description": "Sürücülerin ve moderatörlerin sizi tanıması için herkese açık bilgilerinizi güncel tutun.",
     "displayName": "Görünen ad",
     "phoneNumber": "Telefon numarası",
+    "phoneHint": "İsteğe bağlı, en fazla 32 karakter. Yazdığınız gibi kaydedilir; baştaki ve sondaki boşluklar silinir.",
     "city": "Şehir",
     "basics": "Profil temelleri: {{done}}/{{total}} tamam",
     "missing": "Eksik: {{items}}",
+    "basicsComplete": "Profil temellerinin hepsi dolu.",
+    "displayNameRequired": "Görünen adınızı değiştirebilirsiniz ama silemezsiniz.",
     "save": "Profili kaydet",
     "saving": "Kaydediliyor…",
     "savedToast": "Profil kaydedildi.",
@@ -90,6 +94,7 @@
     "current": "Mevcut:",
     "none": "Yok",
     "platePrivate": "Plaka (gizli, herkese açık gösterilmez)",
+    "plateHint": "En fazla 16 karakter. Büyük harfle kaydedilir; baştaki ve sondaki boşluklar silinir.",
     "savedInline": "Kaydedildi.",
     "truckNote": "Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar."
   },
@@ -146,12 +151,16 @@
     "activeHeadline": "Bugünün Akıllı Dönüş'ü aktif",
     "returningAround": "Dönüş saati",
     "wellCheckAround": "Kontrol saati",
+    "checkedHeadline": "Ev çevresindeki park yerleri kontrol edildi",
+    "checkedAt": "Kontrol edildi",
+    "notificationSentAt": "Bulduklarımızla ilgili bildirim gönderildi: {{time}}.",
     "edit": "Düzenle",
     "noScheduled": "Bugün için Akıllı Dönüş planlanmadı.",
     "drivingAfterAll": "Sonuçta araç kullanacağım",
     "status": {
       "active": "Aktif",
       "checking": "Kontrol ediliyor",
+      "checked": "Kontrol edildi",
       "notToday": "Bugün yok",
       "cancelled": "İptal edildi",
       "notSet": "Ayarlanmadı"

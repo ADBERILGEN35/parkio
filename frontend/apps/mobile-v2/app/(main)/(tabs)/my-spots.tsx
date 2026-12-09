@@ -115,20 +115,31 @@ export default function MySpotsScreen() {
           title={t('mySpots.loadError')}
           onRetry={() => void mySpots.refetch()}
         />
-      ) : spots.length === 0 ? (
-        <EmptyState
-          title={t('mySpots.empty.title')}
-          ctaLabel={t('mySpots.empty.cta')}
-          onCtaPress={() => {
-            useShareSessionStore.getState().begin('my-spots', '/(main)/(tabs)/my-spots');
-            router.push({ pathname: '/(main)/share', params: { source: 'camera' } });
-          }}
-        />
       ) : (
         <FlatList
           data={spots}
           keyExtractor={(spot) => spot.id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, spots.length === 0 && styles.emptyList]}
+          // Inside the list, so an empty list can still be pulled to refresh.
+          ListEmptyComponent={
+            (mySpots.data?.length ?? 0) > 0 ? (
+              // The user has spots, only none in this filter.
+              <EmptyState
+                title={t('mySpots.emptyFilter.title')}
+                ctaLabel={t('mySpots.emptyFilter.cta')}
+                onCtaPress={() => setFilter('all')}
+              />
+            ) : (
+              <EmptyState
+                title={t('mySpots.empty.title')}
+                ctaLabel={t('mySpots.empty.cta')}
+                onCtaPress={() => {
+                  useShareSessionStore.getState().begin('my-spots', '/(main)/(tabs)/my-spots');
+                  router.push({ pathname: '/(main)/share', params: { source: 'camera' } });
+                }}
+              />
+            )
+          }
           refreshing={pulling}
           onRefresh={pullToRefresh}
           onViewableItemsChanged={onViewableItemsChanged}
@@ -174,5 +185,6 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 10 },
   loading: { padding: 20, gap: 14 },
   list: { padding: 20, paddingTop: 6, gap: 14, paddingBottom: 28 },
+  emptyList: { flexGrow: 1, justifyContent: 'center' },
   ownerFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 },
 });

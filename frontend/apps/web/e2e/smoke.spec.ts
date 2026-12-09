@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { E2E_NEW_PASSWORD, E2E_PASSWORD } from './fixtures/credentials';
+import { testPhotoFile } from './fixtures/photo';
 
 const SPOT_ID = '0b8f6c3a-0000-0000-0000-000000000123';
 const MEDIA_ID = '0b8f6c3a-0000-0000-0000-0000000000a1';
@@ -71,7 +72,6 @@ const openCase = {
   resolvedAt: null,
 };
 
-const PHOTO_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
 // A claim atomically starts a COMMUNITY parking session; the app then reads it back from
 // GET /parking/sessions/active before it confirms the claim.
@@ -120,6 +120,21 @@ async function installMockApi(page: Page) {
       const body = request.postDataJSON() as { email?: string };
       currentUser = body.email === moderator.email ? moderator : user;
       return json(authResponse(currentUser));
+    }
+    // user-service's profile as it stands after registration: the neutral default name, no phone.
+    // The preparing page reads it before applying the name given at registration.
+    if (method === 'GET' && path === '/users/me') {
+      const owner = currentUser ?? user;
+      return json({
+        id: '0b8f6c3a-0000-0000-0000-0000000000b1',
+        authUserId: owner.id,
+        email: owner.email,
+        displayName: 'Driver 6F96',
+        phoneNumber: null,
+        city: null,
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      });
     }
     if (method === 'PATCH' && path === '/users/me') {
       return json(request.postDataJSON());
@@ -210,11 +225,7 @@ async function spaGoto(page: Page, path: string) {
 
 async function fillCreateSpotWizard(page: Page) {
   await spaGoto(page, '/upload');
-  await page.getByLabel('Spot photo', { exact: true }).setInputFiles({
-    name: 'spot.jpg',
-    mimeType: 'image/jpeg',
-    buffer: PHOTO_BYTES,
-  });
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles(testPhotoFile('spot'));
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Advanced coordinates').click();
   await page.getByLabel('Latitude').fill('41.01');
@@ -276,6 +287,29 @@ test('parking: upload image and create spot', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/spots/${SPOT_ID}$`));
+});
+
+test('parking: a file that is not a readable image is refused on the photo step', async ({ page }) => {
+  const uploads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/media/upload')) uploads.push(request.url());
+  });
+  await login(page);
+  await spaGoto(page, '/upload');
+  // Named and typed as a JPEG, but the content is plain text.
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles({
+    name: 'not-a-photo.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from('this is not an image', 'utf8'),
+  });
+
+  await expect(
+    page.getByText('This photo could not be read. Choose another JPEG or PNG photo.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: '1. Photo' })).toBeVisible();
+  await expect(page.getByText('Advanced coordinates')).toHaveCount(0);
+  expect(uploads).toEqual([]);
 });
 
 test('map: search overlay and results sheet stay usable', async ({ page }) => {

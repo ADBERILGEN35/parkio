@@ -9,6 +9,9 @@ import { EMPTY_MUNICIPAL_FILTERS } from '@/lib/spotDiscovery';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { renderWithProviders } from '@/test/utils';
 
+const scrollIntoList = vi.hoisted(() => vi.fn());
+vi.mock('@/components/map/scrollIntoList', () => ({ scrollIntoList }));
+
 function queryResult(
   partial: Partial<UseQueryResult<MunicipalFacility[], Error>>,
 ): UseQueryResult<MunicipalFacility[], Error> {
@@ -188,30 +191,25 @@ describe('MunicipalFacilityResults', () => {
   });
 
   it('keeps a marker-driven selected facility in view accessibly', () => {
-    const scrollIntoView = vi.fn();
-    const previous = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
+    scrollIntoList.mockClear();
+    const facility = makeMunicipalFacility({
+      id: 'fac-9',
+      latitude: 38.42,
+      longitude: 27.14,
+      displayName: 'Hatay Katli Pazaryeri',
+    });
+    renderResults({
+      search: queryResult({ isSuccess: true, status: 'success', data: [facility] }),
+      facilities: [facility],
+      totalCount: 1,
+      selectedId: 'fac-9',
+      selectionFromMap: true,
+    });
 
-    try {
-      const facility = makeMunicipalFacility({
-        id: 'fac-9',
-        latitude: 38.42,
-        longitude: 27.14,
-        displayName: 'Hatay Katli Pazaryeri',
-      });
-      renderResults({
-        search: queryResult({ isSuccess: true, status: 'success', data: [facility] }),
-        facilities: [facility],
-        totalCount: 1,
-        selectedId: 'fac-9',
-        selectionFromMap: true,
-      });
-
-      expect(screen.getByTestId('municipal-facility-result')).toHaveAttribute('aria-pressed', 'true');
-      expect(scrollIntoView).toHaveBeenCalled();
-    } finally {
-      Element.prototype.scrollIntoView = previous;
-    }
+    const row = screen.getByTestId('municipal-facility-result');
+    expect(row).toHaveAttribute('aria-pressed', 'true');
+    // Inside its own list: the whole page must not move with it.
+    expect(scrollIntoList).toHaveBeenCalledWith(row.closest('li'));
   });
 
   it('shows live vs static occupancy summary without raw source keys', () => {
@@ -243,16 +241,11 @@ describe('MunicipalFacilityResults', () => {
   });
 
   it('does not force list scroll for list-origin selection', () => {
-    const scrollIntoView = vi.fn();
-    const previous = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
+    scrollIntoList.mockClear();
 
-    try {
-      renderResults({ selectedId: 'fac-9', selectionFromMap: false });
-      expect(scrollIntoView).not.toHaveBeenCalled();
-    } finally {
-      Element.prototype.scrollIntoView = previous;
-    }
+    renderResults({ selectedId: 'fac-9', selectionFromMap: false });
+
+    expect(scrollIntoList).not.toHaveBeenCalled();
   });
 
   it('shows capped notice and reduce-radius action that changes the search radius', () => {

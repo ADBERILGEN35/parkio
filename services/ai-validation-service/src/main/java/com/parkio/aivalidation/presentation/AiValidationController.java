@@ -96,8 +96,7 @@ public class AiValidationController {
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
             @Valid @RequestBody ManualValidationRequest request) {
         UUID moderatorId = requireModerator(userId, roles);
-        AiValidationResult result = validationService.createManualValidation(
-                request.mediaId(), request.parkingSpotId(), moderatorId);
+        AiValidationResult result = validationService.createManualValidation(request.mediaId(), moderatorId);
         return ResponseEntity
                 .created(URI.create("/api/v1/ai-validations/" + result.id()))
                 .body(AiValidationResponse.from(result));

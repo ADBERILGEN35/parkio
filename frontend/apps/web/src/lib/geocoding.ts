@@ -9,7 +9,7 @@
  */
 import type { GeocodingApi } from '@parkio/api-client';
 import type { LatLng } from '@parkio/geo';
-import type { GeocodeResult } from '@parkio/types';
+import type { GeocodeResult, GeocodeSearchResponse } from '@parkio/types';
 
 export type { GeocodeResult } from '@parkio/types';
 
@@ -22,6 +22,30 @@ export const GEOCODING_RESULT_LIMIT = 5;
  * request also carries the map centre, so the provider picks these candidates around it first.
  */
 export const GEOCODING_FETCH_LIMIT = 10;
+
+/** The longest query the backend accepts. */
+export const GEOCODING_QUERY_MAX_LENGTH = 256;
+
+/**
+ * The place provider was not asked or did not answer (rate limit, open breaker, timeout): the
+ * search did not run, which is not "no such place".
+ */
+export class PlaceSearchBusyError extends Error {
+  constructor() {
+    super('Place search is busy');
+    this.name = 'PlaceSearchBusyError';
+  }
+}
+
+/**
+ * The places of a search answer. An answer marked `degraded` has none and is raised as
+ * {@link PlaceSearchBusyError}, so no caller reads it as an empty result. Backends that predate
+ * the flag never send it.
+ */
+export function placesFromSearchResponse(response: GeocodeSearchResponse): GeocodeResult[] {
+  if (response.degraded === true && response.results.length === 0) throw new PlaceSearchBusyError();
+  return response.results;
+}
 
 /**
  * Geocode free-text into up to {@link GEOCODING_FETCH_LIMIT} candidate places.
@@ -39,5 +63,7 @@ export async function geocodePlaces(
 ): Promise<GeocodeResult[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
-  return geocodingApi.searchPlaces(trimmed, GEOCODING_FETCH_LIMIT, signal, near);
+  return placesFromSearchResponse(
+    await geocodingApi.searchPlacesResponse(trimmed, GEOCODING_FETCH_LIMIT, signal, near),
+  );
 }

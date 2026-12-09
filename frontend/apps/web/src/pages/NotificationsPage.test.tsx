@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
@@ -261,6 +261,25 @@ function desktopHeader(): HTMLElement {
 }
 
 describe('NotificationsPage and the nav badge', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows a notification that arrives while the page stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = unreadNotifications(2);
+    useServerNotifications(all);
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await screen.findByText('Update 0')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+
+    all.unshift({ ...unreadNotifications(1)[0]!, id: 'n-new', title: 'Update new' });
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    expect(await screen.findByText('Update new')).toBeInTheDocument();
+    expect(await within(desktopHeader()).findByText('3')).toBeInTheDocument();
+  });
+
   it('counts past the 50 the list holds, and counts again after a mark-as-read', async () => {
     const requests = useServerNotifications(unreadNotifications(51));
     renderInShell(['/notifications']);
@@ -277,6 +296,44 @@ describe('NotificationsPage and the nav badge', () => {
     expect(within(desktopHeader()).queryByText('51')).not.toBeInTheDocument();
     // The page updated its own list from the PATCH response, without fetching it again.
     expect(requests.list).toBe(1);
+  });
+
+  it('asks for the unread count once per minute however many parts of the page show it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServerNotifications(unreadNotifications(2));
+    let countRequests = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith('/notifications/me/unread-count')) countRequests += 1;
+    });
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const afterLoad = countRequests;
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 1_000);
+
+    server.events.removeAllListeners();
+    expect(countRequests - afterLoad).toBe(3);
+  });
+
+  it('polls less often after the unread count failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServerNotifications(unreadNotifications(2));
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+
+    let countRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => {
+        countRequests += 1;
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 });
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    // One failed poll after a minute (with its retries), then nothing for the next four minutes.
+    expect(countRequests).toBeGreaterThan(0);
+    expect(countRequests).toBeLessThanOrEqual(4);
   });
 
   it('brings the badge up to date with the list it loads', async () => {

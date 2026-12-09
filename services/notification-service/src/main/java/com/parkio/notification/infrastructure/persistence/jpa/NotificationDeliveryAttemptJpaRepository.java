@@ -47,4 +47,12 @@ public interface NotificationDeliveryAttemptJpaRepository
 
     /** Per-status backlog size for the {@code parkio.notification.delivery.*.count} gauges. */
     long countByStatus(DeliveryStatus status);
+
+    /**
+     * The sizes of the statuses other than PENDING, in one scan: those rows dominate the table and have no index
+     * of their own, so the gauges read them together and seldom.
+     */
+    @Query("SELECT a.status, COUNT(a) FROM NotificationDeliveryAttemptEntity a WHERE a.status <> :excluded"
+            + " GROUP BY a.status")
+    List<Object[]> countByStatusExcept(@Param("excluded") DeliveryStatus excluded);
 }

@@ -14,7 +14,12 @@ export class MemoryOnlyTokenStorage implements TokenStorage {
 
   clearTokens(): void {
     this.accessToken = null;
-    localStorage.removeItem('parkio.accessToken');
-    localStorage.removeItem('parkio.refreshToken');
+    // Older builds kept tokens here. Blocked storage holds none, and must not stop a sign-out.
+    try {
+      localStorage.removeItem('parkio.accessToken');
+      localStorage.removeItem('parkio.refreshToken');
+    } catch {
+      // ignore
+    }
   }
 }

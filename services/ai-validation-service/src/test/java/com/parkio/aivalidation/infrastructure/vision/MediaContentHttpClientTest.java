@@ -165,11 +165,21 @@ class MediaContentHttpClientTest {
     }
 
     @Test
-    void emptyBodyMapsToUnavailable() {
+    void emptyStoredPhotoMapsToUndecodable() {
+        // media-service answered, but the stored object is empty: asking again returns the same.
         responseBody = new byte[0];
 
         assertThatThrownBy(() -> client().fetch(UUID.randomUUID()))
                 .isInstanceOfSatisfying(MediaContentException.class, ex ->
-                        assertThat(ex.reason()).isEqualTo(MediaContentException.Reason.UNAVAILABLE));
+                        assertThat(ex.reason()).isEqualTo(MediaContentException.Reason.UNDECODABLE));
+    }
+
+    @Test
+    void corruptStoredPhotoMapsToUndecodable() {
+        responseBody = "not an image at all".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+
+        assertThatThrownBy(() -> client().fetch(UUID.randomUUID()))
+                .isInstanceOfSatisfying(MediaContentException.class, ex ->
+                        assertThat(ex.reason()).isEqualTo(MediaContentException.Reason.UNDECODABLE));
     }
 }

@@ -25,6 +25,14 @@
   "phoneNumber": {
     "max": "Telefon numarası en fazla 32 karakter olabilir"
   },
+  "field": {
+    "textMax": "{{label}}: en fazla {{max}} karakter olabilir.",
+    "textMin": "{{label}}: en az {{min}} karakter olmalı.",
+    "numberMax": "{{label}}: en fazla {{max}} olabilir.",
+    "numberMin": "{{label}}: en az {{min}} olmalı.",
+    "wholeNumber": "{{label}}: tam sayı girin.",
+    "invalid": "{{label}}: bu değeri kontrol edin."
+  },
   "terms": {
     "required": "Devam etmek için koşulları kabul etmelisiniz"
   }
