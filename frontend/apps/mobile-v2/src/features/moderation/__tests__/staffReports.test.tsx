@@ -10,7 +10,7 @@ import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { apiClient, moderationApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
-import type { StaffReport } from '../StaffReports';
+import { STAFF_REPORTS_PAGE_SIZE, type StaffReport } from '../StaffReports';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000c1';
 
@@ -53,7 +53,7 @@ const userCase: ModerationCase = {
 
 function report(index: number, overrides: Partial<StaffReport> = {}): StaffReport {
   return {
-    id: `0b8f6c3a-0000-4000-8000-00000000r00${index}`,
+    id: `0b8f6c3a-0000-4000-8000-${String(index).padStart(12, '0')}`,
     reporterUserId: '0b8f6c3a-0000-4000-8000-0000000000u2',
     targetType: 'USER',
     targetId: userCase.targetId,
@@ -85,6 +85,15 @@ function renderScreen(ui: React.ReactElement) {
       </ThemeProvider>
     </SafeAreaProvider>,
   );
+}
+
+function methodNotAllowed() {
+  return new ParkioApiError(405, {
+    code: 'METHOD_NOT_ALLOWED',
+    message: 'Method Not Allowed',
+    traceId: 'trace-old-server',
+    timestamp: '2026-12-09T10:00:00Z',
+  });
 }
 
 function notFoundWithoutCode() {
@@ -121,8 +130,29 @@ describe('staff report lists', () => {
 
     expect(await screen.findByText('Synthetic report text 1')).toBeTruthy();
     expect(screen.getByText('Hakaret veya kötüye kullanım')).toBeTruthy();
-    expect(screen.getByText('Açıklama yok.')).toBeTruthy();
-    expect(get).toHaveBeenCalledWith(`/moderation/cases/${CASE_ID}/reports`, expect.anything());
+    expect(screen.getByText('Metin yok (veya bildirenin hesabı silindi).')).toBeTruthy();
+    expect(get).toHaveBeenCalledWith(
+      `/moderation/cases/${CASE_ID}/reports`,
+      expect.objectContaining({ params: { page: 0, size: STAFF_REPORTS_PAGE_SIZE } }),
+    );
+  });
+
+  it('pages the case reports while a page comes back full', async () => {
+    const fullPage = Array.from({ length: STAFF_REPORTS_PAGE_SIZE }, (_, i) => report(i + 1));
+    get.mockImplementation(async (_url: string, config: { params: { page: number } }) => ({
+      data: config.params.page === 0 ? fullPage : [report(500, { description: 'Report on page two' })],
+    }));
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByText('Daha fazla yükle'));
+
+    expect(await screen.findByText('Report on page two')).toBeTruthy();
+    expect(get).toHaveBeenLastCalledWith(
+      `/moderation/cases/${CASE_ID}/reports`,
+      expect.objectContaining({ params: { page: 1, size: STAFF_REPORTS_PAGE_SIZE } }),
+    );
+    // A short page is the last one.
+    expect(screen.queryByText('Daha fazla yükle')).toBeNull();
   });
 
   it('leaves the section out when the server does not have the endpoint yet', async () => {
@@ -138,14 +168,46 @@ describe('staff report lists', () => {
 
   it('lists the reports without a case in their own queue tab', async () => {
     get.mockResolvedValue({
-      data: [report(3, { caseId: null, targetType: 'PARKING_SPOT', reason: 'WRONG_LOCATION', reporterUserId: null })],
+      data: [report(3, { caseId: null, targetType: 'PARKING_SPOT', reason: 'WRONG_LOCATION', reporterUserId: null, description: null })],
     });
     renderScreen(<ModerationQueueScreen />);
 
-    fireEvent.press(await screen.findByText('Vakasız'));
+    fireEvent.press(await screen.findByText('Vakasız bildirimler'));
 
     expect(await screen.findByText('Yanlış konum')).toBeTruthy();
     expect(screen.getByText('Park yeri')).toBeTruthy();
-    expect(get).toHaveBeenCalledWith('/moderation/reports', expect.objectContaining({ params: { withoutCase: true } }));
+    // Reporter and text left out by moderation: withheld, not "no text".
+    expect(screen.getByText(/Bildiren ve metin gizli/)).toBeTruthy();
+    expect(get).toHaveBeenCalledWith(
+      '/moderation/reports',
+      expect.objectContaining({ params: { withoutCase: true, page: 0, size: STAFF_REPORTS_PAGE_SIZE } }),
+    );
+    expect(screen.queryByText('Daha fazla yükle')).toBeNull();
+  });
+
+  it('says the list is not offered yet when the server maps the path for POST only (405)', async () => {
+    get.mockRejectedValue(methodNotAllowed());
+    renderScreen(<ModerationQueueScreen />);
+
+    fireEvent.press(await screen.findByText('Vakasız bildirimler'));
+
+    expect(await screen.findByText('Sunucu bu listeyi henüz sunmuyor.')).toBeTruthy();
+    expect(screen.queryByText('Bildirimler yüklenemedi.')).toBeNull();
+  });
+
+  it('still shows a real outage on the list with a retry', async () => {
+    get.mockRejectedValue(
+      new ParkioApiError(503, {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'down',
+        traceId: 'trace-down',
+        timestamp: '2026-12-09T10:00:00Z',
+      }),
+    );
+    renderScreen(<ModerationQueueScreen />);
+
+    fireEvent.press(await screen.findByText('Vakasız bildirimler'));
+
+    expect(await screen.findByText('Bildirimler yüklenemedi.')).toBeTruthy();
   });
 });
