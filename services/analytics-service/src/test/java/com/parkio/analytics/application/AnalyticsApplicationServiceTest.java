@@ -52,6 +52,7 @@ class AnalyticsApplicationServiceTest {
     private FakeParkingRepository parking;
     private FakeInboxRepository inbox;
     private AnalyticsApplicationService service;
+    private final java.util.Set<UUID> countedSpots = new java.util.HashSet<>();
 
     @BeforeEach
     void setUp() {
@@ -65,7 +66,7 @@ class AnalyticsApplicationServiceTest {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
-                new FakeMilestones(), Clock.fixed(NOW, ZoneOffset.UTC));
+                new FakeMilestones(), (spot, countedAt) -> countedSpots.add(spot), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -291,6 +292,19 @@ class AnalyticsApplicationServiceTest {
     }
 
     @Test
+    void aRedeliveryAfterTheInboxExpiredDoesNotCountTheSpotAgain() {
+        UUID spot = UUID.randomUUID();
+        ParkingSpotRejectionAppliedEvent rejection = appliedRejection(spot, "MODERATOR", NOW);
+        service.handleParkingSpotRejectionApplied(rejection);
+
+        inbox.expireAll();
+        service.handleParkingSpotRejectionApplied(rejection); // dead-letter redrive after 30 days
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(spot, NOW.minusSeconds(1)));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+    }
+
+    @Test
     void twoModeratorDecisionsOnOneSpotCountOnce() {
         UUID spot = UUID.randomUUID();
         service.handleParkingSpotRejectedByModerator(moderatorDecision(spot, NOW.minusSeconds(5)));
@@ -411,6 +425,11 @@ class AnalyticsApplicationServiceTest {
         @Override
         public boolean tryClaim(UUID eventId, String eventType, Instant processedAt) {
             return claimed.add(eventId);
+        }
+
+        /** Inbox rows are deleted after the retention period. */
+        void expireAll() {
+            claimed.clear();
         }
     }
 }

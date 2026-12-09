@@ -42,7 +42,7 @@ recomputed), then increments the **daily**, **per-user** and (for parking metric
 | `ParkingSpotVerified` | `PARKING_VERIFIED` |
 | `ParkingSpotClaimed` | `PARKING_CLAIMED` |
 | `ParkingSpotRejected` (legacy) | `PARKING_REJECTED` |
-| `ParkingSpotRejectionApplied` (AI or moderator) | `PARKING_REJECTED`, once per spot |
+| `ParkingSpotRejectionApplied` (AI or moderator) | `PARKING_REJECTED`, once per spot (`spot_rejection_counts`, no retention) |
 | `ParkingSpotRejectedByModerator` | `PARKING_REJECTED`, once per spot, only while no `ParkingSpotRejectionApplied` has been consumed yet |
 | `ParkingSessionStarted` (MANUAL) | `PARKING_SESSION_STARTED_MANUAL` → product `parking_session_started` |
 | `ParkingSessionStarted` (COMMUNITY) | `PARKING_SESSION_STARTED_COMMUNITY` → product `parking_session_started` |

@@ -20,6 +20,7 @@ import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.ProducerMilestoneRepository;
+import com.parkio.analytics.application.port.SpotRejectionCountRepository;
 import com.parkio.analytics.application.port.UserAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.result.OverviewView;
 import com.parkio.analytics.domain.AnalyticsEvent;
@@ -30,7 +31,6 @@ import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
 import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
 import com.parkio.analytics.domain.exception.AnalyticsException;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,6 +67,7 @@ public class AnalyticsApplicationService {
     private final InboxEventRepository inbox;
     private final AnalyticsOwnerFence ownerFence;
     private final ProducerMilestoneRepository producerMilestones;
+    private final SpotRejectionCountRepository spotRejectionCounts;
     private final Clock clock;
 
     public AnalyticsApplicationService(AnalyticsEventRepository analyticsEvents,
@@ -76,6 +77,7 @@ public class AnalyticsApplicationService {
                                        InboxEventRepository inbox,
                                        AnalyticsOwnerFence ownerFence,
                                        ProducerMilestoneRepository producerMilestones,
+                                       SpotRejectionCountRepository spotRejectionCounts,
                                        Clock clock) {
         this.analyticsEvents = analyticsEvents;
         this.dailySnapshots = dailySnapshots;
@@ -84,6 +86,7 @@ public class AnalyticsApplicationService {
         this.inbox = inbox;
         this.ownerFence = ownerFence;
         this.producerMilestones = producerMilestones;
+        this.spotRejectionCounts = spotRejectionCounts;
         this.clock = clock;
     }
 
@@ -147,11 +150,8 @@ public class AnalyticsApplicationService {
 
     /** One rejection per spot, whichever of the two events counts it first. */
     private void countSpotRejection(UUID sourceEventId, UUID ownerUserId, UUID spotId, Instant occurredAt) {
-        if (spotId != null) {
-            UUID spotKey = UUID.nameUUIDFromBytes(("SpotRejectionCount|" + spotId).getBytes(StandardCharsets.UTF_8));
-            if (!inbox.tryClaim(spotKey, "SpotRejectionCount", clock.instant())) {
-                return;
-            }
+        if (spotId != null && !spotRejectionCounts.claim(spotId, clock.instant())) {
+            return;
         }
         record(sourceEventId, AnalyticsMetricType.PARKING_REJECTED, ownerUserId, spotId, 0, occurredAt);
     }
