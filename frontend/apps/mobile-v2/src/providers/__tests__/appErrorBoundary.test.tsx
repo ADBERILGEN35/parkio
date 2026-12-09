@@ -233,6 +233,13 @@ describe('recorded error messages', () => {
     expect(record.message).not.toContain(token.slice(0, 12));
   });
 
+  it('keep a marker when the read limit cuts a message with no white space', async () => {
+    await recordAppError(new Error('w'.repeat(3_000)), 'global');
+
+    const [record] = await readRecentAppErrors();
+    expect(record.message).toBe('[cut]');
+  });
+
   it('are forgotten when cleared at sign-out', async () => {
     await recordAppError(new Error('first'), 'global');
 

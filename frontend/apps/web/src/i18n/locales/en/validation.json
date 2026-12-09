@@ -25,6 +25,14 @@
   "phoneNumber": {
     "max": "Phone number must be 32 characters or fewer"
   },
+  "field": {
+    "textMax": "{{label}}: at most {{max}} characters.",
+    "textMin": "{{label}}: at least {{min}} characters.",
+    "numberMax": "{{label}}: at most {{max}}.",
+    "numberMin": "{{label}}: at least {{min}}.",
+    "wholeNumber": "{{label}}: enter a whole number.",
+    "invalid": "{{label}}: check this value."
+  },
   "terms": {
     "required": "You must accept the terms to continue"
   }

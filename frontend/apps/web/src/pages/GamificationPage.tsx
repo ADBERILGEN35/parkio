@@ -72,7 +72,7 @@ function LevelHero() {
     <Surface level="raised" className="rounded-3xl p-lg">
       {query.isPending ? (
         <LoadingState label={t('gamification.loadingProgress')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <LevelHeroContent level={query.data} />
@@ -96,7 +96,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-container text-headline-md text-on-primary-container">
           {level.currentLevel}
         </span>
-        <div className="min-w-0 flex-1">
+        {/* At least 10rem wide, so on a phone the badge moves to its own line instead of squeezing this one word per line (E2E-WE-37). */}
+        <div className="min-w-[10rem] flex-1">
           <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">
             {t('gamification.currentLevelLabel')}
           </p>
@@ -136,6 +137,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         />
         <MetricCard
           dense
+          // The full row on a phone: the longest label is cut in half a row.
+          className="col-span-2 sm:col-span-1"
           label={atMax ? t('gamification.status') : t('gamification.pointsToNext')}
           value={atMax ? t('gamification.topLevel') : (level.pointsToNextLevel as number)}
           icon={atMax ? 'workspace_premium' : 'flag'}
@@ -188,7 +191,7 @@ function RecentActivityCard() {
     <Card title={t('gamification.recentActivity')}>
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : query.data.recentTransactions.length === 0 ? (
         <EmptyState
@@ -210,16 +213,25 @@ function RecentActivityCard() {
 function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
   const { t } = useTranslation(['parking', 'common']);
   const earned = entry.direction === 'EARNED';
+  // A deduction of nothing is neither a gain nor a penalty: a plain "0", not a red "−0".
+  const zero = entry.points === 0;
   return (
     <li className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <div className="flex min-w-0 items-center gap-sm">
         <span
           className={cn(
             'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
-            earned ? 'bg-secondary/10 text-secondary' : 'bg-error/10 text-error',
+            zero
+              ? 'bg-on-surface-variant/10 text-on-surface-variant'
+              : earned
+                ? 'bg-secondary/10 text-secondary'
+                : 'bg-error/10 text-error',
           )}
         >
-          <Icon name={earned ? 'add_circle' : 'remove_circle'} className="text-[20px] leading-none" />
+          <Icon
+            name={zero ? 'radio_button_unchecked' : earned ? 'add_circle' : 'remove_circle'}
+            className="text-[20px] leading-none"
+          />
         </span>
         <div className="min-w-0">
           <p className="m-0 text-body-md text-on-surface">
@@ -239,8 +251,8 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
           </p>
         </div>
       </div>
-      <SoftBadge tone={earned ? 'success' : 'danger'}>
-        {earned ? '+' : '−'}
+      <SoftBadge tone={zero ? 'neutral' : earned ? 'success' : 'danger'}>
+        {zero ? '' : earned ? '+' : '−'}
         {entry.points}
       </SoftBadge>
     </li>
@@ -264,7 +276,7 @@ function BenefitsCard() {
     <Card title={t('gamification.currentBenefits')}>
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <BenefitsContent policy={query.data} />
@@ -359,7 +371,7 @@ function LevelsCard() {
     <Card title={t('gamification.levelRoadmap')}>
       {levels.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : levels.isError ? (
+      ) : levels.data === undefined ? (
         <FriendlyApiErrorMessage error={levels.error} />
       ) : levels.data.length === 0 ? (
         <EmptyState icon="stairs" title={t('gamification.noLevelsDefined')} />
@@ -371,6 +383,7 @@ function LevelsCard() {
               <LevelRuleItem
                 key={rule.level}
                 rule={rule}
+                standingKnown={currentLevel !== null}
                 current={currentLevel === rule.level}
                 completed={currentLevel !== null && rule.level < currentLevel}
               />
@@ -384,17 +397,20 @@ function LevelsCard() {
 
 function LevelRuleItem({
   rule,
+  standingKnown,
   current,
   completed,
 }: {
   rule: LevelRule;
+  /** False while the caller's level is loading or failed: then no level is called locked. */
+  standingKnown: boolean;
   current: boolean;
   completed: boolean;
 }) {
   const { t } = useTranslation('parking');
-  // Future (locked) levels are visually muted; completed levels get a subtle tick.
-  const locked = !current && !completed;
-  const statusIcon = current ? 'military_tech' : completed ? 'check_circle' : 'lock';
+  // Future (locked) levels carry a lock; completed levels get a subtle tick.
+  const locked = standingKnown && !current && !completed;
+  const statusIcon = current ? 'military_tech' : completed ? 'check_circle' : locked ? 'lock' : 'stairs';
   const statusTone = current ? 'text-primary' : completed ? 'text-secondary' : 'text-on-surface-variant';
 
   return (
@@ -405,7 +421,7 @@ function LevelRuleItem({
           ? 'border-l-4 border-primary bg-primary/5'
           : completed
             ? 'border-outline-variant/40 bg-surface-container-low'
-            : 'border-outline-variant/30 bg-surface-container-low opacity-70',
+            : 'border-outline-variant/30 bg-surface-container-low',
       )}
     >
       <div className="flex items-center justify-between gap-sm">

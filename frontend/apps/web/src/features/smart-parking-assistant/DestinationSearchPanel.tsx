@@ -157,7 +157,8 @@ export function DestinationSearchPanel({
   const showGeocodeLoading =
     query.trim().length >= AUTOCOMPLETE_MIN_CHARS && autocomplete.status === 'loading';
   const showGeocodeError =
-    query.trim().length >= AUTOCOMPLETE_MIN_CHARS && autocomplete.status === 'error';
+    query.trim().length >= AUTOCOMPLETE_MIN_CHARS &&
+    (autocomplete.status === 'error' || autocomplete.status === 'busy');
   const showEmpty =
     flatItems.length === 0 &&
     !showGeocodeLoading &&
@@ -289,7 +290,7 @@ export function DestinationSearchPanel({
 
         {showGeocodeError ? (
           <p className="m-0 px-sm py-sm text-label-sm text-on-surface-variant" role="status">
-            {t('assistant.geocodeError')}
+            {t(autocomplete.status === 'busy' ? 'placeSearchBusy' : 'assistant.geocodeError')}
           </p>
         ) : null}
 

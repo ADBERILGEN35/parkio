@@ -10,7 +10,7 @@ import {
 } from '@parkio/geo';
 import { EmptyState, Icon, SoftBadge, Surface, cn } from '@parkio/ui';
 import { useMemo, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { frontendConfig } from '@/config/env';
@@ -19,6 +19,7 @@ import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQuer
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/FavouriteParkingToggle';
+import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -36,13 +37,6 @@ function facilityTypeLabelKey(type: MunicipalFacilityType): string | null {
     default:
       return null;
   }
-}
-
-function parseOptionalDistanceMeters(raw: string | null): number | null {
-  if (raw == null || raw === '') return null;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return value;
 }
 
 function FacilityDetailSkeleton() {
@@ -384,7 +378,8 @@ function FacilityDetailBody({
 /**
  * Dedicated municipal facility detail (`/facilities/:facilityId`) — WEB-MUNI-02 / WEB-MUNI-10D.
  * Read-only; loads only `GET /parking/facilities/{id}`. Gated by municipal discovery flag.
- * Preview on `/map` remains unchanged aside from optional distance deep-link.
+ * A visit that comes from the map brings, in its history entry, the distance the map showed and
+ * the map's query string, so the link back opens the map as it was left. The URL holds neither.
  */
 export function MunicipalFacilityDetailPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
@@ -394,8 +389,7 @@ export function MunicipalFacilityDetailPage({
 } = {}) {
   const { t } = useTranslation('map');
   const { facilityId } = useParams<{ facilityId: string }>();
-  const [searchParams] = useSearchParams();
-  const distanceMeters = parseOptionalDistanceMeters(searchParams.get('d'));
+  const { mapSearch, distanceMeters } = readMapLinkState(useLocation().state);
   const idValid = Boolean(facilityId && isValidRouteParameter('uuid', facilityId));
   const detailQuery = useMunicipalFacilityDetailQuery(idValid ? facilityId! : null, {
     enabled: municipalDiscoveryEnabled && idValid,
@@ -405,7 +399,7 @@ export function MunicipalFacilityDetailPage({
     <div className="mx-auto w-full max-w-3xl px-md py-lg text-on-background md:px-xl">
       <nav className="mb-lg">
         <Link
-          to="/map"
+          to={{ pathname: '/map', search: mapSearch }}
           onClick={() => {
             trackProductEvent('returned_to_map');
           }}

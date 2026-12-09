@@ -25,8 +25,9 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
   if (active.data) {
     return null;
   }
-  // Wait for active restore before offering start (avoids flash + false dual CTA).
-  if (active.isPending) {
+  // Wait for active restore before offering start (avoids flash + false dual CTA). A restore
+  // paused offline would hide the control, and its offline message, until the connection returns.
+  if (active.isPending && active.fetchStatus !== 'paused') {
     return null;
   }
 

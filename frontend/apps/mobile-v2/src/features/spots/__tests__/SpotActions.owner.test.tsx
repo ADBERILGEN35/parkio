@@ -84,6 +84,8 @@ describe('SpotActions on the viewer’s own spot (#810)', () => {
     ).toBeTruthy();
     expect(screen.queryByText('Doğrula')).toBeNull();
     expect(screen.queryByText('Park ettim')).toBeNull();
+    // The server refuses a report of one's own spot.
+    expect(screen.queryByLabelText('Bildir')).toBeNull();
   });
 
   it('keeps verify and claim on a spot someone else shared', async () => {

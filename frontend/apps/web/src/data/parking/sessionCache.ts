@@ -1,6 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { ParkingSessionResponse } from '@parkio/types';
+import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys } from '@/data/keys';
+import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
 
 /**
  * Canonical cache writes for ParkingSession server state. Keeps the active-session
@@ -14,6 +16,17 @@ export function setActiveParkingSession(
   session: ParkingSessionResponse | null,
 ): void {
   queryClient.setQueryData(parkingKeys.activeSession(), session);
+}
+
+/**
+ * Ask the server for the active session even when the cached answer is fresh: right after a
+ * claim, a start conflict or a terminal transition, a "no session" read from seconds ago is wrong.
+ */
+export function refetchActiveParkingSession(
+  queryClient: QueryClient,
+  sdk: ParkioSdk,
+): Promise<ParkingSessionResponse | null> {
+  return queryClient.fetchQuery({ ...activeParkingSessionQueryOptions(sdk), staleTime: 0 });
 }
 
 /** Refresh terminal history after a session becomes terminal or is deleted. */

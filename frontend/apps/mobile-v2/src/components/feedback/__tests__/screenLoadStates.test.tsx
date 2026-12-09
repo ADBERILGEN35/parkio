@@ -27,6 +27,7 @@ jest.mock('expo-router', () => ({
   Redirect: () => null,
   useLocalSearchParams: () => ({ id: '0b8f6c3a-0000-4000-8000-0000000000c1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/api', () => ({
@@ -153,7 +154,7 @@ describe('error branch of each screen (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -254,7 +255,7 @@ describe('offline start (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
-    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
   });
 
   it('my spots show offline instead of "no spots yet"', async () => {

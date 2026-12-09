@@ -1,7 +1,7 @@
 import type { Spot } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
@@ -36,6 +36,43 @@ function useMySpotsHandlers(spots: Spot[]) {
 }
 
 describe('MySpotsPage', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('picks up a moderation decision while the page stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/my-spots`, () => {
+        reads += 1;
+        if (reads === 1) return HttpResponse.json([{ ...spot, status: 'PENDING_REVIEW', expiresAt: null }]);
+        if (reads === 2) return HttpResponse.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MySpotsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/my-spots'],
+    });
+
+    expect(await screen.findByText('Under review')).toBeInTheDocument();
+
+    // A failed refresh keeps the card on screen.
+    await act(async () => {
+      vi.advanceTimersByTime(31_000);
+    });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
+
+    // The next successful read shows the decision.
+    await act(async () => {
+      vi.advanceTimersByTime(31_000);
+    });
+    expect(await screen.findByText('Active')).toBeInTheDocument();
+  });
+
   it('shows the empty state when no spots have been shared', async () => {
     useMySpotsHandlers([]);
     renderWithProviders(<MySpotsPage />, {

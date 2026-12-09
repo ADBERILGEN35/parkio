@@ -215,6 +215,29 @@ export function claimPendingProfileFor(userId: string | null | undefined): Pendi
   return pending;
 }
 
+/**
+ * Whether `displayName` is still the name user-service gave the profile when it created it, so a
+ * name typed at registration may replace it. The profile answer has no update time, so the name
+ * itself is the signal: the e-mail's local part (as user-service derives it), or "Sürücü XXXX" /
+ * "Driver XXXX" with the first four hex digits of the account id. Any other name was chosen by the
+ * user and is never written over.
+ */
+export function isDefaultDisplayName(
+  displayName: string | null | undefined,
+  email: string | null | undefined,
+  userId: string,
+): boolean {
+  const name = displayName?.trim() ?? '';
+  if (!name) return true;
+  const shortId = userId.replace(/-/g, '').slice(0, 4).toUpperCase();
+  if (name === `Sürücü ${shortId}` || name === `Driver ${shortId}`) return true;
+  const address = email?.trim() ?? '';
+  const at = address.indexOf('@');
+  const local = at > 0 ? address.slice(0, at) : address;
+  const derived = local.length < 2 ? 'user' : local.slice(0, 50);
+  return name === derived;
+}
+
 export function hasPendingProfile(profile: PendingProfile | null): profile is PendingProfile {
   return Boolean(
     profile && (profile.displayName || profile.phoneNumber || profile.needsPhoneReentry),

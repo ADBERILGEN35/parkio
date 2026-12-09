@@ -50,6 +50,11 @@ export function MorningPromptModal({
   const [picked, setPicked] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Closing during a save would hide its failure and mark the prompt done for the day.
+  const [answering, setAnswering] = useState(false);
+  const dismiss = () => {
+    if (!answering && !submitting) onDismiss();
+  };
   // A closed prompt forgets its edit and error, so the next one starts fresh.
   const [wasVisible, setWasVisible] = useState(visible);
   if (wasVisible !== visible) {
@@ -72,10 +77,13 @@ export function MorningPromptModal({
 
   const answer = async (send: () => Promise<unknown> | void) => {
     setError(null);
+    setAnswering(true);
     try {
       await send();
     } catch (failure) {
       setError(t(answerErrorKey(failure)));
+    } finally {
+      setAnswering(false);
     }
   };
 
@@ -97,13 +105,13 @@ export function MorningPromptModal({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onDismiss}
+      onRequestClose={dismiss}
     >
       <View style={styles.host}>
         <Animated.View entering={FadeIn.duration(180)} style={StyleSheet.absoluteFill}>
           <Pressable
             style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.scrim }]}
-            onPress={onDismiss}
+            onPress={dismiss}
           />
         </Animated.View>
         <Animated.View
