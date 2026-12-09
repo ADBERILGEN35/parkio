@@ -73,6 +73,9 @@ export interface MapSurfaceHandle {
  */
 export const MAP_BOOT_TIMEOUT_MS = 10_000;
 
+/** Ids of the map documents built by this app run; messages name the document that sent them. */
+let nextMapDocumentId = 1;
+
 export interface MapMoveEvent extends LatLng {
   zoom: number;
   byGesture: boolean;
@@ -83,7 +86,10 @@ export interface MapSurfaceProps {
   initialZoom: number;
   /** Interactive spot markers (main map); pickers pass false. */
   interactiveSpots?: boolean;
+  /** The map document can take markers and camera commands (it booted). */
   onReady?: () => void;
+  /** MapLibre finished loading the first view (every tile in view loaded or failed). */
+  onLoad?: () => void;
   /** Fired when the WebView map reports an init/runtime error. */
   onError?: (code: string) => void;
   onSpotTap?: (id: string) => void;
@@ -108,6 +114,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     initialZoom,
     interactiveSpots = true,
     onReady,
+    onLoad,
     onError,
     onSpotTap,
     onMunicipalTap,
@@ -122,6 +129,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const t = useT();
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
+  const loadedRef = useRef(false);
   // The current document has booted or reported an error.
   const reportedRef = useRef(false);
   const queueRef = useRef<string[]>([]);
@@ -139,9 +147,11 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     __DEV__ && process.env.EXPO_PUBLIC_FORCE_MAP_INIT_FAIL === 'true';
   const emitMove = onMove !== undefined;
 
-  const html = useMemo(() => {
+  const mapDocument = useMemo(() => {
     const dark = theme.mode === 'dark';
-    return buildMapHtml({
+    const documentId = `map-${nextMapDocumentId++}`;
+    const html = buildMapHtml({
+      documentId,
       center: initialCenter,
       zoom: initialZoom,
       mode: theme.mode,
@@ -164,16 +174,21 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         communityGlyph: '#FFFFFF',
       },
     });
+    return { documentId, html };
     // Theme flip or forced-init test flag warrants a rebuild.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme.mode, forceInitFailure, emitMove, webViewEpoch]);
 
   // A new document starts without the bridge: queue commands until it boots, and give up on it
   // if it never does (blocked script, hung renderer).
+  const html = mapDocument.html;
+  const documentIdRef = useRef(mapDocument.documentId);
   useLayoutEffect(() => {
+    documentIdRef.current = mapDocument.documentId;
     readyRef.current = false;
+    loadedRef.current = false;
     reportedRef.current = false;
-  }, [html]);
+  }, [mapDocument]);
   useEffect(() => {
     const timer = setTimeout(() => {
       if (reportedRef.current) return;
@@ -253,21 +268,28 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         switch (message.type) {
           case 'boot':
           case 'ready': {
+            // A late message from a document that has been replaced (theme change, retry).
+            if (message.doc !== documentIdRef.current) break;
             // `ready` (tiles loaded) follows `boot` in the same document; only the first counts.
-            if (readyRef.current) break;
-            readyRef.current = true;
-            reportedRef.current = true;
-            setMapErrorCode(null);
-            const queued = queueRef.current;
-            queueRef.current = [];
-            for (const script of queued) {
-              webViewRef.current?.injectJavaScript(script);
+            if (!readyRef.current) {
+              readyRef.current = true;
+              reportedRef.current = true;
+              setMapErrorCode(null);
+              const queued = queueRef.current;
+              queueRef.current = [];
+              for (const script of queued) {
+                webViewRef.current?.injectJavaScript(script);
+              }
+              if (retryPendingRef.current) {
+                retryPendingRef.current = false;
+                trackProductEvent('retry_outcome', { retryOutcome: 'succeeded' });
+              }
+              onReady?.();
             }
-            if (retryPendingRef.current) {
-              retryPendingRef.current = false;
-              trackProductEvent('retry_outcome', { retryOutcome: 'succeeded' });
+            if (message.type === 'ready' && !loadedRef.current) {
+              loadedRef.current = true;
+              onLoad?.();
             }
-            onReady?.();
             break;
           }
           case 'spotTap':
@@ -313,7 +335,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         // Never let untrusted WebView input crash the native handler.
       }
     },
-    [onError, onMapTap, onMove, onMoveEnd, onMunicipalTap, onReady, onSpotTap],
+    [onError, onLoad, onMapTap, onMove, onMoveEnd, onMunicipalTap, onReady, onSpotTap],
   );
 
   const onShouldStartLoadWithRequest = useCallback(

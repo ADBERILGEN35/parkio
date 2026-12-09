@@ -38,9 +38,16 @@ jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }
 
 const CENTER = { lat: 38.42, lng: 27.14 };
 
-function post(type: string) {
+/** Id of the document currently loaded in the WebView. */
+function currentDocument(): string {
+  const match = /var DOCUMENT_ID = "([^"]+)"/.exec(mockWebViewProps?.source.html ?? '');
+  return match?.[1] ?? '';
+}
+
+/** A message from the current document, or from the one given (an older, replaced document). */
+function post(type: string, doc: string = currentDocument()) {
   act(() => {
-    mockWebViewProps?.onMessage({ nativeEvent: { data: JSON.stringify({ type }) } });
+    mockWebViewProps?.onMessage({ nativeEvent: { data: JSON.stringify({ type, doc }) } });
   });
 }
 
@@ -158,6 +165,45 @@ describe('MapSurface bridge readiness', () => {
     post('boot');
     expect(injectedOps()).toEqual(['setUserLocation']);
     expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a late boot or ready from the document a theme change replaced', () => {
+    const onReady = jest.fn();
+    const { ref, rerender } = renderSurface({ onReady });
+    const oldDocument = currentDocument();
+    post('boot');
+
+    mockThemeMode = 'dark';
+    rerender({ onReady });
+    expect(currentDocument()).not.toBe(oldDocument);
+    mockInject.mockClear();
+    act(() => {
+      ref.current?.setSpots([]);
+    });
+
+    post('ready', oldDocument);
+    post('boot', oldDocument);
+    expect(mockInject).not.toHaveBeenCalled();
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    post('boot');
+    expect(injectedOps()).toEqual(['setSpots']);
+    expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the finished first load separately from the earlier readiness', () => {
+    const onReady = jest.fn();
+    const onLoad = jest.fn();
+    renderSurface({ onReady, onLoad });
+
+    post('boot');
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onLoad).not.toHaveBeenCalled();
+
+    post('ready');
+    post('ready');
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it('builds the move stream into the page only when a caller listens to it', () => {

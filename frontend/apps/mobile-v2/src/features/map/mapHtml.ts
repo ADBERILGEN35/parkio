@@ -66,6 +66,11 @@ export interface MapHtmlOptions {
    * bridge message parsed on the JS thread.
    */
   emitMove?: boolean;
+  /**
+   * Sent with `boot` and `ready`, so the host can ignore a late message from a document it has
+   * already replaced (theme change, retry).
+   */
+  documentId?: string;
 }
 
 export interface MapSpotMarker {
@@ -295,6 +300,11 @@ export function buildMapHtml(options: MapHtmlOptions): string {
     (function () {
       var COLORS = ${colorsJson};
       var INTERACTIVE = ${interactive ? 'true' : 'false'};
+      var DOCUMENT_ID = ${safeJsonForHtmlScript(options.documentId ?? '')};
+      function withDocument(message) {
+        if (DOCUMENT_ID) message.doc = DOCUMENT_ID;
+        return message;
+      }
       var RING_R = 15;
       var RING_C = 2 * Math.PI * RING_R;
 
@@ -652,7 +662,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           : ''
       }
       // Fires only once every tile in view has loaded; the bridge is usable from boot on.
-      map.on('load', function () { post({ type: 'ready' }); });
+      map.on('load', function () { post(withDocument({ type: 'ready' })); });
       map.on('error', function () { /* tile errors are non-fatal */ });
 
       window.__parkio_dispatch = function (json) {
@@ -695,7 +705,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         }
       };
 
-      post({ type: 'boot' });
+      post(withDocument({ type: 'boot' }));
     })();
   </script>
 </body>

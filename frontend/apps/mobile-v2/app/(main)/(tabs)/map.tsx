@@ -784,8 +784,9 @@ export default function MapScreen() {
           }
           setMapFailed(false);
           setMapRevision((revision) => revision + 1);
-          trackProductEvent('map_ready');
         }}
+        // When the first view has loaded, as on the web: earlier pins do not change this event.
+        onLoad={() => trackProductEvent('map_ready')}
         onError={(code) => {
           setMapFailed(true);
           trackProductEvent('map_init_failed', { mapErrorCode: mapBridgeErrorToCode(code) });
