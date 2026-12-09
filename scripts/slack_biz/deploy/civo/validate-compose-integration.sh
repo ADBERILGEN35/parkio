@@ -472,7 +472,7 @@ check("gateway and auth-service resolve the same JWT issuer and audience",
       genv.get("PARKIO_JWT_ISSUER") == aenv.get("PARKIO_JWT_ISSUER")
       and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
       f"issuer {genv.get('PARKIO_JWT_ISSUER')}/{aenv.get('PARKIO_JWT_ISSUER')}")
-penv =dis["services"].get("parking-service", {}).get("environment", {})
+penv = dis["services"].get("parking-service", {}).get("environment", {})
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
 feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.get(k) != v}
