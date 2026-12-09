@@ -578,6 +578,50 @@ describe('ProfilePage', () => {
     expect(screen.queryByDisplayValue('Test Driver')).not.toBeInTheDocument();
   });
 
+  it('explains a too long phone number, plate and radius in Turkish before sending', async () => {
+    await withLocale('tr');
+    useProfileHandlers();
+    const sent: string[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me`, () => {
+        sent.push('profile');
+        return HttpResponse.json(profile);
+      }),
+      http.put(`${API_BASE}/users/me/vehicle`, () => {
+        sent.push('vehicle');
+        return HttpResponse.json(emptyVehicle);
+      }),
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
+    expect(phone).toHaveAccessibleDescription(
+      'İsteğe bağlı, en fazla 32 karakter. Yazdığınız gibi kaydedilir; baştaki ve sondaki boşluklar silinir.',
+    );
+    await user.type(phone, '1'.repeat(33));
+    await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
+    expect(await screen.findByText('Telefon numarası en fazla 32 karakter olabilir')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Araç' }));
+    await user.type(await screen.findByRole('textbox', { name: /^Plaka/ }), 'A'.repeat(17));
+    await user.click(screen.getByRole('button', { name: 'Aracı kaydet' }));
+    expect(await screen.findByText('Plaka: en fazla 16 karakter olabilir.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
+    const radius = await screen.findByLabelText('Yarıçap (metre)');
+    await user.clear(radius);
+    await user.type(radius, '50');
+    await user.click(screen.getByRole('button', { name: 'Tercihleri kaydet' }));
+    expect(await screen.findByText('Yarıçap (metre): en az 100 olmalı.')).toBeInTheDocument();
+
+    expect(sent).toEqual([]);
+    expect(screen.queryByText(/must be|characters/)).not.toBeInTheDocument();
+  });
+
   it('offers no profile save while nothing was changed', async () => {
     useProfileHandlers();
     renderProfile();

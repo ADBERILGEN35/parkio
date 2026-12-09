@@ -25,6 +25,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { reportsKeys } from '@/data/keys';
 import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { enumLabel, formatRelativeAgo } from '@/lib/format';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 
 const TEXTAREA_CLASS =
@@ -352,7 +353,7 @@ function AppealForm({
             label={t('reports.caseId')}
             readOnly
             className="font-mono"
-            error={errors.caseId?.message}
+            error={fieldErrorMessage(t, errors.caseId, { label: t('reports.caseId') })}
             {...register('caseId')}
           />
 
@@ -370,7 +371,12 @@ function AppealForm({
             {t('reports.noteCounter', { count: noteLength, max: APPEAL_NOTE_MAX_CHARS })}
           </p>
           {errors.note ? (
-            <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
+            <p className="m-0 text-label-sm text-error">
+              {fieldErrorMessage(t, errors.note, {
+                label: t('reports.noteName'),
+                max: APPEAL_NOTE_MAX_CHARS,
+              })}
+            </p>
           ) : null}
 
           <Button type="submit" disabled={appealMutation.isPending} className="self-start">

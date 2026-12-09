@@ -40,6 +40,7 @@
     "description": "Keep the public details drivers and moderators use to recognize you.",
     "displayName": "Display name",
     "phoneNumber": "Phone number",
+    "phoneHint": "Optional, up to 32 characters. Saved as you type it, without spaces at the start or end.",
     "city": "City",
     "basics": "Profile basics: {{done}}/{{total}} complete",
     "missing": "Still missing: {{items}}",
@@ -93,6 +94,7 @@
     "current": "Current:",
     "none": "None",
     "platePrivate": "Plate (private, never shown publicly)",
+    "plateHint": "Up to 16 characters. Saved in capital letters, without spaces at the start or end.",
     "savedInline": "Saved.",
     "truckNote": "Only spots marked “All vehicles” fit a truck."
   },

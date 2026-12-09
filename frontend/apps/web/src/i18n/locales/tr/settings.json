@@ -40,6 +40,7 @@
     "description": "Sürücülerin ve moderatörlerin sizi tanıması için herkese açık bilgilerinizi güncel tutun.",
     "displayName": "Görünen ad",
     "phoneNumber": "Telefon numarası",
+    "phoneHint": "İsteğe bağlı, en fazla 32 karakter. Yazdığınız gibi kaydedilir; baştaki ve sondaki boşluklar silinir.",
     "city": "Şehir",
     "basics": "Profil temelleri: {{done}}/{{total}} tamam",
     "missing": "Eksik: {{items}}",
@@ -93,6 +94,7 @@
     "current": "Mevcut:",
     "none": "Yok",
     "platePrivate": "Plaka (gizli, herkese açık gösterilmez)",
+    "plateHint": "En fazla 16 karakter. Büyük harfle kaydedilir; baştaki ve sondaki boşluklar silinir.",
     "savedInline": "Kaydedildi.",
     "truckNote": "Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar."
   },

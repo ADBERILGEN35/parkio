@@ -12,6 +12,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 import { useFollowServerValues } from './useFollowServerValues';
 
@@ -84,6 +85,8 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
   useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
   const typeLabelId = useId();
+  const plateHintId = useId();
+  const plateError = fieldErrorMessage(t, errors.plate, { label: t('vehicle.plate'), max: 16 });
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
   const selectedType = watch('vehicleType');
@@ -157,15 +160,25 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
             ) : null}
           </div>
           {errors.vehicleType ? (
-            <span className="text-label-sm text-error">{errors.vehicleType.message}</span>
+            <span className="text-label-sm text-error">
+              {fieldErrorMessage(t, errors.vehicleType, { label: t('vehicle.type') })}
+            </span>
           ) : null}
         </div>
 
-        <Input
-          label={t('vehicle.platePrivate')}
-          error={errors.plate?.message}
-          {...register('plate')}
-        />
+        <div className="flex flex-col gap-xs">
+          <Input
+            id="vehicle-plate"
+            label={t('vehicle.platePrivate')}
+            error={plateError}
+            autoCapitalize="characters"
+            aria-describedby={plateError ? `${plateHintId} vehicle-plate-error` : plateHintId}
+            {...register('plate')}
+          />
+          <p id={plateHintId} className="m-0 text-label-sm text-on-surface-variant">
+            {t('vehicle.plateHint')}
+          </p>
+        </div>
 
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
         {mutation.isSuccess && !isDirty ? (

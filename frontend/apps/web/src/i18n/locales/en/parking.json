@@ -204,6 +204,7 @@
     "caseId": "Case id",
     "noteLabel": "Why should this decision be reconsidered? (optional)",
     "noteCounter": "{{count}}/{{max}} characters",
+    "noteName": "Appeal note",
     "submitting": "Submitting…",
     "submitAppeal": "Submit appeal",
     "appealSubmittedPrefix": "Appeal submitted —",
