@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -140,6 +141,11 @@ public class SpotOwners {
     /** The owner's rows go once the erasure has used them: nothing keeps the owner's id here (PRIV-001). */
     private static final String DELETE_OWNER_ROWS = "DELETE FROM spot_owners WHERE owner_user_id = ?";
 
+    private static final String FIND_OWNER = "SELECT owner_user_id FROM spot_owners WHERE parking_spot_id = ?";
+
+    private static final String IS_OWNED_BY =
+            "SELECT COUNT(*) FROM spot_owners WHERE parking_spot_id = ? AND owner_user_id = ?";
+
     private final JdbcTemplate jdbc;
     private final SpotModerationLock spotLock;
 
@@ -164,6 +170,23 @@ public class SpotOwners {
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordOwner(UUID parkingSpotId, UUID ownerUserId, Instant createdAt) {
         jdbc.update(RECORD_OWNER, parkingSpotId, ownerUserId, at(createdAt));
+    }
+
+    /** The spot's owner, when its {@code ParkingSpotCreated} arrived after V20 (empty otherwise). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> findOwner(UUID parkingSpotId) {
+        return jdbc.query(FIND_OWNER, (rs, rowNum) -> rs.getObject("owner_user_id", UUID.class), parkingSpotId)
+                .stream().findFirst();
+    }
+
+    /**
+     * Whether {@code userId} owns the spot, as far as this service knows: only spots whose
+     * {@code ParkingSpotCreated} arrived after V20 have a row, so false means "not known to be theirs".
+     */
+    @Transactional(readOnly = true)
+    public boolean isOwnedBy(UUID parkingSpotId, UUID userId) {
+        Integer rows = jdbc.queryForObject(IS_OWNED_BY, Integer.class, parkingSpotId, userId);
+        return rows != null && rows > 0;
     }
 
     /**
