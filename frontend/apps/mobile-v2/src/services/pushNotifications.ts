@@ -70,6 +70,33 @@ export interface PushRegistration {
 let registration: PushRegistration | null = null;
 let tokenRefreshSubscription: NotificationsTypes.EventSubscription | null = null;
 let stopSessionWatch: (() => void) | null = null;
+let attemptInFlight: Promise<PushRegistration | null> | null = null;
+
+/**
+ * A token sent to the server without a confirmed id: the POST failed, or its answer was lost after
+ * the server stored it. Sign-out registers it again to learn the id and deactivate it.
+ */
+let unconfirmed: { token: string; sessionEpoch: number } | null = null;
+
+/** Failed attempts of one session, so retries back off instead of running on every foreground. */
+let failures: { sessionEpoch: number; count: number; lastAt: number } | null = null;
+
+export const PUSH_RETRY_BASE_MS = 30_000;
+const PUSH_RETRY_MAX_MS = 15 * 60_000;
+
+function retryDelayMs(count: number): number {
+  return Math.min(PUSH_RETRY_BASE_MS * 2 ** Math.max(0, count - 1), PUSH_RETRY_MAX_MS);
+}
+
+function recordFailure(sessionEpoch: number): void {
+  const count = failures?.sessionEpoch === sessionEpoch ? failures.count + 1 : 1;
+  failures = { sessionEpoch, count, lastAt: Date.now() };
+}
+
+function backingOff(sessionEpoch: number): boolean {
+  if (!failures || failures.sessionEpoch !== sessionEpoch) return false;
+  return Date.now() - failures.lastAt < retryDelayMs(failures.count);
+}
 
 /**
  * Drops this process's registration without a server call. A registration belongs to the session
@@ -78,6 +105,7 @@ let stopSessionWatch: (() => void) | null = null;
  */
 function forgetRegistration(): void {
   registration = null;
+  unconfirmed = null;
   tokenRefreshSubscription?.remove();
   tokenRefreshSubscription = null;
   stopSessionWatch?.();
@@ -120,17 +148,36 @@ async function registerTokenWithBackend(token: string): Promise<string | null> {
  * Register for remote push. Does NOT prompt for permission — that happens in
  * onboarding priming; here we only proceed if permission is already granted
  * (or ask once when it is still undetermined on iOS after priming said yes).
+ *
+ * A failed attempt (no Expo token, or no id from the server) is not remembered as done: a later
+ * call tries again, after a back-off. `retry` marks such a later call (the app returning to the
+ * foreground): it never shows the permission dialog and does nothing while backing off.
  */
-export async function registerForPushNotifications(): Promise<PushRegistration | null> {
-  if (!Notifications) return null;
-  if (registration) return registration;
+export function registerForPushNotifications(options?: {
+  retry?: boolean;
+}): Promise<PushRegistration | null> {
+  if (!Notifications) return Promise.resolve(null);
+  if (registration) return Promise.resolve(registration);
+  if (attemptInFlight) return attemptInFlight;
+  const retry = options?.retry ?? false;
+  if (retry && backingOff(useAuthStore.getState().sessionEpoch)) return Promise.resolve(null);
+  attemptInFlight = attemptRegistration(Notifications, !retry).finally(() => {
+    attemptInFlight = null;
+  });
+  return attemptInFlight;
+}
+
+async function attemptRegistration(
+  Notifications: typeof NotificationsTypes,
+  mayPrompt: boolean,
+): Promise<PushRegistration | null> {
   const sessionEpoch = useAuthStore.getState().sessionEpoch;
   const sameSession = () => useAuthStore.getState().sessionEpoch === sessionEpoch;
   try {
     const current = await Notifications.getPermissionsAsync();
     const granted = current.granted
       ? true
-      : current.canAskAgain
+      : current.canAskAgain && mayPrompt
         ? (await Notifications.requestPermissionsAsync()).granted
         : false;
     if (!granted) return null;
@@ -143,6 +190,13 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
     const backendTokenId = await registerTokenWithBackend(expoToken.data);
     // The session ended meanwhile: keep nothing, so the next sign-in registers again.
     if (!sameSession()) return null;
+    if (!backendTokenId) {
+      unconfirmed = { token: expoToken.data, sessionEpoch };
+      recordFailure(sessionEpoch);
+      return null;
+    }
+    unconfirmed = null;
+    failures = null;
     registration = {
       token: expoToken.data,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -160,9 +214,16 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
     tokenRefreshSubscription?.remove();
     tokenRefreshSubscription = Notifications.addPushTokenListener((next) => {
       if (typeof next.data === 'string' && next.data !== registration?.token) {
-        void registerTokenWithBackend(next.data).then((id) => {
-          if (registration && sameSession()) {
-            registration = { ...registration, token: next.data as string, backendTokenId: id };
+        const nextToken = next.data;
+        void registerTokenWithBackend(nextToken).then((id) => {
+          if (!registration || !sameSession()) return;
+          if (id) {
+            registration = { ...registration, token: nextToken, backendTokenId: id };
+          } else {
+            // Not confirmed: register again on a later attempt, and deactivate it at sign-out.
+            registration = null;
+            unconfirmed = { token: nextToken, sessionEpoch };
+            recordFailure(sessionEpoch);
           }
         });
       }
@@ -172,6 +233,8 @@ export async function registerForPushNotifications(): Promise<PushRegistration |
     if (__DEV__) {
       console.info('[push] registration unavailable in this runtime:', error);
     }
+    // The Expo token request can fail on the network: try again later.
+    if (sameSession()) recordFailure(sessionEpoch);
     return null;
   }
 }
@@ -183,10 +246,22 @@ export function hasPushRegistration(): boolean {
 
 /** Best-effort deactivation on logout so a signed-out device stops receiving pushes. */
 export async function unregisterPushToken(): Promise<void> {
-  const backendTokenId = registration?.backendTokenId;
+  let backendTokenId = registration?.backendTokenId ?? null;
+  const pending =
+    unconfirmed && unconfirmed.sessionEpoch === useAuthStore.getState().sessionEpoch
+      ? unconfirmed.token
+      : null;
   forgetRegistration();
-  if (!backendTokenId) return;
+  failures = null;
   try {
+    // The server may hold a token whose id never reached the app: registering it again (an
+    // upsert by token) returns the id to deactivate.
+    if (!backendTokenId && pending) {
+      backendTokenId = (
+        await notificationsApi.registerDeviceToken(pending, Platform.OS === 'ios' ? 'IOS' : 'ANDROID')
+      ).id;
+    }
+    if (!backendTokenId) return;
     await notificationsApi.deactivateDeviceToken(backendTokenId);
   } catch (error) {
     console.warn('[push] token deactivation failed', error);

@@ -110,9 +110,16 @@ function RootNavigator() {
   // Register the push token once a session exists (the endpoint is per-user).
   // Fails soft where remote push is unavailable (e.g. Expo Go).
   useEffect(() => {
-    if (authStatus === 'authenticated') {
-      void registerForPushNotifications();
-    }
+    if (authStatus !== 'authenticated') return undefined;
+    void registerForPushNotifications();
+    // A failed registration is tried again when the app returns to the foreground (with a
+    // back-off inside the service); it does nothing once registered.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void registerForPushNotifications({ retry: true });
+      }
+    });
+    return () => sub.remove();
   }, [authStatus]);
 
   // Notification taps (including the cold-start one) deep-link into an
