@@ -112,6 +112,37 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(suspendUser).not.toHaveBeenCalled();
   });
 
+  it('puts focus back into the dialog when the action fails', async () => {
+    suspendUser.mockImplementation(
+      () => new Promise((_, reject) => setTimeout(() => reject(new Error('offline')), 20)),
+    );
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+    await waitFor(() => expect(reasonField()).toHaveFocus());
+    expect(reasonField()).toHaveValue('spam');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps Shift+Tab inside the dialog after a click on its text', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('heading', { name: 'Suspend account' }));
+    expect(dialog).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
   it('sends one request for a double click on confirm', async () => {
     suspendUser.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 50)));
     const user = userEvent.setup();
@@ -136,16 +167,16 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(reasonField()).toHaveAttribute('maxLength', '512');
   });
 
-  it("does not offer suspending the signed-in admin's own account, and says why", async () => {
+  it("does not offer suspending or a role change on the signed-in admin's own account, and says why", async () => {
     getUser.mockResolvedValue({ ...detail, user: { ...detail.user, id: SIGNED_IN_USER_ID } });
     renderPage();
 
-    expect(
-      await screen.findByText(
-        'This is your own account. You cannot suspend yourself from the panel; another admin can if needed.',
-      ),
-    ).toBeInTheDocument();
+    const note =
+      'This is your own account. You cannot suspend yourself or change your own roles from the panel; another admin can if needed.';
+    expect(await screen.findAllByText(note)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
+    // Taking away one's own admin role locks one out the same way.
+    expect(screen.queryByRole('button', { name: /^(Grant|Revoke) (Moderator|Admin|Super Admin)$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
   });
 

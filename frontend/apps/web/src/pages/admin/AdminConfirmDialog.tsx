@@ -52,10 +52,16 @@ function OpenAdminConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   // Set on the click itself: a second click before React renders `busy` sends nothing.
   const sending = useRef(false);
+  const wasBusy = useRef(false);
   const [reason, setReason] = useState('');
 
   useEffect(() => {
-    if (!busy) sending.current = false;
+    if (!busy) {
+      sending.current = false;
+      // The request failed and the dialog stays: the disabled button lost focus to the page.
+      if (wasBusy.current) (reasonRef.current ?? cancelRef.current)?.focus();
+    }
+    wasBusy.current = busy;
   }, [busy]);
 
   useEffect(() => {
@@ -91,7 +97,9 @@ function OpenAdminConfirmDialog({
     }
     const first = focusable[0]!;
     const last = focusable[focusable.length - 1]!;
-    if (event.shiftKey && document.activeElement === first) {
+    // A click on the dialog's text focuses the panel itself: Shift+Tab from there wraps too.
+    const atStart = document.activeElement === first || document.activeElement === panelRef.current;
+    if (event.shiftKey && atStart) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

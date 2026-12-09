@@ -101,7 +101,8 @@ export function AdminUserDetailPage() {
   const user = detail.data.user;
   // auth-service refuses everything but taking access away for these accounts.
   const erasureLocked = isErasureLockedUserStatus(user.status);
-  // Suspending the signed-in account would lock this admin out, with no way back from the panel.
+  // Suspending the signed-in account or changing its roles would lock this admin out, with no way
+  // back from the panel.
   const ownAccount = signedInUserId === user.id;
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
@@ -246,8 +247,13 @@ export function AdminUserDetailPage() {
               </SoftBadge>
             ))}
           </div>
+          {ownAccount ? (
+            <p className="mt-md mb-0 text-label-md text-on-surface-variant">
+              {t('users.detail.ownAccountNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {(['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[]).map((role) => {
+            {(ownAccount ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
