@@ -166,7 +166,9 @@ class AuthLoginMetricsTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThatThrownBy(() -> controller.refresh(request, response, null))
-                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
 
         assertThat(response.getHeaders("Set-Cookie")).isEmpty();
     }

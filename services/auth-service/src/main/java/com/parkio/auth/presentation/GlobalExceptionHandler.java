@@ -51,7 +51,7 @@ public class GlobalExceptionHandler {
         AuthErrorCode code = ex.errorCode();
         HttpStatus status = statusFor(code);
         ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
-        return ResponseEntity.status(status).body(body);
+        return json(status, body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -60,7 +60,7 @@ public class GlobalExceptionHandler {
                 .map(error -> new ApiError.FieldError(error.getField(), error.getDefaultMessage()))
                 .toList();
         ApiError body = ApiError.of("VALIDATION_FAILED", "Request validation failed.", fieldErrors, clock.instant());
-        return ResponseEntity.badRequest().body(body);
+        return json(HttpStatus.BAD_REQUEST, body);
     }
 
     /**
@@ -76,7 +76,7 @@ public class GlobalExceptionHandler {
     })
     public ResponseEntity<ApiError> handleUnreadable(Exception ex) {
         ApiError body = ApiError.of("MALFORMED_REQUEST", malformedRequestMessage(ex), clock.instant());
-        return ResponseEntity.badRequest().body(body);
+        return json(HttpStatus.BAD_REQUEST, body);
     }
 
     private static String malformedRequestMessage(Exception ex) {
@@ -122,18 +122,18 @@ public class GlobalExceptionHandler {
                 codeForStatus(status),
                 ex.getReason() == null ? defaultMessageFor(status) : ex.getReason(),
                 clock.instant());
-        return ResponseEntity.status(status).body(body);
+        return json(status, body);
     }
 
     /**
-     * Concurrent refresh of the same token loses its optimistic-lock race. Keep
-     * the client-facing result indistinguishable from any other invalid refresh.
+     * Another request changed the same record first (a double click, two admins on one account). The refresh
+     * endpoint answers its own lost rotation race as an invalid refresh before it gets here.
      */
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ApiError> handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
-        AuthErrorCode code = AuthErrorCode.INVALID_REFRESH_TOKEN;
-        ApiError body = ApiError.of(code.name(), code.defaultMessage(), clock.instant());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        ApiError body = ApiError.of(AuthErrorCode.CONFLICT.name(), defaultMessageFor(HttpStatus.CONFLICT),
+                clock.instant());
+        return json(HttpStatus.CONFLICT, body);
     }
 
     /**
@@ -144,7 +144,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
         log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+        return json(HttpStatus.CONFLICT, body);
     }
 
     /**
@@ -161,7 +161,7 @@ public class GlobalExceptionHandler {
                 "EMAIL_DELIVERY_UNAVAILABLE",
                 "Email delivery is temporarily unavailable. Please try again later.",
                 clock.instant());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+        return json(HttpStatus.SERVICE_UNAVAILABLE, body);
     }
 
     /** Catch-all: anything unmapped becomes a consistent 500 with no leaked detail. */
@@ -169,7 +169,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnexpected(Exception ex) {
         log.error("Unexpected error handling request", ex);
         ApiError body = ApiError.of("INTERNAL_ERROR", "An unexpected error occurred.", clock.instant());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+        return json(HttpStatus.INTERNAL_SERVER_ERROR, body);
+    }
+
+    /**
+     * Every error is written as JSON, whatever the request accepts: without a fixed type, a caller that accepts
+     * no JSON (Accept: text/plain) could not be given the error at all and the container answered 500.
+     */
+    private static ResponseEntity<ApiError> json(HttpStatusCode status, ApiError body) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     private static String codeForStatus(HttpStatusCode status) {

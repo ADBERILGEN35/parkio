@@ -82,15 +82,18 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
-    /** The answer to a rotation that lost its race to another one: the same as to any refused refresh. */
+    /**
+     * Another request changed the same record first (a verification link opened twice, two admins on one
+     * account): a conflict, not "your session has expired". The refresh endpoint answers its own lost race.
+     */
     @Test
-    void aLostRotationRaceIsRefusedLikeAnyOtherRefresh() {
+    void aLostConcurrentUpdateIsAConflict() {
         ResponseEntity<ApiError> response = handler.handleOptimisticLock(
                 new ObjectOptimisticLockingFailureException(Object.class, "synthetic-id"));
 
-        assertThat(response.getStatusCode().value()).isEqualTo(401);
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().code()).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(response.getBody().code()).isEqualTo("CONFLICT");
     }
 
     @RestController

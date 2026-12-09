@@ -70,6 +70,27 @@ class ClientMistakeHttpTest {
                 .andExpect(jsonPath("$.code").value("REQUEST_REJECTED"));
     }
 
+    /** The audit column holds 512 characters: a longer reason is a validation error, not "refresh and retry". */
+    @Test
+    void anAdminReasonLongerThanTheAuditColumnIsAValidationError() throws Exception {
+        mockMvc.perform(signedIn(post("/api/v1/admin/users/" + UUID.randomUUID() + "/suspend"), RoleName.ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + "r".repeat(513) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("reason"));
+    }
+
+    /** An error is JSON even for a caller that accepts no JSON; it is not lost in a 500. */
+    @Test
+    void anErrorIsWrittenAsJsonWhateverTheCallerAccepts() throws Exception {
+        mockMvc.perform(signedIn(get("/api/v1/admin/users/" + UUID.randomUUID()), RoleName.ADMIN)
+                        .accept(MediaType.TEXT_PLAIN))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/v1/admin/users/not-a-uuid", "/api/v1/admin/users?status=FOO", "/api/v1/admin/users?page=abc"})
