@@ -207,7 +207,7 @@ public class AuthApplicationService {
                 now);
         AuthUser saved = authUsers.save(user);
 
-        outbox.append(UserRegisteredEvent.of(saved.id(), saved.email(), now));
+        outbox.append(UserRegisteredEvent.of(saved.id(), saved.email(), saved.preferredLocale(), now));
         return new NewAccount(saved, rawVerificationToken, verificationExpiresAt);
     }
 

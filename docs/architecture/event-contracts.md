@@ -118,13 +118,15 @@ configured so the contracts above hold and evolve safely:
 | `userId` | UUID (string) | yes | The new account's authUserId (platform-wide user id). |
 | `email` | string | yes | The registered email (PII — consumers minimise/retain per ai-context/07). |
 | `occurredAt` | timestamp (UTC) | yes | When registration committed. |
+| `locale` | string | no | Language chosen at registration, `tr` or `en` (lower case). Appended later: events written before it do not carry it; a consumer treats a missing or unknown value as the product default. |
 
 ```json
 {
   "eventId": "2b3c...",
   "userId": "9f1a...",
   "email": "rider@parkio.example",
-  "occurredAt": "2026-06-07T12:00:00Z"
+  "occurredAt": "2026-06-07T12:00:00Z",
+  "locale": "tr"
 }
 ```
 
