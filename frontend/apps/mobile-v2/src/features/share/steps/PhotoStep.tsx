@@ -40,6 +40,8 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
         return { icon: 'check-circle-outline' as const, label: t('share.upload.ready'), tone: colors.secondary };
       case 'failed':
         return { icon: 'alert-circle-outline' as const, label: t('share.upload.failed'), tone: colors.error };
+      case 'duplicate':
+        return { icon: 'alert-circle-outline' as const, label: t('share.upload.duplicate'), tone: colors.error };
       case 'offline':
         return { icon: 'wifi-off' as const, label: t('share.upload.offline'), tone: colors.tertiary };
       case 'cancelled':
