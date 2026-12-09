@@ -1,7 +1,7 @@
 import type { GeocodeResult } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
@@ -123,5 +123,45 @@ describe('PlaceSearch', () => {
     await waitFor(() => expect(calls.count).toBe(2), { timeout: 4000 });
     expect(await screen.findByText(BUSY)).toBeInTheDocument();
     expect(screen.queryByText('No places found')).not.toBeInTheDocument();
+  });
+
+  describe('pressed before the suggestions arrive', () => {
+    /** Types and presses the button at once, while the typed lookup is still on its way. */
+    async function typeAndSearchAtOnce(onSelect: (result: GeocodeResult) => void) {
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, async () => {
+          await delay(200);
+          return HttpResponse.json({ results: konakMatches });
+        }),
+      );
+      renderWithProviders(<PlaceSearch onSelect={onSelect} />);
+      const user = userEvent.setup();
+      const input = screen.getByLabelText('Search location');
+      await user.type(input, 'Konak');
+      await user.click(screen.getByRole('button', { name: 'Search' }));
+      return { user, input };
+    }
+
+    it('lists the matches, which a mouse can choose', async () => {
+      const onSelect = vi.fn();
+      const { user, input } = await typeAndSearchAtOnce(onSelect);
+
+      const option = await screen.findByRole('option', { name: /Konak Mahallesi/ });
+      await user.click(within(option).getByText('Konak Mahallesi'));
+
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+      expect(input).toHaveValue('Konak Mahallesi');
+    });
+
+    it('lists the matches, which the keyboard can choose', async () => {
+      const onSelect = vi.fn();
+      const { user, input } = await typeAndSearchAtOnce(onSelect);
+      await screen.findByRole('option', { name: /Konak Mahallesi/ });
+
+      expect(input).toHaveFocus();
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+    });
   });
 });

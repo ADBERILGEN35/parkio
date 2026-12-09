@@ -251,8 +251,11 @@ export function PlaceSearch({
             />
           ) : null}
         </div>
+        {/* Never disabled: the list says "loading" from the first key press, and a press on a
+            disabled button only took the focus away, so the blur closed the list and the search
+            showed nothing (E2E-WC-27). A press now asks at once, or waits for the lookup on its way. */}
         {compact ? null : (
-          <Button type="submit" disabled={autocomplete.status === 'loading'} className="shrink-0">
+          <Button type="submit" className="shrink-0">
             <Icon name="search" className="text-[16px] leading-none" />
             {t('placeSearchSubmit')}
           </Button>
