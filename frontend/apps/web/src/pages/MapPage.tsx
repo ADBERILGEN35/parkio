@@ -1317,7 +1317,7 @@ export function MapPage({
     );
   };
   // A Turkish keyboard types a decimal comma: one comma between digits is read as the point.
-  // Anything else ("0,5,1", "abc") reaches the schema unchanged and is refused there.
+  // Anything else ("0,5,1", "1a") reaches the schema unchanged and is refused there.
   const decimalComma = {
     setValueAs: (value: unknown) =>
       typeof value === 'string' ? value.replace(/^(\s*-?\d+),(\d+\s*)$/, '$1.$2') : value,
