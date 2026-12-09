@@ -115,6 +115,7 @@ class GamificationKafkaIT {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
+                null, null, // rejection penalty ports: not reached by this test
                 new LeaderboardSettings(20, 100), Clock.fixed(occurredAt, ZoneOffset.UTC));
         ParkingEventsKafkaConsumer consumer = new ParkingEventsKafkaConsumer(gamification, objectMapper);
 
@@ -269,6 +270,11 @@ class GamificationKafkaIT {
         @Override
         public boolean existsByIdempotencyKey(String idempotencyKey) {
             return all.stream().anyMatch(t -> t.idempotencyKey().equals(idempotencyKey));
+        }
+
+        @Override
+        public boolean existsForSpot(UUID userId, UUID spotId, PointSourceType sourceType) {
+            return false;
         }
 
         @Override

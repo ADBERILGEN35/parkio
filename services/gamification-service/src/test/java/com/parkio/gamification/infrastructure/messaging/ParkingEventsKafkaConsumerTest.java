@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
+import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.ParkingSpotVerifiedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -54,6 +55,29 @@ class ParkingEventsKafkaConsumerTest {
         assertThat(captor.getValue().eventId()).isEqualTo(eventId);
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
         assertThat(captor.getValue().ownerUserId()).isEqualTo(ownerId);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void dispatchesAppliedRejectionToTheHandlerAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("source", "MODERATOR");
+        payload.put("reasonCode", "MANUAL_MODERATOR_REJECTION");
+        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload),
+                "ParkingSpotRejectionApplied", ack);
+
+        ArgumentCaptor<ParkingSpotRejectionAppliedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotRejectionAppliedEvent.class);
+        verify(service).handleParkingSpotRejectionApplied(captor.capture());
+        assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
+        assertThat(captor.getValue().byModerator()).isTrue();
         verify(ack).acknowledge();
     }
 
