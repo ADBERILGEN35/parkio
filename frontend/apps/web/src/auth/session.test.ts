@@ -81,7 +81,7 @@ class FakeCrossTabSync implements CrossTabSessionSync {
 }
 
 let authStore: AuthStore;
-let authApi: Pick<AuthApi, 'logout' | 'refresh'>;
+let authApi: Pick<AuthApi, 'csrf' | 'logout' | 'refresh'>;
 let crossTab: FakeCrossTabSync;
 let authSession: AuthSession;
 
@@ -90,6 +90,7 @@ beforeEach(() => {
   localStorage.clear();
   authStore = createAuthStore();
   authApi = {
+    csrf: vi.fn(async () => 'csrf-test-value'),
     logout: vi.fn(async () => undefined),
     refresh: vi.fn(async () => authResponse()),
   };
@@ -533,6 +534,7 @@ describe('a cold-start restore that fails transiently', () => {
     const otherTabStore = createAuthStore();
     const otherTab = createAuthSession({
       authApi: {
+        csrf: vi.fn(),
         refresh: vi.fn(),
         logout: vi.fn(async () => {
           throw new NetworkError('Network Error');
@@ -851,6 +853,18 @@ describe('logout and remote invalidation', () => {
       setRefreshHandler(authSession.refreshThroughSdk);
     }
 
+    /**
+     * The sign-out is over after `revokes` requests: the next visit sends no revoke, and no refresh
+     * either, since the server has confirmed that the browser holds no session.
+     */
+    async function expectSignOutOver(revokes: number) {
+      nextVisit();
+      await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+      expect(authApi.logout).toHaveBeenCalledTimes(revokes);
+      expect(authApi.refresh).not.toHaveBeenCalled();
+    }
+
     it('is not restored silently on the next visit; the revoke is retried instead', async () => {
       authStore.getState().setSession('access', user);
       vi.mocked(authApi.logout).mockRejectedValueOnce(new NetworkError('Network Error'));
@@ -890,11 +904,7 @@ describe('logout and remote invalidation', () => {
       await authSession.bootstrap('protected');
       expect(authApi.logout).toHaveBeenCalledTimes(2);
 
-      nextVisit();
-      await authSession.bootstrap('protected');
-
-      expect(authApi.logout).toHaveBeenCalledTimes(2);
-      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      await expectSignOutOver(2);
     });
 
     it('ends when the server answers that the cookie holds no session (401)', async () => {
@@ -907,18 +917,15 @@ describe('logout and remote invalidation', () => {
       );
       await authSession.bootstrap('protected');
 
-      nextVisit();
-      await authSession.bootstrap('protected');
-
-      expect(authApi.logout).toHaveBeenCalledTimes(2);
-      expect(authApi.refresh).toHaveBeenCalledTimes(1);
+      await expectSignOutOver(2);
     });
 
     // From the review of #697: a refresh another tab started before this sign-out must not
     // restore the session (and so end the pending sign-out) when it resolves afterwards.
     it('is not ended by a refresh that resolves after another tab signed out', async () => {
       const refreshInTabB = deferred<AuthResponse>();
-      const authApiB: Pick<AuthApi, 'logout' | 'refresh'> = {
+      const authApiB: Pick<AuthApi, 'csrf' | 'logout' | 'refresh'> = {
+        csrf: vi.fn(async () => 'csrf-test-value'),
         logout: vi.fn(async () => {
           throw new NetworkError('Network Error');
         }),
@@ -992,19 +999,27 @@ describe('logout and remote invalidation', () => {
       await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
       expect(authStore.getState().lifecycle).toBe('anonymous');
 
-      nextVisit();
-      await authSession.bootstrap('protected');
-      expect(authApi.refresh).toHaveBeenCalledTimes(1);
-      expect(authApi.logout).toHaveBeenCalledTimes(1);
+      await expectSignOutOver(1);
     });
 
     it('is not left behind by a confirmed sign-out', async () => {
       authStore.getState().setSession('access', user);
       await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
 
+      await expectSignOutOver(1);
+    });
+
+    it('does not keep a later session from being restored', async () => {
+      authStore.getState().setSession('access', user);
+      await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+      await expectSignOutOver(1);
+
+      // A sign-in, in this tab or another.
+      authStore.getState().setSession('new-sign-in', user);
       nextVisit();
 
-      await authSession.bootstrap('protected');
+      await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+      expect(authApi.csrf).toHaveBeenCalledTimes(1);
       expect(authApi.refresh).toHaveBeenCalledTimes(1);
       expect(authApi.logout).toHaveBeenCalledTimes(1);
     });
@@ -1059,7 +1074,9 @@ describe('a sign-out while a refresh is in flight', () => {
     private unavailable = 0;
     private logins = 0;
 
-    readonly api: Pick<AuthApi, 'logout' | 'refresh'> = {
+    readonly api: Pick<AuthApi, 'csrf' | 'logout' | 'refresh'> = {
+      // Not held or counted: these tests follow the cookie, which the CSRF token never changes.
+      csrf: async () => 'csrf-test-value',
       refresh: () =>
         this.request<AuthResponse>('refresh', (cookie) => {
           if (this.unavailable > 0) {
@@ -2197,5 +2214,149 @@ describe('a sign-out while a refresh is in flight', () => {
     await expect(refreshingA).resolves.toBe('access-2');
     await expect(refreshingB).resolves.toBe('access-3');
     expect(server.liveCookieInBrowser).toBe(true);
+  });
+});
+
+/**
+ * The hint of whether the browser's cookie holds a session only spares requests whose answer is
+ * known. Wherever the answer is not known, the page load asks the server as it always did.
+ */
+describe('what a page load knows about the browser session', () => {
+  afterEach(() => {
+    delete (navigator as { locks?: LockManager }).locks;
+  });
+
+  /** A later page load: a new runtime over the same browser storage and cookie. */
+  function nextPageLoad() {
+    authSession.dispose();
+    authStore = createAuthStore();
+    authSession = createAuthSession({ authApi, authStore, crossTabSync: new FakeCrossTabSync() });
+    setRefreshHandler(authSession.refreshThroughSdk);
+    vi.mocked(authApi.csrf).mockClear();
+    vi.mocked(authApi.refresh).mockClear();
+  }
+
+  /** Web Locks that grant the lock at once: no other tab holds it. */
+  function installLocks() {
+    const request = async (_name: string, optionsOrRun: unknown, run?: (lock: object) => unknown) =>
+      (typeof optionsOrRun === 'function' ? optionsOrRun : run)?.({ name: _name });
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+  }
+
+  function refuseRefresh() {
+    vi.mocked(authApi.refresh).mockRejectedValue(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
+  }
+
+  it('asks again after a refused refresh that ran without the lock', async () => {
+    refuseRefresh();
+    await authSession.bootstrap('protected');
+
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again on every load when the browser blocks storage', async () => {
+    installLocks();
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+    refuseRefresh();
+    await authSession.bootstrap('protected');
+
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // A stale "no session" must not stay when a sign-in cannot record the new one.
+  it('asks again when a sign-in could not be recorded', async () => {
+    installLocks();
+    refuseRefresh();
+    await authSession.bootstrap('protected');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    authStore.getState().setSession('new-sign-in', user);
+    vi.mocked(authApi.refresh).mockResolvedValue(authResponse());
+
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('still restores after a refresh failed for a reason other than a missing session', async () => {
+    installLocks();
+    await authSession.bootstrap('protected');
+    nextPageLoad();
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody('FORBIDDEN')));
+    await authSession.bootstrap('protected');
+
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // #767: the cookie is the other account's live session, so the browser still holds one.
+  it('still restores after this tab signed out for the other account that now owns the cookie', async () => {
+    installLocks();
+    authStore.getState().setSession('access', user);
+    vi.mocked(authApi.refresh).mockResolvedValueOnce({ ...authResponse(), user: replacementUser });
+    await authSession.refreshThroughSdk();
+    expect(authStore.getState().signedOutForAnotherAccount).toBe(true);
+
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // No token appears then, so the sign-in itself has to record the session.
+  it('restores after a sign-in over a session this tab still held', async () => {
+    installLocks();
+    authStore.getState().setSession('access', user);
+    // The server refuses another tab's refresh; that tab's sign-out does not reach this one.
+    const otherTab = createAuthSession({
+      authApi: {
+        csrf: vi.fn(async () => 'csrf-test-value'),
+        logout: vi.fn(),
+        refresh: vi.fn(async () => {
+          throw new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN'));
+        }),
+      },
+      authStore: createAuthStore(),
+      crossTabSync: new FakeCrossTabSync(),
+    });
+    await otherTab.refreshThroughSdk();
+    otherTab.dispose();
+    expect(authStore.getState().accessToken).toBe('access');
+
+    await authSession.signIn(async () => authResponse('new-sign-in'));
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fetch the CSRF token again for a refresh later in the same page', async () => {
+    installLocks();
+    await authSession.bootstrap('protected');
+    nextPageLoad();
+    await authSession.bootstrap('protected');
+    expect(authApi.csrf).toHaveBeenCalledTimes(1);
+
+    await authSession.refreshThroughSdk();
+
+    expect(authApi.csrf).toHaveBeenCalledTimes(1);
+    expect(authApi.refresh).toHaveBeenCalledTimes(2);
   });
 });

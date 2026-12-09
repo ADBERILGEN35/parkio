@@ -1,9 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderStartupFailure } from './app/startupFailure';
+
+const container = document.getElementById('root')!;
 
 async function bootstrap() {
-  const root = createRoot(document.getElementById('root')!);
-
   await import('./styles/index.css');
 
   const [
@@ -28,11 +29,18 @@ async function bootstrap() {
   initFrontendErrorReporting(() => runtime.authStore.getState().isAuthenticated);
   registerServiceWorker();
 
-  root.render(
+  createRoot(container).render(
     <StrictMode>
       <App runtime={runtime} />
     </StrictMode>,
   );
 }
 
-void bootstrap();
+// Nothing is on screen yet, and the app's error screen is one of the files that may be missing.
+bootstrap().catch((error: unknown) => {
+  renderStartupFailure(container);
+  void import('./observability/errorReporting').then(
+    ({ reportFrontendError }) => reportFrontendError(error),
+    () => undefined,
+  );
+});

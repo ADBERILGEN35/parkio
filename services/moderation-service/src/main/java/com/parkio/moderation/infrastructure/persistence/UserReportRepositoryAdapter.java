@@ -32,6 +32,11 @@ public class UserReportRepositoryAdapter implements UserReportRepository {
     }
 
     @Override
+    public boolean existsByReporterAndCaseId(UUID reporterUserId, UUID caseId) {
+        return jpa.existsByReporterUserIdAndCaseId(reporterUserId, caseId);
+    }
+
+    @Override
     public List<UserReport> findByReporterUserId(UUID reporterUserId) {
         return jpa.findByReporterUserIdOrderByCreatedAtDesc(reporterUserId).stream()
                 .map(ModerationPersistenceMapper::toDomain)
