@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
   RoadsideSegmentNearbyParams,
+  Spot,
 } from '@parkio/types';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { parkingKeys } from '@/data/keys';
 import { DEFAULT_MUNICIPAL_RADIUS_METERS } from '@/lib/municipalDiscoveryRadius';
 import {
   municipalFacilityDetailQueryOptions,
@@ -22,9 +24,16 @@ export function useMySpotsQuery() {
   return useQuery(mySpotsQueryOptions(sdk));
 }
 
+/** A spot already in the cached my-spots list is known to be the viewer's: no wait for the read. */
 export function useOwnSpotQuery(spotId: string) {
   const sdk = useParkioSdk();
-  return useQuery(ownSpotQueryOptions(sdk, spotId));
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...ownSpotQueryOptions(sdk, spotId),
+    initialData: () =>
+      queryClient.getQueryData<Spot[]>(parkingKeys.mySpots())?.some((own) => own.id === spotId) ||
+      undefined,
+  });
 }
 
 export function useNearbySpotsQuery(params: NearbySearchParams | null) {

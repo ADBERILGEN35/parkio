@@ -584,7 +584,10 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  const isOwnSpot = useOwnSpotQuery(spot.id).data ?? false;
+  const ownSpot = useOwnSpotQuery(spot.id);
+  // Unknown while the read is in flight; after a failed read, the non-owner forms (the server
+  // refuses an owner anyway), so a failing read never takes the actions from everybody else.
+  const isOwnSpot = ownSpot.isPending ? null : ownSpot.data === true;
   const [claimed, setClaimed] = useState(false);
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
@@ -693,7 +696,11 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         </p>
       ) : null}
 
-      {isOwnSpot ? (
+      {isOwnSpot === null ? (
+        <div role="status" aria-label={t('common:actions.loading')} className="mt-lg">
+          <SkeletonBlock className="h-48 w-full" rounded="xl" />
+        </div>
+      ) : isOwnSpot ? (
         <div className="mt-lg flex gap-sm rounded-2xl bg-surface-container-low px-md py-sm">
           <Icon name="info" className="text-primary" />
           <div className="min-w-0">
@@ -797,7 +804,7 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
       )}
 
       {/* Report issue — not on the user's own spot */}
-      {isOwnSpot ? null : (
+      {isOwnSpot !== false ? null : (
         <>
       <form onSubmit={onReport} className="mt-lg border-t border-outline-variant/30 pt-lg">
         <fieldset

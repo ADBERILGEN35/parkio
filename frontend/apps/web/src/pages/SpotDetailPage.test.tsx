@@ -1,11 +1,17 @@
 import type { PublicSpot, Spot } from '@parkio/types';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { parkingKeys } from '@/data/keys';
+import {
+  createTestAppRuntime,
+  createTestQueryClient,
+  renderWithProviders,
+  signInAs,
+} from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
 
 // Leaflet needs real DOM sizing/canvas that jsdom lacks; the map is not under test here.
@@ -207,6 +213,66 @@ describe('SpotDetailPage', () => {
     expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
   });
 
+  it('shows neither the forms nor the owner view while it asks whose spot it is', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(null);
+      }),
+    );
+
+    renderSpotDetail();
+
+    await screen.findByRole('heading', { level: 1 });
+    // Give a wrongly decided "not mine" the time to render its forms.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Verify — what did you observe/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
+    expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
+  });
+
+  it('offers the forms when the ownership read fails', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, () =>
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByLabelText(/Verify — what did you observe/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Report this spot' })).toBeInTheDocument();
+    expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
+  });
+
+  it('knows an own spot at once from the cached my-spots list', async () => {
+    useSpotHandlers();
+    // The single read never answers: the cached list alone must decide.
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(null);
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    const runtime = createTestAppRuntime(queryClient, [`/spots/${SPOT_ID}`]);
+    signInAs(runtime, ['USER']);
+    queryClient.setQueryData(parkingKeys.mySpots(), [ownSpot(spot)]);
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      { runtime, initialEntries: [`/spots/${SPOT_ID}`] },
+    );
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading…' })).not.toBeInTheDocument();
+  });
+
   it('keeps the verify form on a spot someone else shared (#810)', async () => {
     useSpotHandlers();
     const mySpots = useMySpots([
@@ -396,7 +462,7 @@ describe('SpotDetailPage', () => {
 
     expect(await screen.findAllByText(/Less than a minute left/)).not.toHaveLength(0);
     expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Submit verification' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'I parked here' })).toBeEnabled();
   });
 

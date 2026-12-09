@@ -47,6 +47,8 @@ export function ownSpotQueryOptions(sdk: ParkioSdk, spotId: string) {
         throw error;
       }
     },
+    // A failed read falls back to the non-owner forms at once; the server still refuses owners.
+    retry: false,
   });
 }
 
