@@ -91,7 +91,7 @@ export function AccountPreparingPage() {
 
       setPhase('saving-profile');
       // The record may be older than changes made since on another device: only fields the user
-      // has not set yet are filled in. The record is already gone, so this is the one attempt.
+      // has not set yet are filled in. The record is already gone, so a failed save is not tried again.
       // The profile is created from the registration event and can still be missing right after
       // sign-in: read it again once per second until the readiness window ends.
       let profile: Profile | undefined;
