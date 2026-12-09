@@ -190,4 +190,16 @@ describe('MapSearchOverlay place results for screen readers', () => {
     expect(getByLabelText('Atatürk Caddesi, Konak, İzmir')).toBeTruthy();
     expect(getByLabelText('Atatürk Caddesi, Bornova, İzmir')).toBeTruthy();
   });
+
+  it('does not repeat the name on the line under it', () => {
+    mockPlaceSearch.mockReturnValue(
+      search({
+        data: [{ id: 'p1', primary: 'Alsancak Mahallesi', secondary: 'Alsancak Mahallesi, İzmir', lat: 38.43, lng: 27.14 }],
+      }),
+    );
+    const { getByText, queryByText, getByLabelText } = renderOverlay();
+    expect(getByText('İzmir')).toBeTruthy();
+    expect(queryByText('Alsancak Mahallesi, İzmir')).toBeNull();
+    expect(getByLabelText('Alsancak Mahallesi, İzmir')).toBeTruthy();
+  });
 });
