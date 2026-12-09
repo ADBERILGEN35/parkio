@@ -11,8 +11,11 @@ import {
   findPackageManifestBoundaryViolations,
   findWebRoutingOwnershipViolations,
   findWebRuntimeOwnershipViolations,
+  evaluateBackendScope,
   isBackendProtectedPath,
+  isFrontendOwnedPath,
 } from './guardrail-lib.mjs';
+import { checkBackendScope } from './check-backend-scope.mjs';
 import { findWp04DataArchitectureViolations } from './wp04-data-architecture.mjs';
 import { findWp05CoreParkingViolations } from './wp05-core-parking-flows.mjs';
 import { findWp06ProductionHardeningViolations } from './wp06-production-hardening.mjs';
@@ -1307,6 +1310,74 @@ test('backend-change classifier distinguishes protected backend paths', () => {
   assert.equal(isBackendProtectedPath('docker/web-hosted-beta.municipal-on.bake.env'), false);
   assert.equal(isBackendProtectedPath('docker/compose.production.files'), false);
   assert.equal(isBackendProtectedPath('docker/.env.azure-hosted-beta.example'), false);
+});
+
+test('backend-scope guard applies only to change sets with a frontend-owned path', () => {
+  assert.equal(isFrontendOwnedPath('frontend/apps/web/src/main.tsx'), true);
+  assert.equal(isFrontendOwnedPath('web/marketing/index.html'), true);
+  assert.equal(isFrontendOwnedPath('docker/.env.invite-production.example'), false);
+  assert.equal(isFrontendOwnedPath('scripts/serve-marketing-site.mjs'), false);
+
+  // Frontend plus protected docker paths: the guard applies and names them.
+  assert.deepEqual(
+    evaluateBackendScope(['frontend/apps/web/src/main.tsx', 'docker/docker-compose.apps.yml']),
+    { applies: true, backendChanges: ['docker/docker-compose.apps.yml'] },
+  );
+  // Docker only, including the trigger-only template: not a frontend change.
+  assert.deepEqual(
+    evaluateBackendScope(['docker/.env.invite-production.example', 'docker/docker-compose.apps.yml']),
+    { applies: false, backendChanges: [] },
+  );
+  // Frontend only.
+  assert.deepEqual(evaluateBackendScope(['frontend/packages/api-client/src/index.ts']), {
+    applies: true,
+    backendChanges: [],
+  });
+  // The web release config files stay allowed next to frontend changes.
+  assert.deepEqual(
+    evaluateBackendScope([
+      'frontend/apps/web/src/main.tsx',
+      'docker/docker-compose.web-release-pin.yml',
+      'docker/web-hosted-beta.release-bake.env',
+      'docker/web-hosted-beta.municipal-on.bake.env',
+      'docker/compose.production.files',
+      'docker/.env.azure-hosted-beta.example',
+    ]),
+    { applies: true, backendChanges: [] },
+  );
+});
+
+test('backend-scope check reports the same verdicts with and without --base', () => {
+  const run = (files, base) => {
+    const lines = [];
+    const code = checkBackendScope(files, base, {
+      log: (line) => lines.push(`log ${line}`),
+      error: (line) => lines.push(`error ${line}`),
+    });
+    return { code, lines };
+  };
+  for (const base of ['abc123', undefined]) {
+    const where = base ? 'against abc123...HEAD' : 'in the working tree';
+
+    const mixed = run(['frontend/apps/web/src/main.tsx', 'docker/.env.invite-production.example'], base);
+    assert.equal(mixed.code, 1);
+    assert.deepEqual(mixed.lines, [
+      'error Backend-change detection failed. 1 protected backend file(s) changed:',
+      'error - docker/.env.invite-production.example',
+    ]);
+
+    const dockerOnly = run(['docker/.env.invite-production.example'], base);
+    assert.equal(dockerOnly.code, 0);
+    assert.deepEqual(dockerOnly.lines, [
+      `log Backend-change detection not applicable ${where}: none of the 1 changed file(s) is frontend-owned (frontend/, web/marketing/).`,
+    ]);
+
+    const frontendOnly = run(['frontend/apps/web/src/main.tsx', 'docker/compose.production.files'], base);
+    assert.equal(frontendOnly.code, 0);
+    assert.deepEqual(frontendOnly.lines, [
+      `log Backend-change detection passed ${where} (2 changed file(s) inspected).`,
+    ]);
+  }
 });
 
 test('WP-04 rejects global queryClient.clear outside the session-cache owner', () => {

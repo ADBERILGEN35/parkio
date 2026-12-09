@@ -2150,6 +2150,23 @@ export function isBackendProtectedPath(filePath) {
   );
 }
 
+/** Paths the frontend owns: the backend-scope guard applies only to a change set with one of them. */
+export function isFrontendOwnedPath(filePath) {
+  return /^(?:frontend|web\/marketing)\//.test(normalizeRepositoryPath(filePath));
+}
+
+/**
+ * The backend-scope guard keeps a frontend change from also changing protected backend files. A
+ * change set without a frontend-owned path is not a frontend change (Frontend CI also runs for a few
+ * trigger-only files such as docker/.env.invite-production.example), so the guard does not apply.
+ */
+export function evaluateBackendScope(filePaths) {
+  const normalized = filePaths.map(normalizeRepositoryPath).filter(Boolean);
+  const applies = normalized.some(isFrontendOwnedPath);
+  const backendChanges = applies ? [...new Set(normalized.filter(isBackendProtectedPath))].sort() : [];
+  return { applies, backendChanges };
+}
+
 /** Hosted-beta web bake/pin overlays owned with the SPA release config (Frontend CI). */
 export function isFrontendWebReleaseConfigPath(filePath) {
   const normalized = normalizeRepositoryPath(filePath);
