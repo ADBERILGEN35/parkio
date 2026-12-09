@@ -4,7 +4,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
@@ -99,6 +99,16 @@ function useLeaderboardHandlers(options: HandlerOptions = {}) {
   );
 }
 
+/** `count` ranked rows with distinct ids ("Driver 1000", "Driver 1001", ...). */
+function rankedRows(count: number): LeaderboardEntry[] {
+  return Array.from({ length: count }, (_, index) => ({
+    rank: index + 1,
+    userId: `${String(1000 + index)}aaaa-0000-0000-0000-000000000000`,
+    totalPoints: 1000 - index * 10,
+    currentLevel: 1,
+  }));
+}
+
 describe('LeaderboardPage', () => {
   beforeEach(() => {
     runtime = createTestAppRuntime();
@@ -171,38 +181,84 @@ describe('LeaderboardPage', () => {
     expect(screen.getByText('#2')).toBeInTheDocument();
   });
 
-  it('shows an honest "not in Top N" message when the caller is absent', async () => {
+  it('says how many ranks are shown when the caller is not among them', async () => {
     useLeaderboardHandlers({
       rows: entries.filter((entry) => entry.userId !== MY_USER_ID),
     });
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
-    expect(await screen.findByText(/You are not in the current Top N yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/You are not in the current top 3 yet/)).toBeInTheDocument();
   });
 
-  it('requests a larger limit when "Show more" is clicked', async () => {
-    const requestedLimits: (string | null)[] = [];
-    const extended = [
-      ...entries,
-      { rank: 5, userId: '55555555-0000-0000-0000-000000000005', totalPoints: 50, currentLevel: 1 },
-    ];
-    useLeaderboardHandlers({
-      rowsByLimit: { '10': entries, '20': extended },
-      onLeaderboardRequest: (limit) => requestedLimits.push(limit),
-    });
+  it("marks the caller's row when the server sends a pseudonymous id with isMe", async () => {
+    const pseudonymous = entries.map((entry) =>
+      entry.userId === MY_USER_ID
+        ? { ...entry, userId: 'bbbbbbbb-0000-0000-0000-000000000009', isMe: true }
+        : { ...entry, isMe: false },
+    );
+    useLeaderboardHandlers({ rows: pseudonymous });
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
-    // Initial load requests the first step (top 10).
-    expect(await screen.findByText('Showing top 10')).toBeInTheDocument();
-    expect(requestedLimits).toContain('10');
+    expect(await screen.findByText('Your standing')).toBeInTheDocument();
+    expect(screen.getByText('#2')).toBeInTheDocument();
+    const podium = screen.getByRole('region', { name: 'Top contributors' });
+    expect(within(podium).getByText('Driver BBBB')).toHaveTextContent('(you)');
+  });
 
+  it('keeps the loaded rows while "Show more" loads the next ranks', async () => {
+    const requestedLimits: (string | null)[] = [];
+    const topTen = rankedRows(10);
+    const extended = [...topTen, ...rankedRows(12).slice(10)];
+    let releaseNext: () => void = () => undefined;
+    const nextAnswered = new Promise<void>((resolve) => {
+      releaseNext = resolve;
+    });
+    useLeaderboardHandlers({ rowsByLimit: { '10': topTen, '20': extended } });
+    server.use(
+      http.get(`${API_BASE}/gamification/leaderboard`, async ({ request }) => {
+        const limit = new URL(request.url).searchParams.get('limit');
+        requestedLimits.push(limit);
+        if (limit === '20') await nextAnswered;
+        return HttpResponse.json(limit === '20' ? extended : topTen);
+      }),
+    );
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    expect(await screen.findByText('Showing top 10')).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Show more' }));
 
-    // Re-queries with the next step (top 20) and shows the additional row.
-    expect(await screen.findByText('Showing top 20')).toBeInTheDocument();
-    expect(requestedLimits).toContain('20');
-    expect(screen.getByText('50 pts')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Loading leaderboard…' })).toBeDisabled();
+    expect(screen.getByText('Driver 1000')).toBeInTheDocument();
+    releaseNext();
+
+    expect(await screen.findByText('Showing top 12')).toBeInTheDocument();
+    expect(requestedLimits).toEqual(['10', '20']);
+    // Twelve of twenty asked for: every ranked driver is listed, nothing more to show.
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the loaded rows and shows the error when "Show more" fails', async () => {
+    const topTen = rankedRows(10);
+    useLeaderboardHandlers();
+    server.use(
+      http.get(`${API_BASE}/gamification/leaderboard`, ({ request }) => {
+        const limit = new URL(request.url).searchParams.get('limit');
+        return limit === '20'
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 })
+          : HttpResponse.json(topTen);
+      }),
+    );
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    expect(await screen.findByText('Showing top 10')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Driver 1000')).toBeInTheDocument();
+    expect(screen.getByText('Showing top 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
   });
 
   it('shows the empty state when there are no ranked users', async () => {
