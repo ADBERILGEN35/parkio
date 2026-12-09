@@ -1,6 +1,7 @@
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
-import { act, screen, waitFor } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockNearbyMunicipal = jest.fn();
@@ -122,6 +123,7 @@ import MapScreen from '../../../../app/(main)/(tabs)/map';
 const OBSERVED_AT = '2026-11-30T10:00:00Z';
 const OBSERVED_MS = Date.parse(OBSERVED_AT);
 const HERE = { lat: 38.4237, lng: 27.1428 };
+const DETAIL_LABEL = 'Topluluk sinyali';
 
 const liveFacility: MunicipalFacility = {
   id: '70db58f2-4cca-4010-9315-fa46b30fba1e',
@@ -332,6 +334,44 @@ describe('MapScreen location quality and selection', () => {
 
   it('searches with the server defaults when the policy cannot be read', () => {
     mockPolicy.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    renderWithProviders(<MapScreen />);
+
+    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+  });
+
+  it('leaves Android Back to the screen on top while the map is not focused', async () => {
+    const active = new Set<() => boolean | null | undefined>();
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      active.add(handler);
+      return { remove: () => active.delete(handler) };
+    });
+    renderWithProviders(<MapScreen />);
+    const cleanups = focusScreen();
+    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    await waitFor(() => expect(active.size).toBe(1));
+
+    // Another tab: the sheet stays mounted behind it, but Back is not taken.
+    blurScreen(cleanups);
+    expect(active.size).toBe(0);
+
+    focusScreen();
+    expect(active.size).toBe(1);
+    jest.restoreAllMocks();
+  });
+
+  it('closes the spot sheet when its detail screen opens', async () => {
+    renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(spot.id));
+
+    fireEvent.press(screen.getByText(DETAIL_LABEL));
+
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(null));
+  });
+
+  it('starts searching when the level policy waits for a connection', () => {
+    // Offline cold start: TanStack pauses the policy read; the nearby read then says "offline".
+    mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false, fetchStatus: 'paused' });
     renderWithProviders(<MapScreen />);
 
     expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);

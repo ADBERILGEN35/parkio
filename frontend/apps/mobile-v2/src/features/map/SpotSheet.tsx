@@ -23,6 +23,8 @@ export interface SpotSheetProps {
   distanceMeters: number | null;
   onClose: () => void;
   onOpenDetail: (spotId: string) => void;
+  /** Android Back closes the sheet; false while the map screen is not on screen. */
+  closeOnBack?: boolean;
 }
 
 const PEEK_HEIGHT = 176;
@@ -45,6 +47,7 @@ function OpenSpotSheet({
   distanceMeters,
   onClose,
   onOpenDetail,
+  closeOnBack = true,
 }: SpotSheetProps & { spot: PublicSpot }) {
   const theme = useTheme();
   const t = useT();
@@ -55,7 +58,7 @@ function OpenSpotSheet({
   const { colors } = theme;
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
-  useCloseOnBack(true, onClose);
+  useCloseOnBack(closeOnBack, onClose);
 
   useEffect(() => {
     sheetRef.current?.snapToIndex(0);

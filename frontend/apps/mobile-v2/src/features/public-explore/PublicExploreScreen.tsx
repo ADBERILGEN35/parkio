@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DEFAULT_MAP_CENTER,
@@ -79,6 +79,14 @@ export function PublicExploreScreen() {
   const mapReady = mapRevision > 0;
   const [locateFailed, setLocateFailed] = useState(false);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // Android Back closes the sheet only while Explore is the screen on top.
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
   const [authGate, setAuthGate] = useState<{
     intent: AuthGateIntent;
     facilityId?: string;
@@ -479,6 +487,7 @@ export function PublicExploreScreen() {
         distanceMeters={selectedDistance}
         freshnessClock={freshnessClock}
         onClose={clearSelection}
+        closeOnBack={focused}
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}
         onOpenDetail={onOpenFacilityDetailGate}

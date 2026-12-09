@@ -258,9 +258,10 @@ export default function MapScreen() {
     : policy.data?.searchRadiusMeters;
 
   // The level's radius and limit apply from the first search: without them the server uses its
-  // own defaults, and the pins change again once the policy arrives. A failed policy read falls
-  // back to those defaults.
-  const policySettled = !policy.isPending;
+  // own defaults, and the pins change again once the policy arrives. A failed policy read, or one
+  // paused for a connection (offline cold start, so the search can say it is offline), falls back
+  // to those defaults.
+  const policySettled = !policy.isPending || policy.fetchStatus === 'paused';
   const nearby = useNearbySpots(
     policySettled || assistant.destination ? effectiveSearchCenter : null,
     communityRadius,
@@ -987,9 +988,11 @@ export default function MapScreen() {
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
-        onOpenDetail={(spotId) =>
-          router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
-        }
+        closeOnBack={focused}
+        onOpenDetail={(spotId) => {
+          setSelectedSpotId(null);
+          router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } });
+        }}
       />
 
       {municipalDiscovery ? (
@@ -998,6 +1001,7 @@ export default function MapScreen() {
           distanceMeters={selectedMunicipalDistance}
           freshnessClock={municipalFreshnessClock}
           onClose={() => setSelectedMunicipalId(null)}
+          closeOnBack={focused}
           parkHereEnabled={
             Boolean(activeParkingSession.data?.status !== 'ACTIVE') &&
             !activeParkingSession.isPending
