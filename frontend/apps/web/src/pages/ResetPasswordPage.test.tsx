@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { useLocaleStore } from '@/i18n/localeStore';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { ResetPasswordPage } from './ResetPasswordPage';
 
@@ -59,5 +59,33 @@ describe('ResetPasswordPage', () => {
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(body).toEqual({ token: 'reset-token-1', newPassword: 'FreshStrong123' });
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('explains a link without a token and points to a new one, instead of a dead form', async () => {
+    renderPage(undefined, '/reset-password');
+
+    expect(await screen.findByRole('heading', { name: 'This link cannot be used' })).toBeInTheDocument();
+    expect(screen.getByText(/This password reset link is incomplete or invalid/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password');
+  });
+
+  it('says that a refused link is no longer valid and offers a new one', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/reset-password`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_RESET_TOKEN', 'Invalid token', 'trace-reset-1'), {
+          status: 400,
+        })),
+    );
+
+    renderPage();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('New password'), 'FreshStrong123');
+    await user.type(screen.getByLabelText('Confirm password'), 'FreshStrong123');
+    await user.click(screen.getByRole('button', { name: /Reset password/ }));
+
+    expect(await screen.findByText(/This password reset link is no longer valid/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password');
   });
 });

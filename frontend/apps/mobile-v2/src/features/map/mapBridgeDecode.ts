@@ -24,8 +24,9 @@ export type MapBridgeRejectReason =
   | 'invalid_camera';
 
 export type ValidatedMapBridgeMessage =
-  | { type: 'ready' }
-  | { type: 'boot' }
+  /** `doc`: id of the map document that sent it (see `buildMapHtml` `documentId`). */
+  | { type: 'ready'; doc?: string }
+  | { type: 'boot'; doc?: string }
   | { type: 'mapTap' }
   | { type: 'spotTap'; id: string }
   | { type: 'municipalTap'; id: string }
@@ -108,6 +109,13 @@ export function decodeMapBridgeMessage(raw: unknown): DecodeMapBridgeResult {
   switch (type) {
     case 'ready':
     case 'boot':
+      if (parsed.doc !== undefined && !isBoundedId(parsed.doc)) {
+        return { ok: false, reason: 'invalid_fields' };
+      }
+      return {
+        ok: true,
+        message: parsed.doc === undefined ? { type } : { type, doc: parsed.doc },
+      };
     case 'mapTap':
       return { ok: true, message: { type } };
 

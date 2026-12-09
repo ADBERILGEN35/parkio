@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import type { DraftPhoto } from './state/shareDraftStore';
 
 /** Longest edge after preparation — plenty for AI validation + display. */
-const MAX_WIDTH = 1600;
+const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.75;
 
 const DRAFT_DIR = 'parkio-store';
@@ -26,17 +26,23 @@ export async function prepareImage(input: {
   width?: number;
   height?: number;
 }): Promise<Omit<DraftPhoto, 'revision'>> {
-  const context = ImageManipulator.manipulate(input.uri);
-  if (!input.width || input.width > MAX_WIDTH) {
-    context.resize({ width: MAX_WIDTH });
-  }
-  const rendered = await context.renderAsync();
+  // The size the camera or picker reports can be missing or taken before orientation, so the
+  // decoded image is measured: only its longer side is limited, and a small photo is never enlarged.
+  const decoded = await ImageManipulator.manipulate(input.uri).renderAsync();
+  let resized: typeof decoded | null = null;
   try {
-    const saved = await rendered.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
+    if (Math.max(decoded.width, decoded.height) > MAX_EDGE) {
+      resized = await ImageManipulator.manipulate(decoded)
+        .resize(decoded.height > decoded.width ? { height: MAX_EDGE } : { width: MAX_EDGE })
+        .renderAsync();
+    }
+    const output = resized ?? decoded;
+    const saved = await output.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
     const durable = persistDraftCopy(saved.uri);
     return { uri: durable ?? saved.uri, width: saved.width, height: saved.height };
   } finally {
-    rendered.release();
+    resized?.release();
+    decoded.release();
   }
 }
 

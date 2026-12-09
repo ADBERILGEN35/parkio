@@ -3,9 +3,11 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 're
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
 import { useT } from '@/i18n/LocaleProvider';
@@ -19,6 +21,8 @@ export interface PublicMapSearchOverlayProps {
   onLocate: () => void;
   /** True while the autocomplete panel is open (suppress discovery chrome). */
   onSearchActiveChange?: (active: boolean) => void;
+  /** Android Back closes the open panel; false while Explore is not on screen. */
+  closeOnBack?: boolean;
 }
 
 /**
@@ -31,6 +35,7 @@ export function PublicMapSearchOverlay({
   onClearDestination,
   onLocate,
   onSearchActiveChange,
+  closeOnBack = true,
 }: PublicMapSearchOverlayProps) {
   const theme = useTheme();
   const t = useT();
@@ -50,16 +55,26 @@ export function PublicMapSearchOverlay({
     onPickPlace(place);
   };
 
+  const closePanel = () => {
+    setQuery('');
+    setFocused(false);
+    Keyboard.dismiss();
+  };
+  useCloseOnBack(focused && closeOnBack, closePanel);
+
+  // Open panel: clear the text, then close it; the chosen destination stays. Closed: the X clears it.
   const clearOrClose = () => {
     if (query.length > 0) {
       setQuery('');
       return;
     }
+    if (focused) {
+      closePanel();
+      return;
+    }
     if (selectedDestination) {
       onClearDestination();
     }
-    setFocused(false);
-    Keyboard.dismiss();
   };
 
   const showPanel = focused;
@@ -85,12 +100,7 @@ export function PublicMapSearchOverlay({
             setQuery(text);
             if (!focused) setFocused(true);
           }}
-          onFocus={() => {
-            setFocused(true);
-            if (selectedDestination && query.length === 0) {
-              setQuery(selectedDestination.primary);
-            }
-          }}
+          onFocus={() => setFocused(true)}
           placeholder={t('publicExplore.search.placeholder')}
           placeholderTextColor={colors.outline}
           style={[styles.input, { color: colors.onSurface, fontFamily: fonts.regular }]}
@@ -167,6 +177,16 @@ export function PublicMapSearchOverlay({
               {t('publicExplore.search.noResults')}
             </AppText>
           ) : null}
+          {/* An empty answer can also be a provider outage the server could not report. */}
+          {transportError || (searching && !places.isFetching && !places.isError && results.length === 0) ? (
+            <Button
+              label={t('map.state.retry')}
+              size="sm"
+              variant="tonal"
+              style={styles.retry}
+              onPress={() => void places.refetch()}
+            />
+          ) : null}
 
           {results.length > 0 ? (
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
@@ -224,6 +244,7 @@ const styles = StyleSheet.create({
   panel: { maxHeight: 320 },
   panelContent: { padding: 12 },
   panelHeading: { paddingHorizontal: 4, paddingBottom: 6 },
+  retry: { alignSelf: 'flex-start', marginHorizontal: 4, marginBottom: 6 },
   loadingBlock: { gap: 10, padding: 8 },
   results: {},
   resultRow: {

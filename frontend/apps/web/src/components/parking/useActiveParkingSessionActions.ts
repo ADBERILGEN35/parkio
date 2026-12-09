@@ -10,12 +10,11 @@ import {
   useCompleteParkingSessionMutation,
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
-import { setActiveParkingSession } from '@/data/parking/sessionCache';
+import { refetchActiveParkingSession, setActiveParkingSession } from '@/data/parking/sessionCache';
 import {
   isAmbiguousParkingTransport,
   isStaleParkingSessionConflict,
 } from '@/data/parking/sessionErrors';
-import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
@@ -216,7 +215,7 @@ export function useActiveParkingSessionActions(options: {
       kind: 'stale' | 'ambiguous',
     ): Promise<'cleared' | 'still-active' | 'unknown'> => {
       try {
-        const active = await queryClient.fetchQuery(activeParkingSessionQueryOptions(sdk));
+        const active = await refetchActiveParkingSession(queryClient, sdk);
         if (!active) {
           setActiveParkingSession(queryClient, null);
           return 'cleared';

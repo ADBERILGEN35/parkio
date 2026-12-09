@@ -132,7 +132,11 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
   );
 
   const reconcileActive = useCallback(async (): Promise<ParkingSessionResponse | null> => {
-    const session = await queryClient.fetchQuery(activeParkingSessionQueryOptions());
+    // A paused check would hold the control in "checking" for as long as the phone is offline.
+    const session = await queryClient.fetchQuery({
+      ...activeParkingSessionQueryOptions(),
+      networkMode: 'always',
+    });
     if (session) {
       applyActiveSession(session);
     } else {
