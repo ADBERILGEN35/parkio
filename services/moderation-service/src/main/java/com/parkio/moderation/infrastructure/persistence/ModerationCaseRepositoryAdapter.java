@@ -10,6 +10,7 @@ import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersist
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link ModerationCaseRepository} port to Spring Data JPA. */
@@ -52,8 +53,15 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     }
 
     @Override
-    public List<ModerationCase> findRecent() {
-        return jpa.findTop200ByOrderByOpenedAtDesc().stream()
+    public List<ModerationCase> findRecent(int page, int size) {
+        return jpa.findAllStatusesFirst(ACTIVE_STATUSES, PageRequest.of(page, size)).stream()
+                .map(ModerationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<ModerationCase> findByStatus(ModerationStatus status, int page, int size) {
+        return jpa.findByStatusOrderByOpenedAtDescIdAsc(status, PageRequest.of(page, size)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }
