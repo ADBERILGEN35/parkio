@@ -99,6 +99,7 @@ public class AccountErasureHandler {
         jdbc.update("DELETE FROM user_level_progress WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM trust_scores WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM contribution_snapshots WHERE user_id = ?", authUserId);
+        jdbc.update("DELETE FROM leaderboard_exclusions WHERE user_id = ?", authUserId);
         jdbc.update("UPDATE point_transactions SET user_id = ? WHERE user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
     }

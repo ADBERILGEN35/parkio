@@ -11,7 +11,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.gamification.application.GamificationApplicationService;
+import com.parkio.gamification.application.LeaderboardEligibilityService;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.gamification.application.event.UserSuspensionChangedEvent;
+import java.time.Instant;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -27,7 +30,9 @@ class ModerationActionsKafkaConsumerTest {
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     private final GamificationApplicationService service = mock(GamificationApplicationService.class);
     private final Acknowledgment ack = mock(Acknowledgment.class);
-    private final ModerationActionsKafkaConsumer consumer = new ModerationActionsKafkaConsumer(service, objectMapper);
+    private final LeaderboardEligibilityService eligibility = mock(LeaderboardEligibilityService.class);
+    private final ModerationActionsKafkaConsumer consumer =
+            new ModerationActionsKafkaConsumer(service, eligibility, objectMapper);
 
     @Test
     void dispatchesParkingSpotRejectedByModeratorAndAcks() throws Exception {
@@ -50,16 +55,40 @@ class ModerationActionsKafkaConsumerTest {
     }
 
     @Test
-    void ignoresUserSuspendedButStillAcks() throws Exception {
-        ObjectNode payload = objectMapper.createObjectNode();
-        payload.put("eventId", UUID.randomUUID().toString());
-        payload.put("userId", UUID.randomUUID().toString());
-        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+    void dispatchesUserSuspendedAndRestoredToTheLeaderboardAndAcks() throws Exception {
+        UUID userId = UUID.randomUUID();
 
-        consumer.onMessage(record("UserSuspended", payload), "UserSuspended", ack);
+        consumer.onMessage(record("UserSuspended", userPayload(userId)), "UserSuspended", ack);
+        consumer.onMessage(record("UserRestored", userPayload(userId)), null, ack);
+
+        ArgumentCaptor<UserSuspensionChangedEvent> suspended = ArgumentCaptor.forClass(UserSuspensionChangedEvent.class);
+        verify(eligibility).handleUserSuspended(suspended.capture());
+        assertThat(suspended.getValue().userId()).isEqualTo(userId);
+        assertThat(suspended.getValue().occurredAt()).isEqualTo(Instant.parse("2026-06-08T12:00:00Z"));
+        verify(eligibility).handleUserRestored(any());
+        verify(service, never()).handleParkingSpotRejectedByModerator(any());
+        verify(ack, org.mockito.Mockito.times(2)).acknowledge();
+    }
+
+    @Test
+    void ignoresUnknownTypesButStillAcks() throws Exception {
+        consumer.onMessage(record("ParkingSpotApprovedByModerator", userPayload(UUID.randomUUID())),
+                "ParkingSpotApprovedByModerator", ack);
 
         verify(service, never()).handleParkingSpotRejectedByModerator(any());
+        verify(eligibility, never()).handleUserSuspended(any());
+        verify(eligibility, never()).handleUserRestored(any());
         verify(ack).acknowledge();
+    }
+
+    private ObjectNode userPayload(UUID userId) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("caseId", UUID.randomUUID().toString());
+        payload.put("userId", userId.toString());
+        payload.put("moderatorId", UUID.randomUUID().toString());
+        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+        return payload;
     }
 
     private ConsumerRecord<String, String> record(String eventType, ObjectNode payload) throws Exception {
