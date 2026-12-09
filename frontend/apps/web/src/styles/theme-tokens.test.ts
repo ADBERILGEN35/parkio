@@ -28,6 +28,9 @@ function contrast(a: [number, number, number], b: [number, number, number]): num
  * A class name the theme does not define generates no CSS and no build error, so the element
  * silently takes its parent's size. Every type-scale and elevation name used in the web app and
  * the shared UI package must exist in the Tailwind theme.
+ *
+ * Only literal `text-<scale>-*` and `shadow-elevation-*` names are checked: class names built at
+ * runtime and other `shadow-*` names are not covered.
  */
 const SOURCE_ROOTS = [resolve(__dirname, '..'), resolve(__dirname, '../../../../packages/ui/src')];
 const TYPE_SCALE_CLASS = /(?<![\w-])text-((?:display|headline|title|body|label)-[a-z0-9-]+)(?![\w-])/g;
