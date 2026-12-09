@@ -36,6 +36,9 @@ public class RankingEvaluationService {
 
     private static final Logger log = LoggerFactory.getLogger(RankingEvaluationService.class);
 
+    /** Upper bound of cleanup batches in one scheduled run (500 rows each by default). */
+    static final int MAX_CLEANUP_BATCHES_PER_RUN = 20;
+
     private final RankingEvaluationProperties properties;
     private final RankingEvaluationStore store;
     private final RankingEvaluationMetrics metrics;
@@ -260,11 +263,20 @@ public class RankingEvaluationService {
             return 0;
         }
         try {
-            int deleted;
-            if (rollupService != null && config.rollupEnabled()) {
-                deleted = rollupService.cleanupExpiredRawRespectingWatermark();
-            } else {
-                deleted = store.deleteExpiredBefore(clock.instant(), config.cleanupBatchSize());
+            // One batch per tick cannot keep up with the insert rate of a busy day; drain until a
+            // batch comes back short, bounded so one tick cannot run for long.
+            int deleted = 0;
+            for (int batch = 0; batch < MAX_CLEANUP_BATCHES_PER_RUN; batch++) {
+                int removed;
+                if (rollupService != null && config.rollupEnabled()) {
+                    removed = rollupService.cleanupExpiredRawRespectingWatermark();
+                } else {
+                    removed = store.deleteExpiredBefore(clock.instant(), config.cleanupBatchSize());
+                }
+                deleted += removed;
+                if (removed < config.cleanupBatchSize()) {
+                    break;
+                }
             }
             metrics.recordCleanupDeleted(deleted);
             if (deleted > 0) {
