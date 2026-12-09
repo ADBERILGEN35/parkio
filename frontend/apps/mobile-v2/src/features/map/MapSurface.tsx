@@ -1,7 +1,9 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,6 +66,12 @@ export interface MapSurfaceHandle {
   retry: () => void;
 }
 
+/**
+ * A map document that has not booted by then is treated as failed (`timeout`), so its owner can
+ * show the list fallback instead of an empty map.
+ */
+export const MAP_BOOT_TIMEOUT_MS = 10_000;
+
 export interface MapMoveEvent extends LatLng {
   zoom: number;
   byGesture: boolean;
@@ -88,8 +96,10 @@ export interface MapSurfaceProps {
 
 /**
  * The WebView map renderer. Imperative bridge via ref; commands sent before
- * the map's `ready` event are queued and flushed on load. Rebuilds only when
- * the theme mode flips (marker/count state is re-pushed by the owner).
+ * the map document boots are queued and flushed then. Markers and the camera
+ * need no tiles, so readiness does not wait for MapLibre `load`. Rebuilds only
+ * when the theme mode flips (marker/count state is re-pushed by the owner on
+ * the next `onReady`).
  */
 export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function MapSurface(
   {
@@ -111,15 +121,22 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const t = useT();
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
+  // The current document has booted or reported an error.
+  const reportedRef = useRef(false);
   const queueRef = useRef<string[]>([]);
   const retryPendingRef = useRef(false);
   const [webViewEpoch, setWebViewEpoch] = useState(0);
   const [mapErrorCode, setMapErrorCode] = useState<string | null>(null);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
   // Test-only injection. __DEV__ hard-gate: never active in release/production bundles
   // even if EXPO_PUBLIC_FORCE_MAP_INIT_FAIL is somehow present at build time.
   // Not actual GPU capability loss — see mapHtml hasWebGl2 probe for that path.
   const forceInitFailure =
     __DEV__ && process.env.EXPO_PUBLIC_FORCE_MAP_INIT_FAIL === 'true';
+  const emitMove = onMove !== undefined;
 
   const html = useMemo(() => {
     const dark = theme.mode === 'dark';
@@ -129,6 +146,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       mode: theme.mode,
       interactiveSpots,
       forceInitFailure,
+      emitMove,
       colors: {
         fresh: dark ? '#4D8DFF' : '#0050CB',
         aging: dark ? '#FFB955' : '#A06500',
@@ -147,7 +165,27 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     });
     // Theme flip or forced-init test flag warrants a rebuild.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme.mode, forceInitFailure, webViewEpoch]);
+  }, [theme.mode, forceInitFailure, emitMove, webViewEpoch]);
+
+  // A new document starts without the bridge: queue commands until it boots, and give up on it
+  // if it never does (blocked script, hung renderer).
+  useLayoutEffect(() => {
+    readyRef.current = false;
+    reportedRef.current = false;
+  }, [html]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (reportedRef.current) return;
+      reportedRef.current = true;
+      setMapErrorCode('timeout');
+      if (retryPendingRef.current) {
+        retryPendingRef.current = false;
+        trackProductEvent('retry_outcome', { retryOutcome: 'failed' });
+      }
+      onErrorRef.current?.('timeout');
+    }, MAP_BOOT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [html]);
 
   const dispatch = useCallback((payload: Record<string, unknown>) => {
     const script = buildParkioDispatchScript(payload);
@@ -207,8 +245,12 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         }
         const message = decoded.message;
         switch (message.type) {
+          case 'boot':
           case 'ready': {
+            // `ready` (tiles loaded) follows `boot` in the same document; only the first counts.
+            if (readyRef.current) break;
             readyRef.current = true;
+            reportedRef.current = true;
             setMapErrorCode(null);
             const queued = queueRef.current;
             queueRef.current = [];
@@ -222,9 +264,6 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
             onReady?.();
             break;
           }
-          case 'boot':
-            // Informational only — readiness is gated on MapLibre `load` → ready.
-            break;
           case 'spotTap':
             onSpotTap?.(message.id);
             break;
@@ -248,6 +287,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
           case 'error':
             console.warn('[map] webview error:', message.code);
             readyRef.current = false;
+            reportedRef.current = true;
             setMapErrorCode(message.code);
             if (retryPendingRef.current) {
               retryPendingRef.current = false;

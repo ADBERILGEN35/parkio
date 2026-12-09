@@ -61,6 +61,11 @@ export interface MapHtmlOptions {
    * Used for acceptance of the native error UI — not actual GPU capability.
    */
   forceInitFailure?: boolean;
+  /**
+   * Post the map centre on every move frame. Off unless a caller listens: each frame is a
+   * bridge message parsed on the JS thread.
+   */
+  emitMove?: boolean;
 }
 
 export interface MapSpotMarker {
@@ -634,10 +639,15 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           byGesture: Boolean(event.originalEvent),
         });
       });
-      map.on('move', function () {
+      ${
+        options.emitMove
+          ? `map.on('move', function () {
         var c = map.getCenter();
         post({ type: 'move', lat: c.lat, lng: c.lng });
-      });
+      });`
+          : ''
+      }
+      // Fires only once every tile in view has loaded; the bridge is usable from boot on.
       map.on('load', function () { post({ type: 'ready' }); });
       map.on('error', function () { /* tile errors are non-fatal */ });
 
