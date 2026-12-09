@@ -136,6 +136,12 @@
     "recentlyUpdated": "Yakın zamanda güncellendi",
     "freshness": "Tazelik {{freshness}}"
   },
+  "maplibre": {
+    "mapTitle": "Harita",
+    "markerTitle": "Harita işaretçisi",
+    "toggleAttribution": "Harita kaynaklarını göster veya gizle",
+    "mapFeedback": "Bu haritayı iyileştir"
+  },
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",
     "sectionTitle": "Belediye otopark tesisleri",

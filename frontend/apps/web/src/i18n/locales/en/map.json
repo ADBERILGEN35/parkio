@@ -136,6 +136,12 @@
     "recentlyUpdated": "Recently updated",
     "freshness": "Freshness {{freshness}}"
   },
+  "maplibre": {
+    "mapTitle": "Map",
+    "markerTitle": "Map marker",
+    "toggleAttribution": "Show or hide the map credits",
+    "mapFeedback": "Improve this map"
+  },
   "municipal": {
     "inventoryLabel": "Municipal parking",
     "sectionTitle": "Municipal parking facilities",
