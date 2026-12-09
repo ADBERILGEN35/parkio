@@ -23,8 +23,19 @@ public interface ModerationCaseRepository {
      */
     boolean hasSpotDecision(UUID spotId);
 
-    List<ModerationCase> findRecent();
+    /** How many items a staff list returns when the caller names no page size, and at most. */
+    int STAFF_LIST_DEFAULT_SIZE = 200;
 
+    /**
+     * One page of every case: the still-open ones (OPEN, IN_REVIEW) first, so waiting work never
+     * drops out behind newer closed cases, then the rest; newest first within each group.
+     */
+    List<ModerationCase> findRecent(int page, int size);
+
+    /** One page of the cases with {@code status}, newest first. */
+    List<ModerationCase> findByStatus(ModerationStatus status, int page, int size);
+
+    /** Every case with {@code status}, newest first (the still-open lists, which hold waiting work). */
     List<ModerationCase> findByStatus(ModerationStatus status);
 
     /** How many decisions {@link #findResolvedTargetingUser} returns at most. */

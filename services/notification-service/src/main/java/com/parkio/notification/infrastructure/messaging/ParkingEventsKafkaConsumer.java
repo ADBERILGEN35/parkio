@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.notification.application.NotificationApplicationService;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Component;
  * handler (dedupe by {@code eventId}); the offset is acknowledged only after the handler's
  * transaction commits.
  *
- * <p>Only {@code ParkingSpotCreated} and {@code ParkingSpotRejected} are handled; all
+ * <p>Only {@code ParkingSpotCreated}, {@code ParkingSpotRejected} and {@code ParkingSpotReviewFailed} are handled; all
  * other parking-spot lifecycle events and unknown future types are ignored and acked. On
  * failure the record is retried and ultimately dead-lettered by the container's error
  * handler (reuses the service's {@code gamificationScoreKafkaListenerContainerFactory},
@@ -61,6 +62,8 @@ public class ParkingEventsKafkaConsumer {
                     payload(envelope, ParkingSpotCreatedEvent.class));
             case SPOT_REJECTED -> notificationService.handleParkingSpotRejected(
                     payload(envelope, ParkingSpotRejectedEvent.class));
+            case ParkingSpotReviewFailedEvent.TYPE -> notificationService.handleParkingSpotReviewFailed(
+                    payload(envelope, ParkingSpotReviewFailedEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, PARKING_SPOT_TOPIC);
         }
         ack.acknowledge();
