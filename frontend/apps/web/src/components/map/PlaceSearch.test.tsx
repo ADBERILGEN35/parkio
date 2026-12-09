@@ -1,5 +1,6 @@
 import type { GeocodeResult } from '@parkio/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { axe } from 'jest-axe';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { useState } from 'react';
@@ -162,6 +163,45 @@ describe('PlaceSearch', () => {
       await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
       expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+    });
+  });
+
+  describe('as a combobox', () => {
+    it('owns a named listbox of options, says how many there are, and passes axe', async () => {
+      serveSearch({ results: [place('1', 'Konak'), { ...place('2', 'Alsancak'), secondary: 'Alsancak' }] });
+      const { container } = renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+      const input = await typeKonak();
+
+      const listbox = await screen.findByRole('listbox', { name: 'Search location' });
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input).toHaveAttribute('aria-controls', listbox.id);
+      const options = within(listbox).getAllByRole('option');
+      expect(options).toHaveLength(2);
+      // A second line equal to the first is not read twice.
+      expect(options[1]).toHaveAccessibleName('Alsancak');
+      expect(within(options[1]).queryByRole('button')).not.toBeInTheDocument();
+      const announced = screen.getByText('2 places found');
+      expect(announced).toHaveAttribute('aria-live', 'polite');
+
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(options[0]).toHaveAttribute('aria-selected', 'true');
+      expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+      expect(await axe(container)).toHaveNoViolations();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+    });
+
+    it('points at no list while there is none', async () => {
+      serveSearch({ results: [] });
+      renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+      const input = await typeKonak();
+      await screen.findByText('No places found');
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(input).not.toHaveAttribute('aria-controls');
     });
   });
 });

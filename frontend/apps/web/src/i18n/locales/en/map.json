@@ -134,6 +134,8 @@
   "placeSearchRateLimited": "Please wait a moment and try again.",
   "placeSearchBusy": "Search is busy right now. Try again in a moment.",
   "placeSearchEmpty": "No places found",
+  "placeSearchCount_one": "{{count}} place found",
+  "placeSearchCount_other": "{{count}} places found",
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",
     "parkingSpotNear": "Community parking spot near {{address}}, {{status}}",

@@ -134,6 +134,8 @@
   "placeSearchRateLimited": "Biraz bekleyip tekrar deneyin.",
   "placeSearchBusy": "Arama şu an yoğun. Birazdan yeniden deneyin.",
   "placeSearchEmpty": "Yer bulunamadı",
+  "placeSearchCount_one": "{{count}} yer bulundu",
+  "placeSearchCount_other": "{{count}} yer bulundu",
   "marker": {
     "parkingSpot": "Topluluk park yeri, {{status}}",
     "parkingSpotNear": "{{address}} yakınında topluluk park yeri, {{status}}",

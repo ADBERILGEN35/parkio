@@ -98,6 +98,7 @@ export function PlaceSearch({
   const autocomplete = usePlaceAutocomplete({ searchFn, debounceMs, retry, near });
   const suggestions = autocomplete.results;
   const showDropdown = dropdownOpen && autocomplete.status !== 'idle';
+  const listShown = showDropdown && suggestions.length > 0;
 
   useEffect(() => {
     onInteractionChange?.(showDropdown);
@@ -214,7 +215,8 @@ export function PlaceSearch({
             onBlur={onBlur}
             role="combobox"
             aria-expanded={showDropdown}
-            aria-controls={listboxId}
+            // Points at the list only while there is one: an id that names nothing breaks the pattern.
+            aria-controls={listShown ? listboxId : undefined}
             aria-autocomplete="list"
             aria-label={compact ? resolvedLabel : undefined}
             aria-activedescendant={highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined}
@@ -242,6 +244,7 @@ export function PlaceSearch({
           {showDropdown ? (
             <SuggestionsDropdown
               listboxId={listboxId}
+              label={resolvedLabel}
               optionId={optionId}
               status={autocomplete.status}
               results={suggestions}
@@ -267,6 +270,7 @@ export function PlaceSearch({
 
 function SuggestionsDropdown({
   listboxId,
+  label,
   optionId,
   status,
   results,
@@ -275,6 +279,7 @@ function SuggestionsDropdown({
   onSelect,
 }: {
   listboxId: string;
+  label: string;
   optionId: (index: number) => string;
   status: AutocompleteStatus;
   results: GeocodeResult[];
@@ -286,6 +291,11 @@ function SuggestionsDropdown({
   const showEmpty = status === 'success' && results.length === 0;
   return (
     <div className="absolute left-0 right-0 top-full z-[1200] mt-xs overflow-hidden rounded-xl border border-outline-variant/30 bg-surface shadow-deep">
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {status === 'success' && results.length > 0
+          ? t('placeSearchCount', { count: results.length })
+          : ''}
+      </span>
       {status === 'loading' ? (
         <div
           className="flex flex-col gap-xs px-md py-sm"
@@ -312,23 +322,23 @@ function SuggestionsDropdown({
         <ul
           id={listboxId}
           role="listbox"
+          aria-label={label}
           className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
         >
-          {results.map((result, index) => (
-            <li
-              key={result.id}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === highlightedIndex}
-            >
-              <button
-                type="button"
-                // Keep input focus so the click registers before blur-close.
+          {results.map((result, index) => {
+            const secondary = result.secondary || result.displayName;
+            return (
+              // The option itself is chosen (no control inside it); the field keeps the focus.
+              <li
+                key={result.id}
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === highlightedIndex}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => onHover(index)}
                 onClick={() => onSelect(result)}
                 className={cn(
-                  'flex w-full flex-col items-start gap-0 px-md py-sm text-left transition-colors',
+                  'flex w-full cursor-pointer flex-col items-start gap-0 px-md py-sm text-left transition-colors',
                   index === highlightedIndex
                     ? 'bg-surface-container'
                     : 'hover:bg-surface-container-low',
@@ -337,12 +347,15 @@ function SuggestionsDropdown({
                 <span className="line-clamp-1 text-body-md font-medium text-on-surface">
                   {result.primary}
                 </span>
-                <span className="line-clamp-1 text-label-sm text-on-surface-variant">
-                  {result.secondary || result.displayName}
+                <span
+                  className="line-clamp-1 text-label-sm text-on-surface-variant"
+                  aria-hidden={secondary === result.primary || undefined}
+                >
+                  {secondary}
                 </span>
-              </button>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
