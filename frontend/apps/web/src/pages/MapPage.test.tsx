@@ -2769,6 +2769,17 @@ describe('MapPage searches where the user points the map', () => {
     }
   });
 
+  it('never gives the map an out-of-range centre typed into the coordinate form', async () => {
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await openSearchOptions(user);
+
+    await user.type(screen.getByLabelText('Latitude'), '91');
+    await user.type(screen.getByLabelText('Longitude'), '27');
+
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+  });
+
   it('keeps the place the user chose when the first location answer arrives late', async () => {
     serveSpotOnlyAt('38.46');
     let answerLocation: PositionCallback | undefined;

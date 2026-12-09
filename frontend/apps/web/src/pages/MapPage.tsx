@@ -742,7 +742,10 @@ export function MapPage({
   // on empty ocean off the African coast.
   const latValue = parseCoord(watch('lat'));
   const lngValue = parseCoord(watch('lng'));
-  const hasCenter = isValidLatLng(latValue, lngValue);
+  // In range as well as finite: the map throws on a latitude beyond 90, typed here before any
+  // validation runs, and takes the whole page down with it.
+  const hasCenter =
+    isValidLatLng(latValue, lngValue) && Math.abs(latValue) <= 90 && Math.abs(lngValue) <= 180;
   // Never open on empty ocean: fall back to the İzmir beta center until the user
   // locates/picks coordinates (this fallback is shown only — not auto-searched).
   const center = hasCenter ? { lat: latValue, lng: lngValue } : DEFAULT_MAP_CENTER;
