@@ -24,7 +24,7 @@ function validate(profile: string, overrides: Record<string, string> = {}) {
   );
   return spawnSync(process.execPath, [script, profile], {
     encoding: 'utf8',
-    env: { ...inherited, ...RELEASE_VALUES, ...overrides },
+    env: { ...inherited, ...RELEASE_VALUES, ...overrides } as NodeJS.ProcessEnv,
   });
 }
 
