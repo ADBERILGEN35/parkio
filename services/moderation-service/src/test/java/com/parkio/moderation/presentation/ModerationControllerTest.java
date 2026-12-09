@@ -489,6 +489,64 @@ class ModerationControllerTest {
     }
 
     @Test
+    void aSuperAdminReachesTheDecisionAndTheAppealAboutTheirOwnAccountAndAnAdminDoesNot() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID appealId = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase decided = new ModerationCase(caseId, ModerationTargetType.USER, UUID.randomUUID(), null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.REJECTED, null, 1,
+                ModerationAction.APPROVE, null, now, now, now, 1L);
+        Appeal appeal = Appeal.create(UUID.randomUUID(), caseId, "reconsider", now);
+        appeal.resolve(false, UUID.randomUUID(), null, now);
+        ModerationException ownCase = new ModerationException(ModerationErrorCode.OWN_CASE_DECISION,
+                "A moderator cannot handle a case about their own account.");
+        // The service refuses a caller about their own account unless the controller says SUPER_ADMIN.
+        when(service.resolveCase(org.mockito.ArgumentMatchers.argThat(c -> c != null && c.callerIsSuperAdmin())))
+                .thenReturn(decided);
+        when(service.resolveCase(org.mockito.ArgumentMatchers.argThat(c -> c != null && !c.callerIsSuperAdmin())))
+                .thenThrow(ownCase);
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(true))).thenReturn(appeal);
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(false))).thenThrow(ownCase);
+
+        for (String roles : List.of("SUPER_ADMIN", " super_Admin , moderator ")) {
+            mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"action\":\"APPROVE\"}"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/moderation/appeals/" + appealId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"accepted\":false}"))
+                    .andExpect(status().isOk());
+        }
+        for (String roles : List.of("ADMIN", " Admin , moderator ")) {
+            mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"action\":\"APPROVE\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+            mockMvc.perform(post("/api/v1/moderation/appeals/" + appealId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"accepted\":false}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+        }
+        verify(service, org.mockito.Mockito.times(2)).resolveCase(
+                org.mockito.ArgumentMatchers.argThat(c -> c != null && c.callerIsSuperAdmin()));
+        verify(service, org.mockito.Mockito.times(2)).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(true));
+    }
+
+    @Test
     void aPageTooFarToReachIsABadRequest() throws Exception {
         for (String path : List.of("/api/v1/moderation/cases", "/api/v1/moderation/appeals")) {
             mockMvc.perform(get(path).param("page", "10001")
