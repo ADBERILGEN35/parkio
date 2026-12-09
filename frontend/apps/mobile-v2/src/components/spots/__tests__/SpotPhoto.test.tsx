@@ -29,6 +29,7 @@ describe('spot photo that cannot be loaded', () => {
     fireEvent(screen.UNSAFE_getByType(Image), 'error');
     expect(screen.getByText('Fotoğraf yüklenemedi')).toBeTruthy();
     expect(screen.getByText('image-broken-variant')).toBeTruthy();
+    expect(screen.getByLabelText('Yerin fotoğrafı gösterilemiyor')).toBeTruthy();
   });
 
   it('asks for a new link on retry and shows the new photo', () => {

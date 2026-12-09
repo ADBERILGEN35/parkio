@@ -44,11 +44,17 @@ export function SpotPhoto({ uri, linkFailed = false, onRetry, style, imageStyle,
 
   return (
     <View style={[style, styles.center]}>
-      <MaterialCommunityIcons
-        name={failed ? 'image-broken-variant' : 'image-outline'}
-        size={iconSize}
-        color={colors.outline}
-      />
+      <View
+        accessible={failed}
+        accessibilityRole={failed ? 'image' : undefined}
+        accessibilityLabel={failed ? t('spot.photo.brokenLabel') : undefined}
+      >
+        <MaterialCommunityIcons
+          name={failed ? 'image-broken-variant' : 'image-outline'}
+          size={iconSize}
+          color={colors.outline}
+        />
+      </View>
       {failed ? (
         <>
           <AppText variant="labelSm" color={colors.onSurfaceVariant} align="center">
