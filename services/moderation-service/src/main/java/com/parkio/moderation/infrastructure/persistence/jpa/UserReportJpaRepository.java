@@ -12,5 +12,7 @@ public interface UserReportJpaRepository extends JpaRepository<UserReportEntity,
     boolean existsByReporterUserIdAndTargetTypeAndTargetIdAndReason(
             UUID reporterUserId, ModerationTargetType targetType, UUID targetId, ModerationReason reason);
 
+    boolean existsByReporterUserIdAndCaseId(UUID reporterUserId, UUID caseId);
+
     List<UserReportEntity> findByReporterUserIdOrderByCreatedAtDesc(UUID reporterUserId);
 }
