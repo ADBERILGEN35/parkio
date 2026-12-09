@@ -11,6 +11,7 @@ import {
   deleteDraftPhoto,
   draftPhotoExists,
 } from '@/features/share/prepareImage';
+import { haversineMeters } from '@parkio/geo';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 
 /**
@@ -96,6 +97,11 @@ interface PersistedDraft {
   /** Absent in drafts saved before it existed. */
   pinSource?: PinSource | null;
   addressText: string;
+  /**
+   * Where the picked suggestion that filled `addressText` lies; null for a typed address.
+   * Absent in drafts saved before it existed.
+   */
+  addressPlace?: DraftLocation | null;
   description: string;
   vehicleTypes: SpotVehicleType[];
   parkingContext: ParkingContext;
@@ -133,7 +139,10 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   /** `source` defaults to 'manual' for a manual move and to 'gps' otherwise. */
   setLocation: (location: DraftLocation, options?: { manual?: boolean; source?: PinSource }) => void;
   setGpsAccuracy: (accuracy: number | null) => void;
+  /** Typed address text: it describes the pin wherever the user puts it. */
   setAddressText: (addressText: string) => void;
+  /** A picked place suggestion: its text and the pin move to it together. */
+  pickAddress: (addressText: string, place: DraftLocation) => void;
   setDescription: (description: string) => void;
   toggleVehicleType: (vehicleType: SpotVehicleType) => void;
   setParkingContext: (parkingContext: ParkingContext) => void;
@@ -166,12 +175,28 @@ const EMPTY: Omit<
   manualLocationEdited: false,
   pinSource: null,
   addressText: '',
+  addressPlace: null,
   description: '',
   vehicleTypes: [],
   parkingContext: 'STREET_PARKING',
   legalStatus: null,
   violationReasons: [],
 };
+
+/** A pin this close to a picked place is still described by its address (an entrance, a corner). */
+const ADDRESS_PLACE_RADIUS_M = 50;
+
+function leavesAddressPlace(place: DraftLocation | null | undefined, pin: DraftLocation): boolean {
+  if (!place) {
+    return false;
+  }
+  return (
+    haversineMeters(
+      { lat: place.latitude, lng: place.longitude },
+      { lat: pin.latitude, lng: pin.longitude },
+    ) > ADDRESS_PLACE_RADIUS_M
+  );
+}
 
 function hasContent(draft: Pick<PersistedDraft, 'photo' | 'description' | 'addressText'>): boolean {
   return Boolean(draft.photo || draft.description.trim() || draft.addressText.trim());
@@ -195,6 +220,7 @@ function persist(state: ShareDraftState): void {
     manualLocationEdited: state.manualLocationEdited,
     pinSource: state.pinSource,
     addressText: state.addressText,
+    addressPlace: state.addressPlace,
     description: state.description,
     vehicleTypes: state.vehicleTypes,
     parkingContext: state.parkingContext,
@@ -362,6 +388,9 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
 
     setLocation: (location, options) =>
       update({
+        // The address of a picked place no longer describes a pin moved away from it; there is
+        // no reverse lookup here, so it is cleared as for a share that starts on GPS.
+        ...(leavesAddressPlace(get().addressPlace, location) ? { addressText: '', addressPlace: null } : {}),
         location,
         // A pin put back on the phone's fix is no longer corrected by hand.
         manualLocationEdited: options?.manual ? true : options?.source === 'gps' ? false : get().manualLocationEdited,
@@ -370,7 +399,16 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
 
     setGpsAccuracy: (gpsAccuracy) => set({ gpsAccuracy }),
 
-    setAddressText: (addressText) => update({ addressText }),
+    setAddressText: (addressText) => update({ addressText, addressPlace: null }),
+
+    pickAddress: (addressText, place) =>
+      update({
+        addressText,
+        addressPlace: place,
+        location: place,
+        manualLocationEdited: true,
+        pinSource: 'address',
+      }),
 
     setDescription: (description) => update({ description }),
 

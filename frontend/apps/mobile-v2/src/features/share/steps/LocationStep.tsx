@@ -59,6 +59,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const gpsAccuracy = useShareDraftStore((s) => s.gpsAccuracy);
   const setLocation = useShareDraftStore((s) => s.setLocation);
   const setAddressText = useShareDraftStore((s) => s.setAddressText);
+  const pickAddress = useShareDraftStore((s) => s.pickAddress);
   const setGpsAccuracy = useShareDraftStore((s) => s.setGpsAccuracy);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -125,10 +126,9 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
 
   const pickPlace = (place: GeocodeResult) => {
     setSearchQuery('');
-    setAddressText(placeFullText(place));
     seededRef.current = true;
     followDeviceRef.current = false;
-    setLocation({ latitude: place.lat, longitude: place.lng }, { manual: true, source: 'address' });
+    pickAddress(placeFullText(place), { latitude: place.lat, longitude: place.lng });
     Keyboard.dismiss();
     mapRef.current?.flyTo({ lat: place.lat, lng: place.lng, zoom: LOCATED_ZOOM, silent: true });
   };
