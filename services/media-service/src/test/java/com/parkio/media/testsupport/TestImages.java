@@ -2,7 +2,12 @@ package com.parkio.media.testsupport;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.WritableRaster;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import javax.imageio.IIOImage;
@@ -48,6 +53,25 @@ public final class TestImages {
         } finally {
             writer.dispose();
         }
+    }
+
+    /**
+     * A PNG with transparency and sixteen bits a channel: the deepest pixel the service decodes,
+     * eight bytes each.
+     */
+    public static byte[] deepPng(int width, int height) {
+        ComponentColorModel model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB), true, false,
+                Transparency.TRANSLUCENT, DataBuffer.TYPE_USHORT);
+        WritableRaster raster = model.createCompatibleWritableRaster(width, height);
+        int[] translucentBlue = {40 << 8, 90 << 8, 160 << 8, 200 << 8};
+        int[] row = new int[width * 4];
+        for (int x = 0; x < width; x++) {
+            System.arraycopy(translucentBlue, 0, row, x * 4, 4);
+        }
+        for (int y = 0; y < height; y++) {
+            raster.setPixels(0, y, width, 1, row);
+        }
+        return write("png", new BufferedImage(model, raster, false, null));
     }
 
     /**

@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -148,20 +149,44 @@ class ImageIoImageNormalizerTest {
     void largePhotosNormalizedAtOnceFitInASmallHeap(@TempDir Path directory) throws Exception {
         Path photo = Files.write(directory.resolve("large.jpg"),
                 TestImages.withExifOrientation(TestImages.photoJpeg(7200, 5400), 6));
+
+        assertThat(storedByTwoAtOnceInASmallHeap(photo, "image/jpeg")).containsOnly("stored 1536x2048");
+    }
+
+    /** Sixteen bits a channel with transparency fill the decode budget at three megapixels. */
+    @Test
+    void deepPngsNormalizedAtOnceFitInASmallHeap(@TempDir Path directory) throws Exception {
+        Path photo = Files.write(directory.resolve("deep.png"), TestImages.deepPng(2000, 1500));
+
+        assertThat(storedByTwoAtOnceInASmallHeap(photo, "image/png")).containsOnly("stored 2000x1500");
+    }
+
+    /** The largest progressive photo the decoder takes; it is decoded at full size. */
+    @Test
+    void progressivePhotosAtTheDecoderBudgetNormalizedAtOnceFitInASmallHeap(@TempDir Path directory)
+            throws Exception {
+        Path photo = Files.write(directory.resolve("progressive.jpg"), TestImages.progressivePhotoJpeg(4080, 3060));
+
+        assertThat(storedByTwoAtOnceInASmallHeap(photo, "image/jpeg")).containsOnly("stored 2048x1536");
+    }
+
+    /** What two threads stored of one photo at once in a JVM with a heap of 160 MiB. */
+    private static List<String> storedByTwoAtOnceInASmallHeap(Path photo, String contentType) throws Exception {
         String classpath = Path.of(ImageIoImageNormalizer.class.getProtectionDomain().getCodeSource()
                 .getLocation().toURI()) + System.getProperty("path.separator")
                 + Path.of(SmallHeapNormalization.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-
         Process fork = new ProcessBuilder(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx160m",
-                "-cp", classpath, SmallHeapNormalization.class.getName(), photo.toString(), "2")
+                "-cp", classpath, SmallHeapNormalization.class.getName(), photo.toString(), contentType, "2")
                 .redirectErrorStream(true)
                 .start();
         String output = new String(fork.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(fork.waitFor(2, TimeUnit.MINUTES)).isTrue();
         assertThat(fork.exitValue()).as(output).isZero();
-        assertThat(output.lines().filter("stored 1536x2048"::equals)).hasSize(2);
+        List<String> stored = output.lines().filter(line -> line.startsWith("stored ")).toList();
+        assertThat(stored).hasSize(2);
+        return stored;
     }
 
     private static byte[] fourColourJpeg() throws IOException {
