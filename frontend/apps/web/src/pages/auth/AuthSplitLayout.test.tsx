@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { readStoredLocale } from '@/i18n/locale-storage';
 import { useLocaleStore } from '@/i18n/localeStore';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
 import { AuthSplitLayout } from './AuthSplitLayout';
 
 describe('AuthSplitLayout', () => {
@@ -85,5 +86,49 @@ describe('AuthSplitLayout', () => {
     expect(await screen.findByRole('heading', { name: 'Koşullar' })).toBeInTheDocument();
     expect(useLocaleStore.getState().locale).toBe('tr');
     expect(document.documentElement.lang).toBe('tr');
+  });
+  // A signed-in user's new tab or reload renders the public pages while the session restore is
+  // still pending, signed out as far as the page can tell yet.
+  describe('a link language while the session restore is pending', () => {
+    async function renderRestoring() {
+      await withLocale('tr');
+      useLocaleStore.setState({ locale: 'tr' });
+      localStorage.clear();
+      const runtime = createTestAppRuntime(undefined, ['/terms?lang=en'], { bootstrapPending: true });
+      renderWithProviders(
+        <AuthSplitLayout title="Terms" subtitle="Draft">
+          <p>Text</p>
+        </AuthSplitLayout>,
+        { runtime, initialEntries: ['/terms?lang=en'] },
+      );
+      expect(await screen.findByRole('heading', { name: 'Terms' })).toBeInTheDocument();
+      expect(useLocaleStore.getState().locale).toBe('en');
+      expect(readStoredLocale()).toBeNull();
+      return runtime;
+    }
+
+    it('is never stored when the restore ends signed in', async () => {
+      const runtime = await renderRestoring();
+
+      act(() => runtime.authStore.getState().setSession('access-1', {
+        id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+        email: 'tester@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      }));
+
+      expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
+      expect(readStoredLocale()).toBeNull();
+    });
+
+    it('is stored once the restore ends signed out', async () => {
+      const runtime = await renderRestoring();
+
+      act(() => runtime.authStore.getState().endBootstrap());
+
+      expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+      expect(readStoredLocale()).toBe('en');
+      expect(useLocaleStore.getState().locale).toBe('en');
+    });
   });
 });

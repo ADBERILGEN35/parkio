@@ -25,10 +25,10 @@ export function AuthSplitLayout({
   subtitle: string;
   children: ReactNode;
 }) {
-  // Signed in, the account's language is the source: a switch or a link's `?lang=` here would
-  // change only this browser. Every signed-out page honours `?lang=`, as the e-mail links set it.
+  // Signed in, the account's language is the source: a switch here would change only this
+  // browser. A link's `?lang=` is stored only for a settled signed-out visitor (`useLinkLocale`).
   const signedIn = useAuthStore((s) => s.isAuthenticated);
-  useLinkLocale(!signedIn);
+  useLinkLocale();
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-md py-xl text-on-background">
       <div

@@ -73,7 +73,8 @@ export interface AuthState {
   restoreFailed: boolean;
   /**
    * True once this tab's session was ended from elsewhere: the server refused its refresh, or
-   * another tab signed out. The sign-in page says so. A session starting, or a sign-out here, ends it.
+   * another tab signed out. The sign-in page says so, once: a session starting, a sign-out here or
+   * that page having shown it ends it.
    */
   sessionEndedElsewhere: boolean;
   /**
@@ -104,6 +105,8 @@ export interface AuthState {
   endProvisioning: () => void;
   endBootstrap: () => void;
   markRestorePending: (failed?: boolean) => void;
+  /** The sign-in page has shown `sessionEndedElsewhere`: a later visit does not repeat it. */
+  sessionEndNoticeShown: () => void;
 }
 
 export interface AuthStore extends StoreApi<AuthState> {
@@ -449,6 +452,10 @@ export function createAuthStore(): AuthStore {
           settledFields({ ...state, provisioning: false }),
         ),
       );
+    },
+
+    sessionEndNoticeShown() {
+      set((state) => (state.sessionEndedElsewhere ? { sessionEndedElsewhere: false } : state));
     },
 
     endBootstrap() {

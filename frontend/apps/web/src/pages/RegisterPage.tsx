@@ -9,12 +9,14 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAppRuntime } from '@/app/AppRuntimeContext';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
+import { forgetRegisterDraft, keepRegisterDraft, registerDraftFor } from '@/pages/auth/registerDraft';
 import { setPendingProfile } from '@/auth/pendingProfile';
 import { localeFromSearchParam } from '@/i18n/localeFromSearchParam';
 import { useLocaleStore } from '@/i18n/localeStore';
+import { useLinkLocalePhase } from '@/i18n/useLinkLocale';
 import {
   createRegisterProfileSchema,
   getPasswordRequirements,
@@ -60,33 +62,22 @@ function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unk
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
 
-type RegisterDraft = Pick<RegisterProfileFormValues, 'displayName' | 'email' | 'phoneNumber'>;
-
-/**
- * What a registration sent, kept in page memory only (never storage, never the password) for the
- * history entry it was sent from: Back from "check your e-mail" fills the form in again, so a
- * mistyped address can be corrected. Any other visit to the page drops it. One per app runtime.
- */
-const registeredDrafts = new WeakMap<object, { readonly entry: string; readonly values: RegisterDraft }>();
-
 /** Allowed in a phone number besides digits: the plus sign, spaces, dots, dashes and parentheses. */
 const PHONE_PATTERN = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
 
 export function RegisterPage() {
-  const sdk = useParkioSdk();
+  const { authStore, sdk } = useAppRuntime();
   const { authApi } = sdk;
   const { t, i18n } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
   const { key: entryKey } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [draft] = useState(() => {
-    const kept = registeredDrafts.get(sdk);
-    return kept?.entry === entryKey ? kept.values : null;
-  });
+  const [draft] = useState(() => registerDraftFor(authStore, entryKey));
   useEffect(() => {
-    registeredDrafts.delete(sdk);
-  }, [sdk]);
+    forgetRegisterDraft(authStore);
+  }, [authStore]);
   const setLocale = useLocaleStore((s) => s.setLocale);
+  const linkPhase = useLinkLocalePhase();
   const [inviteToken, setInviteToken] = useState<string | null>(
     () => searchParams.get('invite')?.trim() || readStoredInvite(),
   );
@@ -126,7 +117,9 @@ export function RegisterPage() {
 
   useEffect(() => {
     const token = searchParams.get('invite')?.trim() || null;
-    const lang = localeFromSearchParam(searchParams.get('lang'));
+    // Only a settled signed-out visitor takes the link's language. Until the restore settles it
+    // stays in the address (the layout shows it without storing it); a session never takes it.
+    const lang = linkPhase === 'signed-out' ? localeFromSearchParam(searchParams.get('lang')) : null;
     if (!token && !lang) {
       return;
     }
@@ -147,7 +140,7 @@ export function RegisterPage() {
     if (changed) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams, setLocale]);
+  }, [linkPhase, searchParams, setSearchParams, setLocale]);
 
   // Only on the server's word: "closed" is also the guess before its answer and after a failed
   // check, and dropping the invite then would lose it on a reload.
@@ -187,9 +180,10 @@ export function RegisterPage() {
         registeredId,
       );
       storeInvite(null);
-      registeredDrafts.set(sdk, {
-        entry: entryKey,
-        values: { displayName: values.displayName, email: values.email, phoneNumber: values.phoneNumber },
+      keepRegisterDraft(authStore, entryKey, {
+        displayName: values.displayName,
+        email: values.email,
+        phoneNumber: values.phoneNumber,
       });
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));

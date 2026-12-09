@@ -1,7 +1,15 @@
-import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
+import { API_BASE, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
 import { SessionRestorePendingPage } from './SessionRestorePendingPage';
+
+vi.mock('@/services/productAnalytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/productAnalytics')>()),
+  resetProductAnalyticsIdentity: vi.fn(async () => undefined),
+}));
 
 const OUT_OF_REACH = /We need to reach the server to open your session/;
 const SLOW = 'Opening your session is taking longer than usual. The server has not answered yet.';
@@ -12,6 +20,7 @@ function renderWaiting(failed: boolean) {
   runtime.authStore.getState().markRestorePending(failed);
   expect(runtime.authStore.getState()).toMatchObject({ restorePending: true, restoreFailed: failed });
   renderWithProviders(<SessionRestorePendingPage />, { runtime, initialEntries: ['/profile'] });
+  return runtime;
 }
 
 describe('SessionRestorePendingPage', () => {
@@ -28,5 +37,16 @@ describe('SessionRestorePendingPage', () => {
 
     expect(await screen.findByText(OUT_OF_REACH)).toBeInTheDocument();
     expect(screen.queryByText(SLOW)).not.toBeInTheDocument();
+  });
+  it('resets the analytics identity once when the visitor signs out meanwhile', async () => {
+    vi.mocked(resetProductAnalyticsIdentity).mockClear();
+    const runtime = renderWaiting(true);
+    expect(runtime.authStore.getState().user).toBeNull();
+
+    server.use(http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 204 })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    await waitFor(() => expect(runtime.authStore.getState().lifecycle).toBe('anonymous'));
+    expect(resetProductAnalyticsIdentity).toHaveBeenCalledTimes(1);
   });
 });

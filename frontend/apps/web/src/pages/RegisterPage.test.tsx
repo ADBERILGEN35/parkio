@@ -3,16 +3,20 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { TimeoutError } from '@parkio/api-client';
+import type { User } from '@parkio/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
+import type { WebAppRuntime } from '@/app/runtime';
 import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
+import { readStoredLocale } from '@/i18n/locale-storage';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { CheckEmailPage } from './CheckEmailPage';
 import { RegisterPage } from './RegisterPage';
+import { VerifyEmailPage } from './VerifyEmailPage';
 
-const newcomer = {
+const newcomer: User = {
   id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff',
   email: 'newcomer@parkio.dev',
   status: 'PENDING_VERIFICATION',
@@ -32,6 +36,7 @@ function renderRegister() {
     <Routes>
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/check-email" element={<CheckEmailPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/preparing" element={<AccountPreparingPage />} />
       <Route path="/map" element={<div>Map page stub</div>} />
     </Routes>,
@@ -354,6 +359,51 @@ describe('RegisterPage', () => {
     expect(screen.getByLabelText('Password')).toHaveValue('');
   });
 
+  it.each([
+    ['a sign-in', (runtime: WebAppRuntime) => runtime.authStore.getState().setSession('access-1', newcomer)],
+    [
+      'a sign-out',
+      (runtime: WebAppRuntime) => {
+        runtime.authStore.getState().setSession('access-1', newcomer);
+        runtime.authStore.getState().clearSession();
+      },
+    ],
+    [
+      'a session ended elsewhere',
+      (runtime: WebAppRuntime) => {
+        runtime.authStore.getState().setSession('access-1', newcomer);
+        runtime.authStore.getState().clearSession({ endedElsewhere: true });
+      },
+    ],
+  ])('forgets what was sent once %s happens, before the visitor goes back', async (_change, change) => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    const { runtime } = await fillAndSubmit({ phoneNumber: '+90 555 000 00 00' });
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    act(() => change(runtime));
+    await act(() => runtime.router.navigate(-1));
+
+    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(screen.getByLabelText('Email')).toHaveValue('');
+    expect(screen.getByLabelText(/Phone number/)).toHaveValue('');
+  });
+
+  it('forgets what was sent once the address is verified', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)),
+      http.post(`${API_BASE}/auth/verify-email`, () => HttpResponse.json(newcomer)),
+    );
+    const { runtime } = await fillAndSubmit();
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    await act(() => runtime.router.navigate('/verify-email?token=verify-test-value'));
+    expect(await screen.findByText('Email verified')).toBeInTheDocument();
+    await act(() => runtime.router.navigate(-2));
+
+    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(screen.getByLabelText('Email')).toHaveValue('');
+  });
+
   it('starts with an empty form when the visitor opens registration anew after one', async () => {
     server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
     const { runtime } = await fillAndSubmit();
@@ -655,5 +705,33 @@ describe('RegisterPage', () => {
       expect(screen.getByRole('link', { name: 'Explore live Parkio' })).toHaveAttribute('href', '/explore');
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     });
+  });
+  // A signed-in user's new tab or reload opens this page while the session restore is pending.
+  it.each([
+    ['ends signed in', false],
+    ['ends signed out', true],
+  ])('stores a link language only if the pending restore %s', async (_end, signedOut) => {
+    await withLocale('tr');
+    useLocaleStore.setState({ locale: 'tr' });
+    localStorage.clear();
+    const entry = '/register?lang=en';
+    const runtime = createTestAppRuntime(undefined, [entry], { bootstrapPending: true });
+    renderWithProviders((
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+      </Routes>
+    ), { runtime, initialEntries: [entry] });
+    await waitFor(() => expect(useLocaleStore.getState().locale).toBe('en'));
+    expect(readStoredLocale()).toBeNull();
+
+    act(() => {
+      if (signedOut) {
+        runtime.authStore.getState().endBootstrap();
+      } else {
+        runtime.authStore.getState().setSession('access-1', newcomer);
+      }
+    });
+
+    expect(readStoredLocale()).toBe(signedOut ? 'en' : null);
   });
 });

@@ -50,7 +50,15 @@ export function LoginPage() {
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
   const signedOutForAnotherAccount = useAuthStore((s) => s.signedOutForAnotherAccount);
-  const sessionEndedElsewhere = useAuthStore((s) => s.sessionEndedElsewhere);
+  // Shown for this visit only: the store forgets it once the page has it, so a later visit to
+  // the sign-in page does not repeat news that is no longer fresh.
+  const endedElsewhereNow = useAuthStore((s) => s.sessionEndedElsewhere);
+  const sessionEndNoticeShown = useAuthStore((s) => s.sessionEndNoticeShown);
+  const [sessionEndedElsewhere, setSessionEndedElsewhere] = useState(endedElsewhereNow);
+  if (endedElsewhereNow && !sessionEndedElsewhere) setSessionEndedElsewhere(true);
+  useEffect(() => {
+    if (endedElsewhereNow) sessionEndNoticeShown();
+  }, [endedElsewhereNow, sessionEndNoticeShown]);
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -158,7 +166,7 @@ export function LoginPage() {
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
       {signedOutForAnotherAccount || sessionEndedElsewhere ? (
-        <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface">
+        <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface" role="status">
           {t(
             signedOutForAnotherAccount
               ? 'auth:login.signedOutForAnotherAccount'

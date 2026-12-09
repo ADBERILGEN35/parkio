@@ -120,13 +120,70 @@ describe('why a session ended', () => {
 });
 
 describe('the analytics identity', () => {
-  it('is reset whenever a signed-in account leaves the tab, however its session ended', () => {
+  it.each([
+    ['a sign-out from another tab', async () => crossTab.emitRemoteDestruction()],
+    ["the user's own sign-out", async () => void (await authSession.logout())],
+    ['a 401 on a request', async () => authSession.handleSdkUnauthorized()],
+    [
+      'a refresh the server refuses',
+      async () => {
+        vi.mocked(authApi.refresh).mockRejectedValueOnce(
+          new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+        );
+        await authSession.refreshThroughSdk();
+      },
+    ],
+  ])('is reset once when a signed-in account leaves the tab through %s', async (_how, end) => {
     authStore.getState().setSession('access', user);
     expect(resetProductAnalyticsIdentity).not.toHaveBeenCalled();
 
-    crossTab.emitRemoteDestruction();
+    await end();
+
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(resetProductAnalyticsIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('is reset once when a restricted session the store holds no user for is signed out', async () => {
+    authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'account-restricted', user: null });
+
+    await authSession.logout();
 
     expect(resetProductAnalyticsIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('is reset once when the visitor signs out while the restore is still pending', async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    vi.mocked(authApi.refresh).mockReturnValueOnce(
+      new Promise<AuthResponse>((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const restoring = authSession.bootstrap('protected');
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'bootstrapping', user: null });
+
+    const signingOut = authSession.logout();
+    try {
+      expect(authStore.getState().lifecycle).toBe('anonymous');
+      expect(resetProductAnalyticsIdentity).toHaveBeenCalledTimes(1);
+    } finally {
+      // The restore holds the refresh lock until it is answered; the later tests need it.
+      refuse(new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')));
+      await restoring;
+      await signingOut;
+    }
+    expect(resetProductAnalyticsIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept when a page load finds no session', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
+
+    await authSession.bootstrap('protected');
+
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(resetProductAnalyticsIdentity).not.toHaveBeenCalled();
   });
 
   it('is reset when another account signs in over the session', () => {

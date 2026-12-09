@@ -5,20 +5,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { localeFromSearchParam } from '@/i18n/localeFromSearchParam';
-import { useLocaleStore } from '@/i18n/localeStore';
+import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
+import { forgetRegisterDraft } from '@/pages/auth/registerDraft';
 import { showError, showSuccess } from '@/lib/toast';
 
 type VerifyState = 'verifying' | 'success' | 'error';
 
 export function VerifyEmailPage() {
-  const { authApi } = useParkioSdk();
+  const { authStore, sdk } = useAppRuntime();
+  const { authApi } = sdk;
   const { t } = useTranslation(['auth', 'common', 'errors']);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const setLocale = useLocaleStore((s) => s.setLocale);
   const [state, setState] = useState<VerifyState>('verifying');
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -33,13 +32,6 @@ export function VerifyEmailPage() {
       mounted.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const linkLocale = localeFromSearchParam(searchParams.get('lang'));
-    if (linkLocale) {
-      setLocale(linkLocale);
-    }
-  }, [searchParams, setLocale]);
 
   useEffect(() => {
     const token = searchParams.get('token');
@@ -57,6 +49,8 @@ export function VerifyEmailPage() {
     authApi
       .verifyEmail({ token })
       .then(() => {
+        // The registration is complete: Back to the register page has nothing left to correct.
+        forgetRegisterDraft(authStore);
         if (current()) {
           setState('success');
           showSuccess(t('auth:verifyEmail.successToast'));
@@ -81,7 +75,7 @@ export function VerifyEmailPage() {
         setState('error');
         showError(friendly.message);
       });
-  }, [authApi, searchParams, t]);
+  }, [authApi, authStore, searchParams, t]);
 
   return (
     <AuthSplitLayout

@@ -324,7 +324,7 @@ describe('LoginPage', () => {
       'Another account signed in on this browser, so this tab was signed out. Sign in again to continue.',
     );
     if (forAnotherAccount) {
-      expect(notice).toBeInTheDocument();
+      expect(notice).toHaveAttribute('role', 'status');
     } else {
       expect(notice).not.toBeInTheDocument();
     }
@@ -347,10 +347,28 @@ describe('LoginPage', () => {
 
     const notice = screen.queryByText(/^Your session has ended/);
     if (endedElsewhere) {
-      expect(notice).toBeInTheDocument();
+      expect(notice).toHaveAttribute('role', 'status');
     } else {
       expect(notice).not.toBeInTheDocument();
     }
+  });
+
+  it('explains a session ended elsewhere once, not on every later visit to the sign-in page', () => {
+    const runtime = createTestAppRuntime(undefined, ['/login']);
+    runtime.authStore.getState().setSession('access-1', authResponse.user);
+    runtime.authStore.getState().clearSession({ endedElsewhere: true });
+    const signInPage = (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>
+    );
+
+    const firstVisit = renderWithProviders(signInPage, { runtime, initialEntries: ['/login'] });
+    expect(screen.getByText(/^Your session has ended/)).toBeInTheDocument();
+    firstVisit.unmount();
+
+    renderWithProviders(signInPage, { runtime, initialEntries: ['/login'] });
+    expect(screen.queryByText(/^Your session has ended/)).not.toBeInTheDocument();
   });
 
   it('returns to a recognized internal route and preserves safe query state after login', async () => {
