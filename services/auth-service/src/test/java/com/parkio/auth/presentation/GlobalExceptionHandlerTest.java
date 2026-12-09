@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -79,6 +80,17 @@ class GlobalExceptionHandlerTest {
         probe.perform(get(path))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    /** The answer to a rotation that lost its race to another one: the same as to any refused refresh. */
+    @Test
+    void aLostRotationRaceIsRefusedLikeAnyOtherRefresh() {
+        ResponseEntity<ApiError> response = handler.handleOptimisticLock(
+                new ObjectOptimisticLockingFailureException(Object.class, "synthetic-id"));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(401);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("INVALID_REFRESH_TOKEN");
     }
 
     @RestController
