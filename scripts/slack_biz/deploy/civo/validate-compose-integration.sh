@@ -238,6 +238,12 @@ YAML_PINNED = {
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
     ),
+    # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
+    "parking-service": (
+        "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
+        "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
+        "PARKIO_GEOCODING_BASE_URL",
+    ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
         "PARKIO_SPA_SAVED_PLACES_ENABLED",

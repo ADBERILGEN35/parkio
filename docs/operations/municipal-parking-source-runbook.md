@@ -369,8 +369,11 @@ freshness and counts do not change; operators get a metric and an alert instead.
     so a typo cannot silently disable the alert; `0` is the only way to disable it.
   - The default is deliberately conservative, because a legitimately static feed (for example at night)
     also repeats itself. Use the metric's history to tune it per source.
-  - The invite-production compose files do not pass these variables through, like the other İZUM and
-    İSPARK tuning settings, so the default applies there.
+  - The production Compose set passes both variables to parking-service's container
+    (`docker/docker-compose.azure-hosted-beta.yml`, with the same `4h` default). Most other İZUM and
+    İSPARK tuning settings are passed there too; the `..._OPERATING_MODE` variables, the discovery
+    radius and overfetch variables and the `PARKIO_GEOCODING_*` variables other than
+    `PARKIO_GEOCODING_BASE_URL` are not, so setting them in the env file needs a Compose change first.
 - **Alert.** `MunicipalFeedUnchangedTooLong` (warning). See the alert list below.
 - **Log.** When the age first reaches the threshold in a streak, the sync logs
   `municipal_sync_feed_unchanged_threshold sourceKey=… unchangedSince=… unchangedSeconds=… thresholdSeconds=…`
