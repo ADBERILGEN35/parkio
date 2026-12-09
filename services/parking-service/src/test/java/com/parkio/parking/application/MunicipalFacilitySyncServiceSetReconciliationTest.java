@@ -45,6 +45,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
 class MunicipalFacilitySyncServiceSetReconciliationTest {
@@ -380,6 +381,84 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
 
         assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.FAILED);
         assertThat(result.errorCategory()).isEqualTo("ownership_lost");
+        verify(sources, never()).markSuccessful(any(), any());
+    }
+
+    @Test
+    void aRepeatedReadingOfOneFacilityDoesNotFailTheRun() {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        stubSuccessfulFetch(
+                payload, List.of(facility("A")), List.of(fetchedReading("A"), fetchedReading("A")), Set.of("A"));
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(result.recordsAccepted()).isEqualTo(1);
+    }
+
+    @Test
+    void aRecordTheDatabaseRefusesIsRejectedAndTheOthersAreStored() {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("B"));
+        payload.add(record("C"));
+        stubSuccessfulFetch(payload, List.of(facility("A"), facility("B"), facility("C")), Set.of("A", "B", "C"));
+        when(ingestWriter.persistLiveAdapterFacility(
+                        eq(SOURCE_ID), eq(RUN_ID), any(), eq(facility("B")), any(), eq(NOW)))
+                .thenThrow(new DataIntegrityViolationException("value too long"));
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.PARTIAL_SUCCESS);
+        assertThat(result.recordsAccepted()).isEqualTo(2);
+        assertThat(result.recordsRejected()).isEqualTo(1);
+        verify(ingestWriter, times(3))
+                .persistLiveAdapterFacility(eq(SOURCE_ID), eq(RUN_ID), any(), any(), any(), eq(NOW));
+        // B is still in the feed: the run must not take it for a facility that left.
+        verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
+        verify(sources).markSuccessful(SOURCE_ID, NOW);
+    }
+
+    @Test
+    void aFeedWithoutOneUsableRecordFailsTheRunAndKeepsItsCounts() {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("B"));
+        when(adapter.fetch()).thenReturn(payload);
+        when(adapter.validateContract(payload)).thenReturn(SchemaFingerprint.fromArray(payload));
+        when(adapter.normalizeFacilities(eq(payload), eq(NOW))).thenReturn(List.of());
+        when(adapter.normalizeOccupancy(eq(payload), eq(NOW))).thenReturn(List.of());
+        when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of("A", "B"));
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.FAILED);
+        assertThat(result.errorCategory()).isEqualTo("invalid_source_data");
+        assertThat(result.recordsReceived()).isEqualTo(2);
+        assertThat(result.recordsRejected()).isEqualTo(2);
+        assertThat(result.activeLinkCount()).isEqualTo(2);
+        verify(sources, never()).markSuccessful(any(), any());
+        verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void aFeedTheDatabaseRefusesEntirelyFailsAsADatabaseFailure() {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        when(adapter.fetch()).thenReturn(payload);
+        when(adapter.validateContract(payload)).thenReturn(SchemaFingerprint.fromArray(payload));
+        when(adapter.normalizeFacilities(eq(payload), eq(NOW))).thenReturn(List.of(facility("A")));
+        when(adapter.normalizeOccupancy(eq(payload), eq(NOW))).thenReturn(List.of());
+        when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of("A"));
+        when(ingestWriter.persistLiveAdapterFacility(eq(SOURCE_ID), eq(RUN_ID), any(), any(), any(), eq(NOW)))
+                .thenThrow(new DataIntegrityViolationException("null value in column"));
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.FAILED);
+        assertThat(result.errorCategory()).isEqualTo("database");
+        assertThat(result.recordsRejected()).isEqualTo(1);
         verify(sources, never()).markSuccessful(any(), any());
     }
 

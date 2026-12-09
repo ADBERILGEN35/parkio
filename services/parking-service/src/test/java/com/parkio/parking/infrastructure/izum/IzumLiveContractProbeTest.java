@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.infrastructure.client.IzumParkingClient;
 import com.parkio.parking.infrastructure.client.Jackson2RestClientBuilder;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Instant;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -26,15 +29,33 @@ class IzumLiveContractProbeTest {
 
     @Test
     void officialEndpointReturnsJsonArrayWithRequiredKeys() {
-        assumeTrue("true".equalsIgnoreCase(System.getenv("PARKIO_IZUM_LIVE_PROBE")),
-                "Set PARKIO_IZUM_LIVE_PROBE=true to run live IZUM probe");
-
-        MunicipalSourceProperties properties = new MunicipalSourceProperties();
-        properties.getIzum().setUserAgent("ParkioParkingServiceLiveProbe/1.0");
-        JsonNode feed = new IzumParkingClient(Jackson2RestClientBuilder.builder(), properties).fetch();
+        JsonNode feed = liveFeed();
 
         assertThat(feed.isArray()).as("the feed is a JSON array").isTrue();
         assertThat(feed.size()).as("records in the feed").isPositive();
         assertThat(SchemaFingerprint.fromArray(feed).fields()).contains("ufid", "lat", "lng", "occupancy");
+    }
+
+    /**
+     * Run it before releasing a stricter record check: one record the adapter rejects makes every run
+     * PARTIAL_SUCCESS and stops the removal of facilities that left the feed.
+     */
+    @Test
+    void everyRecordOfTheOfficialFeedIsAccepted() {
+        JsonNode feed = liveFeed();
+        ObjectMapper mapper = new ObjectMapper();
+        IzumMunicipalParkingAdapter adapter = new IzumMunicipalParkingAdapter(
+                null, mapper, new IzumRecordValidator(), new IzumNormalizer(mapper),
+                new IzumStatusObserver(new SimpleMeterRegistry()));
+
+        assertThat(adapter.normalizeFacilities(feed, Instant.now())).as("accepted records").hasSize(feed.size());
+    }
+
+    private static JsonNode liveFeed() {
+        assumeTrue("true".equalsIgnoreCase(System.getenv("PARKIO_IZUM_LIVE_PROBE")),
+                "Set PARKIO_IZUM_LIVE_PROBE=true to run live IZUM probe");
+        MunicipalSourceProperties properties = new MunicipalSourceProperties();
+        properties.getIzum().setUserAgent("ParkioParkingServiceLiveProbe/1.0");
+        return new IzumParkingClient(Jackson2RestClientBuilder.builder(), properties).fetch();
     }
 }

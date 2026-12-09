@@ -13,6 +13,7 @@ import com.parkio.parking.infrastructure.client.IzumParkingClient;
 import java.time.Instant;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -69,8 +70,12 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
     @Override
     public List<NormalizedMunicipalFacility> normalizeFacilities(JsonNode payload, Instant fetchedAt) {
         List<NormalizedMunicipalFacility> result = new ArrayList<>();
+        Set<String> seenUfids = new HashSet<>();
         for (IzumParkingRecordDto record : records(payload)) {
-            if (validator.validate(record).valid()) result.add(normalizer.facility(record));
+            // One car park listed twice: the first record wins, the repeat counts as rejected.
+            if (validator.validate(record).valid() && seenUfids.add(record.ufid())) {
+                result.add(normalizer.facility(record));
+            }
         }
         return result;
     }
@@ -80,8 +85,9 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
     public List<NormalizedMunicipalOccupancy> normalizeOccupancy(JsonNode payload, Instant fetchedAt) {
         List<NormalizedMunicipalOccupancy> result = new ArrayList<>();
         List<IzumParkingRecordDto> valid = new ArrayList<>();
+        Set<String> seenUfids = new HashSet<>();
         for (IzumParkingRecordDto record : records(payload)) {
-            if (validator.validate(record).valid()) {
+            if (validator.validate(record).valid() && seenUfids.add(record.ufid())) {
                 valid.add(record);
                 result.add(normalizer.occupancy(record, fetchedAt));
             }

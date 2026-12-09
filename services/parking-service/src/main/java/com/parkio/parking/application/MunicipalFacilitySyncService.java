@@ -27,8 +27,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 
-/** Spring-free orchestration; database uniqueness provides the cross-node sync lock. */
+/** Orchestration without Spring wiring; database uniqueness provides the cross-node sync lock. */
 public class MunicipalFacilitySyncService {
     private static final Logger log = LoggerFactory.getLogger(MunicipalFacilitySyncService.class);
     /** Warn when a successful reconciliation deactivates more than half of prior active links. */
@@ -81,7 +82,8 @@ public class MunicipalFacilitySyncService {
             Instant fetchedAt = clock.instant();
             List<NormalizedMunicipalFacility> normalized = adapter.normalizeFacilities(payload, fetchedAt);
             Map<String, NormalizedMunicipalOccupancy> occupancy = adapter.normalizeOccupancy(payload, fetchedAt)
-                    .stream().collect(Collectors.toMap(NormalizedMunicipalOccupancy::externalId, Function.identity()));
+                    .stream().collect(Collectors.toMap(
+                            NormalizedMunicipalOccupancy::externalId, Function.identity(), (first, repeat) -> first));
             // Operator visibility only (CL-F22, owner option C): did a feed without source timestamps
             // repeat its previous run? The readings keep their fetch time, so public freshness and
             // counts do not change; the metrics turn a streak into an alertable age.
@@ -89,17 +91,29 @@ public class MunicipalFacilitySyncService {
                     UnchangedFeed.compare(occupancy, ingestWriter.latestRunObservations(source.id()), fetchedAt);
 
             Set<String> previouslyActive = Set.copyOf(setReconciliation.activeExternalIds(source.id()));
-            int inserted = 0, updated = 0, unchanged = 0, occupancyInserted = 0, reactivated = 0;
+            int inserted = 0, updated = 0, unchanged = 0, occupancyInserted = 0, reactivated = 0, refused = 0;
             Set<String> seen = new HashSet<>();
             for (NormalizedMunicipalFacility facility : normalized) {
+                // Seen even if the database refuses it below: it is still in the feed, and a run that saw
+                // more than it accepted does not reconcile, so it is not deactivated as missing.
                 seen.add(facility.externalId());
-                var persisted = ingestWriter.persistLiveAdapterFacility(
-                        source.id(),
-                        runId.get(),
-                        sourceKey,
-                        facility,
-                        occupancy.get(facility.externalId()),
-                        fetchedAt);
+                MunicipalFacilityIngestWriter.FacilityPersistResult persisted;
+                try {
+                    persisted = ingestWriter.persistLiveAdapterFacility(
+                            source.id(),
+                            runId.get(),
+                            sourceKey,
+                            facility,
+                            occupancy.get(facility.externalId()),
+                            fetchedAt);
+                } catch (DataIntegrityViolationException refusedRecord) {
+                    // One record the database cannot store must not cost the rest of the feed its readings.
+                    refused++;
+                    log.warn("municipal_sync_record_refused sourceKey={} runId={} externalId={} reason={}",
+                            sourceKey, runId.get(), facility.externalId(),
+                            refusedRecord.getClass().getSimpleName());
+                    continue;
+                }
                 if (persisted.inserted()) inserted++;
                 else if (persisted.changed()) updated++;
                 else unchanged++;
@@ -112,8 +126,23 @@ public class MunicipalFacilitySyncService {
 
             // Authoritative missing-set reconciliation only after a fully successful, non-empty feed.
             int received = payload.size();
-            int accepted = normalized.size();
+            int accepted = normalized.size() - refused;
             int rejected = Math.max(0, received - accepted);
+            // A feed with records of which none was stored has failed, unless the adapter left valid
+            // members out on purpose (an inventory whose facilities are all inactive).
+            boolean leftOutOnPurpose = normalized.isEmpty() && authoritativeValidUniqueExternalIds > 0;
+            if (received > 0 && accepted == 0 && !leftOutOnPurpose) {
+                log.warn("municipal_sync_no_record_stored sourceKey={} runId={} received={} refusedByDatabase={}",
+                        sourceKey, runId.get(), received, refused);
+                MunicipalSourceFailureCategory category = refused > 0
+                        ? MunicipalSourceFailureCategory.DATABASE
+                        : MunicipalSourceFailureCategory.INVALID_SOURCE_DATA;
+                // Nothing was written, so the links that were active before the run still are.
+                return completeFailed(runId.get(), sourceKey, fingerprint, result(
+                        MunicipalSyncRunStatus.FAILED, received, 0, rejected, 0, 0, 0, 0, 0, 0,
+                        previouslyActive.size(),
+                        category.wireValue(), "none of the " + received + " received records was stored"));
+            }
             MunicipalSyncRunStatus status = rejected == 0
                     ? MunicipalSyncRunStatus.SUCCESS : MunicipalSyncRunStatus.PARTIAL_SUCCESS;
 
@@ -169,12 +198,9 @@ public class MunicipalFacilitySyncService {
                 }
             }
 
-            // A smaller IZUM feed that could not reconcile at all (invalid rows make it untrustworthy)
-            // also leaves the missing facilities listed, so it counts as an incomplete snapshot too
-            // (#246 review N2); otherwise one bad row in every short feed would hide the streak.
-            if (!reconciled
-                    && IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)
-                    && accepted < previouslyActive.size()) {
+            // An authoritative feed that could not reconcile (invalid rows make it untrustworthy) keeps
+            // listing facilities that left it, run after run: every source says so in the log.
+            if (!reconciled && adapter.reconciliationMode() == ReconciliationMode.AUTHORITATIVE_FULL_SET) {
                 if (!incompleteSnapshotSkipped) {
                     log.warn(
                             "municipal_sync_skip_reconcile_untrusted_snapshot sourceKey={} "
@@ -186,7 +212,12 @@ public class MunicipalFacilitySyncService {
                             received,
                             authoritativeValidUniqueExternalIds);
                 }
-                incompleteSnapshotSkipped = true;
+                // A smaller IZUM feed that could not reconcile counts as an incomplete snapshot too
+                // (#246 review N2); otherwise one bad row in every short feed would hide the streak.
+                if (IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)
+                        && accepted < previouslyActive.size()) {
+                    incompleteSnapshotSkipped = true;
+                }
             }
 
             int activeLinkCount = setReconciliation.activeExternalIds(source.id()).size();
@@ -231,21 +262,25 @@ public class MunicipalFacilitySyncService {
             }
             return result;
         } catch (RuntimeException failure) {
-            String category = MunicipalSourceFailureClassifier.wireValue(failure);
-            MunicipalSyncResult result = result(MunicipalSyncRunStatus.FAILED, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, category, truncate(failure.getMessage()));
-            if (!runs.complete(runId.get(), clock.instant(), result, fingerprint, null)) {
-                log.warn(
-                        "municipal_sync_complete_ignored sourceKey={} runId={} reason=ownership_lost "
-                                + "originalCategory={}",
-                        sourceKey, runId.get(), category);
-                return ownershipLost();
-            }
-            log.warn("municipal_sync_failed sourceKey={} runId={} status=FAILED attempts=final "
-                            + "errorCategory={} recovery=false",
-                    sourceKey, runId.get(), result.errorCategory());
-            return result;
+            return completeFailed(runId.get(), sourceKey, fingerprint, result(
+                    MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    MunicipalSourceFailureClassifier.wireValue(failure), truncate(failure.getMessage())));
         }
+    }
+
+    private MunicipalSyncResult completeFailed(
+            UUID runId, String sourceKey, SchemaFingerprint fingerprint, MunicipalSyncResult result) {
+        if (!runs.complete(runId, clock.instant(), result, fingerprint, null)) {
+            log.warn(
+                    "municipal_sync_complete_ignored sourceKey={} runId={} reason=ownership_lost "
+                            + "originalCategory={}",
+                    sourceKey, runId, result.errorCategory());
+            return ownershipLost();
+        }
+        log.warn("municipal_sync_failed sourceKey={} runId={} status=FAILED attempts=final "
+                        + "errorCategory={} recovery=false",
+                sourceKey, runId, result.errorCategory());
+        return result;
     }
 
     /**

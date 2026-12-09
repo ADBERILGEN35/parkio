@@ -2,6 +2,9 @@ package com.parkio.parking.infrastructure.izum;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.MunicipalFacilitySyncService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
@@ -287,6 +290,28 @@ class IzumMunicipalSyncIntegrationTest {
                 """,
                 Long.class,
                 IzumMunicipalParkingAdapter.SOURCE_KEY)).isEqualTo(1);
+    }
+
+    @Test
+    void aFeedWithBadRecordsStillStoresItsGoodOnes() throws Exception {
+        ArrayNode feed = (ArrayNode) new ObjectMapper()
+                .readTree(fixture("/fixtures/municipal/izum/otoparklar-sample.json"));
+        feed.add(feed.get(0).deepCopy());
+        ((ObjectNode) feed.get(3)).putNull("name");
+        // Valid for the adapter, refused by the database: the operator column holds 256 characters.
+        ((ObjectNode) feed.get(7)).put("provider", "P".repeat(257));
+        RESPONSE_STATUS.set(200);
+        RESPONSE_BODY.set(feed.toString().getBytes(StandardCharsets.UTF_8));
+
+        var result = sync.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.PARTIAL_SUCCESS);
+        assertThat(result.recordsReceived()).isEqualTo(13);
+        assertThat(result.recordsAccepted()).isEqualTo(10);
+        assertThat(result.recordsRejected()).isEqualTo(3);
+        assertThat(result.occupancyInserted()).isEqualTo(10);
+        // A feed with bad records is not trusted to say which facilities left it.
+        assertThat(result.recordsDeactivated()).isZero();
     }
 
     private static byte[] fixture(String path) throws IOException {
