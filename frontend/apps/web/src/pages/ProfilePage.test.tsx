@@ -13,6 +13,7 @@ import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, server } from '@/test/server';
+import { showError, showSuccess } from '@/lib/toast';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
@@ -138,6 +139,11 @@ function renderProfile(
     { initialEntries: props.initialEntries ?? ['/profile'] },
   );
 }
+
+vi.mock('@/lib/toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/toast')>();
+  return { ...actual, showError: vi.fn(actual.showError), showSuccess: vi.fn(actual.showSuccess) };
+});
 
 describe('ProfilePage', () => {
   beforeEach(() => {
@@ -1186,27 +1192,92 @@ describe('ProfilePage', () => {
       expect(screen.queryByText('We could not save your settings. Please try again.')).not.toBeInTheDocument();
     });
 
-    it('forgets the home area when Smart Return is turned off', async () => {
-      useProfileHandlers(emptyVehicle, serverSettings);
+    /** user-service with `clearHome` (#893) clears the home; `honoursClear: false` is an older one. */
+    function captureClearableSaves({ honoursClear = true } = {}) {
+      vi.mocked(showSuccess).mockClear();
+      vi.mocked(showError).mockClear();
       const saves: unknown[] = [];
       server.use(
         http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
           const body = (await request.json()) as { enabled?: boolean; clearHome?: boolean };
           saves.push(body);
-          const cleared = body.clearHome ? { homeLatitude: null, homeLongitude: null, homeLabel: null } : {};
+          const cleared =
+            body.clearHome && honoursClear ? { homeLatitude: null, homeLongitude: null, homeLabel: null } : {};
           return HttpResponse.json({ ...serverSettings, enabled: body.enabled ?? true, ...cleared });
         }),
       );
+      return saves;
+    }
+
+    async function openSettings() {
+      renderProfile();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      return user;
+    }
+
+    it('keeps the home area when Smart Return is turned off', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureClearableSaves();
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Turn off Smart Return' }));
+
+      await waitFor(() => expect(saves).toEqual([{ enabled: false }]));
+      // Off, with the home still stored: the only way to delete it is still offered.
+      expect(await screen.findByRole('button', { name: 'Delete saved home area' })).toBeInTheDocument();
+    });
+
+    it('deletes the saved home area only after confirmation', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves = captureClearableSaves();
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Delete your saved home area?' });
+      expect(within(dialog).getByText(/Smart Return is turned off/)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(saves).toEqual([]);
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+      );
+
+      await waitFor(() => expect(saves).toEqual([{ enabled: false, clearHome: true }]));
+      await waitFor(() => expect(screen.queryByText('Konak')).not.toBeInTheDocument());
+      expect(showSuccess).toHaveBeenCalledWith('Your saved home area was deleted.');
+      expect(screen.queryByRole('button', { name: 'Delete saved home area' })).not.toBeInTheDocument();
+    });
+
+    it('does not report a deletion the server did not make', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves({ honoursClear: false });
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+      );
+
+      await waitFor(() =>
+        expect(showError).toHaveBeenCalledWith(
+          'Your home area could not be deleted; the server may not support this yet. Please try again later.',
+        ),
+      );
+      expect(showSuccess).not.toHaveBeenCalledWith('Your saved home area was deleted.');
+    });
+
+    it('offers no deletion when no home area is stored', async () => {
+      useProfileHandlers(emptyVehicle, smartReturn);
       renderProfile();
       const user = userEvent.setup();
 
       await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
-      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
-      expect(screen.getAllByText('Konak').length).toBeGreaterThan(0);
-      await user.click(screen.getByRole('button', { name: 'Turn off Smart Return' }));
-
-      await waitFor(() => expect(saves).toEqual([{ enabled: false, clearHome: true }]));
-      await waitFor(() => expect(screen.queryByText('Konak')).not.toBeInTheDocument());
+      await user.click(await screen.findByRole('button', { name: 'Enable Smart Return' }));
+      expect(await screen.findByLabelText('When do you usually head home?')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete saved home area' })).not.toBeInTheDocument();
     });
 
     it('edits the loaded time and saves the new one', async () => {
