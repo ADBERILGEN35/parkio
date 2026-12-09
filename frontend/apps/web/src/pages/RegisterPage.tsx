@@ -178,7 +178,9 @@ export function RegisterPage() {
       });
       const friendly = error instanceof UnreadableRegistrationAnswer
         ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
-        : describeAuthError(error, t('errors:auth.registrationFailed'), t);
+        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
+          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
+        });
       // One announcement: the inline alert below the form.
       setApiError(friendly.message);
       setTraceId(friendly.traceId);

@@ -2,10 +2,11 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { TimeoutError } from '@parkio/api-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { CheckEmailPage } from './CheckEmailPage';
@@ -118,6 +119,7 @@ describe('RegisterPage', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/currently closed/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
 
@@ -328,6 +330,31 @@ describe('RegisterPage', () => {
       await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+  });
+
+  it('does not blame the connection when the registration answer comes too late', async () => {
+    const runtime = createTestAppRuntime();
+    vi.spyOn(runtime.sdk.authApi, 'register').mockRejectedValue(new TimeoutError());
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+      </Routes>,
+      { initialEntries: ['/register'], runtime },
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Full name'), 'New Driver');
+    await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
+    await user.type(screen.getByLabelText('Password'), 'SaferPass123');
+    await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
+    await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(
+      await screen.findByText(
+        'The server did not answer in time. It may have gone through: check your email, or try again in a moment.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Check your internet connection/)).not.toBeInTheDocument();
   });
 
   it('does not report success for an unreadable success answer', async () => {

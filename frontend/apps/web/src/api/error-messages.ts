@@ -26,13 +26,25 @@ export function isConnectionFailure(error: unknown): boolean {
   return error instanceof NetworkError || error instanceof TimeoutError;
 }
 
+export interface DescribeAuthErrorOptions {
+  /**
+   * For a timeout, where the server may have done the work: what the user should check before
+   * repeating it. Defaults to a plain "try again", for requests that change nothing.
+   */
+  readonly timeoutMessage?: string;
+}
+
 export function describeAuthError(
   error: unknown,
   fallback: string,
   t: AuthErrorTranslate,
+  options: DescribeAuthErrorOptions = {},
 ): FriendlyError {
-  // No answer came back: the user's connection, not their input, is what to check.
-  if (isConnectionFailure(error)) {
+  if (error instanceof TimeoutError) {
+    return { message: options.timeoutMessage ?? t('errors:auth.timedOut') };
+  }
+  // The request never reached the server: the user's connection is what to check.
+  if (error instanceof NetworkError) {
     return { message: t('errors:auth.connectionFailed') };
   }
   if (!isParkioApiError(error)) {

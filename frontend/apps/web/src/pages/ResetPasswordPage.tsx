@@ -59,7 +59,9 @@ export function ResetPasswordPage() {
         setLinkRefused(true);
         return;
       }
-      const friendly = describeAuthError(error, t('errors:auth.resetPasswordFailed'), t);
+      const friendly = describeAuthError(error, t('errors:auth.resetPasswordFailed'), t, {
+        timeoutMessage: t('errors:auth.timedOutPasswordMayChange'),
+      });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
       showError(friendly.message);

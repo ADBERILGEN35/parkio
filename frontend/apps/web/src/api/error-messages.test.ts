@@ -111,12 +111,24 @@ describe('describeAuthError', () => {
     expect(described).toEqual({ message: 'Fallback.', traceId: 'trace-test' });
   });
 
-  it('says that the connection failed when a request gets no answer', () => {
-    const connectionFailed = {
+  it('says that the connection failed when a request never reached the server', () => {
+    expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
       message: 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.',
-    };
-    expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual(connectionFailed);
-    expect(describeAuthError(new TimeoutError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual(connectionFailed);
+    });
+  });
+
+  // The server may have done the work, so a timeout never blames the connection.
+  it('says that the answer did not come in time, with the caller advice when there is one', () => {
+    const t = i18n.getFixedT('tr');
+    expect(describeAuthError(new TimeoutError(), 'Fallback.', t)).toEqual({
+      message: 'Sunucudan zamanında yanıt gelmedi. Lütfen yeniden deneyin.',
+    });
+    expect(
+      describeAuthError(new TimeoutError(), 'Fallback.', t, { timeoutMessage: t('errors:auth.timedOutMailMaySend') }),
+    ).toEqual({
+      message:
+        'Sunucudan zamanında yanıt gelmedi. İşlem tamamlanmış olabilir: e-postanızı kontrol edin veya biraz sonra yeniden deneyin.',
+    });
   });
 
   it('returns the caller fallback for an error that is not an API error', () => {
