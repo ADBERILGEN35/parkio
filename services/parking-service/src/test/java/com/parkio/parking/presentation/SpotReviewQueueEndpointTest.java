@@ -1,6 +1,8 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -160,6 +162,27 @@ class SpotReviewQueueEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.spotId").value(rejected))
                 .andExpect(jsonPath("$.accessUrl").isNotEmpty());
+    }
+
+    @Test
+    void onlyAModeratorWhoDoesNotOwnTheSpotIsToldWhoRejectedIt() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID rejecter = UUID.randomUUID();
+        String spot = createSpot(owner, "WARNING");
+        parking.rejectSpotByModerator(
+                UUID.fromString(spot), UUID.randomUUID(), Instant.now().plusSeconds(1), rejecter, null);
+
+        // The key stays in the body with a null value: both clients require it to be present.
+        for (String ownerView : List.of("/api/v1/parking/spots/{id}", "/api/v1/parking/my-spots/{id}")) {
+            mockMvc.perform(authenticated(get(ownerView, spot), owner).header("X-User-Roles", "USER,MODERATOR"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.rejection.source").value("MODERATOR"))
+                    .andExpect(jsonPath("$.rejection", hasKey("rejectedBy")))
+                    .andExpect(jsonPath("$.rejection.rejectedBy").value(nullValue()));
+        }
+        mockMvc.perform(moderator(get("/api/v1/parking/spots/{id}", spot)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rejection.rejectedBy").value(rejecter.toString()));
     }
 
     @Test

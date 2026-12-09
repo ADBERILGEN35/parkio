@@ -16,6 +16,9 @@ import java.util.UUID;
  *
  * <p>{@code moderatorNote} is set only when {@code source=MODERATOR} and the persisted
  * text is an author note (not the catalog default).
+ *
+ * <p>{@code rejectedBy} is the moderator's user id, which a public profile turns into a name. It is
+ * {@code null} for the owner and for every other viewer who may not moderate.
  */
 public record SpotRejectionResponse(
         String code,
@@ -37,6 +40,10 @@ public record SpotRejectionResponse(
     }
 
     public static SpotRejectionResponse from(ParkingSpotRejection rejection) {
+        return from(rejection, false);
+    }
+
+    public static SpotRejectionResponse from(ParkingSpotRejection rejection, boolean forModerator) {
         if (rejection == null) {
             return null;
         }
@@ -45,7 +52,7 @@ public record SpotRejectionResponse(
                 rejection.message(),
                 rejection.source().name(),
                 rejection.rejectedAt(),
-                rejection.rejectedBy(),
+                forModerator ? rejection.rejectedBy() : null,
                 rejection.policyVersion(),
                 deriveModeratorNote(rejection));
     }

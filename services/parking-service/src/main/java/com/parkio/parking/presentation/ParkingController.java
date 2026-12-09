@@ -5,6 +5,7 @@ import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
 import com.parkio.parking.application.result.SpotSubmission;
+import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.idempotency.IdempotencyService;
@@ -137,7 +138,10 @@ public class ParkingController {
                                       @RequestHeader(value = ROLES_HEADER, required = false) String roles,
                                       @PathVariable("spotId") UUID spotId) {
         UUID viewerUserId = requireUserId(userId);
-        return PublicSpotResponse.from(parkingService.getSpotForViewer(spotId, viewerUserId, hasModeratorRole(roles)));
+        boolean canModerate = hasModeratorRole(roles);
+        ParkingSpot spot = parkingService.getSpotForViewer(spotId, viewerUserId, canModerate);
+        // A moderator who owns the spot is its owner here, as in the rule against deciding one's own spot.
+        return PublicSpotResponse.from(spot, canModerate && !spot.isOwnedBy(viewerUserId));
     }
 
     /**
