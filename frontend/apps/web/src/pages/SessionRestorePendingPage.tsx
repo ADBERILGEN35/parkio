@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { performLogout } from '@/auth/logout';
+import { useAuthStore } from '@/auth/store';
 import { focusRouteTarget } from '@/components/routeFocus';
 import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
 
@@ -29,6 +30,8 @@ export function SessionRestorePendingPage({ exploreLink = false }: { readonly ex
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState<'retrying' | 'signingOut' | null>(null);
   const [retryFailed, setRetryFailed] = useState(false);
+  // Only slow so far: nothing has failed, so the page does not say the server is out of reach.
+  const restoreFailed = useAuthStore((s) => s.restoreFailed);
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -85,7 +88,7 @@ export function SessionRestorePendingPage({ exploreLink = false }: { readonly ex
         >
           {t('auth:restorePending.title')}
         </h1>
-        <p className="m-0 mt-sm text-body-md text-on-surface-variant">{t('auth:restorePending.body')}</p>
+        <p className="m-0 mt-sm text-body-md text-on-surface-variant">{t(restoreFailed ? 'auth:restorePending.body' : 'auth:restorePending.slowBody')}</p>
         <p role="status" className="m-0 mt-sm min-h-[1.5rem] text-body-md text-on-surface">
           {status}
         </p>

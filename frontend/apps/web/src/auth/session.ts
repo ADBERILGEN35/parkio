@@ -8,7 +8,8 @@ import {
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
-import type { AuthLifecycle, AuthStore } from './auth-store';
+import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
+import type { AuthLifecycle, AuthState, AuthStore } from './auth-store';
 import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
@@ -297,7 +298,7 @@ export function createAuthSession({
 
   const teardown = (
     broadcast: boolean,
-    options?: { readonly forAnotherAccount?: boolean },
+    options?: Parameters<AuthState['clearSession']>[0],
   ): boolean => {
     const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
@@ -310,7 +311,7 @@ export function createAuthSession({
 
   const unsubscribeRemoteSessionDestruction = crossTabSync.subscribe(() => {
     // Remote invalidation is terminal locally but is never echoed to other tabs.
-    teardown(false);
+    teardown(false, { endedElsewhere: true });
   });
 
   // A session starts or ends: its token appears or goes, or another account's session replaces it.
@@ -320,6 +321,11 @@ export function createAuthSession({
       (state.user?.id ?? null) !== (previous.user?.id ?? null)
     ) {
       generation += 1;
+    }
+    // An account leaves the tab, however its session ended: the next one must not continue its
+    // analytics session.
+    if (previous.user && state.user?.id !== previous.user.id) {
+      resetProductAnalyticsIdentity().catch(() => undefined);
     }
   });
 
@@ -417,7 +423,7 @@ export function createAuthSession({
               authStore.getState().endBootstrap();
               return;
             }
-            authStore.getState().markRestorePending();
+            authStore.getState().markRestorePending(true);
             scheduleRestoreRetry();
             return;
           }
@@ -606,7 +612,7 @@ export function createAuthSession({
       } else {
         forgetSessionHint();
       }
-      teardown(true);
+      teardown(true, { endedElsewhere: true });
       return null;
     }
   };

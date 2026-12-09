@@ -50,6 +50,7 @@ export function LoginPage() {
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
   const signedOutForAnotherAccount = useAuthStore((s) => s.signedOutForAnotherAccount);
+  const sessionEndedElsewhere = useAuthStore((s) => s.sessionEndedElsewhere);
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -156,9 +157,13 @@ export function LoginPage() {
 
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
-      {signedOutForAnotherAccount ? (
+      {signedOutForAnotherAccount || sessionEndedElsewhere ? (
         <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface">
-          {t('auth:login.signedOutForAnotherAccount')}
+          {t(
+            signedOutForAnotherAccount
+              ? 'auth:login.signedOutForAnotherAccount'
+              : 'auth:login.sessionEndedElsewhere',
+          )}
         </p>
       ) : null}
       {passwordResetSuccess ? (

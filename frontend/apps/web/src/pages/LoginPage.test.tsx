@@ -330,6 +330,29 @@ describe('LoginPage', () => {
     }
   });
 
+  it.each([
+    ['explains a session that was ended elsewhere', true],
+    ['says nothing about it after an ordinary sign-out', false],
+  ])('%s', (_label, endedElsewhere) => {
+    const runtime = createTestAppRuntime(undefined, ['/login']);
+    runtime.authStore.getState().setSession('access-1', authResponse.user);
+    runtime.authStore.getState().clearSession({ endedElsewhere });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    const notice = screen.queryByText(/^Your session has ended/);
+    if (endedElsewhere) {
+      expect(notice).toBeInTheDocument();
+    } else {
+      expect(notice).not.toBeInTheDocument();
+    }
+  });
+
   it('returns to a recognized internal route and preserves safe query state after login', async () => {
     server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
     renderWithProviders(

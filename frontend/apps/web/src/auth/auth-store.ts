@@ -69,6 +69,13 @@ export interface AuthState {
    * Whatever settles the bootstrap ends it.
    */
   restorePending: boolean;
+  /** Whether the waiting restore failed (it is retried), rather than only being slow. */
+  restoreFailed: boolean;
+  /**
+   * True once this tab's session was ended from elsewhere: the server refused its refresh, or
+   * another tab signed out. The sign-in page says so. A session starting, or a sign-out here, ends it.
+   */
+  sessionEndedElsewhere: boolean;
   /**
    * True once this tab signed out because another account signed in on this browser (#767), until
    * a session starts here again. Meanwhile the tab refreshes nothing, and the sign-in page says
@@ -86,14 +93,17 @@ export interface AuthState {
    * be the other account's, and `signedOutForAnotherAccount` says so (#778). A later sign-out keeps
    * that flag: only a session starting ends it.
    */
-  clearSession: (options?: { readonly forAnotherAccount?: boolean }) => boolean;
+  clearSession: (options?: {
+    readonly forAnotherAccount?: boolean;
+    readonly endedElsewhere?: boolean;
+  }) => boolean;
   setUser: (user: User) => void;
   markAccountRestricted: (restriction: AuthRestriction) => void;
   markSuspended: () => void;
   beginProvisioning: () => void;
   endProvisioning: () => void;
   endBootstrap: () => void;
-  markRestorePending: () => void;
+  markRestorePending: (failed?: boolean) => void;
 }
 
 export interface AuthStore extends StoreApi<AuthState> {
@@ -187,6 +197,7 @@ function sessionFields(
     bootstrapPending: false,
     restorePending: false,
     signedOutForAnotherAccount: false,
+    sessionEndedElsewhere: false,
   };
 }
 
@@ -270,6 +281,8 @@ export function createAuthStore(): AuthStore {
     provisioning: false,
     bootstrapPending: true,
     restorePending: false,
+    restoreFailed: false,
+    sessionEndedElsewhere: false,
     signedOutForAnotherAccount: false,
     sessionEpoch: 0,
 
@@ -291,7 +304,7 @@ export function createAuthStore(): AuthStore {
       return restored;
     },
 
-    clearSession({ forAnotherAccount = false } = {}) {
+    clearSession({ forAnotherAccount = false, endedElsewhere = false } = {}) {
       let cleared = false;
       let sessionEnded = false;
       let endedUserId: string | null = null;
@@ -326,6 +339,7 @@ export function createAuthStore(): AuthStore {
             restorePending: false,
             // Only a session starting ends it, not a later sign-out (#778).
             signedOutForAnotherAccount: forAnotherAccount || state.signedOutForAnotherAccount,
+            sessionEndedElsewhere: sessionEnded ? endedElsewhere : state.sessionEndedElsewhere,
           },
           true,
         );
@@ -446,9 +460,11 @@ export function createAuthStore(): AuthStore {
       });
     },
 
-    markRestorePending() {
+    markRestorePending(failed = false) {
       set((state) =>
-        state.bootstrapPending && !state.restorePending ? { restorePending: true } : state,
+        state.bootstrapPending && (!state.restorePending || (failed && !state.restoreFailed))
+          ? { restorePending: true, restoreFailed: state.restoreFailed || failed }
+          : state,
       );
     },
   })) as AuthStore;
