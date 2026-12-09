@@ -58,6 +58,14 @@ describe('nginx log privacy', () => {
   it('never resolves a route to a directory, which would end in a 403 and an error log line', () => {
     const fallback = /location\s+\/\s*\{([^}]*)\}/.exec(directives)?.[1] ?? '';
     expect(fallback).toContain('try_files $uri /index.html;');
-    expect(directives).not.toContain('$uri/');
+    // nginx tests for a directory only when a try_files argument before the last one ends in "/".
+    const directoryTests = [...directives.matchAll(/try_files\s+([^;]+);/g)].flatMap((match) =>
+      match[1]
+        .trim()
+        .split(/\s+/)
+        .slice(0, -1)
+        .filter((argument) => argument.endsWith('/')),
+    );
+    expect(directoryTests).toEqual([]);
   });
 });
