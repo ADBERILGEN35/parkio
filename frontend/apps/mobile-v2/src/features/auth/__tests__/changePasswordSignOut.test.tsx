@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { UnauthorizedError } from '@parkio/api-client';
+import { NetworkError, UnauthorizedError, ValidationError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
+import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import ChangePasswordScreen from '../../../../app/(main)/profile/change-password';
 
@@ -136,5 +137,112 @@ describe('change password', () => {
     expect(mockCalls).toEqual(['unregisterPushToken', 'changePassword']);
     expect(mockRegisterForPushNotifications).not.toHaveBeenCalled();
     expect(mockSignOut).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The change ends this session on the server. Until the local sign-out has run, a request refused
+ * because of that is the user's own doing: the sign-out window is held from the first step, and
+ * given back whatever happens.
+ */
+describe('change password and the sign-out window', () => {
+  const windowAt: Record<string, number> = {};
+  const held = () => useAuthStore.getState().userSignOutsInProgress;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCalls.length = 0;
+    mockHasPushRegistration.mockReturnValue(true);
+    for (const key of Object.keys(windowAt)) delete windowAt[key];
+    mockUnregisterPushToken.mockImplementation(async () => {
+      windowAt.unregisterPushToken = held();
+    });
+    mockSignOut.mockImplementation(async () => {
+      windowAt.signOut = held();
+    });
+  });
+
+  it('holds the window from the push release to the sign-out, then gives it back', async () => {
+    mockChangePassword.mockImplementation(async () => {
+      windowAt.changePassword = held();
+    });
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(auth)/login'));
+    expect(windowAt).toEqual({ unregisterPushToken: 1, changePassword: 1, signOut: 1 });
+    expect(held()).toBe(0);
+  });
+
+  it('gives the window back when the change is refused', async () => {
+    mockChangePassword.mockRejectedValue(new NetworkError());
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(windowAt.unregisterPushToken).toBe(1);
+    expect(held()).toBe(0);
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('change password errors next to the field they are about', () => {
+  const refusal = (code: string) =>
+    new ValidationError(400, {
+      code,
+      message: 'English server text.',
+      traceId: 'trace-test',
+      timestamp: '2026-12-09T10:00:00Z',
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCalls.length = 0;
+    mockHasPushRegistration.mockReturnValue(false);
+    mockUnregisterPushToken.mockImplementation(async () => undefined);
+  });
+
+  const hint = (label: string) => screen.getByLabelText(label).props.accessibilityHint as string | undefined;
+
+  it('puts a refused new password under the new password, in the catalogue text', async () => {
+    mockChangePassword.mockRejectedValue(refusal('WEAK_PASSWORD'));
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    await waitFor(() => expect(hint(tr['profile.password.new'])).toBe(tr['apiError.WEAK_PASSWORD']));
+    expect(hint(tr['profile.password.current'])).toBeUndefined();
+  });
+
+  it('puts a wrong current password under the current password', async () => {
+    mockChangePassword.mockRejectedValue(
+      new UnauthorizedError({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
+        traceId: 'trace-test',
+        timestamp: '2026-12-09T10:00:00Z',
+      }),
+    );
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    // Not the sign-in sentence about e-mail and password: this screen has no e-mail field.
+    await waitFor(() => expect(hint(tr['profile.password.current'])).toBe('Mevcut şifre hatalı.'));
+    expect(hint(tr['profile.password.new'])).toBeUndefined();
+  });
+
+  it('shows a lost connection for the whole form, under neither field', async () => {
+    mockChangePassword.mockRejectedValue(new NetworkError());
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    expect(await screen.findByText(tr['common.error.network'])).toBeTruthy();
+    expect(hint(tr['profile.password.current'])).toBeUndefined();
+    expect(hint(tr['profile.password.new'])).toBeUndefined();
   });
 });

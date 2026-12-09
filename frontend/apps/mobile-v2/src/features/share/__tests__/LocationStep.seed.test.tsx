@@ -1,0 +1,108 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import { useShareDraftStore } from '../state/shareDraftStore';
+import { LocationStep } from '../steps/LocationStep';
+
+type Fix = { lat: number; lng: number } | null;
+
+const mockDevice: {
+  accuracy: number | null;
+  pending: ((fix: Fix) => void)[];
+  onMoveEnd?: (event: { lat: number; lng: number; byGesture: boolean }) => void;
+} = { accuracy: 12, pending: [] };
+
+jest.mock('@/features/map/MapSurface', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const MapSurface = React.forwardRef(
+    (props: { onMoveEnd: (event: { lat: number; lng: number; byGesture: boolean }) => void }, ref: import('react').Ref<unknown>) => {
+      React.useImperativeHandle(ref, () => ({ jumpTo: jest.fn(), flyTo: jest.fn() }));
+      mockDevice.onMoveEnd = props.onMoveEnd;
+      return null;
+    },
+  );
+  MapSurface.displayName = 'MapSurface';
+  return { MapSurface };
+});
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => {
+    const nextFix = () => new Promise<Fix>((resolve) => mockDevice.pending.push(resolve));
+    return {
+      status: 'granted',
+      canAskAgain: true,
+      getCanAskAgain: () => true,
+      position: null,
+      accuracy: mockDevice.accuracy,
+      request: nextFix,
+      refresh: nextFix,
+    };
+  },
+  usePlaceSearch: (query: string) =>
+    query.length >= 3
+      ? { data: [{ id: 'p1', primary: 'Synthetic Gar', secondary: 'North Quarter', lat: 38.5, lng: 27.5 }] }
+      : { data: undefined },
+}));
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+  });
+}
+
+const GPS_FIX = { lat: 38.4, lng: 27.1 };
+
+describe('LocationStep when the first GPS fix arrives late', () => {
+  beforeEach(() => {
+    mockDevice.pending = [];
+    mockDevice.accuracy = 12;
+    useShareDraftStore.getState().reset();
+  });
+
+  it('keeps a pin the user dragged before the fix', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    act(() => mockDevice.onMoveEnd?.({ lat: 38.6, lng: 27.6, byGesture: true }));
+    await act(async () => mockDevice.pending[0]?.(GPS_FIX));
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.6, longitude: 27.6 });
+    expect(screen.getByText('Pin elle düzeltildi')).toBeTruthy();
+  });
+
+  it('keeps an address the user picked before the fix', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    fireEvent.press(screen.getByLabelText('Synthetic Gar'));
+    await act(async () => mockDevice.pending[0]?.(GPS_FIX));
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.5, longitude: 27.5 });
+    expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
+  });
+
+  it('places the pin at the fix when the user did nothing before it', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    await act(async () => mockDevice.pending[0]?.(GPS_FIX));
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
+    expect(screen.getByText('Konum hassasiyeti iyi (±12 m)')).toBeTruthy();
+  });
+
+  it('still says the pin follows the picked address after leaving the step and coming back', async () => {
+    const first = renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    fireEvent.press(screen.getByLabelText('Synthetic Gar'));
+    first.unmount();
+    renderWithProviders(<LocationStep />);
+    await flush();
+    expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
+  });
+
+  it('shows the accuracy again after "Konumuma git" when it did not change', async () => {
+    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 });
+    useShareDraftStore.getState().setGpsAccuracy(30);
+    renderWithProviders(<LocationStep />);
+    await flush();
+    expect(screen.getByText('Konum hassasiyeti iyi (±30 m)')).toBeTruthy();
+    fireEvent.press(screen.getByText('Konumuma git'));
+    await act(async () => mockDevice.pending[mockDevice.pending.length - 1]?.(GPS_FIX));
+    expect(screen.getByText('Konum hassasiyeti iyi (±12 m)')).toBeTruthy();
+  });
+});

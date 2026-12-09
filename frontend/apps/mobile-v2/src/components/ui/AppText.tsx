@@ -1,4 +1,7 @@
+import { Children, type ReactNode } from 'react';
 import { Text, type TextProps, type TextStyle } from 'react-native';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { upperCaseFor } from '@/lib/upperCase';
 import { typeScale } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -30,7 +33,13 @@ export function AppText({
   ...rest
 }: AppTextProps) {
   const theme = useTheme();
+  const { locale } = useLocale();
   const base = typeScale[variant];
+  // `textTransform` follows the device language, so a Turkish screen on an English phone lost the
+  // dotted İ ("SEVIYE"), and the opposite pair dotted English ("COMMUNİTY"): use the app language.
+  const content: ReactNode = uppercase
+    ? Children.map(children, (child) => (typeof child === 'string' ? upperCaseFor(child, locale) : child))
+    : children;
   return (
     <Text
       {...rest}
@@ -43,12 +52,11 @@ export function AppText({
           color: color ?? theme.colors.onSurface,
         },
         tabular ? { fontVariant: ['tabular-nums'] } : null,
-        uppercase ? { textTransform: 'uppercase' } : null,
         align ? { textAlign: align } : null,
         style,
       ]}
     >
-      {children}
+      {content}
     </Text>
   );
 }

@@ -1,5 +1,5 @@
 import { UnauthorizedError } from '@parkio/api-client';
-import type { User } from '@parkio/types';
+import type { Profile, User } from '@parkio/types';
 import { Button, Icon, SkeletonBlock, Surface } from '@parkio/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import {
   claimPendingProfileFor,
   clearPendingProfile,
   hasPendingProfile,
+  isDefaultDisplayName,
 } from '@/auth/pendingProfile';
 import { useAuthStore } from '@/auth/store';
 
@@ -66,7 +67,7 @@ export function AccountPreparingPage() {
   const isCurrentRun = (runId: number) => activeRef.current && runIdRef.current === runId;
 
   const finishWithProfile = useCallback(
-    async (runId: number, user: User, sessionEpoch: number) => {
+    async (runId: number, user: User, sessionEpoch: number, deadline: number) => {
       const sessionUnchanged = () => {
         const state = authStore.getState();
         return state.sessionEpoch === sessionEpoch && state.user?.id === user.id;
@@ -79,24 +80,58 @@ export function AccountPreparingPage() {
         return;
       }
 
-      const requestPhoneReentry = Boolean(pending.needsPhoneReentry && !pending.phoneNumber);
       // The exact credential of the verified session; the SDK stamps this token
       // (not whatever replaced it in storage) and only retries after a refresh
       // that still yields this account.
       const boundAccessToken = authStore.getState().accessToken;
-
-      // Re-entry-only: nothing to PATCH; ask the user to add phone from Profile.
-      if (!pending.displayName && !pending.phoneNumber && requestPhoneReentry) {
-        setPhoneReentryNotice(true);
-        return;
-      }
-
       if (!boundAccessToken) {
         endProvisioning();
         return;
       }
 
       setPhase('saving-profile');
+      // The record may be older than changes made since on another device: only fields the user
+      // has not set yet are filled in. The record is already gone, so a failed save is not tried again.
+      // The profile is created from the registration event and can still be missing right after
+      // sign-in: read it again once per second until the readiness window ends.
+      let profile: Profile | undefined;
+      while (profile === undefined) {
+        try {
+          profile = await usersApi.getMyProfile();
+        } catch {
+          if (!isCurrentRun(runId) || !sessionUnchanged()) return;
+          if (Date.now() >= deadline) {
+            setProfileWarning(true);
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            timerRef.current = setTimeout(resolve, RETRY_INTERVAL_MS);
+          });
+        }
+        if (!isCurrentRun(runId) || !sessionUnchanged()) return;
+      }
+      if (profile.authUserId !== user.id) {
+        endProvisioning();
+        return;
+      }
+      const displayName =
+        pending.displayName && isDefaultDisplayName(profile.displayName, profile.email ?? user.email, user.id)
+          ? pending.displayName
+          : undefined;
+      const phoneNumber = pending.phoneNumber && !profile.phoneNumber ? pending.phoneNumber : undefined;
+      const requestPhoneReentry = Boolean(
+        pending.needsPhoneReentry && !pending.phoneNumber && !profile.phoneNumber,
+      );
+
+      if (!displayName && !phoneNumber) {
+        if (requestPhoneReentry) {
+          setPhoneReentryNotice(true);
+        } else {
+          endProvisioning();
+        }
+        return;
+      }
+
       try {
         await usersApi.updateMyProfileAs(
           {
@@ -106,10 +141,7 @@ export function AccountPreparingPage() {
               return state.accessToken === refreshedAccessToken && state.user?.id === user.id;
             },
           },
-          {
-            displayName: pending.displayName || undefined,
-            phoneNumber: pending.phoneNumber || undefined,
-          },
+          { displayName, phoneNumber },
         );
         if (!isCurrentRun(runId) || !sessionUnchanged()) return;
         if (requestPhoneReentry) {
@@ -152,10 +184,12 @@ export function AccountPreparingPage() {
           return;
         }
         setUser(user);
-        await finishWithProfile(runId, user, authStore.getState().sessionEpoch);
+        await finishWithProfile(runId, user, authStore.getState().sessionEpoch, deadline);
       } catch (error) {
         if (!isCurrentRun(runId)) return;
-        if (error instanceof UnauthorizedError) return;
+        // A session that ended leaves this page through the route policy. One that is kept while
+        // its calls fail as expired goes on to the retry and sign-out actions.
+        if (error instanceof UnauthorizedError && !authStore.getState().accessToken) return;
         if (Date.now() >= deadline) {
           setTimedOut(true);
           return;

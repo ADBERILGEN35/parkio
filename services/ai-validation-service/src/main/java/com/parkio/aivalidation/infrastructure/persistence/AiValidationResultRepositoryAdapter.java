@@ -35,10 +35,13 @@ public class AiValidationResultRepositoryAdapter implements AiValidationResultRe
     @Override
     public AiValidationResult save(AiValidationResult result) {
         resultJpa.save(AiValidationPersistenceMapper.toEntity(result));
-        result.findings().forEach(f ->
-                findingJpa.save(AiValidationPersistenceMapper.toEntity(f, result.id())));
-        result.vehicleFitEstimates().forEach(v ->
-                fitJpa.save(AiValidationPersistenceMapper.toEntity(v, result.id())));
+        // Child rows are always new (assigned ids, never updated): persist them without a lookup each.
+        findingJpa.saveAll(result.findings().stream()
+                .map(f -> AiValidationPersistenceMapper.toEntity(f, result.id()))
+                .toList());
+        fitJpa.saveAll(result.vehicleFitEstimates().stream()
+                .map(v -> AiValidationPersistenceMapper.toEntity(v, result.id()))
+                .toList());
         return result;
     }
 
@@ -50,6 +53,11 @@ public class AiValidationResultRepositoryAdapter implements AiValidationResultRe
     @Override
     public List<AiValidationResult> findByMediaId(UUID mediaId) {
         return resultJpa.findByMediaIdOrderByCreatedAtDesc(mediaId).stream().map(this::hydrate).toList();
+    }
+
+    @Override
+    public Optional<AiValidationResult> findLatestByMediaId(UUID mediaId) {
+        return resultJpa.findFirstByMediaIdOrderByCreatedAtDesc(mediaId).map(this::hydrate);
     }
 
     @Override

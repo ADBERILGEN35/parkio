@@ -545,6 +545,45 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotRejectionApplied: notification-service consumer
+
+The payload and the producer's rules are in the section `ParkingSpotRejectionAppliedEvent`. This is
+how `notification-service` consumes it.
+
+- **Consumer:** `ParkingEventsKafkaConsumer`, group `parkio.notification`, topic `parkio.parking.spot`.
+  Before the producer ships, the type is simply never seen; nothing else depends on it.
+- **Dedupe:** the inbox claims `eventId`, so a redelivery creates nothing.
+- **Erasure:** the owner fence runs before anything is written. An owner erased after the event
+  was written, or the erasure sentinel as owner, gets nothing: no notification, no push attempt,
+  no per-spot key.
+- **Notice:** one in-app notification (plus one push attempt per active device token, as for
+  every notification) of type `SYSTEM`, metadata `messageKey=spotRejected`, `source` (`AI` or
+  `MODERATOR`), `reasonCode`, `parkingSpotId`, `deeplink=/my-spots`. The title and body are
+  rendered in the owner's language and differ by `source`. A `reasonCode` the service does not
+  know is stored as `OTHER`. No penalty and no other side effect.
+- **One notice per rejected spot:** the same decision can also arrive as moderation-service's
+  `ParkingSpotRejectedByModerator` (when it names the owner) or as a legacy `ParkingSpotRejected`.
+  Each of the three handlers claims the inbox key `nameUUIDFromBytes("SpotRejectionNotice|" +
+  parkingSpotId)` (event type `SpotRejectionNotice`) in the transaction that creates the notice,
+  and creates none when the key is already claimed. `REJECTED` is terminal, so one notice per
+  spot is one per rejection. The notice's id is derived from the spot as well
+  (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`).
+- **Order:** for a case rejection that names the owner the order is deterministic, not a race:
+  moderation-service emits `ParkingSpotRejectedByModerator` first, parking-service consumes and
+  applies it, and only then writes `ParkingSpotRejectionApplied`. So the moderator's notice
+  (`WARNING`, `spotRejectedByModerator`) always exists first. When `ParkingSpotRejectionApplied`
+  finds the key claimed, it rewrites that notice in place into its own shape (type, title, body,
+  metadata, `deeplink=/my-spots`), keeping the row's id, read state and creation time, with no
+  second push; if the row no longer exists it does nothing. In the other order (the applied
+  notice first) the moderator and legacy handlers add nothing.
+- **Key lifetime:** the key lives as long as inbox rows
+  (`parkio.lifecycle.retention.inbox-retention`, 30 days). A dead-letter replay or a consumer
+  offset reset of one of these events after that would notify the owner again.
+- **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
+  than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
+  listener's error handler retries the record twice and then publishes it to
+  `parkio.dlt.notification` and moves on, so the partition is not blocked.
+
 ## ParkingSpotReviewFailedEvent
 
 - **Producer:** `parking-service`, when a spot moves to its terminal `REVIEW_FAILED` state: it
@@ -841,8 +880,17 @@ spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Bo
 `mediaId`, so they reach moderation in the order they were published, usually the upload's
 first. moderation-service gives the photo **one case, on the spot**:
 
-- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`; the first
-  link of a media object is kept) and targets `PARKING_SPOT`. If the upload's result already
+- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`) and targets
+  `PARKING_SPOT`. A media object keeps its link, except after a re-share (parking-service lets
+  a photo be shared again once its spot failed review): the link moves to a spot whose review
+  has not failed, from one whose review failed, that was created earlier (`spot_owners`), or
+  whose creation moderation never saw while it saw the new spot's. A result for the media
+  alone that arrives before the new spot's own result still goes to the failed spot and opens
+  nothing; the new spot's own result (ai-validation reuses its verdict for the photo) then opens
+  the case and moves the link. Known gap: when the old spot has no `spot_owners` row, its
+  failure is not recorded yet and the new spot's `ParkingSpotCreated` has not arrived either,
+  the link stays on the old spot until a later result names the new spot (`ParkingSpotCreated`
+  carries no media id, so the creation cannot repair it); only media-only results are affected. If the upload's result already
   opened a case on the media, that case moves to the spot (same case id, reports, assignment
   and status); no new event is published for the move. If the spot already has an open case of
   its own (from a report or a community verification), both stay open and a warning is logged.
@@ -891,6 +939,14 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 - **Version:** 1. **Compatibility:** append-only. `ownerUserId` is optional by design;
   consumers must tolerate its absence (skip owner-targeted side effects). `fromReviewQueue`
   is an additive, optional field (#808); every consumer ignores fields it does not know.
+- **What it does not say:** whether parking-service applied the rejection. moderation-service
+  refuses a decision on a spot whose review failed and a second queue decision, but it cannot
+  see the spot's live state (claimed, expired, already rejected, out of review) or parking's
+  stale-event check, and parking-service ignores the decision in those cases. Owner-facing
+  effects that must follow the spot's real outcome belong on parking-service's
+  `ParkingSpotRejectionApplied`. `ownerUserId` keeps being sent until notification-service and
+  gamification-service no longer read it from this event; dropping it earlier would silence the
+  notice and the penalty for rejections that do apply.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by

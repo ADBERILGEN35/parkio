@@ -20,6 +20,12 @@ public interface NotificationDeliveryAttemptRepository {
      */
     List<NotificationDeliveryAttempt> claimDue(Instant now, int limit);
 
+    /**
+     * Marks every {@code PENDING} attempt created before {@code cutoff} {@code SKIPPED} with {@code reason}, in one
+     * statement, skipping rows another worker holds. Returns how many it marked.
+     */
+    int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now);
+
     /** Guards re-enqueueing: true if any attempt already exists for this notification + channel. */
     boolean existsByNotificationIdAndChannel(UUID notificationId, NotificationChannel channel);
 }

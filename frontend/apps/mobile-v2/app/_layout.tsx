@@ -11,10 +11,11 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { OfflineBanner } from '@/components/feedback/OfflineBanner';
+import { FloatingOfflinePill } from '@/components/feedback/FloatingOfflinePill';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
+import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
@@ -37,8 +38,14 @@ import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
+// Uncaught errors and unhandled rejections are recorded before the runtime's own handling.
+installGlobalErrorHandlers();
+
 // Foreground notifications render as a banner instead of being swallowed.
 configureForegroundHandling();
+
+// A screen that throws while rendering shows a recovery screen instead of closing the app.
+export { RootErrorBoundary as ErrorBoundary } from '@/providers/AppErrorBoundary';
 
 // Keep the native splash up until fonts + session restore settle.
 void SplashScreen.preventAutoHideAsync();
@@ -110,9 +117,16 @@ function RootNavigator() {
   // Register the push token once a session exists (the endpoint is per-user).
   // Fails soft where remote push is unavailable (e.g. Expo Go).
   useEffect(() => {
-    if (authStatus === 'authenticated') {
-      void registerForPushNotifications();
-    }
+    if (authStatus !== 'authenticated') return undefined;
+    void registerForPushNotifications();
+    // A failed registration is tried again when the app returns to the foreground (with a
+    // back-off inside the service); it does nothing once registered.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void registerForPushNotifications({ retry: true });
+      }
+    });
+    return () => sub.remove();
   }, [authStatus]);
 
   // Notification taps (including the cold-start one) deep-link into an
@@ -174,7 +188,7 @@ function RootNavigator() {
         <Stack.Screen name="session-restore" />
       </Stack>
       {/* Floating overlay pill — rendered after the Stack so it paints on top. */}
-      <OfflineBanner />
+      <FloatingOfflinePill />
     </>
   );
 }

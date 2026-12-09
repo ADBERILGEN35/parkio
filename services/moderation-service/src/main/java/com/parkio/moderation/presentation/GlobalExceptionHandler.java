@@ -12,9 +12,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link ModerationException}s, validation failures and infrastructure
@@ -56,6 +62,35 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
+    /** A path or query value of the wrong type (e.g. an unknown status, an id that is not a UUID). */
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
+            InvalidRequestParameterException.class})
+    public ResponseEntity<ApiError> handleBadParameter(Exception ex) {
+        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request is malformed or missing parameters.", clock.instant());
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ApiError> handleNoResource(Exception ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("NOT_FOUND", "Resource not found.", clock.instant()));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiError.of("METHOD_NOT_ALLOWED", "HTTP method not allowed for this resource.",
+                        clock.instant()));
+    }
+
+    /** A body sent as something other than JSON: the request is malformed, not a server failure. */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(ApiError.of("MALFORMED_REQUEST", "Request body must be sent as application/json.",
+                        clock.instant()));
+    }
+
     /** Concurrent modification of the same case/appeal — surface as a conflict. */
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ApiError> handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
@@ -82,9 +117,9 @@ public class GlobalExceptionHandler {
     private static HttpStatus statusFor(ModerationErrorCode code) {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
-            case FORBIDDEN, OWN_SPOT_DECISION -> HttpStatus.FORBIDDEN;
+            case FORBIDDEN, OWN_SPOT_DECISION, OWN_CASE_DECISION -> HttpStatus.FORBIDDEN;
             case PARKING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-            case CASE_NOT_FOUND, APPEAL_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case CASE_NOT_FOUND, APPEAL_NOT_FOUND, SPOT_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_REPORT, DUPLICATE_APPEAL, CASE_NOT_RESOLVED, CASE_NOT_APPEALABLE,
                  INVALID_CASE_STATE, INVALID_APPEAL_STATE, CASE_EXPIRED -> HttpStatus.CONFLICT;
         };

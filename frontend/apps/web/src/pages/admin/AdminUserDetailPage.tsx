@@ -3,15 +3,14 @@ import type { AdminRoleName } from '@parkio/types';
 import { hasSuperAdminRole, isErasureLockedUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
-import { describeLocalizedApiError } from '@/i18n/map-api-error';
-import { showError, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 
 type PendingAction =
@@ -33,9 +32,18 @@ export function AdminUserDetailPage() {
   const { t } = useTranslation('admin');
   const { id = '' } = useParams();
   const roles = useAuthStore((s) => s.roles);
+  const signedInUserId = useAuthStore((s) => s.user?.id);
   const isSuper = hasSuperAdminRole(roles);
   const qc = useQueryClient();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // A refusal that means the account changed meanwhile; shown above the refreshed account.
+  const [refusal, setRefusal] = useState<unknown>(null);
+  // The dialog gives focus back to its opener, which the refetch may replace ("Suspend" becomes
+  // "Reactivate"): the keyboard goes to the refusal instead. Its alert role announces it.
+  const refusalRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusal) refusalRef.current?.focus();
+  }, [refusal]);
 
   const detail = useQuery({
     queryKey: adminKeys.userDetail(id),
@@ -74,13 +82,30 @@ export function AdminUserDetailPage() {
       await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
       await qc.invalidateQueries({ queryKey: adminKeys.dashboard() });
     },
-    onError: (error) => {
-      // The shared catalogue's message for the code (#674); an error's own message is never shown.
-      showError(
-        isParkioApiError(error) ? describeLocalizedApiError(error, t).message : t('users.toast.actionFailed'),
-      );
+    onError: async (error) => {
+      // Shown, and announced, by the alert in the dialog or above the account: no second toast.
+      // The account (or the admin's rights) changed meanwhile, e.g. in another tab: auth-service
+      // says so with 400 INVALID_ADMIN_ACTION ("already suspended", "being deleted", ...) or with
+      // 403 / 404 / 409. Close the dialog and show the account as it is now, with the refusal
+      // above it. Anything else (a validation error, a rate limit, offline) stays in the dialog
+      // with the typed reason.
+      if (
+        isParkioApiError(error) &&
+        (error.code === 'INVALID_ADMIN_ACTION' || [403, 404, 409].includes(error.status))
+      ) {
+        setRefusal(error);
+        setPending(null);
+        await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
+      }
     },
   });
+
+  /** A new action starts without the last one's failure. */
+  const openAction = (action: PendingAction) => {
+    mutate.reset();
+    setRefusal(null);
+    setPending(action);
+  };
 
   if (detail.isPending) {
     return (
@@ -100,6 +125,9 @@ export function AdminUserDetailPage() {
   const user = detail.data.user;
   // auth-service refuses everything but taking access away for these accounts.
   const erasureLocked = isErasureLockedUserStatus(user.status);
+  // Suspending the signed-in account or changing its roles would lock this admin out, with no way
+  // back from the panel.
+  const ownAccount = signedInUserId === user.id;
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
       case 'suspend':
@@ -173,13 +201,19 @@ export function AdminUserDetailPage() {
 
   return (
     <PageShell title={user.email}>
-      <p className="mb-lg mt-0 font-mono text-body-sm text-on-surface-variant">
+      <p className="mb-lg mt-0 font-mono text-body-md text-on-surface-variant">
         <Link to="/admin/users" className="text-primary no-underline hover:underline">
           {t('users.detail.breadcrumbUsers')}
         </Link>{' '}
         / {user.id}
       </p>
       <div className="flex flex-col gap-lg">
+        {refusal ? (
+          <div ref={refusalRef} tabIndex={-1} className="flex flex-col gap-xs rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <FriendlyApiErrorMessage error={refusal} fallback={t('users.toast.actionFailed')} />
+            <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+          </div>
+        ) : null}
         <Card title={t('users.detail.overview')}>
           <dl className="grid grid-cols-1 gap-sm sm:grid-cols-2">
             <div>
@@ -204,26 +238,31 @@ export function AdminUserDetailPage() {
             </div>
           </dl>
           {erasureLocked ? (
-            <p className="mt-md mb-0 text-body-sm text-on-surface-variant">
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.erasureLockedNote')}
             </p>
           ) : null}
+          {ownAccount ? (
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
+              {t('users.detail.ownAccountNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {!erasureLocked && user.status !== 'SUSPENDED' ? (
-              <Button type="button" onClick={() => setPending({ type: 'suspend' })}>
+            {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
+              <Button type="button" onClick={() => openAction({ type: 'suspend' })}>
                 {t('users.suspend.button')}
               </Button>
             ) : null}
             {!erasureLocked && user.status === 'SUSPENDED' ? (
-              <Button type="button" onClick={() => setPending({ type: 'reactivate' })}>
+              <Button type="button" onClick={() => openAction({ type: 'reactivate' })}>
                 {t('users.reactivate.button')}
               </Button>
             ) : null}
-            <Button type="button" variant="secondary" onClick={() => setPending({ type: 'revoke-sessions' })}>
+            <Button type="button" variant="secondary" onClick={() => openAction({ type: 'revoke-sessions' })}>
               {t('users.revokeSessions.button')}
             </Button>
             {!user.emailVerified && !erasureLocked ? (
-              <Button type="button" variant="ghost" onClick={() => setPending({ type: 'resend' })}>
+              <Button type="button" variant="ghost" onClick={() => openAction({ type: 'resend' })}>
                 {t('users.resendVerification.button')}
               </Button>
             ) : null}
@@ -238,8 +277,13 @@ export function AdminUserDetailPage() {
               </SoftBadge>
             ))}
           </div>
+          {ownAccount ? (
+            <p className="mt-md mb-0 text-label-md text-on-surface-variant">
+              {t('users.detail.ownAccountNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {(['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[]).map((role) => {
+            {(ownAccount ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
@@ -251,7 +295,7 @@ export function AdminUserDetailPage() {
                   variant="ghost"
                   disabled={locked}
                   onClick={() =>
-                    setPending({ type: 'role', role, action: held ? 'REVOKE' : 'GRANT' })
+                    openAction({ type: 'role', role, action: held ? 'REVOKE' : 'GRANT' })
                   }
                 >
                   {held
@@ -262,7 +306,7 @@ export function AdminUserDetailPage() {
             })}
           </div>
           {!isSuper ? (
-            <p className="mt-sm mb-0 text-body-sm text-on-surface-variant">
+            <p className="mt-sm mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.rolesSuperAdminRequired')}
             </p>
           ) : null}
@@ -282,8 +326,8 @@ export function AdminUserDetailPage() {
                   className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline-variant/40 px-sm py-sm"
                 >
                   <div>
-                    <div className="font-mono text-body-sm">{session.sessionId}</div>
-                    <div className="text-body-sm text-on-surface-variant">
+                    <div className="font-mono text-body-md">{session.sessionId}</div>
+                    <div className="text-body-md text-on-surface-variant">
                       {session.revoked
                         ? t('users.detail.sessionRevoked', {
                             reason: session.revokedReason ?? t('common.na'),
@@ -299,7 +343,7 @@ export function AdminUserDetailPage() {
                     <Button
                       type="button"
                       variant="ghost"
-                      onClick={() => setPending({ type: 'revoke-session', sessionId: session.sessionId })}
+                      onClick={() => openAction({ type: 'revoke-session', sessionId: session.sessionId })}
                     >
                       {t('users.revokeSession.button')}
                     </Button>
@@ -319,7 +363,7 @@ export function AdminUserDetailPage() {
           ) : (
             <ul className="m-0 list-none space-y-sm p-0">
               {detail.data.recentAuditEvents.map((event) => (
-                <li key={event.id} className="border-b border-outline-variant/30 py-sm text-body-sm">
+                <li key={event.id} className="border-b border-outline-variant/30 py-sm text-body-md">
                   <div className="font-semibold">{event.actionType}</div>
                   <div className="text-on-surface-variant">
                     {new Date(event.occurredAt).toLocaleString()} · {event.result}
@@ -333,14 +377,18 @@ export function AdminUserDetailPage() {
       </div>
 
       <AdminConfirmDialog
-        // One dialog per action. The dialog traps no focus, so a keyboard user can open another
-        // action while it is open; that action must not inherit the reason typed for this one.
+        // One dialog per action: an action never inherits the reason typed for another one.
         key={pending ? JSON.stringify(pending) : 'closed'}
         open={pending != null}
         title={dialogCopy.title}
         description={dialogCopy.description}
         confirmLabel={dialogCopy.confirmLabel}
         busy={mutate.isPending}
+        error={
+          mutate.isError ? (
+            <FriendlyApiErrorMessage error={mutate.error} fallback={t('users.toast.actionFailed')} />
+          ) : undefined
+        }
         onCancel={() => setPending(null)}
         onConfirm={(reason) => mutate.mutate(reason)}
       />

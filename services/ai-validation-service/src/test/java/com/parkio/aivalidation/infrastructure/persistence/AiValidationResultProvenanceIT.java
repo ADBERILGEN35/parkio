@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiValidationResult;
 import com.parkio.aivalidation.domain.AiValidationStatus;
+import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.DecisionSource;
+import com.parkio.aivalidation.domain.DeterministicAiValidator;
 import com.parkio.aivalidation.domain.ModerationProvenance;
+import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,10 +59,49 @@ class AiValidationResultProvenanceIT {
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
         registry.add("management.tracing.export.enabled", () -> "false");
+        registry.add("spring.jpa.properties.hibernate.generate_statistics", () -> "true");
     }
 
     @Autowired
     private AiValidationResultRepository results;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+
+    @Test
+    void savingInsertsEachChildOnceAndReuseLoadsOnlyTheNewestResult() {
+        UUID mediaId = UUID.randomUUID();
+        Instant first = Instant.parse("2026-07-25T10:00:00Z");
+        AiValidationResult older = withChildren(mediaId, first);
+        AiValidationResult middle = withChildren(mediaId, first.plusSeconds(60));
+        AiValidationResult newest = withChildren(mediaId, first.plusSeconds(120));
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+
+        statistics.clear();
+        results.save(older);
+        int children = older.findings().size() + older.vehicleFitEstimates().size();
+        assertThat(statistics.getPrepareStatementCount())
+                .as("one insert per row, no lookup before each child insert")
+                .isLessThanOrEqualTo(2 + children);
+        results.save(newest);
+        results.save(middle);
+
+        statistics.clear();
+        AiValidationResult latest = results.findLatestByMediaId(mediaId).orElseThrow();
+
+        assertThat(latest.id()).isEqualTo(newest.id());
+        assertThat(latest.findings()).hasSameSizeAs(newest.findings());
+        assertThat(latest.vehicleFitEstimates()).hasSameSizeAs(newest.vehicleFitEstimates());
+        assertThat(statistics.getPrepareStatementCount())
+                .as("the newest result and its two child lists, whatever the history")
+                .isEqualTo(3);
+        assertThat(results.findByMediaId(mediaId)).hasSize(3);
+    }
+
+    private static AiValidationResult withChildren(UUID mediaId, Instant at) {
+        return new DeterministicAiValidator(id -> ContentRiskClassifier.Verdict.LIKELY_PARKING)
+                .validate(mediaId, null, null, at);
+    }
 
     @Test
     void provenanceRoundTripsThroughV10Columns() {

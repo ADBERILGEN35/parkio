@@ -15,6 +15,8 @@
     "photoAlt": "Photo of the spot waiting for review",
     "photoLoading": "Loading photo…",
     "photoUnavailable": "Photo unavailable",
+    "photoRetry": "Load the photo again",
+    "photoRequired": "A spot cannot be published unseen. You can still reject it.",
     "noteLabel": "Internal note (optional)",
     "noteHint": "Kept with the decision. The spot owner does not see it.",
     "approve": "Publish",
@@ -22,7 +24,9 @@
     "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
     "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
     "rejected": "Rejection recorded.",
-    "alreadyDecided": "This spot already has a decision."
+    "alreadyDecided": "This spot already has a decision.",
+    "decidedByOther": "Someone else already decided this spot; your decision and note were not saved.",
+    "dismissDecided": "Remove from list"
   },
   "cases": {
     "title": "Cases",
@@ -59,13 +63,16 @@
     "assignSuccess": "Case assigned to you.",
     "assignError": "Could not assign case.",
     "resolveWithAction": "Resolve with action",
-    "resolveHint": "APPROVE dismisses the case; any other action upholds it.",
+    "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
     "noteOptional": "Note (optional)",
+    "noteCounter": "{{count}}/{{max}} characters",
     "resolveCase": "Resolve case",
     "resolving": "Resolving…",
     "resolveSuccess": "Case resolved.",
-    "resolveError": "Could not resolve case."
+    "resolveError": "Could not resolve case.",
+    "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero.",
+    "ownAccount": "This case is about your own account, so you cannot resolve it. Another staff member decides."
   },
   "appeals": {
     "title": "Appeals",
@@ -82,20 +89,22 @@
     "resolveError": "Could not resolve appeal.",
     "resolved": "Resolved",
     "resolvedAt": "Resolved {{when}}",
-    "adminOnly": "Only an admin can resolve an appeal."
+    "adminOnly": "Only an admin can resolve an appeal.",
+    "decision": "Appealed decision: {{action}} (case opened for: {{reason}})",
+    "resolverLabel": "Decided by:"
   },
   "errors": {
     "forbidden": "Moderator or admin role required.",
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
-    "caseAlreadyClosed": "This case is already resolved or dismissed.",
+    "caseAlreadyClosed": "This case is already closed.",
     "adminRequired": "This action needs the admin role."
   },
   "status": {
     "OPEN": "Open",
     "IN_REVIEW": "In review",
     "RESOLVED": "Resolved",
-    "REJECTED": "Rejected",
+    "REJECTED": "Dismissed",
     "EXPIRED": "Expired"
   },
   "expiryReason": {
@@ -142,5 +151,22 @@
     "DEDUCT_POINTS": "Deduct points",
     "SUSPEND_USER": "Suspend user",
     "RESTORE_USER": "Restore user"
+  },
+  "people": {
+    "you": "you",
+    "openAccount": "Open account {{id}}",
+    "erased": "deleted account"
+  },
+  "reports": {
+    "caseTitle": "Reports behind this case",
+    "caseEmpty": "No reports are recorded for this case.",
+    "reporter": "reported by",
+    "noDescription": "No text (or the reporter’s account was erased).",
+    "withoutCaseTitle": "Reports without a case",
+    "withoutCaseDescription": "Reports that opened or fed no case, newest first: reasons that do not open a case on their own, and reports on a spot whose review had already ended.",
+    "withoutCaseEmpty": "No reports without a case.",
+    "newer": "Newer",
+    "older": "Older",
+    "withheld": "Reporter and text are withheld: moderation cannot yet tell who owns the reported spot, and it might be yours. They show in full once the report is attached to a case."
   }
 }

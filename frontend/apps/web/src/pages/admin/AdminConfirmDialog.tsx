@@ -1,6 +1,19 @@
-import { useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Input } from '@parkio/ui';
+
+/** auth-service stores an admin action's reason in 512 characters. */
+export const ADMIN_REASON_MAX_LENGTH = 512;
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface AdminConfirmDialogProps {
   open: boolean;
@@ -9,6 +22,8 @@ interface AdminConfirmDialogProps {
   confirmLabel: string;
   reasonRequired?: boolean;
   busy?: boolean;
+  /** Why the last attempt failed, shown in the dialog; the typed reason stays for a retry. */
+  error?: ReactNode;
   onCancel: () => void;
   onConfirm: (reason: string) => void;
 }
@@ -27,49 +42,128 @@ function OpenAdminConfirmDialog({
   confirmLabel,
   reasonRequired = true,
   busy = false,
+  error,
   onCancel,
   onConfirm,
 }: Omit<AdminConfirmDialogProps, 'open'>) {
   const { t } = useTranslation('admin');
+  const titleId = useId();
+  const descriptionId = useId();
+  const reasonId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const reasonRef = useRef<HTMLInputElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // Set on the click itself: a second click before React renders `busy` sends nothing.
+  const sending = useRef(false);
+  const wasBusy = useRef(false);
   const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!busy) {
+      sending.current = false;
+      // The request failed and the dialog stays: the disabled button lost focus to the page.
+      if (wasBusy.current) (reasonRef.current ?? cancelRef.current)?.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    (reasonRef.current ?? cancelRef.current)?.focus();
+    return () => previouslyFocused?.focus?.();
+  }, []);
 
   const canSubmit = !busy && (!reasonRequired || reason.trim().length >= 3);
 
+  const cancel = () => {
+    if (!busy) onCancel();
+  };
+
+  const confirm = () => {
+    if (!canSubmit || sending.current) return;
+    sending.current = true;
+    onConfirm(reason.trim());
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      return;
+    }
+    if (event.key !== 'Tab' || !panelRef.current) return;
+    const focusable = panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    // A click on the dialog's text focuses the panel itself: Shift+Tab from there wraps too.
+    const atStart = document.activeElement === first || document.activeElement === panelRef.current;
+    if (event.shiftKey && atStart) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
+    // Above the bottom navigation (z-50), and clear of it on a phone, so both buttons can be tapped.
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-md sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="admin-confirm-title"
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-md pb-[calc(var(--parkio-mobile-nav-offset,4rem)+0.5rem)] sm:items-center sm:pb-md"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) cancel();
+      }}
     >
-      <div className="w-full max-w-md rounded-lg bg-surface p-lg shadow-elevation-3">
-        <h2 id="admin-confirm-title" className="m-0 text-headline-sm text-on-surface">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-lg bg-surface p-lg shadow-deep"
+      >
+        <h2 id={titleId} className="m-0 break-words text-title-lg text-on-surface">
           {title}
         </h2>
-        <div className="mt-sm text-body-md text-on-surface-variant">{description}</div>
+        <div id={descriptionId} className="mt-sm break-words text-body-md text-on-surface-variant">
+          {description}
+        </div>
         {reasonRequired ? (
-          <label className="mt-md block">
-            <span className="mb-xs block text-label-md font-semibold text-on-surface">
-              {t('confirm.reasonLabel')}
-            </span>
+          <div className="mt-md">
             <Input
+              ref={reasonRef}
+              id={reasonId}
+              label={t('confirm.reasonLabel')}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  confirm();
+                }
+              }}
               placeholder={t('confirm.reasonPlaceholder')}
+              maxLength={ADMIN_REASON_MAX_LENGTH}
+              required
+              aria-required="true"
               disabled={busy}
             />
-          </label>
+          </div>
         ) : null}
-        <div className="mt-lg flex justify-end gap-sm">
-          <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+        {error ? <div className="mt-md">{error}</div> : null}
+        <div className="mt-lg flex flex-col-reverse gap-sm sm:flex-row sm:justify-end">
+          <Button ref={cancelRef} type="button" variant="ghost" disabled={busy} onClick={cancel}>
             {t('common.cancel')}
           </Button>
-          <Button
-            type="button"
-            variant="primary"
-            disabled={!canSubmit}
-            onClick={() => onConfirm(reason.trim())}
-          >
+          <Button type="button" variant="primary" disabled={!canSubmit} onClick={confirm}>
             {confirmLabel}
           </Button>
         </div>

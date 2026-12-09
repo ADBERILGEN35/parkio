@@ -2,7 +2,9 @@ import { buildParkingMapsHttpsUrl } from './parkingLocationLinks';
 
 /**
  * Opens the parked location in an external maps tab/window.
- * Returns false when coordinates are invalid or the browser blocked the open.
+ * Returns false only when the coordinates are invalid or the browser has no window to open.
+ * With `noopener` the browser returns no window handle even when the tab opened, so the
+ * return value of `window.open` says nothing about success and is not used.
  */
 export function openParkingLocationInMaps(latitude: number, longitude: number): boolean {
   let url: string;
@@ -16,14 +18,10 @@ export function openParkingLocationInMaps(latitude: number, longitude: number): 
     return false;
   }
 
-  const opened = window.open(url, '_blank', 'noopener,noreferrer');
-  if (opened) {
-    try {
-      opened.opener = null;
-    } catch {
-      // Cross-origin / browser policy — noopener already applied via features.
-    }
-    return true;
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } catch {
+    return false;
   }
-  return false;
+  return true;
 }

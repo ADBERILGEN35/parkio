@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { RefreshFailedNotice } from './RefreshFailedNotice';
+import { scrollIntoList } from './scrollIntoList';
 import {
   hasActiveFilters,
   type SpotFilters,
@@ -200,11 +201,8 @@ function SpotListItem({
   const ref = useRef<HTMLLIElement>(null);
 
   // Keep the selected card in view when selection is driven from the map marker.
-  // `scrollIntoView` is not implemented in jsdom, hence the optional call.
   useEffect(() => {
-    if (selected && selectionFromMap) {
-      ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-    }
+    if (selected && selectionFromMap) scrollIntoList(ref.current);
   }, [selected, selectionFromMap]);
 
   return (
@@ -280,7 +278,7 @@ function FilterBar({
     <div
       role="group"
       aria-label={t('discovery.filterResultsAria')}
-      className="-mx-md flex items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
+      className="-mx-md flex shrink-0 items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
     >
       {availableStatuses.map((status) => {
         const visual = getSpotStatusVisual(status);

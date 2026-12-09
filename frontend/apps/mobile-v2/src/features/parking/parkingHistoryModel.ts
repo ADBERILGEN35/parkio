@@ -1,5 +1,5 @@
 import type { ParkingSessionResponse, ParkingSessionStatus } from '@parkio/types';
-import { formatCountdown, formatDate, formatShortDuration } from '@/lib/time';
+import { formatDateTime, formatShortDuration } from '@/lib/time';
 
 /** Terminal statuses the history UI may expose for deletion. */
 export const TERMINAL_PARKING_SESSION_STATUSES = ['COMPLETED', 'CANCELLED'] as const;
@@ -66,16 +66,24 @@ export function formatTerminalSessionDuration(
   if (ms === null) {
     return '';
   }
-  // Prefer short human labels for multi-hour sessions; countdown for sub-hour.
   if (ms >= 3_600_000) {
     return formatShortDuration(ms, locale);
   }
-  return formatCountdown(ms);
+  // With its units: "01:33" next to a date read as a time of day.
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const [minuteUnit, secondUnit] = locale === 'tr' ? ['dk', 'sn'] : ['min', 's'];
+  if (minutes === 0) {
+    return `${seconds} ${secondUnit}`;
+  }
+  return seconds > 0 ? `${minutes} ${minuteUnit} ${seconds} ${secondUnit}` : `${minutes} ${minuteUnit}`;
 }
 
 export function formatTerminalSessionStarted(
   startedAt: string,
   locale: 'tr' | 'en',
 ): string {
-  return formatDate(startedAt, locale);
+  // The start time as well: a day can hold several sessions.
+  return formatDateTime(startedAt, locale);
 }

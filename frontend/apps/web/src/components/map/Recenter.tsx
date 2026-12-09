@@ -4,26 +4,60 @@ import { useMap } from 'react-map-gl/maplibre';
 /**
  * Imperatively recenters the map when the target coordinates change — the map is
  * uncontrolled (it owns its view state after first render), so external updates
- * (geolocation, manual edits, map clicks) need this.
+ * (geolocation, manual edits, map clicks) need this. The move is eased.
  *
- * `zoom` is only applied when it actually changes (e.g. snapping closer after a
- * successful locate); recenters driven by map clicks or manual edits keep the
- * user's current zoom level. The move is eased for a smooth transition.
+ * - A new `lat`/`lng` keeps the user's current zoom level; a new `zoom` is applied with it.
+ * - The first run applies `zoom` too: the map is created from the view the page had on its
+ *   first render, and the page may already have asked for a closer one since (a location fix
+ *   that arrived at once).
+ * - A new `requestKey` is an explicit "take me there" (locate, a chosen place): the map goes
+ *   back to the centre even when it is the point it was given before, and zooms in to `zoom`
+ *   when it shows a wider area. It never zooms out a user who is closer already, also when
+ *   the request brings a new `zoom`.
  */
-export function Recenter({ lat, lng, zoom }: { lat: number; lng: number; zoom?: number }) {
+export function Recenter({
+  lat,
+  lng,
+  zoom,
+  requestKey,
+}: {
+  lat: number;
+  lng: number;
+  zoom?: number;
+  requestKey?: number;
+}) {
   const { current: map } = useMap();
-  const prevZoomRef = useRef<number | undefined>(zoom);
+  const appliedRef = useRef<{
+    map: unknown;
+    lat: number;
+    lng: number;
+    zoom?: number;
+    requestKey?: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!map) return;
-    const zoomChanged = zoom !== undefined && zoom !== prevZoomRef.current;
-    prevZoomRef.current = zoom;
-    map.easeTo({
-      center: [lng, lat],
-      zoom: zoomChanged ? zoom : map.getZoom(),
-      duration: 600,
-    });
-  }, [lat, lng, zoom, map]);
+    const applied = appliedRef.current?.map === map ? appliedRef.current : null;
+    // React runs effects twice on mount in development. A second move with nothing new would
+    // read the zoom of the first one, which has only just begun, and cancel the closer view.
+    if (
+      applied &&
+      applied.lat === lat &&
+      applied.lng === lng &&
+      applied.zoom === zoom &&
+      applied.requestKey === requestKey
+    ) {
+      return;
+    }
+    appliedRef.current = { map, lat, lng, zoom, requestKey };
+    let nextZoom = map.getZoom();
+    if (zoom !== undefined) {
+      if (applied === null) nextZoom = zoom;
+      else if (requestKey !== applied.requestKey) nextZoom = Math.max(nextZoom, zoom);
+      else if (zoom !== applied.zoom) nextZoom = zoom;
+    }
+    map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600 });
+  }, [lat, lng, zoom, requestKey, map]);
 
   return null;
 }

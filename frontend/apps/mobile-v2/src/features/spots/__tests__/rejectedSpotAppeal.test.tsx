@@ -8,6 +8,7 @@ import SpotDetailScreen from '../../../../app/(main)/spots/[id]';
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
   useLocalSearchParams: () => ({ id: 'spot-rejected' }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/api', () => ({

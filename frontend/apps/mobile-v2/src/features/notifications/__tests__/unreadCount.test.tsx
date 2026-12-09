@@ -277,6 +277,10 @@ describe('unread notification count', () => {
     renderWithClient(<Harness withList />);
     expect(await screen.findByLabelText('Bildirim r-0')).toBeTruthy();
     expect(await screen.findByLabelText('Profil, 70 okunmamış bildirim')).toBeTruthy();
+    // The unread filter says where they are instead of claiming there are none.
+    fireEvent.press(screen.getByText('Okunmamış'));
+    expect(await screen.findByText(/Okunmamış 70 bildiriminiz bu listedeki son 50/)).toBeTruthy();
+    expect(screen.queryByText('Okunmamış bildiriminiz yok.')).toBeNull();
 
     fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
 

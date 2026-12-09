@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
@@ -12,6 +12,7 @@ import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { CountdownText } from './CountdownText';
 import { FreshnessRing, useNowTick } from './FreshnessRing';
+import { SpotPhoto } from './SpotPhoto';
 import { isLiveStatus, statusVisual } from './statusVisuals';
 import { spotChips, spotTitle } from './spotChips';
 
@@ -25,6 +26,8 @@ export interface SpotCardProps {
   footer?: ReactNode;
   /** Preview mode (share review): hides the live countdown machinery. */
   preview?: boolean;
+  /** Stops the card's clock, for a list that is not on screen. */
+  clockPaused?: boolean;
 }
 
 /**
@@ -39,14 +42,16 @@ export function SpotCard({
   onPress,
   footer,
   preview,
+  clockPaused,
 }: SpotCardProps) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const now = useNowTick(preview ? 60_000 : 1000);
+  const live = isLiveStatus(spot.status);
+  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
+  const now = useNowTick(preview || !live ? 60_000 : 1000, !clockPaused);
   const { colors } = theme;
 
-  const live = isLiveStatus(spot.status);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
@@ -62,13 +67,11 @@ export function SpotCard({
       ]}
     >
       <View style={styles.photoWrap}>
-        {photoUri ? (
-          <Image source={{ uri: photoUri }} style={styles.photo} resizeMode="cover" />
-        ) : (
-          <View style={[styles.photo, styles.photoFallback, { backgroundColor: colors.surfaceContainer3 }]}>
-            <MaterialCommunityIcons name="image-outline" size={28} color={colors.outline} />
-          </View>
-        )}
+        <SpotPhoto
+          uri={photoUri}
+          iconSize={28}
+          style={[styles.photo, { backgroundColor: colors.surfaceContainer3 }]}
+        />
         {(spot.status === 'FILLED' || spot.status === 'EXPIRED') && (
           <View style={[styles.photo, styles.photoDim, { backgroundColor: colors.scrim }]} />
         )}
@@ -122,7 +125,6 @@ const styles = StyleSheet.create({
   card: { overflow: 'hidden' },
   photoWrap: { height: 148 },
   photo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  photoFallback: { alignItems: 'center', justifyContent: 'center' },
   photoDim: { opacity: 0.45 },
   statusBadge: { position: 'absolute', top: 10, left: 10 },
   statusBadgeInner: {

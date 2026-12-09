@@ -20,6 +20,20 @@ describe('createGeocodingApi', () => {
     });
   });
 
+  it('returns the whole answer, degraded flag included, from the same request', async () => {
+    const { get, api } = apiWithGet();
+    get.mockResolvedValue({ data: { results: [], degraded: true } });
+    const signal = new AbortController().signal;
+
+    const response = await api.searchPlacesResponse('Konak', 10, signal, { lat: 38.4237, lng: 27.1428 });
+
+    expect(response).toEqual({ results: [], degraded: true });
+    expect(get).toHaveBeenCalledWith('/geocoding/search', {
+      params: { q: 'Konak', limit: 10, lat: 38.4, lng: 27.1 },
+      signal,
+    });
+  });
+
   it('omits limit when undefined', async () => {
     const { get, api } = apiWithGet();
 

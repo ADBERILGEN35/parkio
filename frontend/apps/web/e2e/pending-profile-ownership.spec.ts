@@ -116,6 +116,21 @@ async function installMockApi(context: BrowserContext) {
     if (method === 'GET' && path === '/auth/me') {
       return bearerAccount ? json(bearerAccount) : json({ code: 'UNAUTHORIZED', message: 'no' }, 401);
     }
+    // user-service's profile as it stands after registration: the neutral default name, no phone.
+    // The preparing page reads it before applying the fields given at registration.
+    if (method === 'GET' && path === '/users/me') {
+      if (!bearerAccount) return json({ code: 'INVALID_TOKEN', message: 'expired', traceId: 'e2e-profile' }, 401);
+      return json({
+        id: `profile-${bearerAccount.id}`,
+        authUserId: bearerAccount.id,
+        email: bearerAccount.email,
+        displayName: `Driver ${bearerAccount.id.slice(0, 4).toUpperCase()}`,
+        phoneNumber: null,
+        city: null,
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      });
+    }
     if (method === 'PATCH' && path === '/users/me') {
       const patch = {
         body: request.postDataJSON() as Record<string, unknown>,
@@ -225,7 +240,7 @@ test('after a full reload, B gets neither A\'s name nor a phone prompt; storage 
   await expect(page).toHaveURL(/\/map$/);
   await page.waitForTimeout(500);
   expect(api.patches).toEqual([]);
-  await expect(page.getByText(/phone number was not kept/)).toHaveCount(0);
+  await expect(page.getByText(/keep your phone number only in the tab where you registered/)).toHaveCount(0);
 });
 
 test('after a full reload, A gets the name only and is asked to re-enter the phone', async ({ context, page }) => {
@@ -234,7 +249,7 @@ test('after a full reload, A gets the name only and is asked to re-enter the pho
   await page.goto('/login');
   await login(page, accountA);
 
-  await expect(page.getByText(/phone number was not kept/)).toBeVisible();
+  await expect(page.getByText(/keep your phone number only in the tab where you registered/)).toBeVisible();
   expect(api.patches.map((p) => p.body)).toEqual([{ displayName: 'Registrant A' }]);
 });
 
@@ -252,7 +267,7 @@ test('cross-tab: A opens the email link in another tab and signs in there: A\'s 
   await expect(linkTab).toHaveURL(/\/login$/);
   await login(linkTab, accountA);
 
-  await expect(linkTab.getByText(/phone number was not kept/)).toBeVisible();
+  await expect(linkTab.getByText(/keep your phone number only in the tab where you registered/)).toBeVisible();
   expect(api.patches).toEqual([
     { body: { displayName: 'Registrant A' }, authorization: `Bearer ${tokenFor(accountA, 2)}` },
   ]);

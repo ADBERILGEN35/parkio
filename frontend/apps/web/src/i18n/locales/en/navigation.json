@@ -4,6 +4,8 @@
   "primaryAria": "Primary",
   "closeMenu": "Close menu",
   "more": "More",
+  "moreUnread": "(unread notifications)",
+  "skipToContent": "Skip to content",
   "shareSpot": "Share a spot",
   "primary": {
     "map": "Map",
