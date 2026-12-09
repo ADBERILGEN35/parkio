@@ -34,28 +34,32 @@ export function parseResponseDetailed<T>(
     throw new ContractValidationError(undefined, { cause: { issues: parsed.issues } });
   }
   const { droppedItems, fallbacksApplied } = parsed;
-  if (droppedItems > 0 || fallbacksApplied > 0) {
-    const attributes = { contract: options.contract };
-    const { logger, metrics } = options.observability ?? {};
-    if (droppedItems > 0) {
-      metrics?.increment({
-        name: 'sdk.contract.unknown_enum.items_dropped',
-        value: droppedItems,
-        attributes,
+  try {
+    if (droppedItems > 0 || fallbacksApplied > 0) {
+      const attributes = { contract: options.contract };
+      const { logger, metrics } = options.observability ?? {};
+      if (droppedItems > 0) {
+        metrics?.increment({
+          name: 'sdk.contract.unknown_enum.items_dropped',
+          value: droppedItems,
+          attributes,
+        });
+      }
+      if (fallbacksApplied > 0) {
+        metrics?.increment({
+          name: 'sdk.contract.unknown_enum.fallbacks_applied',
+          value: fallbacksApplied,
+          attributes,
+        });
+      }
+      logger?.log({
+        level: 'warn',
+        message: 'response carried enum values this build does not know',
+        attributes: { ...attributes, droppedItems, fallbacksApplied },
       });
     }
-    if (fallbacksApplied > 0) {
-      metrics?.increment({
-        name: 'sdk.contract.unknown_enum.fallbacks_applied',
-        value: fallbacksApplied,
-        attributes,
-      });
-    }
-    logger?.log({
-      level: 'warn',
-      message: 'response carried enum values this build does not know',
-      attributes: { ...attributes, droppedItems, fallbacksApplied },
-    });
+  } catch {
+    // Reporting is best effort: a failing port must never fail an answer that parsed.
   }
   return { data: parsed.data, droppedItems, fallbacksApplied };
 }

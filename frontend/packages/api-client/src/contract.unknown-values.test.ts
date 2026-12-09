@@ -290,6 +290,26 @@ describe('responses with an enum value this build does not know', () => {
     }
   });
 
+  it('returns a parsed answer even when the observability ports throw', async () => {
+    serve('get', '/places/favourites/parking', {
+      items: [
+        { id: FACILITY_A, targetKind: 'MUNICIPAL_FACILITY', targetId: FACILITY_A, createdAt: '2026-08-01T10:00:00Z' },
+        { id: FACILITY_B, targetKind: 'COMMUNITY_SPOT', targetId: FACILITY_B, createdAt: '2026-08-01T11:00:00Z' },
+      ],
+    });
+    const failing = () => {
+      throw new Error('port failed');
+    };
+
+    const viaMetrics = await createPlacesApi(client(), {
+      metrics: { increment: failing, recordDuration: failing },
+    }).listFavouriteParking();
+    const viaLogger = await createPlacesApi(client(), { logger: { log: failing } }).listFavouriteParking();
+
+    expect(viaMetrics.map((item) => item.targetId)).toEqual([FACILITY_A]);
+    expect(viaLogger.map((item) => item.targetId)).toEqual([FACILITY_A]);
+  });
+
   it('reports nothing for an answer that matches the contract', async () => {
     serve('get', '/parking/sessions/active', { ...session, status: 'ACTIVE', endedAt: null, completionType: null });
     const increment = vi.fn();
