@@ -12,6 +12,7 @@ import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
 import { usePlaceSearch, useRecentSearches } from './hooks';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
   /** Radius/level chip content, e.g. "1200 m · Sv 3". */
@@ -21,6 +22,11 @@ export interface MapSearchOverlayProps {
   onSearchArea: () => void;
   onLocate: () => void;
   onPickPlace: (place: GeocodeResult) => void;
+  /** The place last chosen from the results: named in the box until it is cleared. */
+  selectedPlace?: GeocodeResult | null;
+  onClearPlace?: () => void;
+  /** Android Back closes the open panel; false while the map is not on screen. */
+  closeOnBack?: boolean;
 }
 
 /**
@@ -35,6 +41,9 @@ export function MapSearchOverlay({
   onSearchArea,
   onLocate,
   onPickPlace,
+  selectedPlace = null,
+  onClearPlace,
+  closeOnBack = true,
 }: MapSearchOverlayProps) {
   const theme = useTheme();
   const t = useT();
@@ -43,6 +52,13 @@ export function MapSearchOverlay({
   const [focused, setFocused] = useState(false);
   const places = usePlaceSearch(query);
   const { recent, push } = useRecentSearches();
+
+  const closePanel = () => {
+    setQuery('');
+    setFocused(false);
+    Keyboard.dismiss();
+  };
+  useCloseOnBack(focused && closeOnBack, closePanel);
 
   const pick = (place: GeocodeResult) => {
     push(place);
@@ -64,7 +80,7 @@ export function MapSearchOverlay({
       <Glass radius={999} style={styles.pill} contentStyle={styles.pillContent}>
         <MaterialCommunityIcons name="magnify" size={20} color={colors.onSurfaceVariant} />
         <TextInput
-          value={query}
+          value={focused ? query : (selectedPlace?.primary ?? '')}
           onChangeText={setQuery}
           onFocus={() => setFocused(true)}
           placeholder={t('map.searchPlaceholder')}
@@ -79,11 +95,15 @@ export function MapSearchOverlay({
             size={32}
             variant="glassless"
             accessibilityLabel={t('common.close')}
-            onPress={() => {
-              setQuery('');
-              setFocused(false);
-              Keyboard.dismiss();
-            }}
+            onPress={closePanel}
+          />
+        ) : selectedPlace && onClearPlace ? (
+          <IconButton
+            icon="close"
+            size={32}
+            variant="glassless"
+            accessibilityLabel={t('map.search.clearPlace')}
+            onPress={onClearPlace}
           />
         ) : (
           <IconButton
@@ -145,10 +165,23 @@ export function MapSearchOverlay({
                 onPress={() => void places.refetch()}
               />
             </View>
-          ) : results.length === 0 ? (
+          ) : results.length === 0 && showingRecent ? (
             <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.panelHeading}>
-              {showingRecent ? t('map.searchPlaceholder') : t('map.noPlaceResults')}
+              {t('map.searchPlaceholder')}
             </AppText>
+          ) : results.length === 0 ? (
+            // The server also answers "nothing" while its place provider is down: let the user ask again.
+            <View style={styles.errorBlock} accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.noPlaceResults')}
+              </AppText>
+              <Button
+                label={t('map.state.retry')}
+                size="sm"
+                variant="tonal"
+                onPress={() => void places.refetch()}
+              />
+            </View>
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
               {results.map((place) => (
