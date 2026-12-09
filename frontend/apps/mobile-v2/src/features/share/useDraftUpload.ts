@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { createIdempotencyKey, type MediaFilePart } from '@parkio/api-client';
+import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { mediaApi } from '@/services/api';
@@ -35,7 +35,6 @@ export function useDraftUpload() {
   const mediaId = useShareDraftStore((s) => s.mediaId);
   const phase = useShareDraftStore((s) => s.uploadPhase);
   const activeRef = useRef<UploadRun | null>(null);
-  const idempotencyRef = useRef<{ photoKey: string; key: string } | null>(null);
 
   const run = useCallback(async () => {
     const state = useShareDraftStore.getState();
@@ -58,9 +57,12 @@ export function useDraftUpload() {
       return;
     }
 
-    // One idempotency key per photo: retries dedupe server-side.
-    if (idempotencyRef.current?.photoKey !== photoKey) {
-      idempotencyRef.current = { photoKey, key: createIdempotencyKey() };
+    // One idempotency key per photo, kept with the saved draft: retries, also after a restart,
+    // are replayed server-side. A replay only returns this user's own earlier answer.
+    let uploadKey = currentPhoto.uploadKey;
+    if (!uploadKey) {
+      uploadKey = createIdempotencyKey();
+      state.setUploadKey(uploadKey);
     }
 
     const filePart: MediaFilePart = {
@@ -76,7 +78,7 @@ export function useDraftUpload() {
     const isCurrent = () => activeRef.current === upload && draftPhotoKey() === photoKey;
     state.setUpload('uploading', 0);
     try {
-      const response = await mediaApi.uploadMedia(filePart, idempotencyRef.current.key, {
+      const response = await mediaApi.uploadMedia(filePart, uploadKey, {
         signal: abort.signal,
         claimedRegion: optionalRegion,
         onUploadProgress: (event) => {
@@ -102,6 +104,8 @@ export function useDraftUpload() {
         store.setUpload(upload.cancelledByUser ? 'cancelled' : 'idle', 0);
       } else if (!onlineRef.current) {
         store.setUpload('offline');
+      } else if (isParkioApiError(error) && error.code === 'DUPLICATE_MEDIA') {
+        store.setUpload('duplicate');
       } else {
         console.warn('[share] upload failed', error);
         store.setUpload('failed');

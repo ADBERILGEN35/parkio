@@ -57,3 +57,23 @@ describe('SpotCard', () => {
     expect(queryByText(/kaldı/)).toBeNull();
   });
 });
+
+describe('SpotCard clock', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('ticks every second only for a live spot', () => {
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    renderWithProviders(<SpotCard spot={makeSpot({ status: 'EXPIRED' })} photoUri={null} />);
+    expect(setIntervalSpy.mock.calls.some(([, ms]) => ms === 1000)).toBe(false);
+
+    setIntervalSpy.mockClear();
+    renderWithProviders(<SpotCard spot={makeSpot({ status: 'ACTIVE' })} photoUri={null} />);
+    expect(setIntervalSpy.mock.calls.some(([, ms]) => ms === 1000)).toBe(true);
+  });
+
+  it('runs no clock while paused', () => {
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    renderWithProviders(<SpotCard spot={makeSpot({ status: 'ACTIVE' })} photoUri={null} clockPaused />);
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+  });
+});
