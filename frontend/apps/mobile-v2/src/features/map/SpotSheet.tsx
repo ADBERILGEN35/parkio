@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { CountdownText } from '@/components/spots/CountdownText';
+import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
@@ -55,6 +56,9 @@ function OpenSpotSheet({
   const now = useNowTick(1000);
   const photo = useSpotPhoto(spot.id);
   const { colors } = theme;
+  // The small peek image shows only an icon when it fails; the large one below says so and retries.
+  const [thumbFailedUri, setThumbFailedUri] = useState<string | null>(null);
+  const thumbFailed = photo.isError || (photo.data != null && thumbFailedUri === photo.data);
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
   // The owner mounts a new sheet for each opening (it starts at the peek); a refreshed spot keeps
@@ -89,10 +93,19 @@ function OpenSpotSheet({
         {/* Peek block */}
         <View style={styles.peekRow}>
           <View style={[styles.thumbWrap, { backgroundColor: colors.surfaceContainer2 }]}>
-            {photo.data ? (
-              <Image source={{ uri: photo.data }} style={styles.thumb} resizeMode="cover" />
+            {photo.data && !thumbFailed ? (
+              <Image
+                source={{ uri: photo.data }}
+                style={styles.thumb}
+                resizeMode="cover"
+                onError={() => setThumbFailedUri(photo.data ?? null)}
+              />
             ) : (
-              <MaterialCommunityIcons name="image-outline" size={22} color={colors.outline} />
+              <MaterialCommunityIcons
+                name={thumbFailed ? 'image-broken-variant' : 'image-outline'}
+                size={22}
+                color={colors.outline}
+              />
             )}
           </View>
           <View style={styles.peekLabels}>
@@ -121,15 +134,16 @@ function OpenSpotSheet({
 
         {/* Expanded content */}
         <View style={styles.expanded}>
-          <View style={[styles.photoCard, { backgroundColor: colors.surfaceContainer2 }]}>
-            {photo.data ? (
-              <Image source={{ uri: photo.data }} style={styles.photo} resizeMode="cover" />
-            ) : (
-              <View style={styles.photoFallback}>
-                <MaterialCommunityIcons name="image-outline" size={30} color={colors.outline} />
-              </View>
-            )}
-          </View>
+          <SpotPhoto
+            uri={photo.data}
+            linkFailed={photo.isError}
+            onRetry={() => {
+              setThumbFailedUri(null);
+              void photo.refetch();
+            }}
+            iconSize={30}
+            style={[styles.photoCard, { backgroundColor: colors.surfaceContainer2 }]}
+          />
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {formatSharedAgo(spot.createdAt, now, locale, t)}
           </AppText>
@@ -171,7 +185,5 @@ const styles = StyleSheet.create({
   // Enough top padding that the photo card stays below the fold at peek height.
   expanded: { gap: 10, paddingTop: 16 },
   photoCard: { height: 170, borderRadius: 16, overflow: 'hidden' },
-  photo: { width: '100%', height: '100%' },
-  photoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });
