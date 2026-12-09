@@ -43,13 +43,21 @@ public final class DeviceToken {
         this.updatedAt = now;
     }
 
-    /** Re-activates a previously deactivated token (idempotent re-registration). */
+    /**
+     * Registers the token again: re-activates it if it was deactivated, and records the registration either way,
+     * so {@link #lastRegisteredAt()} tells the device the user still uses from one long gone.
+     */
     public void reactivate(Instant now) {
-        if (active) {
-            return;
-        }
         this.active = true;
         this.updatedAt = now;
+    }
+
+    /**
+     * When the token was last registered, while it is active: every registration sets it, and nothing else changes
+     * an active token. Once the token is deactivated it is the deactivation time.
+     */
+    public Instant lastRegisteredAt() {
+        return updatedAt;
     }
 
     public boolean isOwnedBy(UUID candidateUserId) {

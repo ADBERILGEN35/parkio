@@ -108,6 +108,22 @@ public final class LocalizedNotificationCatalog {
                     : new Template(
                             "Heads up",
                             "Your trust score {directionLabel} from {previousScore} to {newScore}.");
+            case "trustIncreased" -> locale == NotificationLocale.TR
+                    ? new Template(
+                            "Güven puanınız yükseldi",
+                            "Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.")
+                    : new Template(
+                            "Trust score up",
+                            "Your trust score increased from {previousScore} to {newScore}.");
+            case "spotReviewFailed" -> locale == NotificationLocale.TR
+                    ? new Template(
+                            "Paylaşımınız incelenemedi",
+                            "Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı."
+                                    + " Dilerseniz yeniden paylaşabilirsiniz.")
+                    : new Template(
+                            "Your spot could not be reviewed",
+                            "The parking spot you shared was not published because it could not be reviewed in time."
+                                    + " You can share it again.");
             case "spotRejectedIllegal" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Uyarı",

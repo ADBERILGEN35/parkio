@@ -44,7 +44,23 @@ class NotificationDeliveryServiceTest {
         deviceTokens = new FakeDeviceTokenRepository();
         attempts = new FakeDeliveryAttemptRepository();
         service = new NotificationDeliveryService(preferences, deviceTokens, attempts,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), true);
+    }
+
+    /** While the delivery worker is off nothing would send a queued push: none piles up to go out later. */
+    @Test
+    void noPushIsQueuedWhileDeliveryIsDisabled() {
+        NotificationDeliveryService disabled = new NotificationDeliveryService(preferences, deviceTokens, attempts,
+                Clock.fixed(NOW, ZoneOffset.UTC), false);
+        UUID user = UUID.randomUUID();
+        deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
+        deviceTokens.save(DeviceToken.register(user, "token-2", DevicePlatform.IOS, NOW));
+
+        assertThat(disabled.enqueuePushDelivery(notificationFor(user))).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.SKIPPED);
+            assertThat(a.failureReason()).isEqualTo(NotificationDeliveryService.REASON_PUSH_DELIVERY_DISABLED);
+        });
+        assertThat(attempts.byId.values()).noneMatch(a -> a.status() == DeliveryStatus.PENDING);
     }
 
     @Test
@@ -223,6 +239,15 @@ class NotificationDeliveryServiceTest {
                     .filter(a -> a.nextAttemptAt() != null && !a.nextAttemptAt().isAfter(now))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            List<NotificationDeliveryAttempt> stale = byId.values().stream()
+                    .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
+                    .toList();
+            stale.forEach(a -> a.markSkipped(reason, now));
+            return stale.size();
         }
 
         @Override
