@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ParkedCarFocus } from './ParkedCarFocus';
 
 const flyTo = vi.fn();
+const view = vi.hoisted(() => ({ zoom: 12 }));
 
 vi.mock('react-map-gl/maplibre', () => ({
-  useMap: () => ({ current: { flyTo } }),
+  useMap: () => ({ current: { flyTo, getZoom: () => view.zoom } }),
 }));
 
 describe('ParkedCarFocus', () => {
@@ -31,6 +32,15 @@ describe('ParkedCarFocus', () => {
         center: [27.2, 38.5],
       }),
     );
+  });
+
+  it('keeps a closer zoom the user already has', () => {
+    flyTo.mockClear();
+    view.zoom = 18;
+    render(<ParkedCarFocus request={{ latitude: 38.42, longitude: 27.14, token: 4 }} />);
+    view.zoom = 12;
+
+    expect(flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: [27.14, 38.42], zoom: 18 }));
   });
 
   it('ignores invalid coordinates', () => {
