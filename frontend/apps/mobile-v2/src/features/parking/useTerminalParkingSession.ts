@@ -29,7 +29,9 @@ export type TerminalParkingPhase =
   | 'reconciling'
   | 'ambiguousComplete'
   | 'ambiguousCancel'
-  | 'rejected';
+  | 'rejected'
+  /** Nothing was sent: the phone is offline. */
+  | 'offline';
 
 export interface TerminalParkingControls {
   phase: TerminalParkingPhase;
@@ -153,7 +155,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
         // Nothing can be sent: offer the retry at once instead of an unclear outcome later.
         operationRef.current = op;
         setOperation(op);
-        setPhase('rejected');
+        setPhase('offline');
         return;
       }
 
@@ -359,7 +361,12 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
     if (!op || !target) {
       return;
     }
-    if (phase !== 'ambiguousComplete' && phase !== 'ambiguousCancel' && phase !== 'rejected') {
+    if (
+      phase !== 'ambiguousComplete' &&
+      phase !== 'ambiguousCancel' &&
+      phase !== 'rejected' &&
+      phase !== 'offline'
+    ) {
       return;
     }
     await runTerminal(op, target, true);

@@ -218,7 +218,8 @@ export function ActiveParkingSessionBanner() {
             </AppText>
             {(terminal.phase === 'ambiguousComplete' ||
               terminal.phase === 'ambiguousCancel' ||
-              terminal.phase === 'rejected') && (
+              terminal.phase === 'rejected' ||
+              terminal.phase === 'offline') && (
               <Button
                 label={t('parkingSession.terminal.retry')}
                 size="sm"
@@ -385,6 +386,8 @@ function terminalStatusCopy(
       return { body: t('parkingSession.cancel.ambiguousBody') };
     case 'rejected':
       return { body: t('parkingSession.terminal.rejectedBody') };
+    case 'offline':
+      return { body: t('parkingSession.terminal.offlineBody') };
     default:
       return null;
   }

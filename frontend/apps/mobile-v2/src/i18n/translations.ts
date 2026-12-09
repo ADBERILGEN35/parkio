@@ -1013,6 +1013,7 @@ export const tr = {
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
   'parkingSession.terminal.rejectedTitle': 'İşlem yapılamadı',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
+  'parkingSession.terminal.offlineBody': 'İnternet bağlantınız yok, istek gönderilmedi. Bağlanınca tekrar deneyin.',
   'parkingSession.terminal.retry': 'Tekrar dene',
 
   // --- Return navigation + location share (S1-P0-10) ---
@@ -2110,6 +2111,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.terminal.reconciling': 'Checking status…',
   'parkingSession.terminal.rejectedTitle': 'Could not update',
   'parkingSession.terminal.rejectedBody': 'The parking session could not be updated. Try again.',
+  'parkingSession.terminal.offlineBody': 'You are offline, so nothing was sent. Try again once you are connected.',
   'parkingSession.terminal.retry': 'Try again',
 
   // --- Return navigation + location share (S1-P0-10) ---

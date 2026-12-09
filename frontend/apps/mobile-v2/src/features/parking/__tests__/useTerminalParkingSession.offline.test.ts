@@ -45,7 +45,7 @@ describe('useTerminalParkingSession without a connection', () => {
       await result.current.complete(SESSION_ID);
     });
     expect(completeSession).not.toHaveBeenCalled();
-    expect(result.current.phase).toBe('rejected');
+    expect(result.current.phase).toBe('offline');
     expect(result.current.busy).toBe(false);
   });
 
