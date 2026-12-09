@@ -161,6 +161,7 @@
     "reportHint": "Something wrong here? Reports go to moderation.",
     "reportWhatWrong": "What is wrong with this spot?",
     "detailsOptional": "Details (optional)",
+    "reportDescriptionCount": "{{count}} / {{max}} characters",
     "reportThisSpot": "Report this spot",
     "reportThanks": "Report submitted — thanks for helping keep Parkio accurate.",
     "viewMyReports": "View my reports",

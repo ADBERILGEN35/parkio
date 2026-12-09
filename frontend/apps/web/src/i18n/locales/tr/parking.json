@@ -161,6 +161,7 @@
     "reportHint": "Bir sorun mu var? Raporlar moderasyona gider.",
     "reportWhatWrong": "Bu park yerinde ne yanlış?",
     "detailsOptional": "Ayrıntılar (isteğe bağlı)",
+    "reportDescriptionCount": "{{count}} / {{max}} karakter",
     "reportThisSpot": "Bu yeri bildir",
     "reportThanks": "Rapor gönderildi — Parkio’yu doğru tutmaya yardımcı olduğunuz için teşekkürler.",
     "viewMyReports": "Raporlarımı gör",

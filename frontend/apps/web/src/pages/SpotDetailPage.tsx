@@ -550,6 +550,12 @@ const FIELD_CLASSES =
   'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
   'ring-1 ring-outline-variant/40 transition-shadow focus:outline-none focus:ring-2 focus:ring-primary';
 
+/**
+ * moderation-service stores at most 1000 characters of a report description; a longer one is
+ * refused with a misleading conflict, so the field stops there.
+ */
+const REPORT_DESCRIPTION_MAX = 1000;
+
 /** Statuses where verify/claim can no longer succeed — actions are disabled. */
 const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
   'FILLED',
@@ -597,6 +603,7 @@ function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
     register: registerReport,
     handleSubmit: handleReportSubmit,
     reset: resetReport,
+    watch: watchReport,
     formState: { errors: reportErrors },
   } = useForm<ReportSpotFormValues>({
     resolver: zodResolver(reportSpotFormSchema),
@@ -816,10 +823,18 @@ function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
             {t('spotDetail.detailsOptional')}
             <textarea
               rows={3}
+              maxLength={REPORT_DESCRIPTION_MAX}
+              aria-describedby="report-description-count"
               className={cn(FIELD_CLASSES, 'font-sans')}
               {...registerReport('description')}
             />
           </label>
+          <p id="report-description-count" className="m-0 text-right text-label-sm text-on-surface-variant">
+            {t('spotDetail.reportDescriptionCount', {
+              count: (watchReport('description') ?? '').length,
+              max: REPORT_DESCRIPTION_MAX,
+            })}
+          </p>
           {reportErrors.description ? (
             <p className="m-0 text-label-sm text-error">{reportErrors.description.message}</p>
           ) : null}

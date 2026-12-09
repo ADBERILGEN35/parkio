@@ -430,6 +430,17 @@ describe('SpotDetailPage', () => {
     expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
   });
 
+  it('limits a report description to what the server stores and shows the count', async () => {
+    useSpotHandlers();
+
+    renderSpotDetail();
+
+    const details = await screen.findByLabelText('Details (optional)');
+    expect(details).toHaveAttribute('maxLength', '1000');
+    fireEvent.change(details, { target: { value: 'a'.repeat(12) } });
+    expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
+  });
+
   it('re-requests the signed URL when "Refresh photo URL" is clicked', async () => {
     let mediaCalls = 0;
     useMySpots();
