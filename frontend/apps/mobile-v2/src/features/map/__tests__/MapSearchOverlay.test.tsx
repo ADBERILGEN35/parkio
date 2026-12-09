@@ -191,19 +191,3 @@ describe('MapSearchOverlay place results for screen readers', () => {
     expect(getByLabelText('Atatürk Caddesi, Bornova, İzmir')).toBeTruthy();
   });
 });
-
-describe('MapSearchOverlay place results for screen readers', () => {
-  it('names each result with its district line, so equal names can be told apart', () => {
-    mockPlaceSearch.mockReturnValue(
-      search({
-        data: [
-          { id: 'p1', primary: 'Atatürk Caddesi', secondary: 'Konak, İzmir', lat: 38.42, lng: 27.13 },
-          { id: 'p2', primary: 'Atatürk Caddesi', secondary: 'Bornova, İzmir', lat: 38.46, lng: 27.22 },
-        ],
-      }),
-    );
-    const { getByLabelText } = renderOverlay();
-    expect(getByLabelText('Atatürk Caddesi, Konak, İzmir')).toBeTruthy();
-    expect(getByLabelText('Atatürk Caddesi, Bornova, İzmir')).toBeTruthy();
-  });
-});
