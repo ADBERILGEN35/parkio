@@ -186,6 +186,27 @@ class MediaAccessControlTest {
     }
 
     @Test
+    void anEmptyVariantMeansTheOriginal() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner, TestImages.photoJpeg(900, 600));
+
+        mockMvc.perform(authedGet("/api/v1/media/" + mediaId + "/access-url?variant=", owner, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("original"));
+        verify(storage, never()).generatePresignedGetUrl(endsWith("-small.jpg"), any(Instant.class), any(Duration.class));
+    }
+
+    @Test
+    void aNonOwnerAskingForTheSmallCopyIsNotFoundAndNothingIsSigned() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner, TestImages.photoJpeg(900, 600));
+
+        mockMvc.perform(authedGet("/api/v1/media/" + mediaId + "/access-url?variant=small", UUID.randomUUID(), null))
+                .andExpect(status().isNotFound());
+        verify(storage, never()).generatePresignedGetUrl(anyString(), any(Instant.class), any(Duration.class));
+    }
+
+    @Test
     void nonOwnerCannotObtainSignedUrl() throws Exception {
         UUID owner = UUID.randomUUID();
         String mediaId = upload(owner);
