@@ -513,6 +513,34 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotRejectionApplied: notification-service consumer
+
+The payload and the producer's rules are in the section `ParkingSpotRejectionAppliedEvent`. This is
+how `notification-service` consumes it.
+
+- **Consumer:** `ParkingEventsKafkaConsumer`, group `parkio.notification`, topic `parkio.parking.spot`.
+  Before the producer ships, the type is simply never seen; nothing else depends on it.
+- **Dedupe:** the inbox claims `eventId`, so a redelivery creates nothing.
+- **Erasure:** the owner fence runs before anything is written. An owner erased after the event
+  was written, or the erasure sentinel as owner, gets nothing: no notification, no push attempt,
+  no per-spot key.
+- **Notice:** one in-app notification (plus one push attempt per active device token, as for
+  every notification) of type `SYSTEM`, metadata `messageKey=spotRejected`, `source` (`AI` or
+  `MODERATOR`), `reasonCode`, `parkingSpotId`, `deeplink=/my-spots`. The title and body are
+  rendered in the owner's language and differ by `source`. A `reasonCode` the service does not
+  know is stored as `OTHER`. No penalty and no other side effect.
+- **One notice per rejected spot:** the same decision can also arrive as moderation-service's
+  `ParkingSpotRejectedByModerator` (when it names the owner) or as a legacy `ParkingSpotRejected`.
+  Each of the three handlers claims the inbox key `nameUUIDFromBytes("SpotRejectionNotice|" +
+  parkingSpotId)` (event type `SpotRejectionNotice`) in the transaction that creates the notice,
+  and creates none when the key is already claimed. `REJECTED` is terminal, so one notice per
+  spot is one per rejection. Whichever event arrives first decides the wording; the key lives as
+  long as inbox rows (`parkio.lifecycle.retention.inbox-retention`, 30 days).
+- **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
+  than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
+  listener's error handler retries the record twice and then publishes it to
+  `parkio.dlt.notification` and moves on, so the partition is not blocked.
+
 ## ParkingSpotReviewFailedEvent
 
 - **Producer:** `parking-service`, when a spot moves to its terminal `REVIEW_FAILED` state: it
