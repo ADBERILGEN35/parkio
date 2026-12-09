@@ -1,4 +1,5 @@
 import { act, fireEvent } from '@testing-library/react-native';
+import { Modal } from 'react-native';
 import { NetworkError, ValidationError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MorningPromptModal, type MorningPromptModalProps } from '../MorningPromptModal';
@@ -110,6 +111,23 @@ describe('MorningPromptModal (#682)', () => {
     expect(view.queryByText(/expectedReturnAt/)).toBeNull();
     expect(view.getByText('Evet, arabayla')).toBeTruthy();
     expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('cannot be dismissed while an answer is being saved', async () => {
+    jest.useFakeTimers({ now: at(8, 0) });
+    let fail: (error: unknown) => void = () => {};
+    const onYes = jest.fn(() => new Promise<undefined>((_resolve, reject) => (fail = reject)));
+    const onDismiss = jest.fn();
+    const view = renderWithProviders(<MorningPromptModal {...props({ onYes, onDismiss })} />);
+
+    fireEvent.press(view.getByText('Evet, arabayla'));
+    act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    await act(async () => fail(new NetworkError()));
+    expect(view.getByText('Evet, arabayla')).toBeTruthy();
+    act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('shows a failed no in Turkish and stays open (SHARE-09)', async () => {
