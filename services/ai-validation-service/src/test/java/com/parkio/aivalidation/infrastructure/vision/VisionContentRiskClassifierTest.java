@@ -3,10 +3,14 @@ package com.parkio.aivalidation.infrastructure.vision;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
+import com.parkio.aivalidation.domain.AiValidationFinding;
 import com.parkio.aivalidation.domain.AiValidationResult;
 import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.ContentRiskClassifier.Verdict;
+import com.parkio.aivalidation.domain.DecisionSource;
 import com.parkio.aivalidation.domain.DeterministicAiValidator;
+import com.parkio.aivalidation.domain.ModerationDecision;
+import com.parkio.aivalidation.domain.event.AiValidationCompletedEvent;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -196,6 +200,51 @@ class VisionContentRiskClassifierTest {
     }
 
     @Test
+    void reusedRejectionKeepsTheRejectionReasonAndAssessments() {
+        UUID mediaId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        DeterministicAiValidator validator = new DeterministicAiValidator(classifier);
+        provider.analysis = new VisionProviderClient.VisionAnalysis(
+                "NOT_A_PARKING_SPOT", 0.97, "IMAGE_TOO_DARK",
+                "UNCLEAR", "UNKNOWN", "UNKNOWN", "UNKNOWN", null, null);
+        AiValidationResult uploaded = results.save(validator.validate(mediaId, null, null, NOW));
+        String rejection = AiValidationCompletedEvent.of(uploaded, NOW).rejectionReasonCode();
+        assertThat(rejection).isNotNull();
+
+        var reused = classifier.classifyDetailed(mediaId);
+        AiValidationResult spotResult = validator.validate(mediaId, spotId, null, NOW);
+
+        assertThat(provider.calls).isEqualTo(1);
+        assertThat(reused.provenance().decisionSource()).isEqualTo(DecisionSource.REUSED);
+        assertThat(reused.rejectionReasonCode()).isEqualTo(rejection);
+        assertThat(reused.reasonCode()).isEqualTo("IMAGE_TOO_DARK");
+        assertThat(reused.claimedRegionAssessment()).isEqualTo("UNCLEAR");
+        assertThat(reused.moderationDecision()).isEqualTo(ModerationDecision.AUTO_REJECT);
+        assertThat(reused.moderationSignals()).isNotNull();
+        AiValidationCompletedEvent event = AiValidationCompletedEvent.of(spotResult, NOW);
+        assertThat(event.parkingSpotId()).isEqualTo(spotId);
+        assertThat(event.status()).isEqualTo(uploaded.status());
+        assertThat(event.rejectionReasonCode()).isEqualTo(rejection);
+        assertThat(messages(spotResult)).containsAll(messagesWithPrefix(uploaded, "assessment:"));
+        assertThat(messages(spotResult)).containsAll(messagesWithPrefix(uploaded, "moderation_"));
+    }
+
+    @Test
+    void reusedPassKeepsTheModelReasonWithoutARejection() {
+        UUID mediaId = UUID.randomUUID();
+        DeterministicAiValidator validator = new DeterministicAiValidator(classifier);
+        provider.analysis = new VisionProviderClient.VisionAnalysis("LIKELY_PARKING", 0.92, "CLEAR_USABLE_SPACE");
+        results.save(validator.validate(mediaId, null, null, NOW));
+
+        var reused = classifier.classifyDetailed(mediaId);
+
+        assertThat(provider.calls).isEqualTo(1);
+        assertThat(reused.verdict()).isEqualTo(Verdict.LIKELY_PARKING);
+        assertThat(reused.reasonCode()).isEqualTo("CLEAR_USABLE_SPACE");
+        assertThat(reused.rejectionReasonCode()).isNull();
+    }
+
+    @Test
     void infrastructureWarningIsNotReusedAsSemanticCache() {
         UUID mediaId = UUID.randomUUID();
         results.add(infraWarning(mediaId));
@@ -316,6 +365,18 @@ class VisionContentRiskClassifierTest {
     }
 
     // --- helpers --------------------------------------------------------------
+
+    private static List<String> messages(AiValidationResult result) {
+        return result.findings().stream().map(AiValidationFinding::message).toList();
+    }
+
+    private static List<String> messagesWithPrefix(AiValidationResult result, String prefix) {
+        List<String> matching = messages(result).stream()
+                .filter(m -> m != null && m.startsWith(prefix))
+                .toList();
+        assertThat(matching).as("findings with prefix %s", prefix).isNotEmpty();
+        return matching;
+    }
 
     private double failClosedCount() {
         return registry.counter("parkio.ai.vision.validations",

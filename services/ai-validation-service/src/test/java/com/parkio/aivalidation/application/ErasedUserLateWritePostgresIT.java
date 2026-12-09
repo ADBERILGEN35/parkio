@@ -124,7 +124,7 @@ class ErasedUserLateWritePostgresIT {
         erasure.handle(new UserErasureRequestedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), erased, now));
 
-        assertThatThrownBy(() -> service.createManualValidation(UUID.randomUUID(), null, erased))
+        assertThatThrownBy(() -> service.createManualValidation(UUID.randomUUID(), erased))
                 .isInstanceOf(AiValidationException.class)
                 .extracting(ex -> ((AiValidationException) ex).errorCode())
                 .isEqualTo(AiValidationErrorCode.FORBIDDEN);
