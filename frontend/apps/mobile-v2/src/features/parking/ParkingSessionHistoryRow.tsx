@@ -5,6 +5,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Chip } from '@/components/ui/Chip';
 import { IconButton } from '@/components/ui/IconButton';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import type { TranslationKey } from '@/i18n/translations';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   formatTerminalSessionDuration,
@@ -18,6 +19,14 @@ export interface ParkingSessionHistoryRowProps {
   deleting: boolean;
   onDeletePress: (sessionId: string) => void;
 }
+
+const SOURCE_LABEL_KEYS: Record<string, TranslationKey | undefined> = {
+  MANUAL: 'parkingSession.history.source.manual',
+  COMMUNITY: 'parkingSession.history.source.community',
+  FACILITY: 'parkingSession.history.source.facility',
+  CURB: 'parkingSession.history.source.curb',
+  AUTO: 'parkingSession.history.source.auto',
+};
 
 /** Terminal history row — never shows coordinates or session UUID. */
 export function ParkingSessionHistoryRow({
@@ -47,10 +56,9 @@ export function ParkingSessionHistoryRow({
         : null;
   const startedLabel = formatTerminalSessionStarted(session.startedAt, locale);
   const durationLabel = formatTerminalSessionDuration(session.startedAt, session.endedAt, locale);
-  const sourceLabel =
-    session.parkingSource === 'COMMUNITY'
-      ? t('parkingSession.history.source.community')
-      : t('parkingSession.history.source.manual');
+  const sourceKey = SOURCE_LABEL_KEYS[session.parkingSource as string];
+  // A source added on the server later is left out rather than called "manual".
+  const sourceLabel = sourceKey ? t(sourceKey) : null;
 
   const a11yParts = [statusLabel, completionLabel, startedLabel, durationLabel, sourceLabel].filter(
     Boolean,
