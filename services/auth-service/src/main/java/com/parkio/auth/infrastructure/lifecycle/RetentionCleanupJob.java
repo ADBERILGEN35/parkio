@@ -77,9 +77,10 @@ public class RetentionCleanupJob {
             if (ids.isEmpty()) break;
             String in = String.join(",", Collections.nCopies(ids.size(), "?"));
             // The successor of an expired token may still be in use; its link is dropped, or the foreign key
-            // would refuse the delete.
-            jdbc.update("UPDATE refresh_tokens SET parent_token_id = NULL WHERE parent_token_id IN (" + in + ")",
-                    ids.toArray());
+            // would refuse the delete. Its version moves on, so a rotation that read it before cannot write
+            // the old link back: that rotation fails its version check instead.
+            jdbc.update("UPDATE refresh_tokens SET parent_token_id = NULL, version = version + 1"
+                    + " WHERE parent_token_id IN (" + in + ")", ids.toArray());
             deleted += jdbc.update("DELETE FROM refresh_tokens WHERE id IN (" + in + ")", ids.toArray());
             if (ids.size() < batchSize) break;
         }

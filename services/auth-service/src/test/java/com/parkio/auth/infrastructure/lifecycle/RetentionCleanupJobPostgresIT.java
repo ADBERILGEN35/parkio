@@ -102,6 +102,10 @@ class RetentionCleanupJobPostgresIT {
                 .doesNotContain(longExpired, alsoLongExpired);
         assertThat(jdbc.queryForObject("SELECT parent_token_id FROM refresh_tokens WHERE id = ?", UUID.class,
                 liveSuccessor)).isNull();
+        // A rotation that read the successor before the purge must fail its version check, not write the link
+        // back to a deleted row.
+        assertThat(jdbc.queryForObject("SELECT version FROM refresh_tokens WHERE id = ?", Long.class,
+                liveSuccessor)).isEqualTo(1L);
     }
 
     private UUID insertRefreshToken(UUID user, UUID family, UUID parent, Instant expiresAt, boolean revoked) {
