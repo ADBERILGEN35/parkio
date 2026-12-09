@@ -18,9 +18,14 @@ import org.springframework.stereotype.Component;
  * value is read as a duration as soon as the routes are bound and stored in milliseconds. A
  * value that is not a duration, or not above zero, stops the start. A bare number stays a
  * number of milliseconds.
+ *
+ * <p>A blank value (an environment variable that is set but empty, which a placeholder default
+ * does not cover) takes the route's {@code response-timeout-default} instead.
  */
 @Component
 public class RouteResponseTimeoutMetadata implements BeanPostProcessor {
+
+    static final String RESPONSE_TIMEOUT_DEFAULT_ATTR = RouteMetadataUtils.RESPONSE_TIMEOUT_ATTR + "-default";
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
@@ -34,6 +39,9 @@ public class RouteResponseTimeoutMetadata implements BeanPostProcessor {
         Object configured = route.getMetadata().get(RouteMetadataUtils.RESPONSE_TIMEOUT_ATTR);
         if (configured == null) {
             return;
+        }
+        if (configured.toString().isBlank() && route.getMetadata().get(RESPONSE_TIMEOUT_DEFAULT_ATTR) != null) {
+            configured = route.getMetadata().get(RESPONSE_TIMEOUT_DEFAULT_ATTR);
         }
         Duration timeout;
         try {
@@ -49,6 +57,7 @@ public class RouteResponseTimeoutMetadata implements BeanPostProcessor {
         }
         Map<String, Object> metadata = new LinkedHashMap<>(route.getMetadata());
         metadata.put(RouteMetadataUtils.RESPONSE_TIMEOUT_ATTR, timeout.toMillis());
+        metadata.remove(RESPONSE_TIMEOUT_DEFAULT_ATTR);
         route.setMetadata(metadata);
     }
 }
