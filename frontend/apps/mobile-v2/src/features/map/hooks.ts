@@ -80,9 +80,21 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
   const [error, setError] = useState<LocationError | null>(null);
   const [coarsePermission, setCoarsePermission] = useState(false);
   const lastReadAtRef = useRef(0);
+  // Reads are numbered; the state holds the number of the read (or clear) it came from. A slow
+  // read that ends after a newer fix or after a revoke must not put back an older position.
+  const readCountRef = useRef(0);
+  const stateReadRef = useRef(0);
 
   /** `keepIfClose`: a background re-read keeps the current position for a small move. */
-  const applyFix = useCallback((location: Location.LocationObject, keepIfClose: boolean): LatLng => {
+  const applyFix = useCallback((
+    location: Location.LocationObject,
+    keepIfClose: boolean,
+    read: number,
+  ): LatLng | null => {
+    if (read < stateReadRef.current) {
+      return positionRef.current;
+    }
+    stateReadRef.current = read;
     const next = { lat: location.coords.latitude, lng: location.coords.longitude };
     const previous = positionRef.current;
     setError(null);
@@ -104,10 +116,12 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     { quiet = false, bounded = false }: { quiet?: boolean; bounded?: boolean } = {},
   ): Promise<LatLng | null> => {
     lastReadAtRef.current = Date.now();
+    readCountRef.current += 1;
+    const read = readCountRef.current;
     const fix = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    const apply = (location: Location.LocationObject) => applyFix(location, quiet);
+    const apply = (location: Location.LocationObject) => applyFix(location, quiet, read);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const location =
@@ -128,7 +142,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (!quiet || positionRef.current === null) {
+    if (read >= stateReadRef.current && (!quiet || positionRef.current === null)) {
       setError('unavailable');
     }
     return null;
@@ -151,7 +165,9 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
         setStatus(current.canAskAgain ? 'unknown' : 'denied');
       } else {
         // Revoked in Settings, or an "Allow once" grant expired: the last fix is no longer the
-        // user's position to show.
+        // user's position to show. Reads started before this cannot bring it back.
+        readCountRef.current += 1;
+        stateReadRef.current = readCountRef.current;
         positionRef.current = null;
         setPosition(null);
         setAccuracy(null);

@@ -211,6 +211,67 @@ describe('useLocation keeps the position and the permission current', () => {
     await expect(requested).resolves.toEqual({ lat: 38.42, lng: 27.14 });
   });
 
+  function deferredFix() {
+    let deliver: (value: unknown) => void = () => undefined;
+    const promise = new Promise((resolve) => {
+      deliver = resolve;
+    });
+    return { promise: promise as never, deliver };
+  }
+
+  it('does not let a slow background fix replace a newer explicit one', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14));
+    const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
+    await waitFor(() => expect(result.current.position).toEqual({ lat: 38.42, lng: 27.14 }));
+
+    jest.setSystemTime(1_000_000 + 60_000);
+    const slow = deferredFix();
+    mocked.getCurrentPositionAsync.mockReturnValueOnce(slow.promise);
+    await resume();
+    await waitFor(() => expect(mocked.getCurrentPositionAsync).toHaveBeenCalledTimes(2));
+
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.45, 27.14));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.position).toEqual({ lat: 38.45, lng: 27.14 });
+
+    // The background read ends last, about 1 km from the newer fix.
+    await act(async () => {
+      slow.deliver(fix(38.46, 27.14));
+      await slow.promise;
+    });
+    expect(result.current.position).toEqual({ lat: 38.45, lng: 27.14 });
+  });
+
+  it('does not bring back a position cleared by a revoke', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14));
+    const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
+    await waitFor(() => expect(result.current.position).not.toBeNull());
+
+    jest.setSystemTime(1_000_000 + 60_000);
+    const slow = deferredFix();
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockReturnValueOnce(slow.promise);
+    await resume();
+    await waitFor(() => expect(mocked.getCurrentPositionAsync).toHaveBeenCalledTimes(2));
+
+    // An "Allow once" grant expired while that read was still running.
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: true } as never);
+    await resume();
+    await waitFor(() => expect(result.current.position).toBeNull());
+
+    await act(async () => {
+      slow.deliver(fix(38.43, 27.14));
+      await slow.promise;
+    });
+    expect(result.current.position).toBeNull();
+  });
+
   it('drops the position when the permission is revoked in Settings', async () => {
     jest.useFakeTimers({ now: 1_000_000 });
     mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
