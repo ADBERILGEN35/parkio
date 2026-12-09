@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.analytics.application.event.NotificationCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
@@ -102,6 +103,49 @@ class AnalyticsApplicationServiceTest {
                 UUID.randomUUID(), UUID.randomUUID(), 1, 2, 100, NOW));
 
         assertThat(service.getOverview().totalLevelUps()).isEqualTo(1);
+    }
+
+    @Test
+    void levelDecreaseIsNotALevelUp() {
+        service.handleUserLevelChanged(new UserLevelChangedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), 2, 1, 95, NOW));
+
+        assertThat(service.getOverview().totalLevelUps()).isZero();
+        assertThat(events.all).isEmpty();
+    }
+
+    @Test
+    void illegalOrRiskyReportIsNotAVerification() {
+        service.handleParkingSpotVerified(new ParkingSpotVerifiedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "ILLEGAL_OR_RISKY", NOW));
+
+        assertThat(service.getOverview().totalParkingVerified()).isZero();
+        assertThat(events.all).isEmpty();
+    }
+
+    @Test
+    void moderatorRejectionIncrementsRejected() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), spot, owner, UUID.randomUUID(), UUID.randomUUID(), "FAKE_PHOTO", NOW));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+        assertThat(events.all).singleElement().satisfies(event -> {
+            assertThat(event.relatedEntityId()).isEqualTo(spot);
+            assertThat(event.userId()).isEqualTo(owner);
+        });
+    }
+
+    @Test
+    void moderatorRejectionWithoutOwnerStillCounts() {
+        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), UUID.randomUUID(), null, UUID.randomUUID(), UUID.randomUUID(),
+                "FAKE_PHOTO", NOW));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+        assertThat(users.byKey).isEmpty();
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.parkio.analytics.application.event.ParkingSessionCompletedEvent;
 import com.parkio.analytics.application.event.ParkingSessionStartedEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
@@ -49,6 +50,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AnalyticsApplicationService {
 
+    private static final String VERIFIED_AVAILABLE = "AVAILABLE";
+
     private final AnalyticsEventRepository analyticsEvents;
     private final DailyAnalyticsSnapshotRepository dailySnapshots;
     private final UserAnalyticsSnapshotRepository userSnapshots;
@@ -80,7 +83,15 @@ public class AnalyticsApplicationService {
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotCreated");
     }
 
+    /**
+     * Counts a confirmation that the spot is available. parking-service publishes the same
+     * event type for an "illegal or risky" report, which is a complaint, not a verification.
+     */
     public void handleParkingSpotVerified(ParkingSpotVerifiedEvent event) {
+        if (event.result() != null && !VERIFIED_AVAILABLE.equals(event.result())) {
+            inbox.tryClaim(event.eventId(), "ParkingSpotVerified", clock.instant());
+            return;
+        }
         ingest(event.eventId(), AnalyticsMetricType.PARKING_VERIFIED, event.actorUserId(),
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotVerified");
     }
@@ -95,12 +106,23 @@ public class AnalyticsApplicationService {
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotRejected");
     }
 
+    /** A moderator's REJECT or MARK_RISKY decision on a spot: the rejection that is published today. */
+    public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
+        ingest(event.eventId(), AnalyticsMetricType.PARKING_REJECTED, event.ownerUserId(),
+                event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotRejectedByModerator");
+    }
+
     public void handlePointsEarned(PointsEarnedEvent event) {
         ingest(event.eventId(), AnalyticsMetricType.POINTS_EARNED, event.userId(),
                 null, event.points(), event.occurredAt(), "PointsEarned");
     }
 
+    /** Older gamification images published level decreases under this type too; they are not level-ups. */
     public void handleUserLevelChanged(UserLevelChangedEvent event) {
+        if (event.newLevel() <= event.previousLevel()) {
+            inbox.tryClaim(event.eventId(), "UserLevelChanged", clock.instant());
+            return;
+        }
         ingest(event.eventId(), AnalyticsMetricType.LEVEL_UP, event.userId(),
                 null, 0, event.occurredAt(), "UserLevelChanged");
     }
