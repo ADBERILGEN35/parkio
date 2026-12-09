@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { isParkioSdkError } from '@parkio/api-client';
 import { passwordRequirementState, type ChangePasswordFormValues } from '@parkio/validation';
 import { Button, Icon, Input, SoftBadge } from '@parkio/ui';
 import { useMemo, useState } from 'react';
@@ -104,9 +105,14 @@ export function AccountCard() {
       authSession.destroyLocalSession();
       navigate('/login', { replace: true });
     } catch (error) {
-      const friendly = describeAuthError(error, t('account.passwordFailed'), t);
-      setPasswordError(friendly.message);
-      showError(friendly.message);
+      // No answer arrived, so the change may have gone through: "try again" alone could lock the user out.
+      const unanswered =
+        isParkioSdkError(error) && (error.kind === 'timeout' || error.kind === 'network');
+      const message = unanswered
+        ? t('account.passwordOutcomeUnknown')
+        : describeAuthError(error, t('account.passwordFailed'), t).message;
+      setPasswordError(message);
+      showError(message);
     }
   });
 

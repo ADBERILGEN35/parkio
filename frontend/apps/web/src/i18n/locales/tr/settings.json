@@ -69,6 +69,7 @@
     "passwordNeeded": "Gerekli:",
     "passwordChanged": "Şifre değiştirildi. Lütfen tekrar giriş yapın.",
     "passwordFailed": "Şifre değiştirilemedi. Lütfen tekrar deneyin.",
+    "passwordOutcomeUnknown": "Yanıt alınamadı; şifreniz değişmiş olabilir. Yeni şifrenizle giriş yapın; kabul edilmezse mevcut şifreniz hâlâ geçerlidir.",
     "sessionControls": "Oturum kontrolleri",
     "sessionHelp": "Yalnızca bu tarayıcıdan çıkış yapın veya başka bir oturuma güvenmiyorsanız tüm cihazlardan çıkış kullanın.",
     "signingOut": "Çıkış yapılıyor…",

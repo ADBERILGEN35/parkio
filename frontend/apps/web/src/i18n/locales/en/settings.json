@@ -69,6 +69,7 @@
     "passwordNeeded": "Needed:",
     "passwordChanged": "Password changed. Please sign in again.",
     "passwordFailed": "Password change failed. Please try again.",
+    "passwordOutcomeUnknown": "We did not hear back, so your password may already have changed. Sign in with the new password; if it is not accepted, your current password still works.",
     "sessionControls": "Session controls",
     "sessionHelp": "Sign out only this browser, or use the server-backed all-devices logout when you no longer trust another session.",
     "signingOut": "Signing out…",
