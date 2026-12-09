@@ -729,7 +729,7 @@ describe('MapPage', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     const cardLink = await screen.findByRole('link', { name: 'Stub Address 7' });
     expect(cardLink).toHaveAttribute('href', `/spots/${spot.id}`);
@@ -2909,7 +2909,7 @@ describe('MapPage searches where the user points the map', () => {
 
   async function searchPlaceInKarsiyaka(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1'));
   }
 

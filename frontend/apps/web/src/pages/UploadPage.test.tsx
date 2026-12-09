@@ -515,7 +515,7 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     // Coordinates and the selected-location label reflect the chosen place.
     expect(screen.getByText('38.460000, 27.100000')).toBeInTheDocument();
@@ -538,7 +538,7 @@ describe('UploadPage', () => {
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Address (optional)'), 'My custom address');
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('My custom address');
   });
@@ -615,10 +615,10 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await user.clear(screen.getByLabelText('Search location'));
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Konağı Caddesi/ }));
 
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
   });
@@ -630,7 +630,7 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
 
