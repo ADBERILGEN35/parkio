@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -65,25 +65,26 @@ export default function ProfileEditScreen() {
   const profile = useQuery(myProfileQueryOptions());
   // Save sends what differs from the stored values, so the form needs them first.
   const screenState = queryScreenState(profile);
-  const [values, setValues] = useState<ProfileFields>(EMPTY_FIELDS);
-  // The stored values the form was last filled from. A field still equal to them follows every
-  // newer stored value; a field the user changed keeps their text.
-  const loaded = useRef<ProfileFields | null>(null);
-
-  useEffect(() => {
-    if (!profile.data) return;
+  // `loaded`: the stored values the form was last filled from. A field still equal to them follows
+  // every newer stored value; a field the user changed keeps their text.
+  const [form, setForm] = useState<{
+    values: ProfileFields;
+    loaded: ProfileFields | null;
+    source: Profile | undefined;
+  }>({ values: EMPTY_FIELDS, loaded: null, source: undefined });
+  if (profile.data && profile.data !== form.source) {
+    // Newer stored data (a refetch, or this form's own save): adjust the form during render.
     const stored = storedFields(profile.data);
-    const before = loaded.current;
-    loaded.current = stored;
-    setValues((current) => followUntouched(current, before, stored));
-  }, [profile.data]);
+    setForm({ values: followUntouched(form.values, form.loaded, stored), loaded: stored, source: profile.data });
+  }
+  const { values, loaded } = form;
 
   const setField = (field: keyof ProfileFields) => (value: string) =>
-    setValues((current) => ({ ...current, [field]: value }));
+    setForm((current) => ({ ...current, values: { ...current.values, [field]: value } }));
 
   // Only the fields the user changed: an omitted field stays as stored, so a value changed
   // elsewhere is never written back with an older one.
-  const changes = loaded.current ? changedFields(values, loaded.current) : {};
+  const changes = loaded ? changedFields(values, loaded) : {};
   const nothingToSave = Object.keys(changes).length === 0;
   const { displayName, phoneNumber: phone, city } = values;
 

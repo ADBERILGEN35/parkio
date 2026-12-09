@@ -163,7 +163,8 @@ describe('stored values changed elsewhere', () => {
 
     stored = { vehicleType: 'SUV', plate: '35TST123' };
     await queryClient.invalidateQueries();
-    await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'GET /users/me/vehicle')).toHaveLength(2));
+    // The untouched type follows the newer stored one; the changed plate stays.
+    expect(await screen.findByRole('button', { name: 'SUV', selected: true })).toBeTruthy();
     expect(screen.getByDisplayValue('35TST999')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Kaydet'));
