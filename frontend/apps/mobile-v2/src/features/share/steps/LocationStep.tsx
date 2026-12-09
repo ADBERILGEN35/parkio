@@ -48,7 +48,8 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const t = useT();
   const { colors } = theme;
   const mapRef = useRef<MapSurfaceHandle>(null);
-  const device = useLocation();
+  // Read again on return to the app: a permission granted in Settings then places the pin.
+  const device = useLocation({ refreshOnResume: true });
 
   const location = useShareDraftStore((s) => s.location);
   const manualEdited = useShareDraftStore((s) => s.manualLocationEdited);
