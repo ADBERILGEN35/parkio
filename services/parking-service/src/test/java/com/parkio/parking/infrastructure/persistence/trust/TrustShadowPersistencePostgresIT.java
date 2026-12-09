@@ -43,6 +43,7 @@ import com.parkio.parking.trust.TrustSnapshot;
 import com.parkio.parking.trust.TrustSnapshotSchemaVersion;
 import com.parkio.parking.trust.TrustSubject;
 import com.parkio.parking.trust.TrustSubjectType;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -136,6 +137,9 @@ class TrustShadowPersistencePostgresIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private MeterRegistry meters;
 
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
 
@@ -240,12 +244,15 @@ class TrustShadowPersistencePostgresIT {
                 OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z"));
         jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
                 unreadable.outcomeRecord().recordId());
+        double countedBefore = meters.counter("parkio.parking.trust.outcome.unreadable").count();
 
         List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
                 .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
 
         assertThat(batch).extracting(candidate -> candidate.outcomeRecord().recordId())
                 .containsExactly(readable.outcomeRecord().recordId());
+        // The row is claimed again on every run until it can be read, so it has to be visible.
+        assertThat(meters.counter("parkio.parking.trust.outcome.unreadable").count()).isEqualTo(countedBefore + 1);
     }
 
     @Test

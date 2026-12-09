@@ -271,6 +271,7 @@ exact scores.
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
 | `parkio_parking_trust_outcome_received_total` | counter | none | Durable outcome candidates received by trust shadow |
+| `parkio_parking_trust_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on every run |
 | `parkio_parking_trust_evidence_produced_total` | counter | bounded evidence tags | Canonical trust evidence items produced |
 | `parkio_parking_trust_evidence_skipped_total` | counter | bounded evidence tags + `eligibility_result` | Ineligible or ambiguous evidence skipped |
 | `parkio_parking_trust_update_success_total` | counter | bounded evidence tags + level/direction bands | Successful shadow trust updates |

@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeHistoryJpaRepository;
@@ -29,12 +30,15 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
 
     private final OutcomeHistoryJpaRepository outcomes;
     private final OutcomeHistoryRecordReader historyReader;
+    private final TrustShadowObserverPort observer;
 
     public ValidatedOutcomeForTrustReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
-            OutcomeHistoryRecordReader historyReader) {
+            OutcomeHistoryRecordReader historyReader,
+            TrustShadowObserverPort observer) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
+        this.observer = observer;
     }
 
     @Override
@@ -49,6 +53,8 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
             } catch (RuntimeException ex) {
                 // A row this build cannot read (written by a newer one, or damaged) is left for a
                 // later run; failing here would fail every row claimed with it, on every run.
+                // It is claimed again on each run, so it is counted and not only logged.
+                observer.recordOutcomeUnreadable();
                 log.warn("Trust shadow left an unreadable outcome outcomeId={} cause={}", row.getId(), ex.toString());
             }
         }

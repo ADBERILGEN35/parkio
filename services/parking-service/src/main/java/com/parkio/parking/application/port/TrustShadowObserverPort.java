@@ -13,6 +13,7 @@ public interface TrustShadowObserverPort {
     static TrustShadowObserverPort noop() {
         return new TrustShadowObserverPort() {
             @Override public void recordOutcomeReceived() {}
+            @Override public void recordOutcomeUnreadable() {}
             @Override public void recordEvidenceProduced(TrustEvidence evidence) {}
             @Override public void recordEvidenceSkipped(TrustEvidence evidence) {}
             @Override public void recordUpdateSuccess(TrustEvaluation evaluation, Duration duration) {}
@@ -28,6 +29,9 @@ public interface TrustShadowObserverPort {
     }
 
     void recordOutcomeReceived();
+
+    /** A claimed outcome that this build could not read. It is claimed again on every run. */
+    void recordOutcomeUnreadable();
 
     void recordEvidenceProduced(TrustEvidence evidence);
 
