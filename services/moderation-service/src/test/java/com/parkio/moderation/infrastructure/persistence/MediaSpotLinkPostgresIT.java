@@ -132,6 +132,24 @@ class MediaSpotLinkPostgresIT {
     }
 
     @Test
+    void aKnownNewSpotTakesTheLinkFromAnOldSpotModerationHasNoOwnerFor() {
+        UUID media = UUID.randomUUID();
+        UUID beforeV20 = UUID.randomUUID();
+        UUID reshared = UUID.randomUUID();
+        inTransaction(() -> spotOwners.recordOwner(reshared, UUID.randomUUID(), NOW.plusSeconds(600)));
+
+        inTransaction(() -> mediaSpots.link(media, beforeV20, NOW));
+        inTransaction(() -> mediaSpots.link(media, reshared, NOW.plusSeconds(601)));
+        assertThat(mediaSpots.findSpotOf(media)).contains(reshared);
+
+        // The old spot's late failure, which links its photo again, does not take it back.
+        inTransaction(() -> moderation.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                UUID.randomUUID(), beforeV20, media, "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION",
+                NOW.plusSeconds(700))));
+        assertThat(mediaSpots.findSpotOf(media)).contains(reshared);
+    }
+
+    @Test
     void aSpotWhoseReviewFailedNeverTakesTheLink() {
         UUID media = UUID.randomUUID();
         UUID live = UUID.randomUUID();

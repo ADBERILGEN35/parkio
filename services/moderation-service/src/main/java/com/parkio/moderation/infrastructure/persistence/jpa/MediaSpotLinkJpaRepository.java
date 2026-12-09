@@ -12,7 +12,8 @@ public interface MediaSpotLinkJpaRepository extends JpaRepository<MediaSpotLinkE
 
     /**
      * Links the media to the spot. An existing link moves only to a spot whose review has not
-     * failed, and only away from a spot whose review failed or that was created earlier: parking-service
+     * failed, and only away from a spot whose review failed, that was created earlier, or whose
+     * creation this service never saw while the new spot's it did (a spot from before V20): parking-service
      * lets a photo be shared again only after its spot failed review, so the live spot is the one
      * that has not failed, and a late result about the old spot does not take the photo back.
      */
@@ -28,8 +29,9 @@ public interface MediaSpotLinkJpaRepository extends JpaRepository<MediaSpotLinkE
               AND (EXISTS (SELECT 1 FROM spot_review_failures f
                            WHERE f.parking_spot_id = media_spot_links.parking_spot_id)
                    OR (SELECT o.created_at FROM spot_owners o WHERE o.parking_spot_id = EXCLUDED.parking_spot_id)
-                      > (SELECT o.created_at FROM spot_owners o
-                         WHERE o.parking_spot_id = media_spot_links.parking_spot_id))
+                      > COALESCE((SELECT o.created_at FROM spot_owners o
+                                  WHERE o.parking_spot_id = media_spot_links.parking_spot_id),
+                                 TIMESTAMPTZ '-infinity'))
             """, nativeQuery = true)
     int upsertLink(@Param("mediaId") UUID mediaId,
                        @Param("parkingSpotId") UUID parkingSpotId,
