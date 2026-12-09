@@ -882,15 +882,19 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   a ledger row of the same source type for the same owner and spot, including one keyed by the
   moderator's event id from before this change, also blocks it, so a late redelivery takes
   nothing twice. An `AI` applied event penalises no one and only feeds the milestone. An erased
-  owner is fenced and their rows are deleted.
+  owner is fenced and their rows are deleted. Both handlers take the owner fence before the spot
+  row, in erasure's order. Rows are deleted after the inbox retention plus 15 days; decisions
+  waiting over an hour are the gauge `parkio.gamification.rejection.penalty.waiting.count`.
 - **analytics-service** (`PARKING_REJECTED`): every applied event counts (both sources); a
   moderator decision counts only while it is older than the milestone or none is recorded. One
-  count per spot, through the inbox key `nameUUIDFromBytes("SpotRejectionCount|" + parkingSpotId)`.
+  count per spot (`spot_rejection_counts`, kept without a retention). `PARKING_REJECTED` includes
+  AI rejections from the release on, with no backfill.
 - **Release order.** Either order is safe: before parking-service publishes the applied event
   both services behave as before (decision penalised and counted as it arrives, now once per
   spot); after it, from the first applied event consumed. Until then a decision parking-service
   ignored is still penalised and counted. Rolling parking-service back to an image without the
-  event leaves real rejections decided after the milestone unpenalised and uncounted.
+  event leaves real rejections decided after the milestone unpenalised and uncounted; the
+  waiting gauge and alert `GamificationRejectionPenaltiesWaiting` show it.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
