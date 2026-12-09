@@ -1285,7 +1285,18 @@ export function MapPage({
   // Busy only while a search the user started loads: the background poll must not take the
   // form away from someone typing in it.
   const searchLoading = search.isFetching && (search.isPending || search.isPlaceholderData);
-  const coordinateIssues = { invalid_type: 'advancedErrors.coordinate' };
+  // An empty coordinate is missing; anything else zod could not read as a number gets the format hint.
+  const coordinateError = (field: 'lat' | 'lng', label: string, limit: number) => {
+    const error = errors[field];
+    const empty = String(getValues(field) ?? '').trim() === '';
+    return fieldErrorMessage(t, error, {
+      label,
+      kind: 'number',
+      min: -limit,
+      max: limit,
+      issues: { invalid_type: empty ? 'advancedErrors.required' : 'advancedErrors.coordinate' },
+    });
+  };
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
@@ -1296,38 +1307,30 @@ export function MapPage({
           <Input
             label={t('latitude')}
             inputMode="decimal"
-            error={fieldErrorMessage(t, errors.lat, {
-              label: t('latitude'),
-              kind: 'number',
-              min: -90,
-              max: 90,
-              issues: coordinateIssues,
-            })}
+            error={coordinateError('lat', t('latitude'), 90)}
             {...register('lat')}
           />
           <Input
             label={t('longitude')}
             inputMode="decimal"
-            error={fieldErrorMessage(t, errors.lng, {
-              label: t('longitude'),
-              kind: 'number',
-              min: -180,
-              max: 180,
-              issues: coordinateIssues,
-            })}
+            error={coordinateError('lng', t('longitude'), 180)}
             {...register('lng')}
           />
         </div>
         <div className="grid grid-cols-2 gap-sm">
           <Input
             label={t('radius')}
-            inputMode="numeric"
+            // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
+            inputMode="decimal"
             error={fieldErrorMessage(t, errors.radius, {
               label: t('radius'),
               kind: 'number',
-              min: 1,
               max: NEARBY_RADIUS_MAX_METERS,
-              issues: { invalid_type: 'advancedErrors.number' },
+              issues: {
+                invalid_type: 'advancedErrors.number',
+                too_small: 'advancedErrors.radiusRange',
+                too_big: 'advancedErrors.radiusRange',
+              },
             })}
             {...register('radius')}
           />

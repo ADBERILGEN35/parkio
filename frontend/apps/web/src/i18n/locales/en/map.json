@@ -19,7 +19,9 @@
   "limit": "Limit (default 10)",
   "advancedErrors": {
     "coordinate": "{{label}}: enter a number with a decimal point, for example 38.42.",
-    "number": "{{label}}: enter a number."
+    "number": "{{label}}: enter a number.",
+    "required": "{{label}} is required.",
+    "radiusRange": "{{label}}: more than 0 and at most {{max}}."
   },
   "searchNearby": "Search nearby",
   "searching": "Searching...",

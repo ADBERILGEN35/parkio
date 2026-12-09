@@ -857,10 +857,60 @@ describe('MapPage', () => {
         await screen.findByText('Enlem: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.'),
       ).toBeInTheDocument();
       expect(screen.getByText('Boylam: en fazla 180 olabilir.')).toBeInTheDocument();
-      expect(screen.getByText('Yarıçap (m, varsayılan 1000): en fazla 50000 olabilir.')).toBeInTheDocument();
+      expect(
+        screen.getByText("Yarıçap (m, varsayılan 1000): 0'dan büyük ve en fazla 50000 olmalı."),
+      ).toBeInTheDocument();
       expect(screen.queryByText(/Latitude|Longitude|Radius/)).not.toBeInTheDocument();
     } finally {
       await withLocale('en');
+    }
+  });
+
+  it('says an empty coordinate is required, and a coordinate that is not a number how to write it', async () => {
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Longitude'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    expect(await screen.findByText('Latitude is required.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Longitude: enter a number with a decimal point, for example 38.42.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['0', 'refuses', null],
+    ['0.5', 'sends', '0.5'],
+    ['50000', 'sends', '50000'],
+    ['50001', 'refuses', null],
+  ])('takes the radius the server takes: %s m %s', async (typed, _, sent) => {
+    const radii: (string | null)[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        radii.push(new URL(request.url).searchParams.get('radius'));
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    expect(radius).toHaveAttribute('inputmode', 'decimal');
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.type(radius, typed);
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    if (sent) {
+      await waitFor(() => expect(radii).toContain(sent));
+    } else {
+      expect(
+        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+      ).toBeInTheDocument();
+      expect(radii.filter((value) => value === typed)).toEqual([]);
     }
   });
 

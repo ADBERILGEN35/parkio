@@ -19,7 +19,9 @@
   "limit": "Limit (varsayılan 10)",
   "advancedErrors": {
     "coordinate": "{{label}}: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.",
-    "number": "{{label}}: bir sayı girin."
+    "number": "{{label}}: bir sayı girin.",
+    "required": "{{label}} zorunlu.",
+    "radiusRange": "{{label}}: 0'dan büyük ve en fazla {{max}} olmalı."
   },
   "searchNearby": "Yakında ara",
   "searching": "Aranıyor...",
