@@ -55,11 +55,12 @@
       "legalStatusRequired": "Legal status is required",
       "illegalNotAllowed": "Spots marked illegal/risky cannot be created"
     },
-    "locationHint": "Search for an address or place, then fine-tune the pin by clicking the map. Clicking the map only moves the pin; the address does not update.",
+    "locationHint": "Search for an address or place, then fine-tune the pin by clicking the map. Clicking the map moves the pin and clears an address filled in by the search.",
     "selectedLocation": "Selected location: {{label}}",
     "selectedMapPoint": "Selected map point",
     "selectedCoordinates": "Selected coordinates:",
     "notSetYet": "Not set yet",
+    "locationRequired": "Choose the location: search for a place or click the map.",
     "addressOptional": "Address (optional)",
     "advancedCoordinates": "Advanced coordinates",
     "latitude": "Latitude",

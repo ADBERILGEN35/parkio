@@ -55,11 +55,12 @@
       "legalStatusRequired": "Yasal durumu seçin",
       "illegalNotAllowed": "Yasadışı veya riskli olarak işaretlenen yerler oluşturulamaz"
     },
-    "locationHint": "Bir adres veya yer arayın, ardından haritaya tıklayarak pini ince ayarlayın. Haritaya tıklamak yalnızca pini taşır; adres kendiliğinden güncellenmez.",
+    "locationHint": "Bir adres veya yer arayın, ardından haritaya tıklayarak pini ince ayarlayın. Haritaya tıklamak pini taşır ve aramadan gelen adresi temizler.",
     "selectedLocation": "Seçilen konum: {{label}}",
     "selectedMapPoint": "Seçilen harita noktası",
     "selectedCoordinates": "Seçilen koordinatlar:",
     "notSetYet": "Henüz ayarlanmadı",
+    "locationRequired": "Konumu seçin: bir yer arayın ya da haritaya tıklayın.",
     "addressOptional": "Adres (isteğe bağlı)",
     "advancedCoordinates": "Gelişmiş koordinatlar",
     "latitude": "Enlem",

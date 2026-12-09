@@ -23,11 +23,23 @@ let parkingApi: ParkingApi;
 // Leaflet can't render in jsdom; stub the picker with a button that simulates a
 // map click setting the location.
 vi.mock('@/components/map/MapPicker', () => ({
-  MapPicker: ({ onPick }: { onPick: (lat: number, lng: number) => void }) => (
-    <button type="button" onClick={() => onPick(41.5, 29.5)}>
-      stub-pick-location
-    </button>
-  ),
+  MapPicker: ({
+    onPick,
+    latitude,
+    longitude,
+  }: {
+    onPick: (lat: number, lng: number) => void;
+    latitude: number | null;
+    longitude: number | null;
+  }) => {
+    // The real map throws during render for a latitude outside ±90.
+    if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
+    return (
+      <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
+        stub-pick-location
+      </button>
+    );
+  },
 }));
 
 /** Backend geocoding endpoint — the browser no longer calls Nominatim directly (ADR-014). */
@@ -476,6 +488,103 @@ describe('UploadPage', () => {
 
     // Navigation was blocked — still on the Location step.
     expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    // The reason is visible outside the collapsed coordinate panel, and no 0,0 pin appears.
+    const message = await screen.findByText('Choose the location: search for a place or click the map.');
+    expect(message).toHaveAttribute('role', 'alert');
+    await vi.waitFor(() => expect(message).toHaveFocus());
+    expect(screen.getByText('Not set yet')).toBeInTheDocument();
+    expect(screen.getByTestId('picker')).toHaveAttribute('data-pin', 'null,null');
+  });
+
+  it('keeps the draft and shows the range error when a latitude above 90 is typed', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Address (optional)'), 'Kept address');
+    await user.click(screen.getByText('Advanced coordinates'));
+    await user.type(screen.getByLabelText('Longitude'), '27.1');
+    await user.type(screen.getByLabelText('Latitude'), '91');
+    await clickNext(user);
+
+    expect(await screen.findByText('Latitude must be between -90 and 90')).toBeInTheDocument();
+    expect(screen.getByTestId('picker')).toHaveAttribute('data-pin', 'null,null');
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Kept address');
+  });
+
+  it('accepts a decimal comma in the manual coordinates', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.click(screen.getByText('Advanced coordinates'));
+    await user.type(screen.getByLabelText('Latitude'), '41,01');
+    await user.type(screen.getByLabelText('Longitude'), '29,02');
+    await clickNext(user);
+    await completeDetailsStep(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(parkingApi.createParkingSpot).toHaveBeenCalledWith(
+      expect.objectContaining({ latitude: 41.01, longitude: 29.02 }),
+      expect.any(String),
+    );
+  });
+
+  it('replaces the address of an earlier search when another place is picked', async () => {
+    server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.clear(screen.getByLabelText('Search location'));
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
+  });
+
+  it('clears a searched address when the pin is moved on the map, but keeps a typed one', async () => {
+    server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+
+    await user.type(screen.getByLabelText('Address (optional)'), 'Typed by me');
+    await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Typed by me');
+  });
+
+  it('drops violation reasons ticked under "illegal or risky" when another status is chosen', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+    await user.click(screen.getByText('Sedan'));
+    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.click(screen.getByText('Illegal or risky'));
+    await user.click(screen.getByText('No-parking sign'));
+    await user.click(screen.getByText('Looks legal'));
+    await clickNext(user);
+
+    expect(screen.queryByText('Violation reasons')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await screen.findByRole('heading', { name: 'Spot created' });
+    const body = vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0];
+    expect(body.legalStatus).toBe('LEGAL');
+    expect(body.violationReasons).toBeUndefined();
   });
 
   it('does not warn when navigating away from a clean wizard', async () => {
