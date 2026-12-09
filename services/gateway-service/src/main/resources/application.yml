@@ -323,6 +323,16 @@ parkio:
     # unaffected. NEVER include public ranges. Behind the hosted-beta Caddy proxy set
     # PARKIO_TRUSTED_PROXIES to the Docker/proxy ranges (see docker/.env.hosted-beta.example).
     trusted-proxies: ${PARKIO_TRUSTED_PROXIES:}
+    request-body:
+      # Largest request body per kind of route, enforced before a service sees any of it
+      # (RequestBodyLimitWebFilter). Every route but the photo upload carries small JSON:
+      # the largest request either app sends is a 2,000-character report or appeal note,
+      # at most 12 KB encoded, so 64 KB leaves room without letting a few oversized bodies
+      # fill a service's heap.
+      max-size: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:64KB}
+      # POST /api/v1/media/upload only. Follows the edge proxy's PARKIO_MAX_UPLOAD_SIZE;
+      # media-service applies its own, smaller multipart limits.
+      upload-max-size: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:25MB}
     cors:
       # Lock down to the real web/app origins in each environment. Empty by
       # default â†’ no cross-origin browser access is permitted (safe default).
