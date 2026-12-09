@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { useCameraPermissions } from 'expo-camera';
@@ -61,9 +61,23 @@ export default function PermissionsScreen() {
     if (index < CARDS.length - 1) {
       setIndex(index + 1);
     } else {
-      router.push('/(onboarding)/welcome');
+      // Onboarding is complete: Welcome becomes the only screen, as on a later cold start.
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/(onboarding)/welcome');
     }
   };
+
+  // System Back returns to the previous card instead of leaving the cards for the slides.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (index === 0) return false;
+        setIndex(index - 1);
+        return true;
+      });
+      return () => sub.remove();
+    }, [index]),
+  );
 
   const allow = async () => {
     setRequesting(true);
