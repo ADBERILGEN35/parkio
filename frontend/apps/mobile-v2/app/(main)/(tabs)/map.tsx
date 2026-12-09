@@ -859,7 +859,8 @@ export default function MapScreen() {
           cameraRef.current = { lat: event.lat, lng: event.lng, zoom: event.zoom };
           setViewCenter({ lat: event.lat, lng: event.lng });
           setViewZoom(event.zoom);
-          if (pendingLocate.current) {
+          // Only a move the user made ends the wait for a late fix; the app's own moves do not.
+          if (pendingLocate.current && event.byGesture) {
             pendingLocate.current = false;
             located.current = true;
           }

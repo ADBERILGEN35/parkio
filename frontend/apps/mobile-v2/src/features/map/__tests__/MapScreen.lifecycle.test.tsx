@@ -579,6 +579,26 @@ describe('MapScreen chosen place', () => {
     expect(mockMap.flyTo).not.toHaveBeenCalled();
   });
 
+  it('still moves to the late fix when only the app moved the map after a failed locate', async () => {
+    mockLocation.mockReturnValue(
+      location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),
+    );
+    const view = renderWithProviders(<MapScreen />);
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+    // The map settles after a move the app made itself; the user did not touch it.
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ lat: 38.47, lng: 27.2, zoom: 14, byGesture: false }),
+    );
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+  });
+
   it('stays on the chosen place when the first position arrives later', () => {
     mockLocation.mockReturnValue(location({ position: null }));
     const view = renderWithProviders(<MapScreen />);
