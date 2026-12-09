@@ -48,14 +48,24 @@ export function SkeletonText({
 
 export interface SkeletonLabelProps {
   /**
-   * Localized accessible label, from the app's i18n layer. Without one the region is only marked
-   * busy, so no built-in language is shown or announced.
+   * Localized accessible label, from the app's i18n layer. Without one the region is named in the
+   * page's language (`<html lang>`): Turkish, or English for an English page.
    */
   label?: string;
 }
 
-function LoadingLabel({ label }: SkeletonLabelProps) {
-  return label ? <span className="sr-only">{label}</span> : null;
+function defaultLoadingLabel(): string {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return lang.toLowerCase().startsWith('en') ? 'Loading…' : 'Yükleniyor…';
+}
+
+/** The status region's name and announced text; the shapes inside are decorative. */
+function loadingLabel(label: string | undefined): string {
+  return label || defaultLoadingLabel();
+}
+
+function LoadingLabel({ label }: { label: string }) {
+  return <span className="sr-only">{label}</span>;
 }
 
 function CardFrame({ children, className }: { children: ReactNode; className?: string }) {
@@ -88,14 +98,14 @@ export function SpotCardSkeleton({ className }: { className?: string }) {
 }
 
 export function SpotDetailSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
     <div
       className="flex flex-col gap-lg lg:flex-row lg:items-start"
       role="status"
-      aria-busy="true"
-      aria-label={label}
+      aria-label={name}
     >
-      <LoadingLabel label={label} />
+      <LoadingLabel label={name} />
       <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-lg">
         <SkeletonBlock className="order-1 aspect-[4/3] w-full shadow-deep md:aspect-[16/9]" rounded="3xl" />
         <div className="order-3 flex flex-col gap-lg lg:order-none">
@@ -140,15 +150,15 @@ export function SpotDetailSkeleton({ label }: SkeletonLabelProps = {}) {
 }
 
 export function NotificationSkeleton({ count = 4, label }: { count?: number } & SkeletonLabelProps) {
+  const name = loadingLabel(label);
   return (
     <Surface
       level="card"
       className="flex flex-col gap-md p-md md:p-lg"
       role="status"
-      aria-busy="true"
-      aria-label={label}
+      aria-label={name}
     >
-      <LoadingLabel label={label} />
+      <LoadingLabel label={name} />
       {Array.from({ length: count }).map((_, index) => (
         <div key={index} className="flex gap-sm rounded-xl bg-surface-container-low/50 p-sm">
           <SkeletonBlock className="h-9 w-9 shrink-0" rounded="full" />
@@ -167,9 +177,10 @@ export function NotificationSkeleton({ count = 4, label }: { count?: number } & 
 }
 
 export function ProfileSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
-    <div className="flex flex-col gap-lg" role="status" aria-busy="true" aria-label={label}>
-      <LoadingLabel label={label} />
+    <div className="flex flex-col gap-lg" role="status" aria-label={name}>
+      <LoadingLabel label={name} />
       <CardFrame>
         <div className="flex items-center gap-md">
           <SkeletonBlock className="h-16 w-16 shrink-0" rounded="full" />
@@ -202,9 +213,10 @@ export function ProfileSkeleton({ label }: SkeletonLabelProps = {}) {
 }
 
 export function LeaderboardSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
-    <div className="flex flex-col gap-lg" role="status" aria-busy="true" aria-label={label}>
-      <LoadingLabel label={label} />
+    <div className="flex flex-col gap-lg" role="status" aria-label={name}>
+      <LoadingLabel label={name} />
       <Surface level="raised" className="rounded-3xl p-lg">
         <SkeletonBlock className="h-4 w-36" rounded="full" />
         <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-3">
@@ -241,14 +253,14 @@ export function LeaderboardSkeleton({ label }: SkeletonLabelProps = {}) {
 }
 
 export function MapSearchSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
     <div
       className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset,4rem)] top-0 z-0 overflow-hidden bg-background md:bottom-0 md:top-[var(--parkio-desktop-nav-height,4rem)]"
       role="status"
-      aria-busy="true"
-      aria-label={label}
+      aria-label={name}
     >
-      <LoadingLabel label={label} />
+      <LoadingLabel label={name} />
       <SkeletonBlock className="absolute inset-0 h-full w-full" rounded="sm" />
       <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-center px-sm md:justify-start md:px-md md:pl-lg">
         <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] rounded-2xl border border-outline-variant/20 bg-surface/80 p-md shadow-deep backdrop-blur-xl">
