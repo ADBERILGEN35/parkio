@@ -9,6 +9,7 @@ import com.parkio.auth.application.command.ResendVerificationCommand;
 import com.parkio.auth.application.command.ResetPasswordCommand;
 import com.parkio.auth.application.command.RegisterCommand;
 import com.parkio.auth.application.command.VerifyEmailCommand;
+import com.parkio.auth.application.event.PreferredLocaleChangedEvent;
 import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.application.port.AccessTokenIssuer;
@@ -805,6 +806,26 @@ public class AuthApplicationService {
                 .filter(moderator -> moderator.status() == com.parkio.auth.domain.AuthUserStatus.ACTIVE)
                 .map(moderator -> moderator.hasRole(RoleName.SUPER_ADMIN))
                 .orElse(false);
+    }
+
+    /**
+     * The app language changed in user-service: auth-service's e-mails follow it. Deduplicated by
+     * {@code eventId}; the latest {@code occurredAt} wins, since an older change can arrive after a newer one.
+     * An unknown or erased account and a language auth-service does not support are ignored.
+     */
+    public void handlePreferredLocaleChanged(PreferredLocaleChangedEvent event) {
+        if (!claimEvent(event.eventId(), PreferredLocaleChangedEvent.TYPE)) {
+            return;
+        }
+        EmailLocale locale = EmailLocale.fromCode(event.preferredLocale()).orElse(null);
+        if (locale == null || event.authUserId() == null || event.occurredAt() == null) {
+            log.info("Ignoring PreferredLocaleChanged event {}: unsupported language or incomplete payload",
+                    event.eventId());
+            return;
+        }
+        boolean applied = authUsers.applyPreferredLocale(event.authUserId(), locale, event.occurredAt());
+        log.debug("PreferredLocaleChanged event {} for user {}: applied={}", event.eventId(), event.authUserId(),
+                applied);
     }
 
     private boolean claimEvent(UUID eventId, String eventType) {

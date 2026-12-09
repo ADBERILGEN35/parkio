@@ -631,6 +631,12 @@ class AdminApplicationServiceTest {
         public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
             return byId.values().stream().filter(u -> u.hasRole(roleName) && u.status() == status).count();
         }
+
+        @Override
+        public boolean applyPreferredLocale(UUID userId, com.parkio.auth.domain.EmailLocale locale,
+                                            Instant occurredAt) {
+            return false;
+        }
     }
 
     private static final class FakeRefreshTokenRepository implements RefreshTokenRepository {

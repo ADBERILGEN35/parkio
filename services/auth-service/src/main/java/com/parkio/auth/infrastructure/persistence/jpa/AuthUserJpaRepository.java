@@ -11,6 +11,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -39,4 +40,13 @@ public interface AuthUserJpaRepository
     @Query("SELECT COUNT(DISTINCT u.id) FROM AuthUserEntity u JOIN u.roles r "
             + "WHERE r.name = :roleName AND u.status = :status")
     long countByRoleNameAndStatus(@Param("roleName") RoleName roleName, @Param("status") AuthUserStatus status);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE auth_users SET preferred_locale = :locale, preferred_locale_changed_at = :occurredAt, "
+            + "version = version + 1, updated_at = now() "
+            + "WHERE id = :userId AND status NOT IN ('ERASURE_IN_PROGRESS', 'ERASED') "
+            + "AND (preferred_locale_changed_at IS NULL OR preferred_locale_changed_at < :occurredAt)",
+            nativeQuery = true)
+    int applyPreferredLocale(@Param("userId") UUID userId, @Param("locale") String locale,
+                             @Param("occurredAt") Instant occurredAt);
 }

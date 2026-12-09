@@ -5,6 +5,7 @@ import com.parkio.auth.application.result.PageResult;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RoleName;
+import com.parkio.auth.domain.EmailLocale;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,4 +51,11 @@ public interface AuthUserRepository {
     long countByRole(RoleName roleName);
 
     long countByRoleAndStatus(RoleName roleName, AuthUserStatus status);
+
+    /**
+     * Sets the account's e-mail language when this change is newer than the last one applied, and the
+     * account exists and is not being erased or erased. Bumps the row version, so a writer that read the
+     * account before cannot write the old language back. Returns whether a row changed.
+     */
+    boolean applyPreferredLocale(UUID userId, EmailLocale locale, Instant occurredAt);
 }

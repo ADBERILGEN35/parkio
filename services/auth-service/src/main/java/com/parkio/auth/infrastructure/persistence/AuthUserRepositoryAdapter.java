@@ -11,6 +11,7 @@ import com.parkio.auth.infrastructure.persistence.jpa.AuthUserJpaRepository;
 import com.parkio.auth.infrastructure.persistence.mapper.AuthPersistenceMapper;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
+import com.parkio.auth.domain.EmailLocale;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -116,6 +117,11 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
     @Override
     public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
         return jpa.countByRoleNameAndStatus(roleName, status);
+    }
+
+    @Override
+    public boolean applyPreferredLocale(UUID userId, EmailLocale locale, Instant occurredAt) {
+        return jpa.applyPreferredLocale(userId, locale.code(), occurredAt) == 1;
     }
 
     private static Specification<AuthUserEntity> buildSearchSpec(AdminUserSearchQuery query) {
