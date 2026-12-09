@@ -153,6 +153,12 @@ describe('DiscoveryResults', () => {
     expect(screen.getAllByText('Fits your Sedan')).toHaveLength(2);
   });
 
+  it('keeps the filter row from being squeezed by the scrolling column around it', () => {
+    renderWithProviders(<Harness />);
+    // No layout in jsdom: as a scroll container the row may shrink to nothing unless it opts out.
+    expect(screen.getByRole('group', { name: 'Filter results' })).toHaveClass('shrink-0');
+  });
+
   it('defaults to nearest sort (closest spot first)', () => {
     renderWithProviders(<Harness />);
     expect(listAddresses()[0]).toBe('Near Avenue');

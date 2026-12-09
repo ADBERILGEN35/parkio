@@ -119,6 +119,22 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
     inFlightRef.current = false;
   }, []);
 
+  // A permission granted later (in Settings, read again when the app is back) ends the refusal
+  // the control shows; it would otherwise keep offering Settings until the app restarts.
+  // A key of a refused attempt is dropped by the next start; a later start asks the system again,
+  // which answers at once for a granted permission.
+  const [seenStatus, setSeenStatus] = useState(location.status);
+  if (seenStatus !== location.status) {
+    setSeenStatus(location.status);
+    if (
+      location.status === 'granted' &&
+      (phase === 'permissionDeniedAsk' || phase === 'permissionDeniedSettings')
+    ) {
+      setAttemptKey(null);
+      setPhase('idle');
+    }
+  }
+
   const stillSameUser = useCallback((startedUserId: string | null, startedEpoch: number) => {
     const state = useAuthStore.getState();
     return (state.user?.id ?? null) === startedUserId && state.sessionEpoch === startedEpoch;

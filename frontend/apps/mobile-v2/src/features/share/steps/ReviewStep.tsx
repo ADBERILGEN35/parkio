@@ -1,14 +1,15 @@
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { isCataloguedErrorCode, type PublicSpot } from '@parkio/types';
+import type { PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { SpotCard } from '@/components/spots/SpotCard';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { useShareDraftStore } from '../state/shareDraftStore';
+import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface ReviewStepProps {
   onRetryUpload: () => void;
@@ -48,7 +49,9 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
 
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
   const uploadFailed = draft.uploadPhase === 'failed';
-  const refusedCode = uploadFailed ? draft.uploadErrorCode : null;
+  const failureCode = uploadFailed ? draft.uploadErrorCode : null;
+  // A refused picture needs another one; at the daily limit a retry later is what helps.
+  const refusedCode = failureCode === PHOTO_QUOTA_CODE ? null : failureCode;
   const uploadCancelled = draft.uploadPhase === 'cancelled';
   const uploadDuplicate = draft.uploadPhase === 'duplicate';
   const uploadOffline = draft.uploadPhase === 'offline';
@@ -88,9 +91,7 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
           <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
-            {refusedCode && isCataloguedErrorCode(refusedCode)
-              ? t(`apiError.${refusedCode}`)
-              : t('share.upload.failed')}
+            {uploadFailureLabel(failureCode, draft.uploadRetryAt, t)}
           </AppText>
           {refusedCode ? (
             <Button

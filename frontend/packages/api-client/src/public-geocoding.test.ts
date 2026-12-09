@@ -31,6 +31,19 @@ describe('createPublicGeocodingApi', () => {
     expect(results[0]?.primary).toBe('Alsancak');
   });
 
+  it('returns the whole answer, degraded flag included, from the same request', async () => {
+    const get = vi.fn().mockResolvedValue({ data: { results: [], degraded: true } });
+    const api = createPublicGeocodingApi({ get } as unknown as AxiosInstance);
+
+    const response = await api.searchPlacesResponse('Alsancak', 5);
+
+    expect(response).toEqual({ results: [], degraded: true });
+    expect(get).toHaveBeenCalledWith('/public/geocoding/search', {
+      params: { q: 'Alsancak', limit: 5 },
+      signal: undefined,
+    });
+  });
+
   it('omits limit when undefined', async () => {
     const get = vi.fn().mockResolvedValue({ data: { results: [] } });
     const api = createPublicGeocodingApi({ get } as unknown as AxiosInstance);
