@@ -716,6 +716,17 @@ class AuthApplicationServiceTest {
         assertThat(emailVerificationSender.localeFor("locale@example.com")).isEqualTo(EmailLocale.EN);
     }
 
+    /** The reset link goes to the account's owner, so it is in the account's language, as the resend is. */
+    @Test
+    void resetLinkIsWrittenInTheAccountsLanguageNotThePages() {
+        service.register(new RegisterCommand("reset-locale@example.com", VALID_PASSWORD, EmailLocale.EN));
+        service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("reset-locale@example.com")));
+
+        service.forgotPassword(new ForgotPasswordCommand("reset-locale@example.com", EmailLocale.TR));
+
+        assertThat(passwordResetEmailSender.localeFor("reset-locale@example.com")).isEqualTo(EmailLocale.EN);
+    }
+
     @Test
     void forgotPasswordIsEnumerationSafeAndStoresOnlyResetTokenHash() {
         registerVerified("reset@example.com");
@@ -1810,6 +1821,7 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetEmailSender implements PasswordResetEmailSender {
         private final Map<String, String> tokens = new HashMap<>();
+        private final Map<String, EmailLocale> locales = new HashMap<>();
         private RuntimeException failure;
 
         @Override
@@ -1818,10 +1830,15 @@ class AuthApplicationServiceTest {
                 throw failure;
             }
             tokens.put(email, rawToken);
+            locales.put(email, locale);
         }
 
         String tokenFor(String email) {
             return tokens.get(email);
+        }
+
+        EmailLocale localeFor(String email) {
+            return locales.get(email);
         }
 
         List<String> sentEmails() {
