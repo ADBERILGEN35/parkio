@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +27,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -193,6 +196,31 @@ class Task08ParkingLifecyclePostgisIT {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
 
         assertThat(count("parking_spots")).isEqualTo(1);
+    }
+
+    /** A create looks its photo up while it holds the photo's lock; that must not read every spot. */
+    @Test
+    void photoLookupOfACreateIsServedByAnIndex() {
+        String plan = jdbc.execute((ConnectionCallback<String>) connection -> {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                // An almost empty table is read as a whole; this asks what the planner can use.
+                statement.execute("SET LOCAL enable_seqscan = off");
+                StringBuilder lines = new StringBuilder();
+                try (ResultSet rows = statement.executeQuery("EXPLAIN SELECT 1 FROM parking_spots WHERE media_id"
+                        + " = '00000000-0000-0000-0000-000000000000' AND status <> 'REVIEW_FAILED'")) {
+                    while (rows.next()) {
+                        lines.append(rows.getString(1)).append('\n');
+                    }
+                }
+                return lines.toString();
+            } finally {
+                connection.rollback();
+                connection.setAutoCommit(true);
+            }
+        });
+
+        assertThat(plan).contains("idx_parking_spots_media_id");
     }
 
     @Test
