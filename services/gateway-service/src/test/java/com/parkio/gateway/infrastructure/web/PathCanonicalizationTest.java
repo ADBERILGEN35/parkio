@@ -19,7 +19,15 @@ class PathCanonicalizationTest {
             // The exact-path rule for the review queue does not match these, its route does.
             "/api/v1/parking/./review-queue",
             "/api/v1/parking/%2e/review-queue",
-            "/api/v1/parking/review-queue/."
+            "/api/v1/parking/review-queue/.",
+            // Path parameters: a server that drops them first reads "/./", "/../" and "//" here.
+            "/api/v1/parking/.;x/review-queue",
+            "/api/v1/analytics/users/..;/overview",
+            "/api/v1/parking/;x/review-queue",
+            "/api/v1/parking/%2e%3bx/review-queue",
+            "/api/v1/analytics/users/..%3b/overview",
+            "/api/v1/parking/.%253bx/review-queue",
+            "/api/v1/parking/review-queue;x=1"
     })
     void rejectsUnsafePaths(String path) {
         assertThat(PathCanonicalization.isUnsafeRawPath(path)).isTrue();

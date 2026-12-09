@@ -36,6 +36,11 @@ public final class PathCanonicalization {
         if (decoded.contains("//")) {
             return true;
         }
+        // Path parameters: no route or client uses them, and a server behind the edge may drop
+        // them before it resolves the path, which turns "/..;x/" into "/../" and "/;x/" into "//".
+        if (decoded.indexOf(';') >= 0) {
+            return true;
+        }
         return containsDotSegment(decoded);
     }
 
