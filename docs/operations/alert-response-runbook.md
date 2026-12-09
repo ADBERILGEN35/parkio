@@ -381,13 +381,19 @@ increase(parkio_parking_moderation_failed_count_total{service="parking-service"}
 
 ## GamificationRejectionPenaltiesWaiting
 
-`parkio_gamification_rejection_penalty_waiting_count` rose by more than 2 within 6 hours (#937). It counts moderator decisions (`ParkingSpotRejectedByModerator`) that name the spot's owner and have waited longer than `parkio.gamification.rejection-penalty.waiting-alert-after` (1h) for parking-service's `ParkingSpotRejectionApplied`. Once gamification-service has seen that event, the owner penalty (−25 points, −10 trust) waits for it, so a decision parking-service ignored (spot already closed, review failed, stale) costs nothing. Such ignored decisions stay counted until the retention deletes their row (inbox retention 30 days plus 15), so a few are normal.
+Means: parking-service has stopped sending `ParkingSpotRejectionApplied` for moderator rejections, so their owners are not penalised (#937). It fires when, over the last 6 hours, both hold:
 
-A rise means parking-service applies rejections without publishing the event: most likely it was rolled back to an image older than #927, or it is not consuming `parkio.moderation.action`. Owners of the affected spots are not penalised meanwhile; gamification-service also logs `N rejection penalties have waited longer than PT1H` once an hour.
+- owner-naming moderator decisions (`ParkingSpotRejectedByModerator`) kept piling up past `parkio.gamification.rejection-penalty.waiting-alert-after` (1h): the rises of `parkio_gamification_rejection_penalty_waiting_count` add up to more than 2. Only rises count, so the hourly retention delete that lowers the gauge neither fires the alert nor clears it;
+- gamification-service handled no moderator `ParkingSpotRejectionApplied` (`parkio_gamification_rejection_applied_moderator_total`, 0 from service start).
 
-- Compare the running parking-service image with the release pins; if it was rolled back, roll it forward. Decisions it applied while rolled back are never penalised (no applied event is re-emitted). Do not edit `spot_rejection_penalties` or the ledger by hand.
-- Otherwise read the parking-service consumer lag on `parkio.moderation.action` ([KafkaConsumerLagSustained](#kafkaconsumerlagsustained)); the count falls as the applied events arrive.
+It clears as soon as a moderator applied event is handled again. A quiet period without moderator rejections does not fire. Decisions parking-service ignored (spot already closed, review failed, stale) stay in the gauge until the retention deletes their row (inbox retention 30 days plus 15) but do not keep it rising, and cost the owner nothing. gamification-service also logs `N rejection penalties have waited longer than PT1H` once an hour.
+
+Check first:
+
+1. Which parking-service image runs, against the release pins. An image older than #927 applies rejections without publishing the event: roll it forward. Decisions it applied while rolled back are never penalised (no applied event is re-emitted). Do not edit `spot_rejection_penalties` or the ledger by hand.
+2. Otherwise the event is late, not missing: the parking-service consumer lag on `parkio.moderation.action` and the `parkio.gamification` consumer lag on `parkio.parking.spot` ([KafkaConsumerLagSustained](#kafkaconsumerlagsustained)). The alert clears when the applied events are handled.
 
 ```promql
 parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}
+increase(parkio_gamification_rejection_applied_moderator_total{service="gamification-service"}[6h])
 ```

@@ -894,7 +894,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   spot); after it, from the first applied event consumed. Until then a decision parking-service
   ignored is still penalised and counted. Rolling parking-service back to an image without the
   event leaves real rejections decided after the milestone unpenalised and uncounted; the
-  waiting gauge and alert `GamificationRejectionPenaltiesWaiting` show it.
+  alert `GamificationRejectionPenaltiesWaiting` fires when owner-naming decisions keep waiting
+  and gamification-service handled no moderator applied event for 6h
+  (`parkio.gamification.rejection.applied.moderator`, a counter from 0 at startup).
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by

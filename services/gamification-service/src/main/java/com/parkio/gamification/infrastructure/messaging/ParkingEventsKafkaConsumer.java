@@ -9,6 +9,8 @@ import com.parkio.gamification.application.event.ParkingSpotClaimedEvent;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.ParkingSpotVerifiedEvent;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +30,11 @@ import org.springframework.stereotype.Component;
  * unknown future types are ignored and acked. On failure the record is retried and
  * ultimately dead-lettered by the container's error handler (see
  * {@link GamificationKafkaConsumerConfig}).
+ *
+ * <p>{@value #MODERATOR_REJECTIONS_APPLIED} counts the moderator's applied rejections handled
+ * here. It is registered at 0 when the service starts, so Prometheus sees the first one;
+ * {@code GamificationRejectionPenaltiesWaiting} fires when none arrives for 6h while owner-naming
+ * decisions keep waiting (parking-service stopped publishing the event).
  */
 @Component
 public class ParkingEventsKafkaConsumer {
@@ -40,15 +47,21 @@ public class ParkingEventsKafkaConsumer {
     private static final String SPOT_VERIFIED = "ParkingSpotVerified";
     private static final String SPOT_CLAIMED = "ParkingSpotClaimed";
 
+    static final String MODERATOR_REJECTIONS_APPLIED = "parkio.gamification.rejection.applied.moderator";
+
     private static final Logger log = LoggerFactory.getLogger(ParkingEventsKafkaConsumer.class);
 
     private final GamificationApplicationService gamificationService;
     private final ObjectMapper objectMapper;
+    private final Counter moderatorRejectionsApplied;
 
     public ParkingEventsKafkaConsumer(GamificationApplicationService gamificationService,
-                                      ObjectMapper objectMapper) {
+                                      ObjectMapper objectMapper, MeterRegistry registry) {
         this.gamificationService = gamificationService;
         this.objectMapper = objectMapper;
+        this.moderatorRejectionsApplied = Counter.builder(MODERATOR_REJECTIONS_APPLIED)
+                .description("Moderator rejections parking-service applied, as handled by gamification-service")
+                .register(registry);
     }
 
     @KafkaListener(
@@ -70,8 +83,13 @@ public class ParkingEventsKafkaConsumer {
                     payload(envelope, ParkingSpotVerifiedEvent.class));
             case SPOT_CLAIMED -> gamificationService.handleParkingSpotClaimed(
                     payload(envelope, ParkingSpotClaimedEvent.class));
-            case ParkingSpotRejectionAppliedEvent.TYPE -> gamificationService.handleParkingSpotRejectionApplied(
-                    payload(envelope, ParkingSpotRejectionAppliedEvent.class));
+            case ParkingSpotRejectionAppliedEvent.TYPE -> {
+                ParkingSpotRejectionAppliedEvent applied = payload(envelope, ParkingSpotRejectionAppliedEvent.class);
+                gamificationService.handleParkingSpotRejectionApplied(applied);
+                if (applied.byModerator()) {
+                    moderatorRejectionsApplied.increment();
+                }
+            }
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, PARKING_SPOT_TOPIC);
         }
         ack.acknowledge();

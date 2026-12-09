@@ -15,6 +15,7 @@ import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.ParkingSpotVerifiedEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,9 @@ class ParkingEventsKafkaConsumerTest {
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     private final GamificationApplicationService service = mock(GamificationApplicationService.class);
     private final Acknowledgment ack = mock(Acknowledgment.class);
-    private final ParkingEventsKafkaConsumer consumer = new ParkingEventsKafkaConsumer(service, objectMapper);
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final ParkingEventsKafkaConsumer consumer =
+            new ParkingEventsKafkaConsumer(service, objectMapper, registry);
 
     @Test
     void dispatchesParkingSpotCreatedToHandlerAndAcks() throws Exception {
@@ -79,6 +82,34 @@ class ParkingEventsKafkaConsumerTest {
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
         assertThat(captor.getValue().byModerator()).isTrue();
         verify(ack).acknowledge();
+    }
+
+    @Test
+    void countsHandledModeratorRejectionsFromZeroAndSkipsAiOnes() throws Exception {
+        // Registered at startup: increase() cannot see a series that first appears at 1.
+        assertThat(moderatorRejectionsApplied()).isZero();
+
+        consumer.onMessage(appliedRecord("AI"), "ParkingSpotRejectionApplied", ack);
+        assertThat(moderatorRejectionsApplied()).isZero();
+
+        consumer.onMessage(appliedRecord("MODERATOR"), "ParkingSpotRejectionApplied", ack);
+        assertThat(moderatorRejectionsApplied()).isEqualTo(1.0);
+    }
+
+    private double moderatorRejectionsApplied() {
+        return registry.get(ParkingEventsKafkaConsumer.MODERATOR_REJECTIONS_APPLIED).counter().count();
+    }
+
+    private ConsumerRecord<String, String> appliedRecord(String source) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("source", source);
+        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+        return record(eventId, spotId, "ParkingSpotRejectionApplied", payload);
     }
 
     @Test
