@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
+import { scrollIntoList } from '@/components/map/scrollIntoList';
 import {
   DEFAULT_MUNICIPAL_RADIUS_METERS,
   MUNICIPAL_RADIUS_PRESETS_METERS,
@@ -356,9 +357,7 @@ function MunicipalFacilityListItem({
   const source = formatMunicipalDataSourcesLine(facility);
 
   useEffect(() => {
-    if (selected && selectionFromMap) {
-      ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-    }
+    if (selected && selectionFromMap) scrollIntoList(ref.current);
   }, [selected, selectionFromMap]);
 
   return (

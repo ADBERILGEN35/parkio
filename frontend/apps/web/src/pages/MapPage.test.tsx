@@ -719,7 +719,8 @@ describe('MapPage', () => {
     expect(cardLink).toHaveAttribute('href', `/spots/${spot.id}`);
     expect(nearbyUrl?.searchParams.get('lat')).toBe('38.46');
     expect(nearbyUrl?.searchParams.get('lng')).toBe('27.1');
-    expect(screen.getByText(/Near Karşıyaka, İzmir/)).toBeInTheDocument();
+    // The label names the place that was picked, as the search field does.
+    expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
   });
 
   it('supports keyboard navigation (ArrowDown + Enter selects a suggestion)', async () => {
@@ -2445,9 +2446,115 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
 
     expect(await screen.findByText('Stale Safe Lot')).toBeInTheDocument();
     expect(screen.queryByText('No facilities match these filters')).not.toBeInTheDocument();
+    // Only the point that was searched is left.
     await waitFor(() => {
-      expect(router.state.location.search).toBe('');
+      expect(router.state.location.search).toBe('?lat=38.42&lng=27.14');
     });
+  });
+
+  it('keeps a facility selected from the URL while its results load, and drops one they do not hold', async () => {
+    const facility = makeMunicipalFacility({
+      id: 'fac-url',
+      displayName: 'Linked Lot',
+      latitude: 38.42,
+      longitude: 27.14,
+    });
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([facility])),
+    );
+
+    const linked = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14&facility=fac-url'],
+    });
+
+    expect(await screen.findByTestId('municipal-facility-view-details')).toBeInTheDocument();
+    expect(linked.router.state.location.search).toBe('?lat=38.42&lng=27.14&facility=fac-url');
+    // On a phone the sheet stays down under the preview.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+    linked.unmount();
+
+    const stale = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14&facility=fac-gone'],
+    });
+
+    expect(await screen.findByText('Linked Lot')).toBeInTheDocument();
+    await waitFor(() => expect(stale.router.state.location.search).toBe('?lat=38.42&lng=27.14'));
+    expect(screen.queryByTestId('municipal-facility-view-details')).not.toBeInTheDocument();
+    // No preview is coming, so the results open as they do after any search.
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  it('adds no history entry when the same layers stand in another order in the URL', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
+    );
+    const actions: string[] = [];
+    runtime.router.subscribe((state) => actions.push(state.historyAction));
+
+    // A hand-written URL: the layer key stands before the search.
+    const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?communityLayer=0&lat=38.42&lng=27.14'],
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?lat=38.42&lng=27.14&communityLayer=0'),
+    );
+    expect(actions).not.toContain('PUSH');
+
+    // Another owner of the URL adds its entry behind the layer key, as the assistant does.
+    await act(async () => {
+      await router.navigate('/map?lat=38.42&lng=27.14&communityLayer=0&foo=bar');
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?foo=bar&lat=38.42&lng=27.14&communityLayer=0'),
+    );
+
+    // One step back leaves that entry: putting its keys in order added none.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?lat=38.42&lng=27.14&communityLayer=0'),
+    );
+  });
+
+  it('keeps a roadside selection from the URL until the roadside answer is there', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+      // Slower than the facility answer, which does not hold a roadside segment.
+      http.get(`${API_BASE}/parking/roadside/nearby`, async () => {
+        await delay(150);
+        return HttpResponse.json([
+          {
+            id: 'seg-url',
+            displayName: 'Linked Kerb',
+            district: null,
+            neighborhood: null,
+            address: null,
+            latitude: 38.42,
+            longitude: 27.14,
+            capacityTotal: 12,
+            availableSpaces: null,
+            sourceAgeClassification: null,
+            attribution: null,
+            legalStatusUnknown: true,
+            updatedAt: null,
+          },
+        ]);
+      }),
+    );
+
+    const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14&facility=seg-url'],
+    });
+
+    expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent(
+      'Linked Kerb',
+    );
+    expect(router.state.location.search).toBe('?lat=38.42&lng=27.14&facility=seg-url');
   });
 
   it('preserves unrelated params while syncing municipal URL state', async () => {
@@ -2832,7 +2939,131 @@ describe('MapPage searches where the user points the map', () => {
     act(() => answerLocation?.({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition));
 
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
-    expect(screen.getByText(/Near Karşıyaka, İzmir/)).toBeInTheDocument();
+    expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
   });
+
+  it('keeps a chosen place in the URL without a history entry, and never the device position', async () => {
+    serveSpotOnlyAt('38.46');
+    locateAt(38.5, 27.2);
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map'] });
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    expect(router.state.location.search).toBe('');
+
+    await searchPlaceInKarsiyaka(user);
+
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?lat=38.46&lng=27.1&place=Vali+Nevzat+Ayaz+Lisesi'),
+    );
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    // Back at the device position: the coordinates leave the URL again.
+    await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('keeps the device position out of the URL when only the radius is typed', async () => {
+    serveSpotOnlyAt('38.5');
+    locateAt(38.5, 27.2);
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map'] });
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Radius (m, default 1000)'), '2000');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?radius=2000'));
+    expect(screen.getByText('Near your current location')).toBeInTheDocument();
+  });
+
+  it('opens the map the URL describes, without asking for the device position', async () => {
+    serveSpotOnlyAt('41.5');
+    const getCurrentPosition = vi.fn();
+    stubGeolocation({ getCurrentPosition });
+    const search = `?lat=41.5&lng=29.5&place=Bornova&sort=newest&legal=1&spot=${spot.id}`;
+
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: [`/map${search}`] });
+
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    expect(screen.getByText('Near Bornova')).toBeInTheDocument();
+    // The selected spot's preview, over a sheet that stays down for it.
+    expect(await screen.findByRole('link', { name: 'View spot details' })).toHaveAttribute(
+      'href',
+      `/spots/${spot.id}`,
+    );
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(router.state.location.search).toBe(search);
+
+    // Sort and filter came with the URL too.
+    await user_expandSheet();
+    expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('newest');
+    expect(screen.getByRole('button', { name: 'Legal only' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('drops a selection from the URL once the results for the search do not hold it', async () => {
+    serveSpotOnlyAt('41.5');
+    const { router } = renderWithProviders(<MapPage />, {
+      initialEntries: ['/map?lat=41.5&lng=29.5&spot=gone'],
+    });
+    // On a phone the sheet waits under the preview that is expected.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?lat=41.5&lng=29.5'));
+    expect(screen.queryByRole('link', { name: 'View spot details' })).not.toBeInTheDocument();
+    // No preview is coming, so the results open as they do after any search.
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  it('opens the results of a located search that does not hold the spot the URL named', async () => {
+    serveSpotOnlyAt('38.5');
+    locateAt(38.5, 27.2);
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?spot=gone'] });
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  const refused: Partial<Geolocation> = {
+    getCurrentPosition: (_success, error) =>
+      error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+  };
+  it.each([
+    ['a spot', 'spot', refused, /Location permission was not granted/],
+    ['a facility', 'facility', refused, /Location permission was not granted/],
+    ['a spot, in a browser without a location service,', 'spot', undefined, /Geolocation is not available/],
+  ])(
+    'gives up %s the URL named when no position can be had',
+    async (_what, key, geolocation, message) => {
+      let searches = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          searches += 1;
+          return HttpResponse.json([spot]);
+        }),
+      );
+      stubGeolocation(geolocation);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: [`/map?${key}=gone`],
+      });
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      // Nothing is searched without a position, so the answer that could hold it never comes.
+      await waitFor(() => expect(router.state.location.search).toBe(''));
+      expect(searches).toBe(0);
+      expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+    },
+  );
+
+  async function user_expandSheet() {
+    await userEvent.setup().click(screen.getByRole('button', { name: /Search results, collapsed/ }));
+  }
 });
