@@ -7,7 +7,7 @@ import java.util.UUID;
 /** Client outcome submission for privacy-safe ranking evaluation (WP-SPA-14B). */
 public record RankingEvaluationOutcomeRequest(
         UUID evaluationId,
-        int candidateOrdinal,
+        Integer candidateOrdinal,
         String outcomeType,
         String platform,
         String latencyBucket) {

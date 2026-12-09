@@ -153,23 +153,35 @@ class RankingEvaluationRollupServiceTest {
         assertEquals(0, service.runRollupPass());
     }
 
+    @Test
+    void highCapacityIsSeenInTheBucketsTheFeatureExtractorWrites() {
+        ObjectMapper mapper = new ObjectMapper();
+        RankingEvaluationRollupFeatureSummary large = RankingEvaluationRollupFeatureSummary.parse(
+                mapper, "[{\"candidateOrdinal\":0,\"capacityBucket\":\"51_plus\"}]", 1);
+        RankingEvaluationRollupFeatureSummary small = RankingEvaluationRollupFeatureSummary.parse(
+                mapper, "[{\"candidateOrdinal\":0,\"capacityBucket\":\"11_50\"}]", 1);
+
+        assertTrue(large.highCapacityPresent);
+        assertFalse(small.highCapacityPresent);
+    }
+
     private RankingEvaluationSnapshot snapshot(
             UUID id, List<Integer> det, List<Integer> shadow, Instant created) {
         String features =
                 """
                 [{"candidateOrdinal":0,"alias":"c0","channel":"MUNICIPAL_FACILITY","distanceBucket":"0_100",\
                 "distanceNormalized":0.1,"occupancyFreshnessKind":"LIVE","availabilityBucket":"HIGH",\
-                "availabilityRatioBucket":"HIGH","capacityBucket":"HIGH","inventoryConfidenceBucket":"HIGH",\
+                "availabilityRatioBucket":"HIGH","capacityBucket":"51_plus","inventoryConfidenceBucket":"HIGH",\
                 "isFavourite":false,"reasonCodes":["LIVE_AVAILABILITY"],"deterministicScoreBucket":"HIGH",\
                 "deterministicPosition":0},\
                 {"candidateOrdinal":1,"alias":"c1","channel":"MUNICIPAL_FACILITY","distanceBucket":"100_250",\
                 "distanceNormalized":0.2,"occupancyFreshnessKind":"LIVE","availabilityBucket":"MEDIUM",\
-                "availabilityRatioBucket":"MEDIUM","capacityBucket":"MEDIUM","inventoryConfidenceBucket":"HIGH",\
+                "availabilityRatioBucket":"MEDIUM","capacityBucket":"11_50","inventoryConfidenceBucket":"HIGH",\
                 "isFavourite":false,"reasonCodes":["CLOSE_TO_DESTINATION"],"deterministicScoreBucket":"MEDIUM",\
                 "deterministicPosition":1},\
                 {"candidateOrdinal":2,"alias":"c2","channel":"MUNICIPAL_FACILITY","distanceBucket":"250_500",\
                 "distanceNormalized":0.3,"occupancyFreshnessKind":"STALE","availabilityBucket":"ZERO",\
-                "availabilityRatioBucket":"ZERO","capacityBucket":"HIGH","inventoryConfidenceBucket":"LOW",\
+                "availabilityRatioBucket":"ZERO","capacityBucket":"51_plus","inventoryConfidenceBucket":"LOW",\
                 "isFavourite":false,"reasonCodes":["HIGH_CAPACITY"],"deterministicScoreBucket":"LOW",\
                 "deterministicPosition":2}]
                 """;

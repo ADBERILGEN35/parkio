@@ -247,6 +247,8 @@ YAML_PINNED = {
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_GEOCODING_BASE_URL",
+        # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
+        "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (

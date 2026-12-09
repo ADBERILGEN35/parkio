@@ -17,8 +17,9 @@ public final class ParkingCandidateMapper {
         String refId = spot.id().toString();
         int distance = RecommendationDistances.meters(
                 destinationLat, destinationLng, spot.latitude(), spot.longitude());
+        // Only facts the row itself proves. Closeness depends on the ranking distance cap, so the
+        // ranker decides it; these reasons are what a ranker failure (FALLBACK) shows.
         List<RecommendationReason> reasons = new ArrayList<>();
-        reasons.add(RecommendationReason.of(RecommendationReasonCode.CLOSE_TO_DESTINATION));
         reasons.add(RecommendationReason.of(RecommendationReasonCode.COMMUNITY_FRESH));
         return new ParkingCandidate(
                 ParkingCandidate.communityId(refId),
@@ -40,17 +41,21 @@ public final class ParkingCandidateMapper {
         int distance = RecommendationDistances.meters(
                 destinationLat, destinationLng, facility.latitude(), facility.longitude());
         List<RecommendationReason> reasons = new ArrayList<>();
-        reasons.add(RecommendationReason.of(RecommendationReasonCode.CLOSE_TO_DESTINATION));
 
         MunicipalOccupancyFreshness freshness = facility.freshness();
-        if (freshness == MunicipalOccupancyFreshness.LIVE && facility.availableSpaces() != null) {
+        boolean currentReading = freshness == MunicipalOccupancyFreshness.LIVE
+                || freshness == MunicipalOccupancyFreshness.AGING;
+        boolean hasFreeSpaces = facility.availableSpaces() != null && facility.availableSpaces() > 0;
+        if (freshness == MunicipalOccupancyFreshness.LIVE && hasFreeSpaces) {
             reasons.add(RecommendationReason.of(RecommendationReasonCode.LIVE_AVAILABILITY));
         }
         if (freshness == MunicipalOccupancyFreshness.UNAVAILABLE
                 || freshness == MunicipalOccupancyFreshness.STALE) {
             reasons.add(RecommendationReason.of(RecommendationReasonCode.STATIC_INVENTORY));
         }
-        if (facility.capacityTotal() != null
+        if (currentReading
+                && hasFreeSpaces
+                && facility.capacityTotal() != null
                 && facility.capacityTotal() >= ParkingCandidate.HIGH_CAPACITY_THRESHOLD) {
             reasons.add(RecommendationReason.of(
                     RecommendationReasonCode.HIGH_CAPACITY,

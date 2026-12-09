@@ -19,6 +19,7 @@ import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.domain.place.Destination;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -27,11 +28,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -51,6 +59,30 @@ public class RecommendationApplicationService {
     static final int CHANNEL_FETCH_MULTIPLIER = 2;
     static final int MAX_COMMUNITY_FETCH = 50;
     static final int MAX_MUNICIPAL_FETCH = 100;
+
+    /**
+     * Both inventory channels share this budget. A channel still running at the deadline counts as
+     * DEGRADED so a slow query or a pool wait cannot hold the request (and its caller) without
+     * limit; the pool's own connection timeout is 2 s.
+     */
+    static final Duration CHANNEL_BUDGET = Duration.ofSeconds(3);
+
+    /**
+     * Default of {@code parkio.spa.recommendations.channel-max-in-flight}. Channel work abandoned at
+     * the deadline cannot be interrupted and keeps its pooled connection until its query ends. At
+     * most this many tasks per channel may run (abandoned ones included); beyond it the channel is
+     * DEGRADED at once, so both channels together hold at most 4 of the 8 pooled connections.
+     */
+    static final int DEFAULT_CHANNEL_MAX_IN_FLIGHT = 2;
+
+    private static final Duration CAPACITY_LOG_INTERVAL = Duration.ofMinutes(1);
+
+    private final Duration channelBudget;
+    private final int channelMaxInFlight;
+    private final Semaphore communityPermits;
+    private final Semaphore municipalPermits;
+    private final CapacityRefusals communityRefusals = new CapacityRefusals("community");
+    private final CapacityRefusals municipalRefusals = new CapacityRefusals("municipal");
 
     private static final Comparator<ParkingCandidate> BASELINE_ORDER =
             Comparator.comparingInt(ParkingCandidate::distanceMeters)
@@ -80,7 +112,9 @@ public class RecommendationApplicationService {
             ShadowRankingOrchestrator shadowRankingOrchestrator,
             RankingEvaluationService rankingEvaluationService,
             Clock clock,
-            RecommendationMetrics metrics) {
+            RecommendationMetrics metrics,
+            @Value("${parkio.spa.recommendations.channel-max-in-flight:" + DEFAULT_CHANNEL_MAX_IN_FLIGHT + "}")
+                    int channelMaxInFlight) {
         this(
                 communityParking,
                 municipalFacilities,
@@ -92,7 +126,9 @@ public class RecommendationApplicationService {
                 rankingEvaluationService,
                 clock,
                 metrics,
-                Executors.newVirtualThreadPerTaskExecutor());
+                Executors.newVirtualThreadPerTaskExecutor(),
+                CHANNEL_BUDGET,
+                channelMaxInFlight);
     }
 
     RecommendationApplicationService(
@@ -107,6 +143,43 @@ public class RecommendationApplicationService {
             Clock clock,
             RecommendationMetrics metrics,
             Executor executor) {
+        this(
+                communityParking,
+                municipalFacilities,
+                favouriteLookup,
+                ranker,
+                rankingProperties,
+                rankingMetrics,
+                shadowRankingOrchestrator,
+                rankingEvaluationService,
+                clock,
+                metrics,
+                executor,
+                CHANNEL_BUDGET,
+                DEFAULT_CHANNEL_MAX_IN_FLIGHT);
+    }
+
+    RecommendationApplicationService(
+            ParkingApplicationService communityParking,
+            MunicipalFacilityQueryService municipalFacilities,
+            FavouriteFacilityLookupPort favouriteLookup,
+            ParkingCandidateRanker ranker,
+            RankingProperties rankingProperties,
+            RankingMetrics rankingMetrics,
+            ShadowRankingOrchestrator shadowRankingOrchestrator,
+            RankingEvaluationService rankingEvaluationService,
+            Clock clock,
+            RecommendationMetrics metrics,
+            Executor executor,
+            Duration channelBudget,
+            int channelMaxInFlight) {
+        if (channelMaxInFlight < 1) {
+            throw new IllegalArgumentException("parkio.spa.recommendations.channel-max-in-flight must be at least 1");
+        }
+        this.channelBudget = channelBudget;
+        this.channelMaxInFlight = channelMaxInFlight;
+        this.communityPermits = new Semaphore(channelMaxInFlight);
+        this.municipalPermits = new Semaphore(channelMaxInFlight);
         this.communityParking = communityParking;
         this.municipalFacilities = municipalFacilities;
         this.favouriteLookup = favouriteLookup;
@@ -132,8 +205,9 @@ public class RecommendationApplicationService {
                 ? fetchMunicipalAsync(query)
                 : ChannelFetch.disabled();
 
-        communityFetch.await();
-        municipalFetch.await();
+        long deadline = System.nanoTime() + channelBudget.toNanos();
+        communityFetch.await(deadline);
+        municipalFetch.await(deadline);
 
         int requestedFailures = 0;
         int requestedSuccesses = 0;
@@ -419,10 +493,9 @@ public class RecommendationApplicationService {
     }
 
     private ChannelFetch fetchCommunityAsync(RecommendationQuery query) {
-        CompletableFuture<List<ParkingCandidate>> future = CompletableFuture.supplyAsync(
-                () -> {
+        return startCapped(communityPermits, communityRefusals, () -> {
                     int fetchLimit = channelFetchLimit(query.limit(), MAX_COMMUNITY_FETCH);
-                    SearchNearbyQuery nearby = new SearchNearbyQuery(
+                    SearchNearbyQuery nearby = SearchNearbyQuery.destinationLookup(
                             query.requesterUserId(),
                             query.destination().latitude(),
                             query.destination().longitude(),
@@ -435,14 +508,11 @@ public class RecommendationApplicationService {
                                     query.destination().latitude(),
                                     query.destination().longitude()))
                             .toList();
-                },
-                executor);
-        return ChannelFetch.pending(future);
+                });
     }
 
     private ChannelFetch fetchMunicipalAsync(RecommendationQuery query) {
-        CompletableFuture<List<ParkingCandidate>> future = CompletableFuture.supplyAsync(
-                () -> {
+        return startCapped(municipalPermits, municipalRefusals, () -> {
                     int fetchLimit = channelFetchLimit(query.limit(), MAX_MUNICIPAL_FETCH);
                     List<FacilityView> facilities = municipalFacilities.nearby(
                             query.destination().latitude(),
@@ -455,9 +525,60 @@ public class RecommendationApplicationService {
                                     query.destination().latitude(),
                                     query.destination().longitude()))
                             .toList();
-                },
-                executor);
-        return ChannelFetch.pending(future);
+                });
+    }
+
+    private ChannelFetch startCapped(
+            Semaphore permits, CapacityRefusals refusals, Supplier<List<ParkingCandidate>> work) {
+        if (!permits.tryAcquire()) {
+            refusals.record(channelMaxInFlight);
+            return ChannelFetch.unavailable();
+        }
+        try {
+            // The permit is released when the work really ends, not at the request deadline. The
+            // future is never cancelled: a cancelled task that had not started would never run its
+            // finally block, and the permit would be lost.
+            return ChannelFetch.pending(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return work.get();
+                } finally {
+                    permits.release();
+                }
+            }, executor));
+        } catch (RuntimeException ex) {
+            permits.release();
+            throw ex;
+        }
+    }
+
+    int availablePermits(ParkingCandidateChannel channel) {
+        return channel == ParkingCandidateChannel.COMMUNITY_SPOT
+                ? communityPermits.availablePermits()
+                : municipalPermits.availablePermits();
+    }
+
+    /** Refused channel starts, logged at most once a minute per channel with the count since the last line. */
+    private static final class CapacityRefusals {
+        private final String channel;
+        private final AtomicLong refusedSinceLog = new AtomicLong();
+        private final AtomicLong nextLogAtNanos = new AtomicLong(System.nanoTime());
+
+        CapacityRefusals(String channel) {
+            this.channel = channel;
+        }
+
+        void record(int maxInFlight) {
+            refusedSinceLog.incrementAndGet();
+            long now = System.nanoTime();
+            long next = nextLogAtNanos.get();
+            if (now - next >= 0 && nextLogAtNanos.compareAndSet(next, now + CAPACITY_LOG_INTERVAL.toNanos())) {
+                log.warn(
+                        "recommendation inventory channel at capacity channel={} maxInFlight={} refused={}",
+                        channel,
+                        maxInFlight,
+                        refusedSinceLog.getAndSet(0));
+            }
+        }
     }
 
     private static final class ChannelFetch {
@@ -474,6 +595,12 @@ public class RecommendationApplicationService {
             this.status = disabledStatus != null ? disabledStatus : InventoryChannelStatus.EMPTY;
         }
 
+        static ChannelFetch unavailable() {
+            ChannelFetch fetch = new ChannelFetch(null, null);
+            fetch.degrade();
+            return fetch;
+        }
+
         static ChannelFetch disabled() {
             return new ChannelFetch(InventoryChannelStatus.DISABLED, null);
         }
@@ -482,28 +609,40 @@ public class RecommendationApplicationService {
             return new ChannelFetch(null, future);
         }
 
-        void await() {
+        void await(long deadlineNanos) {
             if (future == null) {
                 return;
             }
             try {
-                List<ParkingCandidate> result = future.join();
+                long remaining = Math.max(0L, deadlineNanos - System.nanoTime());
+                List<ParkingCandidate> result = future.get(remaining, TimeUnit.NANOSECONDS);
                 this.candidates = result == null ? List.of() : List.copyOf(result);
                 this.status = candidates.isEmpty()
                         ? InventoryChannelStatus.EMPTY
                         : InventoryChannelStatus.AVAILABLE;
                 this.failed = false;
-            } catch (RuntimeException ex) {
-                Throwable cause = ex instanceof CompletionException && ex.getCause() != null
+            } catch (TimeoutException ex) {
+                log.warn("recommendation inventory channel timed out");
+                degrade();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                degrade();
+            } catch (ExecutionException | RuntimeException ex) {
+                Throwable cause = (ex instanceof ExecutionException || ex instanceof CompletionException)
+                                && ex.getCause() != null
                         ? ex.getCause()
                         : ex;
                 log.warn(
                         "recommendation inventory channel failed type={}",
                         cause.getClass().getSimpleName());
-                this.candidates = List.of();
-                this.status = InventoryChannelStatus.DEGRADED;
-                this.failed = true;
+                degrade();
             }
+        }
+
+        private void degrade() {
+            this.candidates = List.of();
+            this.status = InventoryChannelStatus.DEGRADED;
+            this.failed = true;
         }
 
         InventoryChannelStatus status() {

@@ -83,12 +83,34 @@ class ParkingCandidateMapperTest {
     }
 
     @Test
-    void preservesZeroAvailableSpaces() {
+    void preservesZeroAvailableSpacesWithoutClaimingAvailability() {
         FacilityView view = facility(MunicipalOccupancyFreshness.LIVE, 0, 50, "IZUM");
         ParkingCandidate candidate = ParkingCandidateMapper.fromMunicipal(view, DEST_LAT, DEST_LNG);
         assertEquals(0, candidate.availability().availableSpaces());
         assertTrue(candidate.reasons().stream()
-                .anyMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY));
+                .noneMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY
+                        || r.code() == RecommendationReasonCode.HIGH_CAPACITY));
+    }
+
+    @Test
+    void staticLargeFacilityIsNotCalledHighCapacityWithoutFreeSpaces() {
+        FacilityView view = facility(MunicipalOccupancyFreshness.UNAVAILABLE, null, 400, "OSM");
+        ParkingCandidate candidate = ParkingCandidateMapper.fromMunicipal(view, DEST_LAT, DEST_LNG);
+        assertTrue(candidate.reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.HIGH_CAPACITY));
+    }
+
+    @Test
+    void farCandidatesAreNotCalledCloseToTheDestination() {
+        double farLat = DEST_LAT + 0.045;
+        ParkingCandidate spot = ParkingCandidateMapper.fromCommunity(communitySpot(), farLat, DEST_LNG);
+        ParkingCandidate facility = ParkingCandidateMapper.fromMunicipal(
+                facility(MunicipalOccupancyFreshness.LIVE, 12, 80, "IZUM"), farLat, DEST_LNG);
+        assertTrue(spot.distanceMeters() > 4000);
+        assertTrue(spot.reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+        assertTrue(facility.reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
     }
 
     @Test

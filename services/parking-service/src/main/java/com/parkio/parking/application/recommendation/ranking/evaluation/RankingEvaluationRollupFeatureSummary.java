@@ -56,7 +56,7 @@ final class RankingEvaluationRollupFeatureSummary {
                         stale[ordinal] = isStale;
                     }
                     anyZero |= isZero;
-                    anyHighCap |= capacity.contains("HIGH");
+                    anyHighCap |= capacity.equals("51_PLUS");
                     anyLive |= isLive;
                     anyStale |= isStale;
                 }
