@@ -24,6 +24,7 @@ import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } f
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
@@ -80,6 +81,8 @@ export function PublicExplorePage() {
   // Ages cached live occupancy on the markers and the preview (#669).
   const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // On a desktop the preview opens on the left and covers none of the map controls.
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
   // Bumped by each successful locate: the map returns to the user and is framed again even when
@@ -595,7 +598,7 @@ export function PublicExplorePage() {
                 selectedMunicipalId={selectedId}
                 onSelectMunicipalFacility={setSelectedId}
                 height="100%"
-                showFloatingControls={selectedId === null}
+                showFloatingControls={isDesktop || selectedId === null}
                 floatingControlsSidebarOpen={false}
                 onLocate={() => {
                   void locate();

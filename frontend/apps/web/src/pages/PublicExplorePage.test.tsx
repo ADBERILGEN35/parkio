@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { API_BASE, server } from '@/test/server';
 import {
   createTestAppRuntime,
@@ -32,6 +33,7 @@ const mapRenders = vi.hoisted(
       topOverlayRef?: { current: HTMLElement | null };
       recenterRequest?: number;
       frameRevision?: string;
+      showFloatingControls?: boolean;
     }>,
 );
 
@@ -49,7 +51,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onViewCenterChange,
     recenterRequest,
     discoveryFrame,
+    showFloatingControls,
   }: {
+    showFloatingControls?: boolean;
     recenterRequest?: number;
     discoveryFrame?: { revision: string };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
@@ -69,6 +73,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       topOverlayRef,
       recenterRequest,
       frameRevision: discoveryFrame?.revision,
+      showFloatingControls,
     });
     return (
     <div aria-label="Parkio public parking map" data-testid="public-explore-map">
@@ -232,6 +237,36 @@ describe('PublicExplorePage', () => {
     expect(within(main).getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(within(main).queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['keeps', 'desktop', true],
+    ['hides', 'phone', false],
+  ])('%s the map controls on a %s while a car park is selected', async (_, __, isDesktop) => {
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === DESKTOP_QUERY && isDesktop,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse()),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      expect(mapRenders.at(-1)?.showFloatingControls).toBe(true);
+
+      await userEvent.click((await screen.findAllByTestId('municipal-facility-marker'))[0]);
+
+      await waitFor(() => expect(mapRenders.at(-1)?.showFloatingControls).toBe(isDesktop));
+    } finally {
+      matchMedia.mockRestore();
+    }
   });
 
   // #811: a direct load of /explore restores the session. Until that settles the header offers
