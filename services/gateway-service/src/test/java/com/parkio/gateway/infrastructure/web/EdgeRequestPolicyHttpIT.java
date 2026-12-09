@@ -57,23 +57,29 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Request limits through the live gateway HTTP stack, against a loopback stub that stands in
- * for the routed services and counts the body bytes each request delivers. A route that
- * carries JSON never hands a service more than the small body limit, whether or not the
- * request declares its length, and the photo upload keeps its large one. Only the Redis rate
- * limiter is stubbed (it admits every request).
+ * What the edge decides about a request before a service is involved, through the live gateway
+ * HTTP stack, against a loopback stub that stands in for the routed services and counts the
+ * body bytes each request delivers. A route that carries JSON never hands a service more than
+ * the small body limit, whether or not the request declares its length; the photo upload keeps
+ * its large limit and its own response budget; and a forwarded header the edge proxy does not
+ * own cannot move a request onto another route. Only the Redis rate limiter is stubbed (it
+ * admits every request).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = GatewayServiceApplication.class)
 @AutoConfigureWebTestClient(timeout = "PT30S")
 @ActiveProfiles("test")
-class EdgeRequestLimitsHttpIT {
+class EdgeRequestPolicyHttpIT {
 
     private static final int JSON_LIMIT = 64 * 1024;
+    // Also bounds the routing client's first connection, so not too short for a cold start.
+    private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(3);
     private static final HttpServer STUB;
     private static final JwtService ISSUER;
     private static final String JWKS_JSON;
     /** Body bytes a routed service received, by the request's correlation id. */
     private static final Map<String, AtomicLong> serviceBodyBytes = new ConcurrentHashMap<>();
+    /** How long a routed service takes to answer. */
+    private static final AtomicLong serviceDelayMillis = new AtomicLong();
 
     static {
         try {
@@ -89,9 +95,9 @@ class EdgeRequestLimitsHttpIT {
                     + "\",\"use\":\"sig\",\"alg\":\"RS256\",\"n\":\"" + base64Url(publicKey.getModulus())
                     + "\",\"e\":\"" + base64Url(publicKey.getPublicExponent()) + "\"}]}";
             STUB = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            STUB.createContext("/", EdgeRequestLimitsHttpIT::handle);
+            STUB.createContext("/", EdgeRequestPolicyHttpIT::handle);
             STUB.setExecutor(Executors.newCachedThreadPool(runnable -> {
-                Thread thread = new Thread(runnable, "edge-request-limits-stub");
+                Thread thread = new Thread(runnable, "edge-request-policy-stub");
                 thread.setDaemon(true);
                 return thread;
             }));
@@ -109,8 +115,11 @@ class EdgeRequestLimitsHttpIT {
         registry.add("parkio.gateway.user-status.base-url", () -> base);
         registry.add("PARKIO_AUTH_SERVICE_URI", () -> base);
         registry.add("PARKIO_MEDIA_SERVICE_URI", () -> base);
+        registry.add("PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT", RESPONSE_TIMEOUT::toString);
+        // As in production, where the gateway sits behind the edge proxy.
+        registry.add("server.forward-headers-strategy", () -> "framework");
         registry.add("spring.datasource.url",
-                () -> "jdbc:h2:mem:parkio_gateway_edge_request_limits_http_it;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+                () -> "jdbc:h2:mem:parkio_gateway_edge_request_policy_http_it;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
     }
 
     @AfterAll
@@ -131,6 +140,7 @@ class EdgeRequestLimitsHttpIT {
         when(redisRateLimiter.isAllowed(anyString(), anyString()))
                 .thenReturn(Mono.just(new RateLimiter.Response(true, Map.of())));
         requestId = UUID.randomUUID().toString();
+        serviceDelayMillis.set(0);
     }
 
     /** Both a routed service and the gateway's own waitlist controller sit behind the limit. */
@@ -182,17 +192,49 @@ class EdgeRequestLimitsHttpIT {
     @Test
     void photoUploadFarOverTheJsonLimitReachesMediaService() {
         byte[] photo = new byte[2 * 1024 * 1024];
+
+        upload(photo).expectStatus().isOk();
+
+        assertThat(serviceBodyBytes.get(requestId).get()).isGreaterThan(photo.length);
+    }
+
+    /**
+     * The response budget also covers sending the request body, and a multi-megabyte photo on a
+     * slow uplink takes longer than the budget every other route keeps.
+     */
+    @Test
+    void photoUploadOutlivesTheResponseTimeoutThatOtherRoutesKeep() {
+        serviceDelayMillis.set(RESPONSE_TIMEOUT.toMillis() * 3 / 2);
+
+        upload(new byte[1024]).expectStatus().isOk();
+        webTestClient.post().uri("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(loginJson(128))
+                .exchange()
+                .expectStatus().isEqualTo(504);
+    }
+
+    /** The edge proxy sets the forwarded address, scheme and host; a prefix can only be the client's. */
+    @Test
+    void clientSuppliedForwardedPrefixCannotMoveARequestOntoAnotherRoute() {
+        webTestClient.get().uri("/users")
+                .header("X-Forwarded-Prefix", "/api/v1/admin")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token())
+                .header(GatewayHeaders.CORRELATION_ID, requestId)
+                .exchange()
+                .expectStatus().isNotFound();
+
+        assertThat(serviceBodyBytes).doesNotContainKey(requestId);
+    }
+
+    private WebTestClient.ResponseSpec upload(byte[] photo) {
         MultipartBodyBuilder parts = new MultipartBodyBuilder();
         parts.part("file", photo).filename("photo.jpg").contentType(MediaType.IMAGE_JPEG);
-
-        webTestClient.post().uri("/api/v1/media/upload")
+        return webTestClient.post().uri("/api/v1/media/upload")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token())
                 .header(GatewayHeaders.CORRELATION_ID, requestId)
                 .body(BodyInserters.fromMultipartData(parts.build()))
-                .exchange()
-                .expectStatus().isOk();
-
-        assertThat(serviceBodyBytes.get(requestId).get()).isGreaterThan(photo.length);
+                .exchange();
     }
 
     /** A login body of exactly {@code bytes} bytes: an oversized e-mail address, as an attacker would send. */
@@ -236,6 +278,11 @@ class EdgeRequestLimitsHttpIT {
             // The gateway dropped the connection mid-body: there is nobody to answer.
             exchange.close();
             return;
+        }
+        try {
+            Thread.sleep(serviceDelayMillis.get());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
         }
         respond(exchange, "{}");
     }
