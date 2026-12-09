@@ -26,6 +26,10 @@
     "daysLeft_one": "{{count}} gün kaldı",
     "daysLeft_other": "{{count}} gün kaldı"
   },
+  "toasts": {
+    "region": "Bildirimler",
+    "close": "Bildirimi kapat"
+  },
   "language": {
     "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin."
   },

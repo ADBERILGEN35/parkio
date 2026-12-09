@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppToaster } from '@/components/AppToaster';
+import i18n from '@/i18n';
 
 afterEach(() => {
   act(() => {
@@ -40,11 +41,11 @@ describe('AppToaster keyboard', () => {
     await user.tab();
     expect(item).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Close toast' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close notification' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
     await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Close toast' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close notification' })).toHaveFocus();
     await user.tab({ shift: true });
     await user.tab({ shift: true });
     expect(second).toHaveFocus();
@@ -66,7 +67,7 @@ describe('AppToaster keyboard', () => {
 
       await user.tab();
       await user.tab();
-      expect(screen.getByRole('button', { name: 'Close toast' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Close notification' })).toHaveFocus();
       await user.keyboard(keys);
 
       await waitFor(() => expect(screen.queryByText('Saved.')).not.toBeInTheDocument());
@@ -108,5 +109,26 @@ describe('AppToaster keyboard', () => {
 
     await waitFor(() => expect(screen.queryByText('Saved.')).not.toBeInTheDocument());
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+/** WX-14: sonner named the region "Notifications" and every close button "Close toast". */
+describe('AppToaster names', () => {
+  it('names the region and the close buttons in the page language', async () => {
+    await act(async () => {
+      await i18n.changeLanguage('tr');
+    });
+    try {
+      render(<Page />);
+      act(() => {
+        toast('Kaydedildi');
+      });
+      expect(await screen.findByRole('button', { name: 'Bildirimi kapat' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: /^Bildirimler/ })).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 });
