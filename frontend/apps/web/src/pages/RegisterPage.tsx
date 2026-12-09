@@ -20,7 +20,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess } from '@/lib/toast';
-import { useRegistrationMode } from '@/auth/useRegistrationMode';
+import { useRegistrationModeCheck } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 function registrationLocale(linkLocale: ParkioLocale | null, language: string): ParkioLocale {
@@ -70,7 +70,7 @@ export function RegisterPage() {
   const [linkLocale, setLinkLocale] = useState<ParkioLocale | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
-  const registrationMode = useRegistrationMode();
+  const { mode: registrationMode, retry: retryRegistrationMode } = useRegistrationModeCheck();
 
   const schema = useMemo(() => createRegisterProfileSchema(t), [t]);
   const requirements = useMemo(() => getPasswordRequirements(t), [t]);
@@ -160,6 +160,39 @@ export function RegisterPage() {
       });
     }
   });
+
+  if (registrationMode === 'CHECKING') {
+    return (
+      <AuthSplitLayout title={t('auth:register.title')} subtitle={t('auth:register.subtitle')}>
+        <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant" role="status">
+          <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+          {t('auth:register.checkingMode')}
+        </p>
+      </AuthSplitLayout>
+    );
+  }
+
+  if (registrationMode === 'UNAVAILABLE') {
+    return (
+      <AuthSplitLayout
+        title={t('auth:register.modeUnavailableTitle')}
+        subtitle={t('auth:register.modeUnavailableMessage')}
+      >
+        <div className="flex flex-col gap-sm">
+          <Button type="button" onClick={retryRegistrationMode} className="w-full">
+            <Icon name="refresh" className="text-[18px] leading-none" />
+            {t('auth:register.retryMode')}
+          </Button>
+          <Link
+            to="/login"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-outline px-lg py-sm text-label-md font-semibold text-on-surface"
+          >
+            {t('auth:register.signInLink')}
+          </Link>
+        </div>
+      </AuthSplitLayout>
+    );
+  }
 
   // Without its token an invited sign-up can only be refused, so the page says how to get in.
   const inviteMissing = registrationMode === 'INVITE' && !inviteToken;

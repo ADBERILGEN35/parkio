@@ -60,6 +60,8 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
     ...overrides,
   };
 
+  // The form appears once the server says registration is open.
+  await screen.findByLabelText('Full name');
   if (values.displayName) await user.type(screen.getByLabelText('Full name'), values.displayName);
   if (values.email) await user.type(screen.getByLabelText('Email'), values.email);
   if (values.phoneNumber) {
@@ -99,21 +101,49 @@ describe('RegisterPage', () => {
     expect(learnMore).toHaveAttribute('rel', expect.stringContaining('noopener'));
   });
 
-  it('fails safe to the closed experience when registration mode is unavailable', async () => {
+  it('offers a retry, not "closed", when the registration mode check fails', async () => {
+    let calls = 0;
     server.use(
-      http.get(`${API_BASE}/auth/registration-mode`, () =>
-        HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      http.get(`${API_BASE}/auth/registration-mode`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })
+          : HttpResponse.json({ mode: 'OPEN' });
+      }),
     );
     renderRegister();
 
-    expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
-    expect(screen.queryByText(/beta/i)).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/currently closed/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Learn more about Parkio' })).toHaveAttribute(
-      'href',
-      'https://parkio.dev/',
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
+  it('shows a neutral check, not "closed", while the registration mode is unknown', async () => {
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.json({ mode: 'OPEN' });
+      }),
     );
+    renderRegister();
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Checking whether registration is open…',
+    );
+    expect(screen.queryByText(/currently closed/)).not.toBeInTheDocument();
+    await waitFor(() => expect(answer).toBeDefined());
+    answer?.();
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
   });
 
   it('requires a display name', async () => {
@@ -151,7 +181,7 @@ describe('RegisterPage', () => {
     renderRegister();
     const user = userEvent.setup();
 
-    expect(screen.getByText('Needed: At least 12 characters')).toBeInTheDocument();
+    expect(await screen.findByText('Needed: At least 12 characters')).toBeInTheDocument();
     expect(screen.getByText('Needed: One lowercase letter')).toBeInTheDocument();
     expect(screen.getByText('Needed: One uppercase letter')).toBeInTheDocument();
     expect(screen.getByText('Needed: One number')).toBeInTheDocument();

@@ -455,6 +455,21 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).not.toBeInTheDocument());
   });
 
+  it('keeps the registration link when the registration mode check fails', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, () => {
+        calls += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderLogin();
+
+    await waitFor(() => expect(calls).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+  });
+
   it('always exposes an Explore-without-account escape hatch', async () => {
     renderWithProviders(
       <Routes>
