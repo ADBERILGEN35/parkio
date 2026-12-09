@@ -93,6 +93,10 @@ export function lazyModulesInBoot(
  * The staff-only code: the staff catalogue and namespaces, and the staff pages with their parts.
  * Part of {@link PROTECTED_ON_DEMAND}; the build also keeps it out of small-chunk folding
  * (vite-plugins/staffOnDemand.ts).
+ *
+ * The rules go by path. Staff-only code placed elsewhere (say a helper in `src/features/admin/`)
+ * is caught by neither the start-up guard nor that plugin: keep it under `src/pages/admin/`, or
+ * add a rule for its folder here.
  */
 export const STAFF_ONLY: readonly RegExp[] = [
   /\/src\/i18n\/catalogues\/staff\.ts$/,
