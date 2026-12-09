@@ -104,8 +104,12 @@ describe('product card components', () => {
     ['the details button', 'View details'],
   ])('hands the map search to the spot page from %s of a map list card', (_, name) => {
     const { router } = renderWithProviders(
-      <SpotResultCard spot={publicSpot} onSelect={() => undefined} />,
-      { initialEntries: ['/map?lat=38.46&lng=27.21&place=Bornova&spot=x'] },
+      <SpotResultCard
+        spot={publicSpot}
+        onSelect={() => undefined}
+        distanceMeters={420}
+        mapSearch="?lat=38.46&lng=27.21&place=Bornova&spot=x"
+      />,
     );
     const link = screen.getByRole('link', { name });
     expect(link).toHaveAttribute('href', `/spots/${publicSpot.id}`);
@@ -115,7 +119,7 @@ describe('product card components', () => {
     expect(router.state.location.pathname).toBe(`/spots/${publicSpot.id}`);
     expect(router.state.location.state).toEqual({
       mapSearch: '?lat=38.46&lng=27.21&place=Bornova&spot=x',
-      distanceMeters: null,
+      distanceMeters: 420,
     });
   });
 
