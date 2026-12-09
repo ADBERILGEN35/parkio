@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -54,6 +54,10 @@ export default function ShareWizardScreen() {
   const { publish, phase: publishPhase } = useCreateSpot();
   const [published, setPublished] = useState<Spot | null>(null);
   const bootstrapped = useRef(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const revealInScroll = useCallback((y: number) => {
+    scrollRef.current?.scrollTo({ y, animated: true });
+  }, []);
 
   const {
     cancelConfirmVisible,
@@ -221,8 +225,10 @@ export default function ShareWizardScreen() {
         <WizardProgress steps={stepLabels} activeIndex={stepIndex} />
       </View>
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Android 15+ draws edge to edge and no longer resizes the window for the keyboard. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -235,7 +241,7 @@ export default function ShareWizardScreen() {
               onRetryUpload={upload.retry}
             />
           )}
-          {step === 'location' && <LocationStep />}
+          {step === 'location' && <LocationStep onRevealAddress={revealInScroll} />}
           {step === 'details' && <DetailsStep onEditLocation={() => setStep('location')} />}
           {step === 'review' && <ReviewStep onRetryUpload={upload.retry} />}
         </ScrollView>
