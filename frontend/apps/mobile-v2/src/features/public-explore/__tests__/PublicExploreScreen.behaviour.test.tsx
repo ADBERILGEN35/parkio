@@ -1,4 +1,5 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -13,7 +14,8 @@ const mockMap = {
   flyTo: jest.fn(),
   fitBounds: jest.fn(),
 };
-let mockMapProps: { onReady?: () => void } = {};
+let mockMapProps: { onReady?: () => void; onMunicipalTap?: (id: string) => void } = {};
+const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
 let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void } = {};
 let mockLocation: Record<string, unknown> = {};
 
@@ -25,7 +27,9 @@ jest.mock('@tanstack/react-query', () => {
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
   useIsFocused: () => true,
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    mockFocusEffects.current.push(effect);
+  },
 }));
 
 jest.mock('@/features/map/hooks', () => ({
@@ -54,7 +58,21 @@ jest.mock('@/features/public-explore/PublicMapSearchOverlay', () => ({
   },
 }));
 
-jest.mock('@/features/map/MunicipalFacilitySheet', () => ({ MunicipalFacilitySheet: () => null }));
+jest.mock('@gorhom/bottom-sheet', () => {
+  const ReactLocal = require('react');
+  const ReactNative = require('react-native');
+  return {
+    __esModule: true,
+    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
+      <ReactNative.View>{children}</ReactNative.View>
+    )),
+    BottomSheetScrollView: ({ children }: { children: React.ReactNode }) => (
+      <ReactNative.ScrollView>{children}</ReactNative.ScrollView>
+    ),
+  };
+});
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
+jest.mock('expo-linking', () => ({ openURL: jest.fn(async () => undefined) }));
 jest.mock('@/features/auth/AuthGate', () => ({ AuthGate: () => null }));
 
 import { PublicExploreScreen } from '../PublicExploreScreen';
@@ -120,6 +138,17 @@ function location(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function focusScreen(): (() => void)[] {
+  const cleanups: (() => void)[] = [];
+  act(() => {
+    for (const effect of new Set(mockFocusEffects.current.splice(0))) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') cleanups.push(cleanup);
+    }
+  });
+  return cleanups;
+}
+
 function lastQueryOrigin() {
   const options = mockUseQuery.mock.calls.at(-1)?.[0] as { queryKey: unknown[] };
   return JSON.stringify(options.queryKey);
@@ -130,6 +159,7 @@ describe('PublicExploreScreen map behaviour', () => {
     jest.clearAllMocks();
     mockMapProps = {};
     mockOverlayProps = {};
+    mockFocusEffects.current = [];
     mockLocation = location();
     mockUseQuery.mockReturnValue(answer([facility]));
   });
@@ -231,6 +261,28 @@ describe('PublicExploreScreen map behaviour', () => {
     act(() => mockOverlayProps.onPickPlace?.(farPlace));
 
     expect(screen.queryByText('Konum kapalı — İzmir civarı gösteriliyor')).toBeNull();
+  });
+
+  it('leaves Android Back to the screen on top while Explore is not focused', async () => {
+    const active = new Set<() => boolean | null | undefined>();
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      active.add(handler);
+      return { remove: () => active.delete(handler) };
+    });
+    renderWithProviders(<PublicExploreScreen />);
+    const cleanups = focusScreen();
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    await waitFor(() => expect(active.size).toBe(1));
+
+    // A pushed screen covers Explore: the sheet stays mounted behind it, but Back is not taken.
+    act(() => {
+      for (const cleanup of cleanups) cleanup();
+    });
+    expect(active.size).toBe(0);
+
+    focusScreen();
+    expect(active.size).toBe(1);
+    jest.restoreAllMocks();
   });
 
   it('offers the settings when the location permission can no longer be asked for', () => {
