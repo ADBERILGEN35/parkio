@@ -47,6 +47,27 @@ public class SpotRejectionPenaltyRepositoryAdapter implements SpotRejectionPenal
                 rejection.parkingSpotId());
     }
 
+    /** Decisions naming an owner, created before {@code createdBefore}, still without an applied rejection. */
+    public long countWaitingCreatedBefore(Instant createdBefore) {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM spot_rejection_penalties
+                WHERE owner_user_id IS NOT NULL AND applied_at IS NULL AND penalised_at IS NULL
+                  AND created_at < ?
+                """, Long.class, Timestamp.from(createdBefore));
+        return count == null ? 0 : count;
+    }
+
+    /** Deletes up to {@code limit} rows created before {@code cutoff}, oldest first. */
+    public int deleteCreatedBefore(Instant cutoff, int limit) {
+        return jdbc.update("""
+                DELETE FROM spot_rejection_penalties WHERE parking_spot_id IN (
+                    SELECT parking_spot_id FROM spot_rejection_penalties
+                    WHERE created_at < ?
+                    ORDER BY created_at LIMIT ?
+                )
+                """, Timestamp.from(cutoff), limit);
+    }
+
     private static SpotRejection map(ResultSet rs) throws SQLException {
         return new SpotRejection(
                 rs.getObject("parking_spot_id", UUID.class),

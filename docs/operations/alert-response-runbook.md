@@ -378,3 +378,16 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'reason=STALE_BEFORE
 ```promql
 increase(parkio_parking_moderation_failed_count_total{service="parking-service"}[1h])
 ```
+
+## GamificationRejectionPenaltiesWaiting
+
+`parkio_gamification_rejection_penalty_waiting_count` rose by more than 2 within 6 hours (#937). It counts moderator decisions (`ParkingSpotRejectedByModerator`) that name the spot's owner and have waited longer than `parkio.gamification.rejection-penalty.waiting-alert-after` (1h) for parking-service's `ParkingSpotRejectionApplied`. Once gamification-service has seen that event, the owner penalty (−25 points, −10 trust) waits for it, so a decision parking-service ignored (spot already closed, review failed, stale) costs nothing. Such ignored decisions stay counted until the retention deletes their row (inbox retention 30 days plus 15), so a few are normal.
+
+A rise means parking-service applies rejections without publishing the event: most likely it was rolled back to an image older than #927, or it is not consuming `parkio.moderation.action`. Owners of the affected spots are not penalised meanwhile; gamification-service also logs `N rejection penalties have waited longer than PT1H` once an hour.
+
+- Compare the running parking-service image with the release pins; if it was rolled back, roll it forward. Decisions it applied while rolled back are never penalised (no applied event is re-emitted). Do not edit `spot_rejection_penalties` or the ledger by hand.
+- Otherwise read the parking-service consumer lag on `parkio.moderation.action` ([KafkaConsumerLagSustained](#kafkaconsumerlagsustained)); the count falls as the applied events arrive.
+
+```promql
+parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}
+```

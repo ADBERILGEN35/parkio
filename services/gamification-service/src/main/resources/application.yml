@@ -158,6 +158,13 @@ parkio:
     leaderboard:
       default-limit: 20
       max-limit: 100
+    rejection-penalty:
+      # parking-service applies a moderator's decision within seconds; an hour rides over consumer
+      # lag and a restart. Older owner-naming decisions without ParkingSpotRejectionApplied are
+      # counted by parkio.gamification.rejection.penalty.waiting.count and logged once an hour.
+      waiting-alert-after: PT1H
+      # spot_rejection_penalties rows are deleted after inbox-retention plus this margin.
+      retention-margin: P15D
   privacy:
     # Restore replay during an isolated recovery (docs/architecture/erasure-restore-replay-contract.md).
     # Off by default: replay commands are acknowledged on Kafka and skipped.

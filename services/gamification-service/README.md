@@ -69,6 +69,10 @@ ignored. The rejection penalty needs a moderator's decision that names the owner
 once parking-service is known to publish `ParkingSpotRejectionApplied`, that event too, so
 a decision parking-service ignored costs nothing; AI rejections penalise no one. Details
 and release order: `docs/architecture/event-contracts.md` (rejection penalty section).
+Rows of `spot_rejection_penalties` are deleted after the inbox retention plus
+`parkio.gamification.rejection-penalty.retention-margin` (30 + 15 days); decisions still waiting
+after `waiting-alert-after` (1h) are the gauge `parkio.gamification.rejection.penalty.waiting.count`
+(alert `GamificationRejectionPenaltiesWaiting`).
 
 Each point change appends to the outbox: `PointsEarned` / `PointsDeducted`,
 `UserLevelChanged` (on level change), and `ContributionScoreUpdated`. The inbound

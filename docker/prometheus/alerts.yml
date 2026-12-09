@@ -1075,6 +1075,25 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#nrbudgetgateexhausted"
 
   # ===================================================================== #
+  # GAMIFICATION — rejection penalty waiting for parking-service (#937).   #
+  # ===================================================================== #
+  - name: parkio-gamification
+    rules:
+      - alert: GamificationRejectionPenaltiesWaiting
+        # The gauge counts moderator decisions that name the spot's owner and have waited longer
+        # than parkio.gamification.rejection-penalty.waiting-alert-after (1h) for parking-service's
+        # ParkingSpotRejectionApplied. A decision parking-service ignored stays counted until the
+        # retention deletes it (45 days), so a few rows are normal; several new ones within 6h
+        # mean parking-service applies rejections without publishing the event (an older image).
+        expr: delta(parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}[6h]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spot rejection penalties are waiting for parking-service"
+          description: "{{ $value | printf \"%.0f\" }} more owner-naming rejection decisions than 6h ago have waited over an hour for ParkingSpotRejectionApplied. Their owners are not penalised until it arrives. Check which parking-service image runs (rolled back to one without the event?) and its consumer lag on parkio.moderation.action."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gamificationrejectionpenaltieswaiting"
+
+  # ===================================================================== #
   # HEARTBEAT — always firing; its absence is the signal (U06, CL-F04).    #
   # ===================================================================== #
   - name: parkio-heartbeat

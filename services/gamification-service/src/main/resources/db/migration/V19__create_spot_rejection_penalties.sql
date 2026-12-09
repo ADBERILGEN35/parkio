@@ -2,7 +2,8 @@
 -- for a rejection parking-service actually applied. `owner_user_id` is the owner named by
 -- moderation-service's ParkingSpotRejectedByModerator (null until such an event arrives),
 -- `applied_at` is set by parking-service's ParkingSpotRejectionApplied (source MODERATOR), and
--- `penalised_at` marks the penalty as done. Account erasure deletes the owner's rows.
+-- `penalised_at` marks the penalty as done. Account erasure deletes the owner's rows; every row
+-- is deleted after the inbox retention plus a margin (SpotRejectionPenaltyHousekeeping).
 -- Additive: the previous image never reads or writes these tables.
 CREATE TABLE IF NOT EXISTS spot_rejection_penalties (
     parking_spot_id       UUID        NOT NULL,
@@ -16,6 +17,9 @@ CREATE TABLE IF NOT EXISTS spot_rejection_penalties (
 
 CREATE INDEX IF NOT EXISTS idx_spot_rejection_penalties_owner
     ON spot_rejection_penalties (owner_user_id);
+
+CREATE INDEX IF NOT EXISTS idx_spot_rejection_penalties_created
+    ON spot_rejection_penalties (created_at);
 
 -- The occurredAt of the earliest event of a type this service has consumed: tells the consumer
 -- from which moment a producer release is known to be running.

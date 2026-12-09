@@ -5,7 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.UserErasureRequestedEvent;
+import com.parkio.gamification.infrastructure.lifecycle.SpotRejectionPenaltyHousekeeping;
+import com.parkio.gamification.infrastructure.persistence.SpotRejectionPenaltyRepositoryAdapter;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -53,6 +59,7 @@ class SpotRejectionPenaltyPostgresIT {
     @Autowired private GamificationApplicationService service;
     @Autowired private AccountErasureHandler erasure;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private SpotRejectionPenaltyRepositoryAdapter rejectionRows;
 
     @BeforeEach
     void clean() {
@@ -136,6 +143,79 @@ class SpotRejectionPenaltyPostgresIT {
                 "SELECT count(*) FROM spot_rejection_penalties WHERE owner_user_id = ?", Long.class, owner)).isZero();
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM point_transactions WHERE related_spot_id = ?", Long.class, spot)).isZero();
+    }
+
+    @Test
+    void erasureRacingBothHandlersNeverDeadlocksAndLeavesNoRowOfTheOwner() throws Exception {
+        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            for (int i = 0; i < 20; i++) {
+                UUID owner = UUID.randomUUID();
+                UUID spot = UUID.randomUUID();
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<Void>> runs = List.of(
+                        pool.submit(() -> {
+                            start.await();
+                            service.handleParkingSpotRejectedByModerator(decision(spot, owner, T0.plusSeconds(60)));
+                            return null;
+                        }),
+                        pool.submit(() -> {
+                            start.await();
+                            service.handleParkingSpotRejectionApplied(
+                                    applied(spot, owner, "MODERATOR", T0.plusSeconds(61)));
+                            return null;
+                        }),
+                        pool.submit(() -> {
+                            start.await();
+                            erasure.handle(new UserErasureRequestedEvent(
+                                    UUID.randomUUID(), UUID.randomUUID(), owner, T0.plusSeconds(62)));
+                            return null;
+                        }));
+                start.countDown();
+                for (Future<Void> run : runs) {
+                    run.get(30, TimeUnit.SECONDS); // a deadlock victim would fail here
+                }
+                assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM spot_rejection_penalties WHERE owner_user_id = ?", Long.class, owner))
+                        .isZero();
+                assertThat(penaltyRows(owner)).isZero();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void housekeepingCountsLongWaitingDecisionsAndDeletesRowsPastTheRetention() {
+        Instant now = T0.plus(Duration.ofDays(60));
+        UUID waitingOwner = UUID.randomUUID();
+        row(UUID.randomUUID(), waitingOwner, null, null, now.minus(Duration.ofHours(2)));   // waiting, counted
+        row(UUID.randomUUID(), UUID.randomUUID(), null, null, now.minus(Duration.ofMinutes(5))); // too young
+        row(UUID.randomUUID(), UUID.randomUUID(), now, now, now.minus(Duration.ofHours(3))); // finished
+        UUID oldWaiting = UUID.randomUUID();
+        UUID oldOwnerless = UUID.randomUUID();
+        UUID oldFinished = UUID.randomUUID();
+        row(oldWaiting, UUID.randomUUID(), null, null, now.minus(Duration.ofDays(46)));
+        row(oldOwnerless, null, now.minus(Duration.ofDays(46)), null, now.minus(Duration.ofDays(46)));
+        row(oldFinished, UUID.randomUUID(), now.minus(Duration.ofDays(50)), now.minus(Duration.ofDays(50)),
+                now.minus(Duration.ofDays(50)));
+        SpotRejectionPenaltyHousekeeping housekeeping = new SpotRejectionPenaltyHousekeeping(
+                rejectionRows, Clock.fixed(now, ZoneOffset.UTC), true,
+                Duration.ofDays(30), Duration.ofDays(15), Duration.ofHours(1), 2);
+
+        assertThat(housekeeping.waitingCount(now)).isEqualTo(2); // the 2-hour one and the 46-day one
+
+        assertThat(housekeeping.run()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM spot_rejection_penalties", Long.class)).isEqualTo(3);
+        assertThat(housekeeping.waitingCount(now)).isOne();
+    }
+
+    private void row(UUID spot, UUID owner, Instant appliedAt, Instant penalisedAt, Instant createdAt) {
+        jdbc.update("INSERT INTO spot_rejection_penalties (parking_spot_id, owner_user_id, applied_at, penalised_at,"
+                        + " created_at) VALUES (?, ?, ?, ?, ?)",
+                spot, owner, appliedAt == null ? null : Timestamp.from(appliedAt),
+                penalisedAt == null ? null : Timestamp.from(penalisedAt), Timestamp.from(createdAt));
     }
 
     private long penaltyRows(UUID owner) {
