@@ -17,26 +17,28 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Scheduled worker that drains due PENDING push delivery attempts and sends them
  * through the configured {@link PushNotificationSender} (no-op locally; FCM placeholder
  * when explicitly selected).
  *
- * <p><b>Cluster safety:</b> each tick claims its batch with
- * {@code SELECT ... FOR UPDATE SKIP LOCKED} inside the tick's transaction, so multiple
- * notification-service replicas can run the worker concurrently without ever sending
- * the same attempt twice. The transaction spans claim + process + save; a row stays
- * locked until the batch commits.
+ * <p><b>Cluster safety:</b> each attempt is claimed with {@code SELECT ... FOR UPDATE SKIP LOCKED},
+ * sent and recorded in a transaction of its own, so multiple notification-service replicas can run
+ * the worker concurrently without sending the same attempt twice. The row stays locked while it is
+ * sent, and its outcome commits before the next attempt is claimed: a failed commit can only make
+ * that one attempt due again, never the pushes already sent before it in the tick.
  *
  * <p><b>Retry/backoff:</b> only attempts with {@code nextAttemptAt <= now} are fetched.
  * On failure the attempt stays PENDING with {@code nextAttemptAt} pushed out by
@@ -65,6 +67,8 @@ public class PushDeliveryWorker {
     static final String REASON_PROVIDER_ERROR = "PROVIDER_ERROR";
     /** Recorded when the user turned the notifications switch off after the attempt was queued (#666). */
     static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
+    /** Recorded for an attempt older than {@code max-age}: a late push is worse than none. */
+    static final String REASON_EXPIRED = "EXPIRED";
 
     private final NotificationDeliveryAttemptRepository attempts;
     private final DeviceTokenRepository deviceTokens;
@@ -76,6 +80,8 @@ public class PushDeliveryWorker {
     private final int batchSize;
     private final int maxAttempts;
     private final Duration baseBackoff;
+    private final Duration maxAge;
+    private final TransactionOperations transactions;
     private final Counter workerSuccess;
     private final Counter workerFailure;
     private final Counter deliveryRetry;
@@ -91,7 +97,13 @@ public class PushDeliveryWorker {
             @Value("${parkio.notification.delivery.push.enabled:true}") boolean enabled,
             @Value("${parkio.notification.delivery.push.batch-size:100}") int batchSize,
             @Value("${parkio.notification.delivery.push.max-attempts:5}") int maxAttempts,
-            @Value("${parkio.notification.delivery.push.base-backoff-ms:30000}") long baseBackoffMs) {
+            @Value("${parkio.notification.delivery.push.base-backoff-ms:30000}") long baseBackoffMs,
+            @Value("${parkio.notification.delivery.push.max-age:60m}") Duration maxAge,
+            TransactionOperations transactions) {
+        if (maxAge == null || maxAge.isNegative() || maxAge.isZero()) {
+            throw new IllegalStateException(
+                    "parkio.notification.delivery.push.max-age (PARKIO_PUSH_DELIVERY_MAX_AGE) must be greater than 0");
+        }
         this.attempts = attempts;
         this.deviceTokens = deviceTokens;
         this.notifications = notifications;
@@ -102,6 +114,8 @@ public class PushDeliveryWorker {
         this.batchSize = batchSize;
         this.maxAttempts = maxAttempts;
         this.baseBackoff = Duration.ofMillis(baseBackoffMs);
+        this.maxAge = maxAge;
+        this.transactions = transactions;
         this.workerSuccess = Counter.builder("parkio.notification.delivery.worker.success.count")
                 .description("Push delivery attempts handed off to the provider by this worker")
                 .register(meterRegistry);
@@ -113,14 +127,8 @@ public class PushDeliveryWorker {
                 .register(meterRegistry);
     }
 
-    /**
-     * Transactional so the SKIP LOCKED claim in {@link #processPendingBatch()} holds its
-     * row locks for the whole batch. Unexpected (DB-level) errors roll back the batch and
-     * are logged by the scheduler; the claimed rows simply become due again.
-     */
     @Scheduled(fixedDelayString = "${parkio.notification.delivery.push.fixed-delay-ms:30000}",
             scheduler = PushDeliverySchedulingConfig.PUSH_DELIVERY_SCHEDULER)
-    @Transactional
     public void tick() {
         if (!enabled) {
             return;
@@ -132,30 +140,47 @@ public class PushDeliveryWorker {
     }
 
     /**
-     * Claims and processes one batch of due PENDING attempts. Returns how many were
-     * handled. Must run inside a transaction (see {@link #tick()}); send failures are
-     * recorded as attempt state, never thrown, so a single failed attempt does not roll
-     * back the whole batch.
+     * Processes up to {@code batch-size} due PENDING attempts, each claimed, sent and recorded
+     * in its own transaction. Returns how many were handled. Send failures are recorded as
+     * attempt state, never thrown. A failed commit stops the tick; it rolls back only the
+     * attempt it belongs to.
      *
      * <p>An interrupted tick (shutdown calls {@code shutdownNow()} once the lifecycle stop
      * phase ends) keeps the interrupt flag and sends nothing more (#651, #659). It stops
-     * before its next attempt, or before the send of an attempt whose lookups the
-     * interrupt caught. Every later send would fail at once and be recorded as a terminal
-     * unknown outcome. The attempts it has not sent stay untouched, the commit releases
-     * their claims, and the next tick takes them.
+     * before its next claim, or before the send of an attempt whose lookups the interrupt
+     * caught. Every later send would fail at once and be recorded as a terminal unknown
+     * outcome. The attempts it has not sent stay untouched for the next tick.
      */
-    @Transactional
     public int processPendingBatch() {
         if (!enabled) {
             return 0;
         }
-        Instant now = clock.instant();
-        List<NotificationDeliveryAttempt> claimed = attempts.claimDue(now, batchSize);
+        Set<UUID> seen = new HashSet<>();
         int handled = 0;
-        for (NotificationDeliveryAttempt attempt : claimed) {
-            if (Thread.currentThread().isInterrupted() || !deliver(attempt)) {
-                log.warn("Push delivery tick interrupted; leaving {} of {} claimed attempt(s) for the next tick",
-                        claimed.size() - handled, claimed.size());
+        while (handled < batchSize) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.warn("Push delivery tick interrupted after {} attempt(s); the rest wait for the next tick", handled);
+                break;
+            }
+            Boolean delivered;
+            try {
+                delivered = transactions.execute(status -> {
+                    List<NotificationDeliveryAttempt> claimed = attempts.claimDue(clock.instant(), 1);
+                    // An attempt due again at once (no backoff) waits for the next tick.
+                    if (claimed.isEmpty() || !seen.add(claimed.get(0).id())) {
+                        return null;
+                    }
+                    return deliver(claimed.get(0));
+                });
+            } catch (RuntimeException ex) {
+                log.warn("Push delivery tick stopped: recording an attempt failed", ex);
+                break;
+            }
+            if (delivered == null) {
+                break;
+            }
+            if (!delivered) {
+                log.warn("Push delivery tick interrupted after {} attempt(s); the rest wait for the next tick", handled);
                 break;
             }
             handled++;
@@ -168,6 +193,13 @@ public class PushDeliveryWorker {
      * attempt untouched, when the tick was interrupted before the send started.
      */
     private boolean deliver(NotificationDeliveryAttempt attempt) {
+        if (attempt.createdAt() != null && attempt.createdAt().plus(maxAge).isBefore(clock.instant())) {
+            // Queued while delivery was off or stalled: a session reminder or "spots near home" hours late misleads.
+            attempt.markSkipped(REASON_EXPIRED, clock.instant());
+            attempts.save(attempt);
+            log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
+            return true;
+        }
         if (!pushAllowed(attempt)) {
             // The user turned the notifications switch off after this push was queued (#666).
             attempt.markSkipped(REASON_NOTIFICATIONS_SWITCH_OFF, clock.instant());

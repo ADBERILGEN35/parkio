@@ -186,9 +186,18 @@ public class NotificationApplicationService {
 
     // --- Moderation action events (parkio.moderation.action) ---
 
+    /**
+     * A suspension ends every session of the user, so their devices stop receiving the user's pushes: the device
+     * that is signed out cannot deactivate its own token. The user's devices register again at their next sign-in.
+     */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
             return;
+        }
+        Instant now = clock.instant();
+        for (DeviceToken token : deviceTokens.findActiveByUserId(event.userId())) {
+            token.deactivate(now);
+            deviceTokens.save(token);
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of("messageKey", "accountSuspended"),

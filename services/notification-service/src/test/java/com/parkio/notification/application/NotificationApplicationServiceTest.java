@@ -16,6 +16,7 @@ import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
+import com.parkio.notification.application.event.UserRestoredEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
@@ -43,6 +44,7 @@ import com.parkio.notification.domain.exception.NotificationException;
 import com.parkio.notification.infrastructure.delivery.PushDeliveryWorker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Behavioural unit tests for {@link NotificationApplicationService} using in-memory
@@ -87,7 +90,7 @@ class NotificationApplicationServiceTest {
         userLocales = new FakeUserLocalePort();
         ownerFence = new FakeOwnerFence();
         NotificationDeliveryService delivery =
-                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock);
+                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
                 inbox, outbox, delivery, userLocales, ownerFence, clock);
     }
@@ -108,7 +111,7 @@ class NotificationApplicationServiceTest {
         service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-abc", DevicePlatform.ANDROID));
         notificationsSwitch(user, false, NOW);
 
-        service.handleUserSuspended(new UserSuspendedEvent(
+        service.handleUserRestored(new UserRestoredEvent(
                 UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
         service.handlePointsEarned(new PointsEarnedEvent(
                 UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
@@ -129,6 +132,28 @@ class NotificationApplicationServiceTest {
             assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
             assertThat(a.userId()).isEqualTo(user);
         });
+    }
+
+    /**
+     * A suspension ends every session of the user, so no device of theirs keeps showing their pushes; the device
+     * registers again when the user signs in there again.
+     */
+    @Test
+    void aSuspensionDeactivatesTheUsersDeviceTokens() {
+        UUID user = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-phone", DevicePlatform.ANDROID));
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-tablet", DevicePlatform.IOS));
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(other, "token-other", DevicePlatform.IOS));
+
+        service.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+        service.handlePointsEarned(new PointsEarnedEvent(
+                UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+
+        assertThat(deviceTokens.findActiveByUserId(user)).isEmpty();
+        assertThat(deviceTokens.findActiveByUserId(other)).hasSize(1);
+        assertThat(deliveryAttempts.byId.values()).noneMatch(a -> a.status() == DeliveryStatus.PENDING);
     }
 
     /** The switch has one writer, user-service's event: this service's preference API cannot set push. */
@@ -208,7 +233,8 @@ class NotificationApplicationServiceTest {
                     sent.add(message);
                     return PushSendResult.sent("provider-1");
                 },
-                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
+                TransactionOperations.withoutTransaction());
         worker.processPendingBatch();
 
         assertThat(sent).isEmpty();
@@ -352,7 +378,8 @@ class NotificationApplicationServiceTest {
                     sent.add(message);
                     return PushSendResult.sent("provider-" + sent.size());
                 },
-                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
+                TransactionOperations.withoutTransaction());
 
         worker.processPendingBatch();
 

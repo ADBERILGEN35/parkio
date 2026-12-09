@@ -183,6 +183,9 @@ parkio:
         # Base retry backoff; attempt n is retried no earlier than
         # base-backoff-ms * 2^(n-1) after the failure (exponential).
         base-backoff-ms: ${PARKIO_PUSH_DELIVERY_BASE_BACKOFF_MS:30000}
+        # An attempt not sent within max-age of its creation is skipped (EXPIRED) instead of sent late.
+        # While delivery is disabled no attempt is queued at all (SKIPPED, PUSH_DELIVERY_DISABLED).
+        max-age: ${PARKIO_PUSH_DELIVERY_MAX_AGE:60m}
         expo:
           # Expo Push API (mobile ExponentPushToken[...]). Requires provider=expo.
           access-token: ${PARKIO_EXPO_ACCESS_TOKEN:}
