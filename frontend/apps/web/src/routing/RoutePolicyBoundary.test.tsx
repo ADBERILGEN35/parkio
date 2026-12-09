@@ -681,6 +681,21 @@ describe('RoutePolicyBoundary manifest-owned role policy', () => {
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
 
+  // The denial replaces the application shell, so it has to offer the way out itself.
+  it('offers a denied visitor the way back to the map', () => {
+    const runtime = createPolicyRuntime(
+      getRoutePath(ROUTE_IDS.ADMIN_ANALYTICS),
+    );
+    authenticate(runtime, ['MODERATOR']);
+
+    renderRuntimeRouter(runtime);
+
+    expect(screen.getByRole('link', { name: 'Go to map' })).toHaveAttribute(
+      'href',
+      getRoutePath(ROUTE_IDS.MAP),
+    );
+  });
+
   it('allows administrators on manifest-owned administrator routes', () => {
     const runtime = createPolicyRuntime(
       getRoutePath(ROUTE_IDS.ADMIN_ANALYTICS),

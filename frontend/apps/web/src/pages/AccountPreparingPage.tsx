@@ -155,7 +155,9 @@ export function AccountPreparingPage() {
         await finishWithProfile(runId, user, authStore.getState().sessionEpoch);
       } catch (error) {
         if (!isCurrentRun(runId)) return;
-        if (error instanceof UnauthorizedError) return;
+        // A session that ended leaves this page through the route policy. One that is kept while
+        // its calls fail as expired goes on to the retry and sign-out actions.
+        if (error instanceof UnauthorizedError && !authStore.getState().accessToken) return;
         if (Date.now() >= deadline) {
           setTimedOut(true);
           return;
