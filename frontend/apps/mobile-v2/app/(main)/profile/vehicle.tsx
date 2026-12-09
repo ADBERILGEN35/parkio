@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
+import { normalizePlate, PLATE_MAX_LENGTH } from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -27,11 +28,6 @@ const VEHICLE_ICONS: Record<VehicleType, React.ComponentProps<typeof Chip>['icon
   TRUCK: 'truck-outline',
 };
 
-/** user-service stores a plate trimmed and upper-cased: a saved "35abc123" is the stored "35ABC123". */
-function normalizePlate(plate: string): string {
-  return plate.trim().toUpperCase();
-}
-
 export default function VehicleScreen() {
   const theme = useTheme();
   const t = useT();
@@ -45,6 +41,7 @@ export default function VehicleScreen() {
   const screenState = queryScreenState(vehicle);
   const [type, setType] = useState<VehicleType | null>(null);
   const [plate, setPlate] = useState('');
+  const [plateError, setPlateError] = useState<string | null>(null);
   // The stored vehicle the form was last filled from. A field still equal to it follows every
   // newer stored value (a refetch, or this form's own save); a field the user changed keeps theirs.
   const loaded = useRef<{ vehicleType: VehicleType | null; plate: string } | null>(null);
@@ -71,7 +68,7 @@ export default function VehicleScreen() {
       const plateTouched = before === null || normalizePlate(plate) !== normalizePlate(before.plate);
       return usersApi.upsertMyVehicle({
         vehicleType: typeTouched || !latest ? type : latest.vehicleType,
-        plate: plateTouched || !latest ? plate.trim() || null : latest.plate,
+        plate: plateTouched || !latest ? normalizePlate(plate) || null : latest.plate,
       });
     },
     onSuccess: (updated, sentPlate) => {
@@ -143,10 +140,25 @@ export default function VehicleScreen() {
             placeholder={t('profile.vehicle.platePlaceholder')}
             autoCapitalize="characters"
             value={plate}
-            onChangeText={setPlate}
-            maxLength={16}
+            onChangeText={(text) => {
+              setPlate(text);
+              setPlateError(null);
+            }}
+            maxLength={PLATE_MAX_LENGTH}
+            error={plateError}
           />
-          <Button label={t('common.save')} onPress={() => save.mutate(plate)} loading={save.isPending} />
+          <Button
+            label={t('common.save')}
+            onPress={() => {
+              // user-service counts the stored, upper-cased form, which can be longer than the typed one.
+              if (normalizePlate(plate).length > PLATE_MAX_LENGTH) {
+                setPlateError(t('profile.vehicle.plateTooLong', { max: PLATE_MAX_LENGTH }));
+                return;
+              }
+              save.mutate(plate);
+            }}
+            loading={save.isPending}
+          />
         </ScrollView>
       )}
     </SafeAreaView>

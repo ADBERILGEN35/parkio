@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
 import type { ModerationReason, ParkingSessionResponse, VerificationResult } from '@parkio/types';
 import { MODERATION_REASONS, VERIFICATION_RESULTS } from '@parkio/types';
@@ -10,9 +10,10 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
-import { mySpotsQueryOptions } from '@/data/query-options/parking';
+import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { moderationApi, parkingApi } from '@/services/api';
@@ -93,8 +94,8 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
   const theme = useTheme();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const mySpots = useQuery({ ...mySpotsQueryOptions(), staleTime: 30_000 });
-  const isOwnSpot = mySpots.data?.some((own) => own.id === spotId) ?? false;
+  const { ownership } = useOwnSpot(spotId);
+  const isOwnSpot = ownership === 'own';
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -246,7 +247,12 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
 
   return (
     <>
-      {isOwnSpot && variant === 'peek' ? (
+      {ownership === 'unknown' ? (
+        // Neither the owner note nor actions the owner may not use, in the actions' own height.
+        <View style={variant === 'peek' ? styles.peekRow : styles.barRow} testID="spot-actions-pending">
+          <Skeleton height={44} radius={22} style={styles.flex} />
+        </View>
+      ) : isOwnSpot && variant === 'peek' ? (
         ownSpotNote
       ) : isOwnSpot ? (
         // The server refuses a report of one's own spot.

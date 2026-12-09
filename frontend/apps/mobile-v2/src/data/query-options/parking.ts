@@ -1,9 +1,12 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { isUsableSpot, isValidLatLng } from '@parkio/geo';
+import { isParkioApiError, MY_SPOTS_MAX_LIMIT } from '@parkio/api-client';
 import type {
+  MediaVariant,
   MunicipalFacility,
   NearbySearchParams,
   ParkingSessionHistoryResponse,
+  Spot,
 } from '@parkio/types';
 import { appConfig } from '@/config/env';
 import { parkingApi } from '@/services/api';
@@ -16,10 +19,13 @@ import {
 /** Default page size for ParkingSession history (backend allows 1–100). */
 export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
 
+/** The newest spots only: the list is not paged yet, and the server caps an answer at this size. */
+export const MY_SPOTS_LIMIT = MY_SPOTS_MAX_LIMIT;
+
 export function mySpotsQueryOptions() {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
-    queryFn: ({ signal }) => parkingApi.getMySpots({ signal }),
+    queryFn: ({ signal }) => parkingApi.getMySpots({ signal, limit: MY_SPOTS_LIMIT }),
   });
 }
 
@@ -27,6 +33,21 @@ export function mySpotsQueryOptions() {
  * Active ParkingSession for the authenticated user.
  * SDK maps HTTP 204 to `null` (normal empty — not an error).
  */
+/**
+ * The caller's own record of one spot, whatever its age: null when the spot is not theirs (the
+ * server answers 404 for another user's spot, as for a missing one).
+ */
+export function ownSpotQueryOptions(spotId: string) {
+  return queryOptions({
+    queryKey: parkingKeys.ownSpot(spotId),
+    queryFn: ({ signal }): Promise<Spot | null> =>
+      parkingApi.getMySpot(spotId, { signal }).catch((error: unknown) => {
+        if (isParkioApiError(error) && error.status === 404) return null;
+        throw error;
+      }),
+  });
+}
+
 export function activeParkingSessionQueryOptions() {
   return queryOptions({
     queryKey: parkingKeys.activeSession(),
@@ -83,10 +104,15 @@ export function spotDetailQueryOptions(spotId: string) {
   });
 }
 
-export function spotMediaAccessUrlQueryOptions(spotId: string) {
+/**
+ * `small` for rows, cards and thumbnails. Only the small copy is named in the request: a server
+ * without small copies ignores the parameter and answers the original, which still shows.
+ */
+export function spotMediaAccessUrlQueryOptions(spotId: string, variant: MediaVariant = 'original') {
   return queryOptions({
-    queryKey: parkingKeys.spotMediaAccessUrl(spotId),
-    queryFn: ({ signal }) => parkingApi.getSpotMediaAccessUrl(spotId, { signal }),
+    queryKey: parkingKeys.spotMediaAccessUrl(spotId, variant),
+    queryFn: ({ signal }) =>
+      parkingApi.getSpotMediaAccessUrl(spotId, variant === 'small' ? { signal, variant } : { signal }),
     staleTime: 3 * 60_000,
     gcTime: 4 * 60_000,
   });
