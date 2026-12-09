@@ -16,7 +16,12 @@ import {
   MapSearchSkeleton,
 } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
-import { nearbySearchSchema, type NearbySearchFormValues } from '@parkio/validation';
+import {
+  NEARBY_LIMIT_MAX,
+  NEARBY_RADIUS_MAX_METERS,
+  nearbySearchSchema,
+  type NearbySearchFormValues,
+} from '@parkio/validation';
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +58,7 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -1275,23 +1281,39 @@ export function MapPage({
         {t('searchThisArea')}
       </button>
     ) : null;
+  // Busy only while a search the user started loads: the background poll must not take the
+  // form away from someone typing in it.
+  const searchLoading = search.isFetching && (search.isPending || search.isPlaceholderData);
+  const coordinateIssues = { invalid_type: 'advancedErrors.coordinate' };
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
-        disabled={search.isFetching}
+        disabled={searchLoading}
         className="m-0 flex flex-col gap-sm border-0 p-0"
       >
         <div className="grid grid-cols-2 gap-sm">
           <Input
             label={t('latitude')}
             inputMode="decimal"
-            error={errors.lat?.message}
+            error={fieldErrorMessage(t, errors.lat, {
+              label: t('latitude'),
+              kind: 'number',
+              min: -90,
+              max: 90,
+              issues: coordinateIssues,
+            })}
             {...register('lat')}
           />
           <Input
             label={t('longitude')}
             inputMode="decimal"
-            error={errors.lng?.message}
+            error={fieldErrorMessage(t, errors.lng, {
+              label: t('longitude'),
+              kind: 'number',
+              min: -180,
+              max: 180,
+              issues: coordinateIssues,
+            })}
             {...register('lng')}
           />
         </div>
@@ -1299,19 +1321,30 @@ export function MapPage({
           <Input
             label={t('radius')}
             inputMode="numeric"
-            error={errors.radius?.message}
+            error={fieldErrorMessage(t, errors.radius, {
+              label: t('radius'),
+              kind: 'number',
+              min: 1,
+              max: NEARBY_RADIUS_MAX_METERS,
+              issues: { invalid_type: 'advancedErrors.number' },
+            })}
             {...register('radius')}
           />
           <Input
             label={t('limit')}
             inputMode="numeric"
-            error={errors.limit?.message}
+            error={fieldErrorMessage(t, errors.limit, {
+              label: t('limit'),
+              kind: 'number',
+              min: 1,
+              max: NEARBY_LIMIT_MAX,
+            })}
             {...register('limit')}
           />
         </div>
-        <Button type="submit" disabled={search.isFetching} className="w-full">
+        <Button type="submit" disabled={searchLoading} className="w-full">
           <Icon name="travel_explore" className="text-[16px] leading-none" />
-          {search.isFetching ? t('searching') : t('searchNearby')}
+          {searchLoading ? t('searching') : t('searchNearby')}
         </Button>
       </fieldset>
     </form>

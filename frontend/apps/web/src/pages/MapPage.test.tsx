@@ -841,6 +841,64 @@ describe('MapPage', () => {
     expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
   });
 
+  it('explains refused advanced coordinates in the interface language', async () => {
+    await withLocale('tr');
+    try {
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+      await user.type(screen.getByLabelText('Enlem'), '38,42');
+      await user.type(screen.getByLabelText('Boylam'), '190');
+      await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
+      await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
+
+      expect(
+        await screen.findByText('Enlem: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Boylam: en fazla 180 olabilir.')).toBeInTheDocument();
+      expect(screen.getByText('Yarıçap (m, varsayılan 1000): en fazla 50000 olabilir.')).toBeInTheDocument();
+      expect(screen.queryByText(/Latitude|Longitude|Radius/)).not.toBeInTheDocument();
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  it('keeps the advanced form usable while the results refresh in the background', async () => {
+    let answerRefresh: () => void = () => undefined;
+    let requests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, async () => {
+        requests += 1;
+        if (requests > 1) await new Promise<void>((resolve) => (answerRefresh = resolve));
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await screen.findByRole('link', { name: 'Stub Address 7' });
+    // The search closes the options; the user opens them again to change the radius.
+    await openSearchOptions(user);
+
+    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    await user.click(radius);
+    // What the 30 s poll does.
+    void runtime.queryClient.refetchQueries({ queryKey: parkingKeys.nearbyRoot() });
+    await waitFor(() => expect(requests).toBe(2));
+
+    expect(radius).toBeEnabled();
+    expect(radius).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Search nearby' })).toBeEnabled();
+    await act(async () => {
+      answerRefresh();
+    });
+  });
+
   it('fills coordinates when "Use my location" is clicked', async () => {
     server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
     stubGeolocation({

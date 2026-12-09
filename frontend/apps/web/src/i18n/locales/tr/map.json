@@ -17,6 +17,10 @@
   "longitude": "Boylam",
   "radius": "Yarıçap (m, varsayılan 1000)",
   "limit": "Limit (varsayılan 10)",
+  "advancedErrors": {
+    "coordinate": "{{label}}: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.",
+    "number": "{{label}}: bir sayı girin."
+  },
   "searchNearby": "Yakında ara",
   "searching": "Aranıyor...",
   "searchThisArea": "Bu alanda ara",

@@ -17,6 +17,10 @@
   "longitude": "Longitude",
   "radius": "Radius (m, default 1000)",
   "limit": "Limit (default 10)",
+  "advancedErrors": {
+    "coordinate": "{{label}}: enter a number with a decimal point, for example 38.42.",
+    "number": "{{label}}: enter a number."
+  },
   "searchNearby": "Search nearby",
   "searching": "Searching...",
   "searchThisArea": "Search this area",
