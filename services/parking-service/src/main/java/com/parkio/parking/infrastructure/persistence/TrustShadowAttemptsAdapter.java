@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class TrustShadowAttemptsAdapter implements TrustShadowAttemptsPort {
 
     /** Failed runs in a row before an outcome is set aside. */
-    static final int RUNS_BEFORE_SET_ASIDE = 5;
+    public static final int RUNS_BEFORE_SET_ASIDE = 5;
 
     /**
      * Set aside is not given up: one run a day lets a later build that can read the outcome, or
@@ -48,6 +48,14 @@ public class TrustShadowAttemptsAdapter implements TrustShadowAttemptsPort {
      * In its own transaction, so the count does not share the fate of the run that claimed the
      * outcome. The claim's lock leaves the foreign key check on the outcome free, as for a ledger row.
      */
+    /** Outcomes set aside now: failed at least {@link #RUNS_BEFORE_SET_ASIDE} runs in a row. */
+    public long countSetAside() {
+        Long count = jdbc.queryForObject(
+                "SELECT count(*) FROM trust_shadow_outcome_attempts WHERE attempts >= ?",
+                Long.class, RUNS_BEFORE_SET_ASIDE);
+        return count == null ? 0 : count;
+    }
+
     @Override
     public void recordFailure(UUID outcomeRecordId, TrustShadowFailureStage stage) {
         Integer attempts = transactions.execute(status -> jdbc.queryForObject(

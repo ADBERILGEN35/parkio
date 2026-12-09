@@ -361,6 +361,20 @@ SELECT status, count(*) FROM parking_spots WHERE media_id IS NULL GROUP BY statu
 
 Expect rows only in closed statuses (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`): those are spots of erased accounts. A count in `PENDING_VALIDATION`, `PENDING_REVIEW`, `ACTIVE`, `VERIFIED` or `SUSPICIOUS` is an open spot parking-service cannot load. Report the counts only in public issues; never spot ids.
 
+## ParkioTrustOutcomesSetAside
+
+`parkio_parking_trust_outcome_set_aside_current` stayed above 0 for an hour. parking-service's trust shadow job failed on these outcomes five runs in a row and now leaves each one out for a day, then tries it once more. Trust is a shadow computation; nothing a user sees depends on it. The outcomes are not lost: a build that can read them, or a fixed cause, lets the next daily run take them without a redrive. Read the cause before changing anything:
+
+```sql
+SELECT last_failure, count(*), min(updated_at), max(updated_at)
+FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
+```
+
+- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. Rolling forward clears it within a day.
+- Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
+
+Do not delete rows of `trust_shadow_outcome_attempts` or `outcome_history` by hand.
+
 ## ParkioSpotReviewExpired
 
 The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. A spot that needs a human review waits in the spot review queue on Admin › Moderation (#808); this alert tells you that one waited there until it could no longer be published. It clears an hour after the last such failure.

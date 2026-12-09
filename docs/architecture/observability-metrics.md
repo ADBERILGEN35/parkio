@@ -273,6 +273,7 @@ exact scores.
 | `parkio_parking_trust_outcome_received_total` | counter | none | Durable outcome candidates received by trust shadow |
 | `parkio_parking_trust_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
 | `parkio_parking_trust_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row (unreadable, or a failed update) and each daily retry that fails again. `trust_shadow_outcome_attempts` holds the outcomes and their last failure |
+| `parkio_parking_trust_outcome_set_aside_current` | gauge | none | Outcomes set aside now (5 or more failed runs in a row), also those set aside before the process started; read from `trust_shadow_outcome_attempts` at most once a minute. Alert `ParkioTrustOutcomesSetAside` |
 | `parkio_parking_trust_evidence_produced_total` | counter | bounded evidence tags | Canonical trust evidence items produced |
 | `parkio_parking_trust_evidence_skipped_total` | counter | bounded evidence tags + `eligibility_result` | Ineligible or ambiguous evidence skipped |
 | `parkio_parking_trust_update_success_total` | counter | bounded evidence tags + level/direction bands | Successful shadow trust updates |
