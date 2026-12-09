@@ -27,7 +27,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * A batch of the occupancy retention reads about as many snapshot rows as it deletes, however long the
- * stored history is, and keeps the newest snapshot of every facility and source.
+ * stored history is and however old the newest snapshot of a facility and source is, and keeps the newest
+ * snapshot of every facility and source.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -75,23 +76,31 @@ class MunicipalOccupancyRetentionDeleteIT {
         jdbc.sql("DELETE FROM municipal_parking_facilities").update();
     }
 
+    /**
+     * The bad case for a probe that filters one of facility and source: each facility has a fresh İZUM
+     * history and an İSPARK history that stopped long ago, so the newest İSPARK snapshot of a facility
+     * lies behind every İZUM snapshot of the facility and behind the newer İSPARK snapshots of the
+     * others. Only İSPARK has snapshots older than the cutoff; ANPARK holds one old snapshot per facility,
+     * which is its newest and is kept.
+     */
     @Test
     void aBatchReadsAboutAsManySnapshotsAsItDeletes() {
-        seed();
+        seedSeveralSources();
         long rows = count();
-        String plan = explainBatchOfIzum();
-        // The probe for the newest snapshot goes through the facility index, not the source one.
-        assertThat(plan).contains("idx_municipal_occupancy_snapshots_facility_fetched on municipal_occupancy_snapshots n");
+        String plan = explainBatchOf(MunicipalSourceIdentity.ISPARK);
 
         Measured batch = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH));
 
         assertThat(batch.deleted()).isEqualTo(BATCH);
         assertThat(count()).isEqualTo(rows - BATCH);
-        // Each deleted row: one entry of the source index, one probe for a newer row. A ranking of the
-        // table reads all of it.
+        // Each deleted row: one entry of the source index and one of the composite index for the newest
+        // snapshot of its facility and source. A ranking of the table, or a probe that filters the facility
+        // or the source, reads far more.
         assertThat(batch.snapshotRowsRead())
                 .as("snapshot rows read to delete %d of %d", BATCH, rows)
                 .isLessThanOrEqualTo(4L * BATCH);
+        assertThat(plan).contains(
+                "using idx_municipal_occupancy_snapshots_source_facility_fetched on municipal_occupancy_snapshots n");
     }
 
     @Test
@@ -123,6 +132,18 @@ class MunicipalOccupancyRetentionDeleteIT {
      * of three links have history up to now; every third stopped ten days ago, so all its snapshots are
      * older than the cutoff.
      */
+    private void seedSeveralSources() {
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i), NOW, 150);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.ISPARK, "ispark-" + i),
+                    CUTOFF.minus(Duration.ofDays(30)), HISTORY);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.ANPARK, "anpark-" + i),
+                    CUTOFF.minus(Duration.ofDays(60)), 1);
+        }
+        analyze();
+    }
+
     private List<UUID> seed() {
         List<UUID> links = new ArrayList<>();
         for (int i = 1; i <= FACILITIES; i++) {
@@ -135,18 +156,19 @@ class MunicipalOccupancyRetentionDeleteIT {
         return links;
     }
 
-    private String explainBatchOfIzum() {
-        UUID izum = jdbc.sql("SELECT id FROM municipal_data_sources WHERE source_key = :key")
-                .param("key", MunicipalSourceIdentity.IZUM).query(UUID.class).single();
+    private String explainBatchOf(String sourceKey) {
+        UUID source = jdbc.sql("SELECT id FROM municipal_data_sources WHERE source_key = :key")
+                .param("key", sourceKey).query(UUID.class).single();
         List<String> plan = jdbc.sql("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "
                         + MunicipalOccupancySnapshotRepositoryAdapter.REPLACED_OF_SOURCE_SQL)
-                .param("sourceId", izum)
+                .param("sourceId", source)
                 .param("cutoff", Timestamp.from(CUTOFF))
                 .param("batchSize", BATCH)
                 .query(String.class).list();
-        System.out.println("EXPLAIN, one retention batch of " + BATCH + " over " + count() + " snapshots:\n"
-                + String.join("\n", plan));
-        return String.join("\n", plan);
+        String text = String.join("\n", plan);
+        System.out.println("EXPLAIN, one retention batch of " + BATCH + " for " + sourceKey + " over " + count()
+                + " snapshots:\n" + text);
+        return text;
     }
 
     private long count() {
@@ -216,6 +238,11 @@ class MunicipalOccupancyRetentionDeleteIT {
 
     /** {@link #HISTORY} snapshots through the link, one hour apart and ending at {@code newest}. */
     private void seedHistory(UUID linkId, Instant newest) {
+        seedHistory(linkId, newest, HISTORY);
+    }
+
+    /** {@code history} snapshots through the link, one hour apart and ending at {@code newest}. */
+    private void seedHistory(UUID linkId, Instant newest, int history) {
         UUID runId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO municipal_source_sync_runs(
@@ -243,7 +270,7 @@ class MunicipalOccupancyRetentionDeleteIT {
                 """)
                 .param("run", runId)
                 .param("newest", Timestamp.from(newest))
-                .param("history", HISTORY)
+                .param("history", history)
                 .param("link", linkId)
                 .update();
     }

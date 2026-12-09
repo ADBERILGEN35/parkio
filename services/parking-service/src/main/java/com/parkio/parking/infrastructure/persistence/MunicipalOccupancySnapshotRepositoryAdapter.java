@@ -206,23 +206,22 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
      * A snapshot {@code o} older than the cutoff that is not the newest snapshot of its facility and source
      * (newest by {@code fetched_at}, then by {@code id}): the newest one is kept, however old.
      *
-     * <p>Both probes are shaped for {@code idx_municipal_occupancy_snapshots_facility_fetched}
-     * {@code (facility_id, fetched_at DESC)}: the newest time of the facility and source in index order,
-     * which stops at the first row of the source, and, only for a row at that time, a newer id at the same
-     * time. Ordering by {@code fetched_at} alone needs no sort; with the {@code id} tie-break in the same
-     * probe, the planner weighed a sort against a scan of the source index and in CI chose the scan, which
-     * read every snapshot of the source for each row (484,850 rows read to delete 100).
+     * <p>Both probes are exact lookups in {@code idx_municipal_occupancy_snapshots_source_facility_fetched}
+     * {@code (source_id, facility_id, fetched_at DESC)} (V47): the newest time of the facility and source is
+     * its first entry, and only a row at that time looks for a newer id at the same time. Without that
+     * index a probe filters one of the two columns, and for a source whose feed stopped long ago it reads
+     * every newer snapshot of the facility or of the source for each row.
      */
     private static final String REPLACED_BEFORE_CUTOFF = """
             o.fetched_at < :cutoff
             AND (o.fetched_at < (SELECT n.fetched_at FROM municipal_occupancy_snapshots n
-                                 WHERE n.facility_id = o.facility_id
-                                   AND n.source_id = o.source_id
+                                 WHERE n.source_id = o.source_id
+                                   AND n.facility_id = o.facility_id
                                  ORDER BY n.fetched_at DESC
                                  LIMIT 1)
                  OR EXISTS (SELECT 1 FROM municipal_occupancy_snapshots t
-                            WHERE t.facility_id = o.facility_id AND t.fetched_at = o.fetched_at
-                              AND t.source_id = o.source_id
+                            WHERE t.source_id = o.source_id AND t.facility_id = o.facility_id
+                              AND t.fetched_at = o.fetched_at
                               AND t.id > o.id))
             """;
 
