@@ -9,6 +9,7 @@ import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
@@ -16,6 +17,7 @@ import com.parkio.analytics.application.port.AnalyticsEventRepository;
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
+import com.parkio.analytics.application.port.ProducerMilestoneRepository;
 import com.parkio.analytics.application.port.UserAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.result.OverviewView;
 import com.parkio.analytics.domain.AnalyticsEvent;
@@ -63,7 +65,7 @@ class AnalyticsApplicationServiceTest {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                new FakeMilestones(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -230,8 +232,89 @@ class AnalyticsApplicationServiceTest {
         assertThat(overview.totalNotificationsCreated()).isEqualTo(1);
     }
 
+    // --- Rejected: one per spot, only rejections parking-service applied -----------------
+
+    private ParkingSpotRejectedByModeratorEvent moderatorDecision(UUID spot, Instant at) {
+        return new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), spot, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "FAKE_PHOTO", at);
+    }
+
+    private ParkingSpotRejectionAppliedEvent appliedRejection(UUID spot, String source, Instant at) {
+        return new ParkingSpotRejectionAppliedEvent(
+                UUID.randomUUID(), spot, UUID.randomUUID(), source, "MANUAL_MODERATOR_REJECTION", at);
+    }
+
+    @Test
+    void aiRejectionCountsAsRejected() {
+        service.handleParkingSpotRejectionApplied(appliedRejection(UUID.randomUUID(), "AI", NOW));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+    }
+
+    @Test
+    void moderatorDecisionAndItsAppliedRejectionCountOnceInEitherOrder() {
+        UUID first = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(first, NOW.minusSeconds(5)));
+        service.handleParkingSpotRejectionApplied(appliedRejection(first, "MODERATOR", NOW.minusSeconds(4)));
+        UUID second = UUID.randomUUID();
+        service.handleParkingSpotRejectionApplied(appliedRejection(second, "MODERATOR", NOW.minusSeconds(2)));
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(second, NOW.minusSeconds(3)));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(2);
+        assertThat(events.all).extracting(AnalyticsEvent::relatedEntityId).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void ignoredModeratorDecisionIsNotCountedOnceAppliedRejectionsArePublished() {
+        service.handleParkingSpotRejectionApplied(appliedRejection(UUID.randomUUID(), "AI", NOW.minusSeconds(3600)));
+
+        UUID ignored = UUID.randomUUID();
+
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(ignored, NOW));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+        assertThat(events.all).extracting(AnalyticsEvent::relatedEntityId).doesNotContain(ignored);
+    }
+
+    @Test
+    void redeliveredRejectionEventsCountNothingMore() {
+        UUID spot = UUID.randomUUID();
+        ParkingSpotRejectionAppliedEvent rejection = appliedRejection(spot, "MODERATOR", NOW);
+        ParkingSpotRejectedByModeratorEvent decision = moderatorDecision(spot, NOW.minusSeconds(1));
+
+        service.handleParkingSpotRejectionApplied(rejection);
+        service.handleParkingSpotRejectionApplied(rejection);
+        service.handleParkingSpotRejectedByModerator(decision);
+        service.handleParkingSpotRejectedByModerator(decision);
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+    }
+
+    @Test
+    void twoModeratorDecisionsOnOneSpotCountOnce() {
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(spot, NOW.minusSeconds(5)));
+        service.handleParkingSpotRejectedByModerator(moderatorDecision(spot, NOW));
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
+    }
+
     private static String key(UUID userId, AnalyticsMetricType type) {
         return userId + "|" + type;
+    }
+
+    private static final class FakeMilestones implements ProducerMilestoneRepository {
+        private final Map<String, Instant> first = new HashMap<>();
+
+        @Override
+        public Optional<Instant> firstSeen(String milestone) {
+            return Optional.ofNullable(first.get(milestone));
+        }
+
+        @Override
+        public void recordSeen(String milestone, Instant occurredAt, Instant now) {
+            first.merge(milestone, occurredAt, (a, b) -> a.isBefore(b) ? a : b);
+        }
     }
 
     // --- Fakes -----------------------------------------------------------

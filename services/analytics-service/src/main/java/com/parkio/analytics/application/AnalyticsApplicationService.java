@@ -10,6 +10,7 @@ import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
+import com.parkio.analytics.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
@@ -18,6 +19,7 @@ import com.parkio.analytics.application.port.AnalyticsOwnerFence;
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
+import com.parkio.analytics.application.port.ProducerMilestoneRepository;
 import com.parkio.analytics.application.port.UserAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.result.OverviewView;
 import com.parkio.analytics.domain.AnalyticsEvent;
@@ -28,6 +30,7 @@ import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
 import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
 import com.parkio.analytics.domain.exception.AnalyticsException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -63,6 +66,7 @@ public class AnalyticsApplicationService {
     private final ParkingAnalyticsSnapshotRepository parkingSnapshots;
     private final InboxEventRepository inbox;
     private final AnalyticsOwnerFence ownerFence;
+    private final ProducerMilestoneRepository producerMilestones;
     private final Clock clock;
 
     public AnalyticsApplicationService(AnalyticsEventRepository analyticsEvents,
@@ -71,6 +75,7 @@ public class AnalyticsApplicationService {
                                        ParkingAnalyticsSnapshotRepository parkingSnapshots,
                                        InboxEventRepository inbox,
                                        AnalyticsOwnerFence ownerFence,
+                                       ProducerMilestoneRepository producerMilestones,
                                        Clock clock) {
         this.analyticsEvents = analyticsEvents;
         this.dailySnapshots = dailySnapshots;
@@ -78,6 +83,7 @@ public class AnalyticsApplicationService {
         this.parkingSnapshots = parkingSnapshots;
         this.inbox = inbox;
         this.ownerFence = ownerFence;
+        this.producerMilestones = producerMilestones;
         this.clock = clock;
     }
 
@@ -111,10 +117,43 @@ public class AnalyticsApplicationService {
                 event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotRejected");
     }
 
-    /** A moderator's REJECT or MARK_RISKY decision on a spot: the rejection that is published today. */
+    /**
+     * A moderator's REJECT or MARK_RISKY decision. parking-service may ignore it (spot already
+     * closed, review failed, stale decision), so it counts as a rejection only while
+     * parking-service is not yet known to publish {@code ParkingSpotRejectionApplied}.
+     */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
-        ingest(event.eventId(), AnalyticsMetricType.PARKING_REJECTED, event.ownerUserId(),
-                event.parkingSpotId(), 0, event.occurredAt(), "ParkingSpotRejectedByModerator");
+        if (!inbox.tryClaim(event.eventId(), "ParkingSpotRejectedByModerator", clock.instant())) {
+            return;
+        }
+        Instant occurredAt = event.occurredAt() != null ? event.occurredAt() : clock.instant();
+        boolean producerRunning = producerMilestones.firstSeen(ParkingSpotRejectionAppliedEvent.TYPE)
+                .map(first -> !occurredAt.isBefore(first))
+                .orElse(false);
+        if (!producerRunning) {
+            countSpotRejection(event.eventId(), event.ownerUserId(), event.parkingSpotId(), occurredAt);
+        }
+    }
+
+    /** A rejection that ended a spot, by the AI gate or by a moderator. */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        if (!inbox.tryClaim(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE, clock.instant())) {
+            return;
+        }
+        Instant occurredAt = event.occurredAt() != null ? event.occurredAt() : clock.instant();
+        producerMilestones.recordSeen(ParkingSpotRejectionAppliedEvent.TYPE, occurredAt, clock.instant());
+        countSpotRejection(event.eventId(), event.ownerUserId(), event.parkingSpotId(), occurredAt);
+    }
+
+    /** One rejection per spot, whichever of the two events counts it first. */
+    private void countSpotRejection(UUID sourceEventId, UUID ownerUserId, UUID spotId, Instant occurredAt) {
+        if (spotId != null) {
+            UUID spotKey = UUID.nameUUIDFromBytes(("SpotRejectionCount|" + spotId).getBytes(StandardCharsets.UTF_8));
+            if (!inbox.tryClaim(spotKey, "SpotRejectionCount", clock.instant())) {
+                return;
+            }
+        }
+        record(sourceEventId, AnalyticsMetricType.PARKING_REJECTED, ownerUserId, spotId, 0, occurredAt);
     }
 
     public void handlePointsEarned(PointsEarnedEvent event) {
@@ -240,6 +279,11 @@ public class AnalyticsApplicationService {
         if (!inbox.tryClaim(sourceEventId, eventType, clock.instant())) {
             return;
         }
+        record(sourceEventId, metricType, userId, relatedEntityId, value, occurredAt);
+    }
+
+    private void record(UUID sourceEventId, AnalyticsMetricType metricType, UUID userId,
+                        UUID relatedEntityId, long value, Instant occurredAt) {
         if (userId != null && !ownerFence.admitWrite(userId)) {
             return;
         }

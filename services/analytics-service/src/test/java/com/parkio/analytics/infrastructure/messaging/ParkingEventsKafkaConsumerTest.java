@@ -32,12 +32,14 @@ class ParkingEventsKafkaConsumerTest {
         consumer.onMessage(record("ParkingSpotVerified"), "ParkingSpotVerified", ack);
         consumer.onMessage(record("ParkingSpotClaimed"), "ParkingSpotClaimed", ack);
         consumer.onMessage(record("ParkingSpotRejected"), "ParkingSpotRejected", ack);
+        consumer.onMessage(record("ParkingSpotRejectionApplied"), "ParkingSpotRejectionApplied", ack);
 
         verify(service).handleParkingSpotCreated(any());
         verify(service).handleParkingSpotVerified(any());
         verify(service).handleParkingSpotClaimed(any());
         verify(service).handleParkingSpotRejected(any());
-        verify(ack, org.mockito.Mockito.times(4)).acknowledge();
+        verify(service).handleParkingSpotRejectionApplied(any());
+        verify(ack, org.mockito.Mockito.times(5)).acknowledge();
     }
 
     @Test
