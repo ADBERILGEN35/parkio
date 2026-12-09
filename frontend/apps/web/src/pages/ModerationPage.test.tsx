@@ -1230,6 +1230,40 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     expect(within(detail).getByRole('button', { name: /Assign to me/ })).toBeDisabled();
   });
 
+  it('puts the keyboard on the retry when an older page fails', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, ({ request }) =>
+        new URL(request.url).search === ''
+          ? HttpResponse.json(
+              Array.from({ length: 200 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0002-${String(index).padStart(12, '0')}` }),
+              ),
+            )
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+      http.get(`${API_BASE}/moderation/reports`, ({ request }) =>
+        new URL(request.url).searchParams.get('page') === '0'
+          ? HttpResponse.json(
+              Array.from({ length: 50 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0003-${String(index).padStart(12, '0')}`, caseId: null }),
+              ),
+            )
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await user.click(await within(section).findByRole('button', { name: 'Older' }));
+    await waitFor(() => expect(within(section).getByRole('button', { name: 'Try again' })).toHaveFocus());
+
+    const card = screen.getByText('Reports without a case').closest('section, div') as HTMLElement;
+    await user.click(await within(card).findByRole('button', { name: /Older/ }));
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Try again' })).toHaveFocus());
+  });
+
   it('lists the reports without a case and pages through them', async () => {
     useModerationHandlers();
     const queries: string[] = [];

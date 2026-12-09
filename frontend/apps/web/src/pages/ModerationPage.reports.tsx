@@ -76,13 +76,33 @@ function isReportReadUnavailable(error: unknown): boolean {
 /** moderation-service's stand-in for an erased account (`AccountErasureHandler`, #908). */
 const ERASED_USER_SENTINEL = '00000000-0000-4000-8000-000000000001';
 
-/** A failed read with the way to ask again. */
-function ReadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+/**
+ * A failed read with the way to ask again. `retryRef` lets a paging click that failed put the
+ * keyboard on the retry, since the button it came from is gone.
+ */
+function ReadError({
+  error,
+  onRetry,
+  retryRef,
+  focusRetry = false,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  retryRef?: RefObject<HTMLButtonElement | null>;
+  focusRetry?: boolean;
+}) {
   const { t } = useTranslation('moderation');
+  const ownRef = useRef<HTMLButtonElement>(null);
+  const ref = retryRef ?? ownRef;
+  useEffect(() => {
+    if (focusRetry) ref.current?.focus();
+    // Only when it first appears: a later re-render must not pull the focus back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div className="flex flex-col items-start gap-xs">
       <FriendlyApiErrorMessage error={error} />
-      <Button variant="ghost" onClick={onRetry}>
+      <Button ref={ref} variant="ghost" onClick={onRetry}>
         {t('common:actions.retry')}
       </Button>
     </div>
@@ -246,7 +266,8 @@ export function CaseReportsSection({
         <>
           <ReportList reports={reports} listRef={listRef} />
           {query.isFetchNextPageError ? (
-            <ReadError error={query.error} onRetry={() => void query.fetchNextPage()} />
+            // Shown only after an "Older" click, whose button it replaces: focus its retry.
+            <ReadError error={query.error} onRetry={() => void query.fetchNextPage()} focusRetry />
           ) : query.hasNextPage ? (
             // aria-disabled, not disabled: a focused button that becomes disabled drops focus.
             <Button
@@ -293,11 +314,14 @@ export function ReportsWithoutCaseCard() {
   });
 
   const busy = query.isFetching;
+  const retryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!focusFirstRow.current || busy || query.isPlaceholderData) return;
     focusFirstRow.current = false;
-    focusRow(listRef, 0);
-  }, [busy, query.isPlaceholderData, query.data]);
+    // The page failed: the list and the paging buttons are gone, the retry is not.
+    if (query.isError) retryRef.current?.focus();
+    else focusRow(listRef, 0);
+  }, [busy, query.isPlaceholderData, query.isError, query.data]);
 
   if (query.isError && isReportReadUnavailable(query.error)) return null;
 
@@ -308,7 +332,14 @@ export function ReportsWithoutCaseCard() {
       </p>
       {query.isError ? (
         <div className="mb-sm">
-          <ReadError error={query.error} onRetry={() => void query.refetch()} />
+          <ReadError
+            error={query.error}
+            retryRef={retryRef}
+            onRetry={() => {
+              focusFirstRow.current = true;
+              void query.refetch();
+            }}
+          />
         </div>
       ) : null}
       {query.data === undefined ? (
