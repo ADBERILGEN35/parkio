@@ -56,6 +56,8 @@ const SAME_POSITION_DEGREES = 1e-6;
 const ONLINE_WAIT_MS = 30_000;
 /** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
 const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
+/** The moderation service refuses a longer report description. */
+const REPORT_NOTE_MAX_LENGTH = 1000;
 
 /** No answer, or a gateway that gave up on the service: the claim may still have been made. */
 function isLostAnswer(error: unknown): boolean {
@@ -338,7 +340,7 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
           placeholder={t('spot.report.descriptionPlaceholder')}
           value={reportNote}
           onChangeText={setReportNote}
-          maxLength={2000}
+          maxLength={REPORT_NOTE_MAX_LENGTH}
           minHeight={88}
         />
         {reportMutation.isError ? (

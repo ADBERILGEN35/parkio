@@ -156,7 +156,7 @@ export function MapSearchOverlay({
                   key={place.id}
                   onPress={() => pick(place)}
                   accessibilityRole="button"
-                  accessibilityLabel={place.primary}
+                  accessibilityLabel={[place.primary, place.secondary].filter(Boolean).join(', ')}
                   style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
                 >
                   <MaterialCommunityIcons

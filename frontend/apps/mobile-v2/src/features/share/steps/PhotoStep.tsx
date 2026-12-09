@@ -1,5 +1,6 @@
 import { Image, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { isCataloguedErrorCode } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -25,6 +26,9 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
   const photo = useShareDraftStore((s) => s.photo);
   const phase = useShareDraftStore((s) => s.uploadPhase);
   const progress = useShareDraftStore((s) => s.uploadProgress);
+  const errorCode = useShareDraftStore((s) => s.uploadErrorCode);
+  // The server refused this picture: a retry gets the same answer, another picture may not.
+  const refused = phase === 'duplicate' || (phase === 'failed' && errorCode !== null);
 
   const status = (() => {
     switch (phase) {
@@ -39,7 +43,14 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
       case 'ready':
         return { icon: 'check-circle-outline' as const, label: t('share.upload.ready'), tone: colors.secondary };
       case 'failed':
-        return { icon: 'alert-circle-outline' as const, label: t('share.upload.failed'), tone: colors.error };
+        return {
+          icon: 'alert-circle-outline' as const,
+          label:
+            errorCode && isCataloguedErrorCode(errorCode)
+              ? t(`apiError.${errorCode}`)
+              : t('share.upload.failed'),
+          tone: colors.error,
+        };
       case 'duplicate':
         return { icon: 'alert-circle-outline' as const, label: t('share.upload.duplicate'), tone: colors.error };
       case 'offline':
@@ -86,9 +97,17 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
             {phase === 'uploading' && (
               <Button label={t('common.cancel')} variant="ghost" size="sm" block={false} onPress={onCancelUpload} />
             )}
-            {(phase === 'failed' || phase === 'cancelled') && (
+            {refused ? (
+              <Button
+                label={t('share.upload.chooseAnother')}
+                variant="tonal"
+                size="sm"
+                block={false}
+                onPress={onPickGallery}
+              />
+            ) : phase === 'failed' || phase === 'cancelled' ? (
               <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
-            )}
+            ) : null}
           </View>
         </Card>
       )}
