@@ -29,7 +29,7 @@ const optionalTrueFalseFlag = z.preprocess((value) => {
 const rawSchema = z.object({
   EXPO_PUBLIC_APP_ENV: z.enum(['development', 'hosted-beta', 'production']).optional(),
   EXPO_PUBLIC_API_BASE_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
-  EXPO_PUBLIC_SMART_RETURN_ENABLED: z.enum(['true', 'false']).optional(),
+  EXPO_PUBLIC_SMART_RETURN_ENABLED: optionalTrueFalseFlag,
   EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED: optionalTrueFalseFlag,
   EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED: optionalTrueFalseFlag,
   EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: optionalTrueFalseFlag,
