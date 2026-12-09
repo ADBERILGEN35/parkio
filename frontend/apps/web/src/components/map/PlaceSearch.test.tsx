@@ -2,6 +2,7 @@ import type { GeocodeResult } from '@parkio/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
@@ -51,6 +52,30 @@ describe('PlaceSearch', () => {
     expect(calls.count).toBe(1);
     expect(onSelect).not.toHaveBeenCalled();
     expect(input).toHaveAttribute('maxlength', '256');
+  });
+
+  it('asks again on submit once the area to prefer has changed', async () => {
+    const calls = serveSearch({ results: konakMatches });
+    function Page() {
+      const [near, setNear] = useState({ lat: 38.4, lng: 27.1 });
+      return (
+        <>
+          <PlaceSearch onSelect={() => undefined} near={near} />
+          <button type="button" onClick={() => setNear({ lat: 39.9, lng: 32.9 })}>
+            Move
+          </button>
+        </>
+      );
+    }
+    renderWithProviders(<Page />);
+    await typeKonak();
+    await screen.findByRole('option', { name: /Konak Mahallesi/ });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+
+    await waitFor(() => expect(calls.count).toBe(2));
   });
 
   it('shows that the search failed when the search button is pressed while it is failing', async () => {

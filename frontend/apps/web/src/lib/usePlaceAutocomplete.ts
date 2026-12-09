@@ -108,8 +108,19 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
-  // The request whose answer is shown or awaited, so an explicit submit of the same query reuses it.
-  const currentRef = useRef<{ query: string; answer: Promise<GeocodeResult[]> } | null>(null);
+  // The request whose answer is shown or awaited, so asking the same thing again reuses it.
+  const currentRef = useRef<{
+    query: string;
+    near: LatLng | null | undefined;
+    answer: Promise<GeocodeResult[]>;
+  } | null>(null);
+  /** The answer `query` would only repeat: same text, same area to prefer. */
+  const repeatedAnswer = useCallback((query: string) => {
+    const current = currentRef.current;
+    const near = nearRef.current;
+    const sameArea = current?.near?.lat === near?.lat && current?.near?.lng === near?.lng;
+    return current?.query === query && sameArea ? current.answer : null;
+  }, []);
 
   const cancelPending = useCallback(() => {
     if (debounceRef.current) {
@@ -146,10 +157,11 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
         setStatus('busy');
       };
 
+      const near = nearRef.current;
       const answer = runGeocodeWithBusyRetry(
         lookup,
         query,
-        nearRef.current,
+        near,
         controller.signal,
         retryEnabled,
         showBusy,
@@ -174,7 +186,7 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
           );
           return [];
         });
-      currentRef.current = { query, answer };
+      currentRef.current = { query, near, answer };
       return answer;
     },
     [geocodingApi, retryEnabled, searchFn],
@@ -184,7 +196,7 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
     (raw: string) => {
       const query = raw.trim();
       // Only white space changed: the answer on screen, or on its way, is still the one wanted.
-      if (currentRef.current?.query === query) return;
+      if (repeatedAnswer(query)) return;
       cancelPending();
       if (query.length < AUTOCOMPLETE_MIN_CHARS) {
         setStatus('idle');
@@ -197,13 +209,14 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
         void runRequest(query);
       }, debounceMs);
     },
-    [cancelPending, debounceMs, runRequest],
+    [cancelPending, debounceMs, repeatedAnswer, runRequest],
   );
 
   const flush = useCallback(
     (raw: string): Promise<GeocodeResult[]> => {
       const query = raw.trim();
-      if (query && currentRef.current?.query === query) return currentRef.current.answer;
+      const repeated = repeatedAnswer(query);
+      if (repeated) return repeated;
       cancelPending();
       if (!query) {
         setStatus('idle');
@@ -212,7 +225,7 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
       }
       return runRequest(query);
     },
-    [cancelPending, runRequest],
+    [cancelPending, repeatedAnswer, runRequest],
   );
 
   useEffect(() => {
