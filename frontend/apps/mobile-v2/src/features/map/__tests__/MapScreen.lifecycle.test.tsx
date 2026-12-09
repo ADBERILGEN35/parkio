@@ -561,6 +561,44 @@ describe('MapScreen chosen place', () => {
     expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
   });
 
+  it('does not take the map back to the user after a failed locate once the user moved it', async () => {
+    mockLocation.mockReturnValue(
+      location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),
+    );
+    const view = renderWithProviders(<MapScreen />);
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+    const panned = { lat: 38.47, lng: 27.2, zoom: 14 };
+    act(() => (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ ...panned, byGesture: true }));
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('still moves to the late fix when only the app moved the map after a failed locate', async () => {
+    mockLocation.mockReturnValue(
+      location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),
+    );
+    const view = renderWithProviders(<MapScreen />);
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+    // The map settles after a move the app made itself; the user did not touch it.
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ lat: 38.47, lng: 27.2, zoom: 14, byGesture: false }),
+    );
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+  });
+
   it('stays on the chosen place when the first position arrives later', () => {
     mockLocation.mockReturnValue(location({ position: null }));
     const view = renderWithProviders(<MapScreen />);
@@ -637,5 +675,41 @@ describe('MapScreen framing under the cards', () => {
     );
 
     expect(mockMap.jumpTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('MapScreen "search this area"', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  // 0.003° of longitude at this latitude is about 260 m.
+  const settle = (zoom: number) =>
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({
+        lat: HERE.lat,
+        lng: HERE.lng + 0.003,
+        zoom,
+        byGesture: true,
+      }),
+    );
+
+  it('is offered for a move of 260 m at street zoom', () => {
+    renderWithProviders(<MapScreen />);
+    settle(16);
+    expect(mockOverlayProps.current.showSearchArea).toBe(true);
+  });
+
+  it('waits for a move of 15 % of the visible width at city zoom, as the web map does', () => {
+    renderWithProviders(<MapScreen />);
+    // Zoom 12: the view spans several kilometres, so 260 m is a nudge.
+    settle(12);
+    expect(mockOverlayProps.current.showSearchArea).toBe(false);
   });
 });

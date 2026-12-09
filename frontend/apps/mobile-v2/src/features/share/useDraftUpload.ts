@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef } from 'react';
 import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { PHOTO_ALREADY_USED_CODES, PHOTO_REFUSED_CODES, useShareDraftStore } from './state/shareDraftStore';
+import { retryAfterMs } from '@/lib/retryAfter';
+import {
+  PHOTO_ALREADY_USED_CODES,
+  PHOTO_QUOTA_CODE,
+  PHOTO_REFUSED_CODES,
+  useShareDraftStore,
+} from './state/shareDraftStore';
 import { EmptyDraftPhotoError, uploadDraftPhoto } from './uploadDraftPhoto';
 
 interface UploadRun {
@@ -106,15 +112,19 @@ export function useDraftUpload() {
         store.setUpload('offline');
       } else if (isParkioApiError(error) && PHOTO_ALREADY_USED_CODES.includes(error.code)) {
         store.setUpload('duplicate');
+      } else if (isParkioApiError(error) && error.code === PHOTO_QUOTA_CODE) {
+        const waitMs = retryAfterMs(error);
+        store.setUpload('failed', undefined, PHOTO_QUOTA_CODE, waitMs === null ? null : Date.now() + waitMs);
       } else {
         console.warn('[share] upload failed', error);
-        // Only a refusal of the picture itself says why and asks for another one.
+        // Only a refusal of the picture itself says why and asks for another one. A file found
+        // empty on the phone may only not have been written yet, so that one keeps the retry.
         const refusedCode =
-          error instanceof EmptyDraftPhotoError
-            ? 'EMPTY_FILE'
-            : isParkioApiError(error) && PHOTO_REFUSED_CODES.includes(error.code)
-              ? error.code
-              : null;
+          !(error instanceof EmptyDraftPhotoError) &&
+          isParkioApiError(error) &&
+          PHOTO_REFUSED_CODES.includes(error.code)
+            ? error.code
+            : null;
         store.setUpload('failed', undefined, refusedCode);
       }
     } finally {

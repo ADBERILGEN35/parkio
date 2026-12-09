@@ -51,8 +51,15 @@ export const PHOTO_REFUSED_CODES: readonly string[] = [
   'INVALID_CLAIMED_REGION',
   'INVALID_IMAGE',
   'MEDIA_INFECTED',
+  'PROGRESSIVE_IMAGE_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE',
 ];
+
+/**
+ * The account reached its daily photo limit: any new picture is refused until the time the
+ * answer's Retry-After gives, so the step says when instead of asking for another picture.
+ */
+export const PHOTO_QUOTA_CODE = 'MEDIA_QUOTA_EXCEEDED';
 
 export interface DraftPhoto {
   /** Local uri of the prepared (resized/compressed) JPEG, inside the app sandbox. */
@@ -110,13 +117,15 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   uploadProgress: number;
   /** The code by which the picture itself was refused (phase 'failed'); null for any other failure. */
   uploadErrorCode: string | null;
+  /** Device time from which a refused upload may succeed (daily limit), when the server said. */
+  uploadRetryAt: number | null;
 
   hydrate: () => Promise<void>;
   setStep: (step: ShareStep) => void;
   setPhoto: (photo: DraftPhoto) => void;
   setClaimedRegion: (claimedRegion: ClaimedRegion | null) => void;
   clearPhoto: () => void;
-  setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null) => void;
+  setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null, retryAt?: number | null) => void;
   /** The server refused the uploaded picture as used before: back to the photo step for another. */
   markPhotoAlreadyUsed: () => void;
   setUploadKey: (uploadKey: string) => void;
@@ -215,6 +224,7 @@ function clearInMemory(set: (partial: Partial<ShareDraftState>) => void, generat
     uploadPhase: 'idle',
     uploadProgress: 0,
     uploadErrorCode: null,
+    uploadRetryAt: null,
   });
 }
 
@@ -232,6 +242,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     uploadPhase: 'idle',
     uploadProgress: 0,
     uploadErrorCode: null,
+    uploadRetryAt: null,
 
     hydrate: async () => {
       const revisionAtStart = get().photoRevision;
@@ -329,11 +340,12 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     clearPhoto: () =>
       update({ photo: null, mediaId: null, uploadPhase: 'idle', uploadProgress: 0, uploadErrorCode: null }),
 
-    setUpload: (uploadPhase, uploadProgress, errorCode) =>
+    setUpload: (uploadPhase, uploadProgress, errorCode, retryAt) =>
       set((state) => ({
         uploadPhase,
         uploadProgress: uploadProgress ?? state.uploadProgress,
         uploadErrorCode: errorCode ?? null,
+        uploadRetryAt: retryAt ?? null,
       })),
 
     markPhotoAlreadyUsed: () =>

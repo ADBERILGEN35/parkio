@@ -13,6 +13,16 @@ import {
  * which prevents stale points/level/trust/notifications from being shown.
  */
 export function invalidateGamificationQueries(queryClient: QueryClient): Promise<void> {
+  // The first refetch usually runs before the services have consumed the event, so ask once more
+  // when the points and the "points earned" notification are normally written.
+  setTimeout(() => void invalidateNow(queryClient), GAMIFICATION_FOLLOW_UP_MS);
+  return invalidateNow(queryClient);
+}
+
+/** How long after an action the derived queries are refreshed a second time. */
+export const GAMIFICATION_FOLLOW_UP_MS = 5_000;
+
+function invalidateNow(queryClient: QueryClient): Promise<void> {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: meKeys.stats() }),
     queryClient.invalidateQueries({ queryKey: gamificationKeys.points() }),

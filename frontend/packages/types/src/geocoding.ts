@@ -23,4 +23,10 @@ export interface GeocodeResult {
 /** Envelope returned by `GET /api/v1/geocoding/search`. */
 export interface GeocodeSearchResponse {
   results: GeocodeResult[];
+  /**
+   * True when the place provider was not asked or did not answer (rate limit, open breaker,
+   * timeout): `results` is then empty because the search did not run, not because nothing matches.
+   * Absent from backends that predate the flag; read absent as false.
+   */
+  degraded?: boolean;
 }

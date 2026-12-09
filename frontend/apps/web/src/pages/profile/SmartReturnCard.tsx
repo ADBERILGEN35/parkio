@@ -52,7 +52,7 @@ export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps
     >
       {query.isPending ? (
         <SmartReturnSkeleton />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <SettingsLoadError onRetry={() => query.refetch()} retrying={query.isFetching} />
       ) : (
         <SmartReturnPanel settings={query.data} autoFocusToday={autoFocusToday} />

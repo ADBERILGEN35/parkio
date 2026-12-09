@@ -1,5 +1,5 @@
 import { act, fireEvent, renderHook, screen } from '@testing-library/react-native';
-import { ConflictError, ParkioApiError, ServerError, ValidationError } from '@parkio/api-client';
+import { ConflictError, ParkioApiError, RateLimitError, ServerError, ValidationError } from '@parkio/api-client';
 import type { Translator } from '@/i18n/LocaleProvider';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -91,7 +91,12 @@ describe('a photo the server refuses', () => {
 
   it.each([
     ['a too large file', new ParkioApiError(413, envelope('FILE_TOO_LARGE')), 'FILE_TOO_LARGE'],
-    ['an empty prepared file', new upload.EmptyDraftPhotoError(), 'EMPTY_FILE'],
+    ['an empty file at the server', new ValidationError(400, envelope('EMPTY_FILE')), 'EMPTY_FILE'],
+    [
+      'a progressive photo the server cannot decode within its limits',
+      new ValidationError(422, envelope('PROGRESSIVE_IMAGE_TOO_LARGE')),
+      'PROGRESSIVE_IMAGE_TOO_LARGE',
+    ],
   ])('asks for another photo after %s', async (_case, error, code) => {
     uploadDraftPhoto.mockRejectedValue(error);
     renderHook(() => useDraftUpload());
@@ -99,6 +104,74 @@ describe('a photo the server refuses', () => {
     expect(useShareDraftStore.getState().uploadErrorCode).toBe(code);
     renderPhotoStep();
     expect(screen.getByText('Başka fotoğraf seç')).toBeTruthy();
+  });
+
+  it('says why a progressive photo is refused in its own sentence', async () => {
+    uploadDraftPhoto.mockRejectedValue(new ValidationError(422, envelope('PROGRESSIVE_IMAGE_TOO_LARGE')));
+    renderHook(() => useDraftUpload());
+    await flush();
+    renderPhotoStep();
+    expect(screen.getByText(tr['share.upload.progressiveTooLarge'])).toBeTruthy();
+  });
+
+  it('keeps the retry when the prepared file was empty on the phone (it may not have been written yet)', async () => {
+    uploadDraftPhoto.mockRejectedValue(new upload.EmptyDraftPhotoError());
+    renderHook(() => useDraftUpload());
+    await flush();
+    expect(useShareDraftStore.getState().uploadPhase).toBe('failed');
+    expect(useShareDraftStore.getState().uploadErrorCode).toBeNull();
+    renderPhotoStep();
+    expect(screen.getByText('Tekrar dene')).toBeTruthy();
+  });
+
+  it('says when the daily upload limit frees a place, from Retry-After', async () => {
+    const cause = { response: { headers: { 'retry-after': String(5 * 3600 - 30) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    expect(useShareDraftStore.getState().uploadErrorCode).toBe('MEDIA_QUOTA_EXCEEDED');
+    renderPhotoStep();
+    expect(screen.getByText(tr['share.upload.quotaExceededHours'].replace('{hours}', '5'))).toBeTruthy();
+    expect(screen.queryByText(tr['share.upload.chooseAnother'])).toBeNull();
+  });
+
+  it('says the daily limit in minutes when the place frees soon, and without a time when none is sent', async () => {
+    const cause = { response: { headers: { 'retry-after': '600' } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    const first = renderWithProviders(
+      <PhotoStep onRetake={jest.fn()} onPickGallery={jest.fn()} onCancelUpload={jest.fn()} onRetryUpload={jest.fn()} />,
+    );
+    expect(screen.getByText(tr['share.upload.quotaExceededMinutes'].replace('{minutes}', '10'))).toBeTruthy();
+    first.unmount();
+
+    useShareDraftStore.getState().setUpload('idle', 0);
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED')));
+    renderHook(() => useDraftUpload());
+    await flush();
+    renderPhotoStep();
+    expect(screen.getByText(tr['share.upload.quotaExceeded'])).toBeTruthy();
+  });
+
+  it('gives the daily limit in minutes up to two hours and without a time for an implausible wait', async () => {
+    const cause = { response: { headers: { 'retry-after': String(61 * 60) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    const first = renderWithProviders(
+      <PhotoStep onRetake={jest.fn()} onPickGallery={jest.fn()} onCancelUpload={jest.fn()} onRetryUpload={jest.fn()} />,
+    );
+    expect(screen.getByText(tr['share.upload.quotaExceededMinutes'].replace('{minutes}', '61'))).toBeTruthy();
+    first.unmount();
+
+    useShareDraftStore.getState().setUpload('idle', 0);
+    const huge = { response: { headers: { 'retry-after': String(30 * 24 * 3600) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('MEDIA_QUOTA_EXCEEDED'), { cause: huge }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    renderPhotoStep();
+    expect(screen.getByText(tr['share.upload.quotaExceeded'])).toBeTruthy();
   });
 
   it.each([

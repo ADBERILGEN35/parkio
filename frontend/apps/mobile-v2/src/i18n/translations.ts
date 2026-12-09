@@ -544,6 +544,7 @@ export const tr = {
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
   'spot.report.submit': 'Bildir',
   'spot.report.success': 'Raporunuz alındı. Teşekkürler.',
+  'spot.report.forbidden': 'Bu yeri bildiremezsiniz.',
   'report.FAKE_PHOTO': 'Sahte fotoğraf',
   'report.DUPLICATE_PHOTO': 'Yinelenen fotoğraf',
   'report.OLD_PHOTO': 'Eski fotoğraf',
@@ -578,6 +579,14 @@ export const tr = {
   'share.upload.ready': 'Fotoğraf hazır',
   'share.upload.failed': 'Yükleme başarısız',
   'share.upload.duplicate': 'Bu fotoğraf daha önce kullanıldı. Yeni bir fotoğraf çekin veya başka bir fotoğraf seçin.',
+  'share.upload.progressiveTooLarge':
+    'Bu fotoğraf kayıtlı olduğu biçimde çok büyük. Başka bir fotoğraf seçin ya da fotoğrafı küçültüp yeniden kaydedin.',
+  'share.upload.quotaExceeded':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. En geç 24 saat içinde yeniden yükleyebilirsiniz.',
+  'share.upload.quotaExceededHours':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {hours} saat sonra yeniden yükleyebilirsiniz.',
+  'share.upload.quotaExceededMinutes':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {minutes} dakika sonra yeniden yükleyebilirsiniz.',
   'share.upload.chooseAnother': 'Başka fotoğraf seç',
   'share.review.changePhoto': 'Fotoğrafı değiştir',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
@@ -1021,7 +1030,7 @@ export const tr = {
   'parkingSession.complete.a11y': 'Park oturumunu tamamla',
   'parkingSession.complete.busy': 'Tamamlanıyor…',
   'parkingSession.complete.confirmTitle': 'Park oturumu bitirilsin mi?',
-  'parkingSession.complete.confirmBody': 'Arabayı bırakıp ayrıldığınızı onaylayın.',
+  'parkingSession.complete.confirmBody': 'Park yerinden ayrıldığınızı onaylayın.',
   'parkingSession.complete.confirmCta': 'Evet, ayrıldım',
   'parkingSession.keepSession': 'Parkta kal',
   'parkingSession.stale.prompt': 'Hâlâ parkta mısınız? Konumu kullanmadan önce onaylayın.',
@@ -1073,6 +1082,9 @@ export const tr = {
   'parkingSession.history.status.cancelled': 'İptal edildi',
   'parkingSession.history.source.manual': 'Manuel',
   'parkingSession.history.source.community': 'Topluluk',
+  'parkingSession.history.source.facility': 'Otoparkta',
+  'parkingSession.history.source.curb': 'Yol kenarında',
+  'parkingSession.history.source.auto': 'Otomatik algılandı',
   'parkingSession.history.offline': 'Silmek için internet bağlantısı gerekli.',
   'parkingSession.history.delete.a11y': '{status} park kaydını sil',
   'parkingSession.history.delete.busy': 'Siliniyor…',
@@ -1694,6 +1706,7 @@ export const en: Record<TranslationKey, string> = {
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
   'spot.report.submit': 'Report',
   'spot.report.success': 'Report received. Thank you.',
+  'spot.report.forbidden': 'You cannot report this spot.',
   'report.FAKE_PHOTO': 'Fake photo',
   'report.DUPLICATE_PHOTO': 'Duplicate photo',
   'report.OLD_PHOTO': 'Old photo',
@@ -1726,6 +1739,13 @@ export const en: Record<TranslationKey, string> = {
   'share.upload.ready': 'Photo ready',
   'share.upload.failed': 'Upload failed',
   'share.upload.duplicate': 'This photo has already been used. Take a new photo or choose another one.',
+  'share.upload.progressiveTooLarge':
+    'This photo is too large in the format it was saved in. Choose another photo, or make it smaller and save it again.',
+  'share.upload.quotaExceeded': 'You have reached the daily photo upload limit. You can upload again within 24 hours.',
+  'share.upload.quotaExceededHours':
+    'You have reached the daily photo upload limit. You can upload again in about {hours} hours.',
+  'share.upload.quotaExceededMinutes':
+    'You have reached the daily photo upload limit. You can upload again in about {minutes} minutes.',
   'share.upload.chooseAnother': 'Choose another photo',
   'share.review.changePhoto': 'Change photo',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
@@ -2208,6 +2228,9 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.history.status.cancelled': 'Cancelled',
   'parkingSession.history.source.manual': 'Manual',
   'parkingSession.history.source.community': 'Community',
+  'parkingSession.history.source.facility': 'At a car park',
+  'parkingSession.history.source.curb': 'At the curb',
+  'parkingSession.history.source.auto': 'Detected automatically',
   'parkingSession.history.offline': 'Internet connection required to delete.',
   'parkingSession.history.delete.a11y': 'Delete {status} parking record',
   'parkingSession.history.delete.busy': 'Deleting…',
