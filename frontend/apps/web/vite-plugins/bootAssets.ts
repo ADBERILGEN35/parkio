@@ -52,6 +52,39 @@ export function bootChunks(bundle: OutputBundle, entry: OutputChunk): OutputChun
   return [...boot.values()];
 }
 
+export interface ModuleImporters {
+  readonly importers: readonly string[];
+  readonly dynamicImporters: readonly string[];
+}
+
+/**
+ * Modules that are loaded only on demand (route pages, catalogues) but ended up inside a start-up
+ * chunk, for example because a small chunk was folded into one. The modules that the entry's own
+ * chunks import dynamically (main.tsx awaits them) are start-up modules and do not count.
+ */
+export function lazyModulesInBoot(
+  bundle: OutputBundle,
+  entry: OutputChunk,
+  moduleInfo: (moduleId: string) => ModuleImporters | null,
+): string[] {
+  const entryModules = new Set(
+    entry.imports.flatMap((fileName) => {
+      const chunk = bundle[fileName];
+      return isChunk(chunk) ? chunk.moduleIds : [];
+    }),
+  );
+  const onDemandOnly = (id: string) => {
+    const info = moduleInfo(id);
+    return (
+      !!info &&
+      info.importers.length === 0 &&
+      info.dynamicImporters.length > 0 &&
+      !info.dynamicImporters.some((importer) => entryModules.has(importer))
+    );
+  };
+  return bootChunks(bundle, entry).flatMap((chunk) => chunk.moduleIds.filter(onDemandOnly));
+}
+
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
 
 export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
@@ -136,6 +169,10 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         const violations = budgetViolations(measured, budget);
         if (violations.length > 0) {
           this.error(`bundle budget exceeded (${budgetFile}): ${violations.join('; ')}`);
+        }
+        const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
+        if (folded.length > 0) {
+          this.error(`on-demand modules in the start-up files: ${folded.join(', ')}`);
         }
       },
     },

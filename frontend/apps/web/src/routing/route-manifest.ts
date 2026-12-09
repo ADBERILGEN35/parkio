@@ -832,7 +832,8 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     documentTitleKey: 'titles.analytics',
     navigation: null,
   }),
-  eagerBase({
+  // Lazy: only administrators open it, so it is not part of everyone's start-up files.
+  lazyBase({
     id: ROUTE_IDS.ADMIN_SHELL,
     parentId: ROUTE_IDS.ADMIN_BOUNDARY,
     kind: 'path',

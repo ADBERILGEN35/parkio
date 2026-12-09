@@ -28,6 +28,9 @@ export const I18N_NAMESPACES = [
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
 
+/** Read only on staff pages; their routes load these catalogues with the page. */
+export const STAFF_NAMESPACES = ['moderation', 'analytics', 'admin'] as const satisfies readonly I18nNamespace[];
+
 export const DEFAULT_NS: I18nNamespace = 'common';
 
 export function isSupportedLocale(value: unknown): value is ParkioLocale {
