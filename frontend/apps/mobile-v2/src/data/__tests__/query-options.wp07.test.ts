@@ -50,7 +50,7 @@ describe('WP-07 mobile query-options signal forwarding', () => {
     expect(api.usersApi.getSmartReturn).toHaveBeenCalledWith({ signal });
 
     await mySpotsQueryOptions().queryFn!({ signal } as never);
-    expect(api.parkingApi.getMySpots).toHaveBeenCalledWith({ signal });
+    expect(api.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
 
     await spotDetailQueryOptions('s1').queryFn!({ signal } as never);
     expect(api.parkingApi.getSpot).toHaveBeenCalledWith('s1', { signal });

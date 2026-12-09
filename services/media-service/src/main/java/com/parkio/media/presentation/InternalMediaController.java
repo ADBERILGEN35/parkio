@@ -1,6 +1,7 @@
 package com.parkio.media.presentation;
 
 import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.MediaVariant;
 import com.parkio.media.application.result.MediaAccessUrl;
 import com.parkio.media.application.result.MediaBinaryContent;
 import com.parkio.media.presentation.dto.InternalAccessUrlRequest;
@@ -47,15 +48,23 @@ public class InternalMediaController {
         this.mediaService = mediaService;
     }
 
+    /**
+     * {@code variant=small} asks for the small copy (lists, previews); without it, or for media
+     * without a small copy, the URL serves the original. The answer names the copy it serves.
+     */
     @PostMapping("/{mediaId}/access-url")
     public MediaAccessUrlResponse createAccessUrl(@PathVariable("mediaId") UUID mediaId,
+                                                  @RequestParam(value = "variant", required = false)
+                                                  MediaVariant variant,
                                                   @RequestBody(required = false) InternalAccessUrlRequest request) {
-        MediaAccessUrl accessUrl = mediaService.createAccessUrlForInternalCaller(mediaId);
-        log.info("Issued internal access URL for media {} (requester={}, purpose={})",
+        MediaAccessUrl accessUrl = mediaService.createAccessUrlForInternalCaller(mediaId,
+                variant == null ? MediaVariant.ORIGINAL : variant);
+        log.info("Issued internal access URL for media {} (requester={}, purpose={}, variant={})",
                 mediaId,
                 request == null ? null : request.requesterUserId(),
-                request == null ? null : request.purpose());
-        return new MediaAccessUrlResponse(accessUrl.mediaId(), accessUrl.url(), accessUrl.expiresAt());
+                request == null ? null : request.purpose(),
+                accessUrl.variant().wireName());
+        return MediaAccessUrlResponse.from(accessUrl);
     }
 
     /**

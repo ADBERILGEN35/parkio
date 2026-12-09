@@ -74,7 +74,8 @@ community reports are municipal occupancy.
 ### Capacity
 
 Municipal LIVE/AGING only: `0.7 × freeRatio + 0.3 × min(available/50, 1)`.
-Zero available is valid data (score 0). Unknown / OSM static / community → **0**
+Zero available is valid data (score 0; the facility is also *known full*, see
+Ordering). Unknown / OSM static / community → **0**
 (do not invent capacity; unknown does not beat known poor capacity).
 
 ### Inventory confidence
@@ -101,7 +102,12 @@ Headers: `X-Gateway-Auth`, `X-User-Id`. Timeouts short; no retries.
 
 ## Ordering / tie-breaks
 
-Flag **ON**: score DESC → distance ASC → channel name → refId.
+Flag **ON**: known full last → score DESC → distance ASC → channel name → refId.
+
+A municipal facility is **known full** when its LIVE or AGING reading has
+`availableSpaces <= 0`. Its score is unchanged (distance, freshness and confidence are
+real), but it is ordered after every candidate that may still have room, so a full lot
+is first only when every candidate is full.
 
 Flag **OFF**: exact SPA-05 distance ASC → channel → refId.
 
@@ -114,6 +120,20 @@ Global limit applied **after** ranking.
 `HIGH_CONFIDENCE`, `COMMUNITY_FRESH`, `STATIC_INVENTORY`.
 
 Deterministic selection; no free-form AI text; no “BEST” because rank #1.
+
+Reasons state only what holds for the candidate:
+
+- `LIVE_AVAILABILITY`: LIVE reading with at least one free space.
+- `HIGH_CAPACITY`: capacity factor ≥ 0.55, or capacity ≥ 50 with free spaces in a
+  LIVE/AGING reading.
+- `HIGH_CONFIDENCE`: confidence ≥ 0.75, never for a known-full facility.
+- `CLOSE_TO_DESTINATION`: distance factor ≥ 0.55 (540 m at the default cap).
+
+The same rules explain the distance baseline (flag OFF, `rankingStatus=DISABLED`). The
+ranker's reasons replace the inventory mapper's, also when the ranker selects none. On
+`FALLBACK` the mapper's row facts are shown (`LIVE_AVAILABILITY`, `HIGH_CAPACITY`,
+`STATIC_INVENTORY`, `COMMUNITY_FRESH` under the rules above; never
+`CLOSE_TO_DESTINATION`, which needs the distance cap).
 
 ## Fallback
 

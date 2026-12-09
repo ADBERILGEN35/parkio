@@ -77,9 +77,11 @@ starts to apply, so `max-response-time` does not cut off a feed that sends its h
 byte only has to arrive within `read-timeout`, so such an attempt has no upper bound. Bounding it
 would need a second thread that closes the connection, or another HTTP client; that is not a small,
 safe change, so it is not done. A source caught in a header drip holds only its own sync thread (see
-below), and its next runs wait. No run completes, so its SLA gauges keep their last values until the
-stale-run watchdog marks the run `FAILED` after `sync.stale-running-threshold` (20m) and refreshes
-them. A restart ends the attempt; set the source's `scheduler-enabled=false` first if the feed keeps
+below), and its next runs wait. No run completes, but `parkio_municipal_source_seconds_since_success`
+is read against the clock and the stale-run watchdog refreshes the SLA gauges on every pass (every 2
+minutes), so the age warning (600 s) and critical (1,800 s) alerts fire while it hangs. The watchdog
+marks the run `FAILED` after `sync.stale-running-threshold` (20m). A restart ends the attempt, and
+the starting process ends every run left RUNNING by the previous one, whatever its age; set the source's `scheduler-enabled=false` first if the feed keeps
 doing it.
 
 İZUM `read-timeout` has been 27s since #523. On 2026-11-23 the feed sent its first byte 11.6-24.9 s
@@ -146,8 +148,20 @@ their own scheduler, which has a `municipal-sync-` thread for each source. A slo
 delays only that source's next run. It does not delay the other feeds, or the jobs on the default `scheduling-1`
 thread: `ParkingOutboxRelay`, which publishes parking spot and session events and erasure
 acknowledgements every second, the spot-expiry and moderation-timeout jobs, the stale-run watchdog
-and the retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
-publishing back by about 87s, or 171s for a stall mid-body.
+and the outbox and inbox retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
+publishing back by about 87s, or 171s for a stall mid-body. The occupancy retention job (default off)
+runs on a `municipal-retention-` thread of its own, so a long cleanup holds up neither of them. Each of
+its batches deletes the oldest replaced snapshots of one source through the `(source_id, fetched_at)`
+index, looks up the newest snapshot of each row's facility and source in the
+`(source_id, facility_id, fetched_at)` index (V47), and continues where the previous batch stopped. A
+run therefore reads the rows it deletes plus the old rows it keeps (the newest of a facility whose feed
+stopped) once; the newest snapshot of every facility and source is always kept. A run does not count
+the eligible rows first (the operator preview still does). Each batch runs in its own transaction with a
+PostgreSQL `statement_timeout` (`parkio.lifecycle.municipal-occupancy-retention.statement-timeout`,
+default `PT30S`): a batch cut off by it rolls back, logs `municipal_occupancy_retention_batch_timed_out`,
+counts `parkio.municipal.occupancy.retention.batch_timeouts` and `…failures`, and ends the run; the next
+run starts again. If it repeats, look for locks on `municipal_occupancy_snapshots` and for the plan of
+the batch query before raising the timeout.
 
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  
@@ -412,11 +426,30 @@ nothing that is published. They are made visible instead:
     - ISO control characters (C0, DEL and C1);
     - the Unicode categories format (Cf, for example bidi overrides and zero-width spaces), line separator (Zl), paragraph separator (Zp), surrogate (Cs), private use (Co) and unassigned (Cn).
 
-    It is then capped at 40 code points, followed by `…`.
+    It is then capped at 40 code points, followed by `…`. A double quote or backslash in it is escaped with a backslash, so the quoted value always ends at its own closing quote.
   - At most 32 distinct values are logged per start; later ones are counted only, and one line says so.
 - **What to do.** Report a new value and its count to the owner.
   - Whether it means closed is a product decision.
   - Do not add aliases or reinterpret it in configuration.
+
+### Rejected records of İSPARK, ANPARK and Kayseri (operator only)
+
+Like İZUM's (see "Alert meanings"), these sources name each record a sync run rejects; nothing that
+is published changes:
+
+- **Log.** `municipal_sync_record_rejected sourceKey=… <id>="…" reasons=…`, at most 10 lines a run,
+  then one `municipal_sync_records_rejected_not_logged sourceKey=… rejected=… logged=…`. `<id>` is the
+  provider's own field: `parkID` (İSPARK), `id` (ANPARK), `CBNO` (Kayseri). The id is made printable
+  like an unknown İZUM status (unsafe characters become `?`, a double quote or backslash is escaped)
+  and capped at 40 code points; empty when the record has none.
+- **Metric.** `parkio_municipal_{ispark,anpark,kayseri}_rejected_records_total{source_key,reason}`.
+  `reason` is a validator code or `park_id_repeated` (İSPARK) / `id_repeated` (ANPARK, Kayseri) for a
+  repeat of an id the run already took; a record with several reasons counts once for each. The
+  record id is never a label.
+- **What to do.** A record rejected on every İSPARK run keeps the runs at PARTIAL_SUCCESS and stops
+  the removal of parks that left the feed (`municipal_sync_skip_reconcile_untrusted_snapshot`); report
+  it to the provider with its id and reasons. An ANPARK record with `active=false` is not a rejection
+  and is not logged. Konya is not covered: its rejected count compares bay rows with zones.
 
 ### Defaults (non-secret)
 
@@ -436,6 +469,10 @@ nothing that is published. They are made visible instead:
 ### Alert meanings
 
 - **ConsecutiveFailuresWarning/Critical** — trailing FAILED sync/import runs (SKIPPED ignored). Applies to İZUM and OSM.
+  A run that received records but stored none is FAILED too: it logs
+  `municipal_sync_no_record_stored sourceKey=… runId=… received=… refusedByDatabase=…` and records
+  `error_category` `invalid_source_data` (every record was rejected) or `database` (the database
+  refused them). The facilities that were active before the run stay active.
 - **SecondsSinceSuccessWarning/Critical** — SCHEDULED (İZUM) only; no OSM age-only page.
 - **StaleRunningOperation** — a RUNNING row older than the stale-running threshold (İZUM and OSM).
 - **MunicipalSourceRecovered / MunicipalOsmRecovered** — info after a success resets a failure streak.
@@ -452,6 +489,14 @@ nothing that is published. They are made visible instead:
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
     truncated, which needs no action, or the facilities really closed, which needs a manual
     deactivation.
+  - **Which records:** a rejected İZUM record is named in
+    `municipal_sync_record_rejected sourceKey=… ufid="…" reasons=…` (at most 10 lines a run, then one
+    `municipal_sync_records_rejected_not_logged … rejected=… logged=…`) and counted in
+    `parkio_municipal_izum_rejected_records_total{source_key,reason}`, where `reason` is a validator
+    code or `ufid_repeated`. A record the database refused is logged as
+    `municipal_sync_record_refused sourceKey=… runId=… externalId="…" reason=…` (also capped at 10,
+    then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
+    the runs at PARTIAL_SUCCESS and stops removals until it is fixed at the source.
 - **MunicipalFeedUnchangedTooLong** (CL-F22, owner option C) — warning, operator only.
   - **Trigger:** an İZUM or İSPARK feed has returned exactly its previous run's records for at least
     the source's `unchanged-feed-alert-after` (default 4h), for 1 minute. A threshold of 0 or a

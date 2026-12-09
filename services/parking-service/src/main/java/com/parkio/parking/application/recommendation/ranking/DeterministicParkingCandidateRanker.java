@@ -37,8 +37,15 @@ public class DeterministicParkingCandidateRanker implements ParkingCandidateRank
     public RankingOutcome rank(RankingContext context) {
         RankingProperties.RankingConfiguration config = context.config();
         if (!config.enabled()) {
+            // Distance order stays exact, but the explanation follows the same factual rules as
+            // ranked results, so a far or full candidate is never called close or available.
             List<ParkingCandidate> baseline = baselineOrder(context.candidates()).stream()
-                    .map(c -> enrich(c, null, null, RankingVersion.DISTANCE_BASELINE_V1, List.of()))
+                    .map(c -> enrich(
+                            c,
+                            null,
+                            null,
+                            RankingVersion.DISTANCE_BASELINE_V1,
+                            selectReasons(c, scoreFactors(c, Set.of(), config), Set.of())))
                     .toList();
             return new RankingOutcome(baseline, RankingVersion.DISTANCE_BASELINE_V1, RankingStatus.DISABLED);
         }
@@ -195,10 +202,12 @@ public class DeterministicParkingCandidateRanker implements ParkingCandidateRank
             selected.add(RecommendationReason.of(RecommendationReasonCode.FAVOURITE));
         }
         CandidateAvailability availability = candidate.availability();
+        boolean knownFull = isKnownFull(candidate);
         if (availability != null
                 && availability.kind() == CandidateAvailability.Kind.MUNICIPAL
                 && availability.freshness() == MunicipalOccupancyFreshness.LIVE
-                && availability.availableSpaces() != null) {
+                && availability.availableSpaces() != null
+                && availability.availableSpaces() > 0) {
             addUnique(selected, RecommendationReasonCode.LIVE_AVAILABILITY);
         }
         if (breakdown.distance() >= CLOSE_DISTANCE_REASON_THRESHOLD) {
@@ -206,13 +215,15 @@ public class DeterministicParkingCandidateRanker implements ParkingCandidateRank
         }
         if (breakdown.capacity() >= HIGH_CAPACITY_REASON_THRESHOLD
                 || (availability != null
+                        && (availability.freshness() == MunicipalOccupancyFreshness.LIVE
+                                || availability.freshness() == MunicipalOccupancyFreshness.AGING)
                         && availability.capacityTotal() != null
                         && availability.capacityTotal() >= ParkingCandidate.HIGH_CAPACITY_THRESHOLD
                         && availability.availableSpaces() != null
                         && availability.availableSpaces() > 0)) {
             addUnique(selected, RecommendationReasonCode.HIGH_CAPACITY);
         }
-        if (breakdown.confidence() >= HIGH_CONFIDENCE_REASON_THRESHOLD) {
+        if (breakdown.confidence() >= HIGH_CONFIDENCE_REASON_THRESHOLD && !knownFull) {
             addUnique(selected, RecommendationReasonCode.HIGH_CONFIDENCE);
         }
         if (candidate.channel() == ParkingCandidateChannel.COMMUNITY_SPOT) {
@@ -261,8 +272,27 @@ public class DeterministicParkingCandidateRanker implements ParkingCandidateRank
                 .toList();
     }
 
+    /**
+     * A municipal facility whose current (live or aging) reading has no free space. Its distance,
+     * freshness and confidence are real, so its score can stay high; ordering puts it after every
+     * candidate that may still have room.
+     */
+    static boolean isKnownFull(ParkingCandidate candidate) {
+        CandidateAvailability availability = candidate.availability();
+        if (availability == null || availability.kind() != CandidateAvailability.Kind.MUNICIPAL) {
+            return false;
+        }
+        MunicipalOccupancyFreshness freshness = availability.freshness();
+        if (freshness != MunicipalOccupancyFreshness.LIVE && freshness != MunicipalOccupancyFreshness.AGING) {
+            return false;
+        }
+        Integer available = availability.availableSpaces();
+        return available != null && available <= 0;
+    }
+
     private static final Comparator<Scored> RANKED_ORDER =
-            Comparator.comparingDouble(Scored::total).reversed()
+            Comparator.comparing((Scored s) -> isKnownFull(s.candidate()))
+                    .thenComparing(Comparator.comparingDouble(Scored::total).reversed())
                     .thenComparingInt(s -> s.candidate().distanceMeters())
                     .thenComparing(s -> s.candidate().channel().name())
                     .thenComparing(s -> s.candidate().refId());
@@ -273,9 +303,9 @@ public class DeterministicParkingCandidateRanker implements ParkingCandidateRank
             CandidateScoreBreakdown breakdown,
             RankingVersion version,
             List<RecommendationReason> reasons) {
-        List<RecommendationReason> finalReasons = reasons == null || reasons.isEmpty()
-                ? candidate.reasons()
-                : reasons;
+        // The ranker's reasons replace the mapper's even when empty: falling back would bring back
+        // claims (close, live availability) that the ranker has just ruled out.
+        List<RecommendationReason> finalReasons = reasons == null ? candidate.reasons() : reasons;
         return new ParkingCandidate(
                 candidate.id(),
                 candidate.channel(),

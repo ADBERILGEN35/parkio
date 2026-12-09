@@ -48,6 +48,49 @@ class EdgeOwnedForwardedHeaderTransformerTest {
         assertThat(resolver.resolve(transformed)).isEqualTo(EDGE);
     }
 
+    /**
+     * The security filters read the path within the application and routing reads the whole
+     * path, so a prefix the client chose would let one request show each of them a different path.
+     */
+    @Test
+    void aClientSuppliedForwardedPrefixDoesNotMoveThePath() {
+        MockServerHttpRequest request = MockServerHttpRequest.get("/cases")
+                .remoteAddress(new InetSocketAddress(EDGE, 40000))
+                .header("X-Forwarded-For", CLIENT)
+                .header("X-Forwarded-Prefix", "/api/v1/moderation")
+                .build();
+        ServerHttpRequest transformed = new EdgeOwnedForwardedHeaderTransformer().apply(request);
+
+        assertThat(transformed.getURI().getRawPath()).isEqualTo("/cases");
+        assertThat(transformed.getPath().contextPath().value()).isEmpty();
+        assertThat(transformed.getHeaders().containsHeader("X-Forwarded-Prefix")).isFalse();
+        assertThat(resolver.resolve(transformed)).isEqualTo(CLIENT);
+    }
+
+    @Test
+    void clientSuppliedPortAndSslHeadersDoNotChangeTheRequestUri() {
+        MockServerHttpRequest request = MockServerHttpRequest.get("http://api.parkio.example/api/v1/users/me")
+                .header("X-Forwarded-Port", "8443")
+                .header("X-Forwarded-Ssl", "on")
+                .build();
+        ServerHttpRequest transformed = new EdgeOwnedForwardedHeaderTransformer().apply(request);
+
+        assertThat(transformed.getURI()).hasToString("http://api.parkio.example/api/v1/users/me");
+        assertThat(transformed.getHeaders().containsHeader("X-Forwarded-Port")).isFalse();
+        assertThat(transformed.getHeaders().containsHeader("X-Forwarded-Ssl")).isFalse();
+    }
+
+    @Test
+    void theEdgesOwnSchemeAndHostStillApply() {
+        MockServerHttpRequest request = MockServerHttpRequest.get("http://gateway-service:8080/api/v1/users/me")
+                .header("X-Forwarded-Proto", "https")
+                .header("X-Forwarded-Host", "api.parkio.example")
+                .build();
+        ServerHttpRequest transformed = new EdgeOwnedForwardedHeaderTransformer().apply(request);
+
+        assertThat(transformed.getURI()).hasToString("https://api.parkio.example/api/v1/users/me");
+    }
+
     @Test
     void replacesSpringBootsTransformerUnderTheFrameworkStrategyOnly() {
         ReactiveWebApplicationContextRunner runner = new ReactiveWebApplicationContextRunner()

@@ -54,7 +54,13 @@ function OpenSpotSheet({
   const t = useT();
   const { locale } = useLocale();
   const now = useNowTick(1000);
-  const photo = useSpotPhoto(spot.id);
+  // The spot whose sheet is dragged up: a collapse or another spot goes back to the small copy.
+  const [expandedSpotId, setExpandedSpotId] = useState<string | null>(null);
+  const expanded = expandedSpotId === spot.id;
+  // The small copy fits the peek thumbnail; the expanded photo asks for the original once the sheet
+  // is dragged up, and shows the small one until it has loaded.
+  const photo = useSpotPhoto(spot.id, { variant: 'small' });
+  const fullPhoto = useSpotPhoto(spot.id, { enabled: expanded });
   const { colors } = theme;
   // The small peek image shows only an icon when it fails; the large one below says so and retries.
   const [thumbFailedUri, setThumbFailedUri] = useState<string | null>(null);
@@ -69,9 +75,11 @@ function OpenSpotSheet({
     (index: number) => {
       if (index === -1) {
         onClose();
+        return;
       }
+      setExpandedSpotId(index > 0 ? spot.id : null);
     },
-    [onClose],
+    [onClose, spot.id],
   );
 
   const live = isLiveStatus(spot.status);
@@ -135,11 +143,12 @@ function OpenSpotSheet({
         {/* Expanded content */}
         <View style={styles.expanded}>
           <SpotPhoto
-            uri={photo.data}
-            linkFailed={photo.isError}
+            uri={fullPhoto.data ?? photo.data}
+            linkFailed={photo.isError && (!expanded || fullPhoto.isError)}
             onRetry={() => {
               setThumbFailedUri(null);
               void photo.refetch();
+              if (expanded) void fullPhoto.refetch();
             }}
             iconSize={30}
             style={[styles.photoCard, { backgroundColor: colors.surfaceContainer2 }]}

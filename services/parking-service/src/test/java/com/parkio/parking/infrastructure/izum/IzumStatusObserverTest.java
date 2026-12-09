@@ -78,6 +78,12 @@ class IzumStatusObserverTest {
         assertThat(output.getOut()).doesNotContain("\nWARN forged line");
     }
 
+    @Test void aQuoteOrBackslashInTheValueCannotEndItsQuotedToken(CapturedOutput output) {
+        observer.observe(records("Açık\" forged=\"1\\"));
+
+        assertThat(output.getOut()).contains("IZUM status \"Açık\\\" forged=\\\"1\\\\\" is not recognised");
+    }
+
     @Test void sanitiseReplacesUnsafeCharactersAndCountsCodePoints() {
         assertThat(sanitise(" Kapalı ")).isEqualTo("Kapalı");
         assertThat(sanitise("a\tb\nc\r\u0000d")).isEqualTo("a?b?c??d");

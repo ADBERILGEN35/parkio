@@ -20,18 +20,27 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
 }));
 
-jest.mock('@/services/api', () => ({
-  moderationApi: {
-    getModerationCase: jest.fn(),
-    getModerationCases: jest.fn(),
-    getModerationAppeals: jest.fn(),
-    resolveModerationCase: jest.fn(),
-    resolveModerationAppeal: jest.fn(),
-    assignModerationCase: jest.fn(),
-  },
-  parkingApi: { getSpot: jest.fn(), getSpotMediaAccessUrl: jest.fn() },
-  apiClient: { get: jest.fn() },
-}));
+// The report reads are the api-client's own methods over a stubbed transport, so the requests the
+// screens send are checked as they leave the app.
+jest.mock('@/services/api', () => {
+  const { createModerationApi } = jest.requireActual('@parkio/api-client');
+  const apiClient = { get: jest.fn() };
+  const reads = createModerationApi(apiClient);
+  return {
+    moderationApi: {
+      getModerationCase: jest.fn(),
+      getModerationCases: jest.fn(),
+      getModerationAppeals: jest.fn(),
+      resolveModerationCase: jest.fn(),
+      resolveModerationAppeal: jest.fn(),
+      assignModerationCase: jest.fn(),
+      getCaseReports: reads.getCaseReports,
+      getReportsWithoutCase: reads.getReportsWithoutCase,
+    },
+    parkingApi: { getSpot: jest.fn(), getSpotMediaAccessUrl: jest.fn() },
+    apiClient,
+  };
+});
 
 const get = apiClient.get as jest.Mock;
 

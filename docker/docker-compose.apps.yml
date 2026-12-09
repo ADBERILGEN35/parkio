@@ -173,6 +173,15 @@ services:
       # must set its real web origin(s). Empty in application.yml = deny (safe default).
       PARKIO_CORS_ALLOWED_ORIGINS: ${PARKIO_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       PARKIO_CORS_ALLOW_CREDENTIALS: ${PARKIO_CORS_ALLOW_CREDENTIALS:-true}
+      # The marketing site's origin: it may post the public waitlist form without credentials and gets
+      # nothing else. It must not also be in PARKIO_CORS_ALLOWED_ORIGINS, which auth-service's refresh
+      # cookie guard reads. Empty by default (as in application.yml).
+      PARKIO_CORS_PUBLIC_ORIGINS: ${PARKIO_CORS_PUBLIC_ORIGINS:-}
+      # Largest request body per kind of route, and the media route's response timeout (it also covers
+      # sending a photo on a slow uplink). An empty value stops the gateway, so each carries its default.
+      PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:-64KB}
+      PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:-15MB}
+      PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:-120s}
       # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
       PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
@@ -388,6 +397,11 @@ services:
       PARKIO_MEDIA_MAX_IMAGE_WIDTH: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:-8000}
       PARKIO_MEDIA_MAX_IMAGE_HEIGHT: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:-8000}
       PARKIO_MEDIA_MAX_IMAGE_PIXELS: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:-40000000}
+      # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
+      # lowers the slots to what its heap and pool carry: 2 with the hosted-beta 768m container.
+      PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
+      PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
+      PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]

@@ -1,10 +1,12 @@
 import { http, HttpResponse } from 'msw';
-import { configure, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { User } from '@parkio/types';
+import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { readStoredLocale } from '@/i18n/locale-storage';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { createTestAppRuntime, createTestQueryClient, renderWithProviders } from '@/test/utils';
+import { createTestAppRuntime, createTestQueryClient, renderWithProviders, withLocale } from '@/test/utils';
 import { VerifyEmailPage } from './VerifyEmailPage';
 
 const INVALID_LINK_EN =
@@ -148,5 +150,34 @@ describe('VerifyEmailPage', () => {
 
     expect(await screen.findByText(INVALID_LINK_EN)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+  // A signed-in user's new tab or reload opens this page while the session restore is pending.
+  it.each([
+    ['ends signed in', false],
+    ['ends signed out', true],
+  ])('stores a link language only if the pending restore %s', async (_end, signedOut) => {
+    server.use(http.post(`${API_BASE}/auth/verify-email`, () => HttpResponse.json(verifiedUser)));
+    await withLocale('tr');
+    useLocaleStore.setState({ locale: 'tr' });
+    localStorage.clear();
+    const entry = '/verify-email?token=valid-token&lang=en';
+    const runtime = createTestAppRuntime(undefined, [entry], { bootstrapPending: true });
+    renderWithProviders((
+      <Routes>
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+      </Routes>
+    ), { runtime, initialEntries: [entry] });
+    await waitFor(() => expect(useLocaleStore.getState().locale).toBe('en'));
+    expect(readStoredLocale()).toBeNull();
+
+    act(() => {
+      if (signedOut) {
+        runtime.authStore.getState().endBootstrap();
+      } else {
+        runtime.authStore.getState().setSession('access-1', verifiedUser as User);
+      }
+    });
+
+    expect(readStoredLocale()).toBe(signedOut ? 'en' : null);
   });
 });

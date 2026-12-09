@@ -23,6 +23,17 @@ const FLAGS = [
 ];
 const ALLOWED_ENVS = new Set(['development', 'hosted-beta', 'production']);
 
+/**
+ * The API URL for a message: origin and path as the URL parser reads them, so a build log never
+ * shows user-info, a query or a fragment (any of them may hold a credential). A value whose path
+ * still holds an "@" (a password with a "/" can make the parser read part of it as host and path)
+ * is not printed at all.
+ */
+function printableUrl(url) {
+  const shown = `${url.origin}${url.pathname}`;
+  return shown.includes('@') ? '(not printed: it holds an "@" outside user-info)' : shown;
+}
+
 function fail(message) {
   console.error(`[validate-release-env] ${message}`);
   process.exit(1);
@@ -116,10 +127,11 @@ let apiUrl;
 try {
   apiUrl = new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
 } catch {
-  fail(
-    `EXPO_PUBLIC_API_BASE_URL must be a valid URL; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
-  );
+  // No part of a value that does not parse is printed: it may hold a credential.
+  fail('EXPO_PUBLIC_API_BASE_URL must be a valid URL; the value set is not one (not printed).');
 }
+const shownApiUrl = printableUrl(apiUrl);
+const quotedApiUrl = shownApiUrl.startsWith('(') ? shownApiUrl : `"${shownApiUrl}"`;
 
 // Release builds allow no cleartext traffic: an http API would fail every request.
 // The one exception is a local end-to-end build (a manifest overlay that allows cleartext, an API on
@@ -131,7 +143,7 @@ if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'ht
   const optedIn = process.env[CLEARTEXT_OPT_IN] === '1';
   if (!optedIn) {
     fail(
-      `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${process.env.EXPO_PUBLIC_API_BASE_URL}". ` +
+      `EXPO_PUBLIC_API_BASE_URL must use https outside development; got ${quotedApiUrl}. ` +
         `A local end-to-end build against the emulator's host may set ${CLEARTEXT_OPT_IN}=1.`,
     );
   }
@@ -140,7 +152,7 @@ if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'ht
   }
   if (apiUrl.protocol !== 'http:' || !LOCAL_API_HOSTS.has(apiUrl.hostname)) {
     fail(
-      `${CLEARTEXT_OPT_IN} only allows http to ${[...LOCAL_API_HOSTS].join(', ')}; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+      `${CLEARTEXT_OPT_IN} only allows http to ${[...LOCAL_API_HOSTS].join(', ')}; got ${quotedApiUrl}.`,
     );
   }
   console.warn(
@@ -167,5 +179,5 @@ for (const key of FLAGS) {
 // Export applied env for parent scripts (print non-secret values only).
 console.log(
   // Without user-info: a URL such as http://user:pw@host must not print its credentials.
-  `[validate-release-env] profile=${profile} APP_ENV=${process.env.EXPO_PUBLIC_APP_ENV} API_BASE_URL=${apiUrl.protocol}//${apiUrl.host}${apiUrl.pathname}`,
+  `[validate-release-env] profile=${profile} APP_ENV=${process.env.EXPO_PUBLIC_APP_ENV} API_BASE_URL=${shownApiUrl}`,
 );

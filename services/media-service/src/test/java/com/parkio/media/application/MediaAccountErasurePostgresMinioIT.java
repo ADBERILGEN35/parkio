@@ -9,17 +9,20 @@ import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.event.UserErasureRequestedEvent;
 import com.parkio.media.application.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.media.application.port.ErasureAckOutbox;
 import com.parkio.media.domain.MediaFile;
 import com.parkio.media.infrastructure.messaging.MediaOutboxRelay;
 import com.parkio.media.infrastructure.persistence.MediaErasureJobStore;
+import com.parkio.media.infrastructure.persistence.entity.MediaFileEntity;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
 import com.parkio.media.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import com.parkio.media.infrastructure.persistence.mapper.MediaPersistenceMapper;
 import com.parkio.media.infrastructure.storage.MediaStorageException;
 import com.parkio.media.infrastructure.storage.MinioMediaStorageAdapter;
+import com.parkio.media.testsupport.TestImages;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
@@ -132,6 +135,7 @@ class MediaAccountErasurePostgresMinioIT {
     }
 
     @Autowired private AccountErasureHandler handler;
+    @Autowired private MediaApplicationService mediaService;
     @Autowired private MediaObjectErasureWorker worker;
     @Autowired private MediaErasureJobStore jobs;
     @Autowired private ErasureAckOutbox ackOutbox;
@@ -202,6 +206,26 @@ class MediaAccountErasurePostgresMinioIT {
         assertThat(payload.get("serviceName").asText()).isEqualTo("media");
         assertThat(payload.get("authUserId").asText()).isEqualTo(user.toString());
         assertThat(payload.get("status").asText()).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void theSmallCopyOfAnUploadedPhotoIsErasedWithIt() {
+        UUID user = UUID.randomUUID();
+        UUID mediaId = mediaService.upload(
+                new UploadMediaCommand(user, "image/jpeg", TestImages.photoJpeg(900, 600))).mediaId();
+        MediaFileEntity row = mediaFiles.findById(mediaId).orElseThrow();
+        assertThat(row.getSmallObjectKey()).isNotNull();
+        assertThat(objectExists(row.getObjectKey())).isTrue();
+        assertThat(objectExists(row.getSmallObjectKey())).isTrue();
+        UserErasureRequestedEvent event = request(user);
+
+        handler.handle(event);
+
+        assertThat(objectExists(row.getObjectKey())).isFalse();
+        assertThat(objectExists(row.getSmallObjectKey())).isFalse();
+        assertErased(user);
+        assertThat(count("SELECT COUNT(*) FROM media_object_writes WHERE owner_user_id = ?", user)).isZero();
+        assertThat(ackRows(event.erasureRequestId())).isEqualTo(1);
     }
 
     @Test

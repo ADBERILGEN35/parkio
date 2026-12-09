@@ -159,6 +159,7 @@ export function RecommendationsSheet({
             <RecommendationCard
               candidate={item}
               rankIndex={index}
+              recommended={index === 0 && recommendations.data?.rankingStatus === 'APPLIED'}
               selected={item.id === selectedCandidateId}
               onSelect={onSelectCandidate}
               parkHereEnabled={parkHereEnabled}

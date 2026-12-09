@@ -1,5 +1,6 @@
 package com.parkio.auth;
 
+import com.parkio.auth.infrastructure.lifecycle.UserSuspendedReemissionLaunch;
 import com.parkio.auth.infrastructure.recovery.RecoveryReplayLaunch;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -20,6 +21,10 @@ public class AuthServiceApplication {
         OptionalInt recovery = recoveryExit(args, System.getenv(), System.getProperties());
         if (recovery.isPresent()) {
             System.exit(recovery.getAsInt());
+        }
+        // The one-shot re-emission of UserSuspended (ADMIN-PANEL.md): its own small context, never the service.
+        if (UserSuspendedReemissionLaunch.applies(System.getenv(), System.getProperties())) {
+            System.exit(UserSuspendedReemissionLaunch.run());
         }
         OptionalInt refused = RecoveryReplayLaunch.startOrdinary(AuthServiceApplication.class, args);
         if (refused.isPresent()) {

@@ -60,6 +60,10 @@ public class AuthUserEntity {
     @Column(name = "preferred_locale", nullable = false, length = 8)
     private String preferredLocale = "tr";
 
+    /** Written only by the PreferredLocaleChanged update (AuthUserJpaRepository); mapped for the schema. */
+    @Column(name = "preferred_locale_changed_at", insertable = false, updatable = false)
+    private Instant preferredLocaleChangedAt;
+
     @Column(name = "session_epoch", nullable = false)
     private long sessionEpoch;
 

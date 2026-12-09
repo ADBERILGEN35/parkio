@@ -75,9 +75,9 @@ class GeocodingServiceTest {
     void servesFromCacheWithoutCallingProvider() {
         when(cache.get(anyString())).thenReturn(Optional.of(List.of(sample())));
 
-        List<GeocodeResult> results = service().search("Konak Pier", 5, null);
+        GeocodeSearchOutcome outcome = service().search("Konak Pier", 5, null);
 
-        assertThat(results).containsExactly(sample());
+        assertThat(outcome).isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
         verifyNoInteractions(provider);
         verify(cache, never()).put(anyString(), anyList());
     }
@@ -87,9 +87,9 @@ class GeocodingServiceTest {
         when(cache.get(anyString())).thenReturn(Optional.empty());
         when(provider.search(eq("Konak Pier"), eq(5), isNull())).thenReturn(List.of(sample()));
 
-        List<GeocodeResult> results = service().search("  Konak Pier  ", 5, null);
+        GeocodeSearchOutcome outcome = service().search("  Konak Pier  ", 5, null);
 
-        assertThat(results).containsExactly(sample());
+        assertThat(outcome).isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
         // Query is trimmed before reaching the provider.
         verify(provider).search("Konak Pier", 5, null);
         verify(cache).put(anyString(), eq(List.of(sample())));
@@ -110,21 +110,22 @@ class GeocodingServiceTest {
         when(cache.get(anyString())).thenReturn(Optional.empty());
         when(provider.search(anyString(), anyInt(), isNull())).thenReturn(List.of());
 
-        List<GeocodeResult> results = service().search("nowhere place", 5, null);
+        GeocodeSearchOutcome outcome = service().search("nowhere place", 5, null);
 
-        assertThat(results).isEmpty();
+        // The provider answered: nothing matched, which is not a degraded answer.
+        assertThat(outcome).isEqualTo(GeocodeSearchOutcome.answered(List.of()));
         verify(cache).put(anyString(), eq(List.of()));
     }
 
     @Test
-    void degradesToEmptyWithoutCachingWhenProviderUnavailable() {
+    void degradesToEmptyMarkedDegradedWithoutCachingWhenProviderUnavailable() {
         when(cache.get(anyString())).thenReturn(Optional.empty());
         when(provider.search(anyString(), anyInt(), isNull()))
                 .thenThrow(new GeocodingUnavailableException("down", new RuntimeException()));
 
-        List<GeocodeResult> results = service().search("Konak Pier", 5, null);
+        GeocodeSearchOutcome outcome = service().search("Konak Pier", 5, null);
 
-        assertThat(results).isEmpty();
+        assertThat(outcome).isEqualTo(GeocodeSearchOutcome.unanswered());
         // A provider outage must never poison the (negative) cache.
         verify(cache, never()).put(anyString(), anyList());
         verify(provider, times(1)).search("Konak Pier", 5, null);

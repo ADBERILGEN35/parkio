@@ -242,7 +242,9 @@ jobs:
           WORK_RESULTS: ${{ needs.integration-test.result }}
         run: bash scripts/ci/path_filtered_summary_gate.sh
 
-      # In scope, every shard succeeded. Each left a record of the tasks it executed.
+      # In scope, every shard succeeded. Each left a record of the tasks it executed. Several records
+      # land in integration-shard-<shard>/ each; a lone one (the full run on api) lands straight in the
+      # path, and verify accepts that only for a one-shard matrix whose plan.json names that shard.
       - name: Download the shard records
         if: needs.detect.outputs.run == 'true'
         uses: actions/download-artifact@v8

@@ -91,6 +91,14 @@ describe('MySpotsScreen', () => {
     expect(getPhotoUrl).toHaveBeenCalledTimes(3);
   });
 
+  it('asks for the small copy of each row photo', async () => {
+    renderWithProviders(<MySpotsScreen />);
+    await screen.findByText('Synthetic street 39');
+    showRows([SPOTS[39].id]);
+    await waitFor(() => expect(getPhotoUrl).toHaveBeenCalledTimes(1));
+    expect(getPhotoUrl).toHaveBeenCalledWith(SPOTS[39].id, expect.objectContaining({ variant: 'small' }));
+  });
+
   it('asks for no photo links while another tab is shown', async () => {
     mockFocus.blurAfterFocus = true;
     renderWithProviders(<MySpotsScreen />);

@@ -57,6 +57,24 @@ class InviteProductionFeatureConfigTest(unittest.TestCase):
         result = self.run_assertion(model)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_user_service_places_flags_stay_off(self) -> None:
+        for key in ("PARKIO_SPA_SAVED_PLACES_ENABLED", "PARKIO_SPA_FAVOURITES_ENABLED", "PARKIO_SPA_RECENTS_ENABLED"):
+            model = valid_model()
+            model["services"]["user-service"]["environment"][key] = "true"
+            result = self.run_assertion(model)
+            self.assertNotEqual(result.returncode, 0, key)
+            self.assertIn(f"user-service.environment.{key}", result.stderr)
+        model = valid_model()
+        del model["services"]["user-service"]
+        self.assertNotEqual(self.run_assertion(model).returncode, 0)
+
+    def test_ranking_favourites_without_user_favourites_fails(self) -> None:
+        model = valid_model()
+        model["services"]["parking-service"]["environment"]["PARKIO_SPA_RANKING_FAVOURITES_ENABLED"] = "true"
+        result = self.run_assertion(model)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ranking favourites need user-service favourites", result.stderr)
+
     def test_frontend_backend_parity_failure_is_explicit(self) -> None:
         model = valid_model()
         model["services"]["parking-service"]["environment"]["PARKIO_MUNICIPAL_ENABLED"] = "false"

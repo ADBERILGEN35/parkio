@@ -3,6 +3,7 @@ package com.parkio.parking.application.recommendation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -45,14 +46,22 @@ import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class RecommendationApplicationServiceTest {
 
@@ -216,6 +225,205 @@ class RecommendationApplicationServiceTest {
         assertTrue(result.candidates().getFirst().reasons().stream()
                 .anyMatch(r -> r.code() == RecommendationReasonCode.FAVOURITE));
         verify(favourites).favouritedMunicipalFacilityIds(eq(USER), anyCollection());
+    }
+
+    @Test
+    void fullLiveFacilityIsNeitherFirstNorExplainedAsAvailable() {
+        rankingProperties.setEnabled(true);
+        rankingProperties.validate();
+        when(favourites.favouritedMunicipalFacilityIds(eq(USER), anyCollection())).thenReturn(Set.of());
+        when(community.searchNearby(any())).thenReturn(List.of());
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                facility("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "Full and near", 38.4509, 27.2,
+                        MunicipalOccupancyFreshness.LIVE, 0, 350),
+                facility("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "Free and farther", 38.4545, 27.2,
+                        MunicipalOccupancyFreshness.LIVE, 200, 400)));
+
+        RecommendationResult result = service.recommend(query(true, true, 10));
+
+        assertEquals(RankingStatus.APPLIED, result.rankingStatus());
+        assertEquals("Free and farther", result.candidates().getFirst().title());
+        ParkingCandidate full = result.candidates().getLast();
+        assertEquals("Full and near", full.title());
+        assertTrue(full.reasons().stream().noneMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY
+                || r.code() == RecommendationReasonCode.HIGH_CONFIDENCE
+                || r.code() == RecommendationReasonCode.HIGH_CAPACITY));
+    }
+
+    @Test
+    void rankingFallbackDoesNotCallFarCandidatesClose() {
+        RecommendationApplicationService failing = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                context -> {
+                    throw new IllegalStateException("ranker failed");
+                },
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                disabledShadowOrchestrator(),
+                null,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                Runnable::run);
+        when(community.searchNearby(any())).thenReturn(List.of(
+                spot("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 38.49, 27.2, "Far community")));
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        RecommendationResult result = failing.recommend(
+                new RecommendationQuery(USER, DEST, 5000, 10, true, true));
+
+        assertEquals(RankingStatus.FALLBACK, result.rankingStatus());
+        assertTrue(result.candidates().getFirst().reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+    }
+
+    @Test
+    void communityLookupAroundTheDestinationIsNotStoredAsASearch() {
+        when(community.searchNearby(any())).thenReturn(List.of());
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        service.recommend(query(true, true, 10));
+
+        ArgumentCaptor<SearchNearbyQuery> captor = ArgumentCaptor.forClass(SearchNearbyQuery.class);
+        verify(community).searchNearby(captor.capture());
+        assertFalse(captor.getValue().logSearch());
+    }
+
+    @Test
+    void aChannelThatNeverAnswersIsDegradedWithinTheBudget() {
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            RecommendationApplicationService bounded = new RecommendationApplicationService(
+                    community,
+                    municipal,
+                    favourites,
+                    new DeterministicParkingCandidateRanker(clock),
+                    rankingProperties,
+                    new RankingMetrics(new SimpleMeterRegistry()),
+                    disabledShadowOrchestrator(),
+                    null,
+                    clock,
+                    new RecommendationMetrics(new SimpleMeterRegistry()),
+                    threads);
+            when(community.searchNearby(any())).thenAnswer(invocation -> {
+                release.await();
+                return List.of();
+            });
+            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                    facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
+                            MunicipalOccupancyFreshness.LIVE, 5, 40)));
+
+            RecommendationResult result = assertTimeoutPreemptively(
+                    Duration.ofSeconds(10), () -> bounded.recommend(query(true, true, 10)));
+
+            assertTrue(result.partial());
+            assertEquals(InventoryChannelStatus.DEGRADED, result.communityStatus());
+            assertEquals(InventoryChannelStatus.AVAILABLE, result.municipalStatus());
+            assertEquals(1, result.candidates().size());
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    void abandonedChannelWorkIsCappedAndFurtherRequestsDegradeAtOnce() throws Exception {
+        int cap = RecommendationApplicationService.DEFAULT_CHANNEL_MAX_IN_FLIGHT;
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch capReached = new CountDownLatch(cap);
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            RecommendationApplicationService bounded = new RecommendationApplicationService(
+                    community,
+                    municipal,
+                    favourites,
+                    new DeterministicParkingCandidateRanker(clock),
+                    rankingProperties,
+                    new RankingMetrics(new SimpleMeterRegistry()),
+                    disabledShadowOrchestrator(),
+                    null,
+                    clock,
+                    new RecommendationMetrics(new SimpleMeterRegistry()),
+                    threads);
+            when(community.searchNearby(any())).thenAnswer(invocation -> {
+                maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                capReached.countDown();
+                try {
+                    release.await();
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+                return List.of();
+            });
+            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                    facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
+                            MunicipalOccupancyFreshness.LIVE, 5, 40)));
+
+            List<Future<RecommendationResult>> stuck = new java.util.ArrayList<>();
+            for (int i = 0; i < cap; i++) {
+                stuck.add(threads.submit(() -> bounded.recommend(query(true, true, 10))));
+            }
+            assertTrue(capReached.await(5, TimeUnit.SECONDS));
+
+            long started = System.nanoTime();
+            RecommendationResult overCap = assertTimeoutPreemptively(
+                    Duration.ofSeconds(2), () -> bounded.recommend(query(true, true, 10)));
+
+            assertTrue(Duration.ofNanos(System.nanoTime() - started).toMillis() < 1000);
+            assertEquals(InventoryChannelStatus.DEGRADED, overCap.communityStatus());
+            assertEquals(InventoryChannelStatus.AVAILABLE, overCap.municipalStatus());
+            assertEquals(cap, maxInFlight.get());
+            for (Future<RecommendationResult> request : stuck) {
+                assertEquals(InventoryChannelStatus.DEGRADED, request.get(10, TimeUnit.SECONDS).communityStatus());
+            }
+            assertEquals(cap, maxInFlight.get());
+
+            release.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT) < cap
+                    && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            assertEquals(cap, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+            when(community.searchNearby(any())).thenReturn(List.of());
+            assertEquals(InventoryChannelStatus.EMPTY, bounded.recommend(query(true, true, 10)).communityStatus());
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    void aTaskThatTimedOutBeforeItStartedStillReturnsItsPermit() {
+        List<Runnable> queued = new java.util.ArrayList<>();
+        RecommendationApplicationService bounded = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                new DeterministicParkingCandidateRanker(clock),
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                disabledShadowOrchestrator(),
+                null,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                queued::add,
+                Duration.ofMillis(20),
+                2);
+        when(community.searchNearby(any())).thenReturn(List.of());
+
+        ParkingException ex = assertThrows(
+                ParkingException.class, () -> bounded.recommend(query(true, false, 10)));
+        assertEquals(ParkingErrorCode.RECOMMENDATION_INVENTORIES_UNAVAILABLE, ex.errorCode());
+        assertEquals(1, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+
+        queued.forEach(Runnable::run);
+
+        assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
     }
 
     @Test

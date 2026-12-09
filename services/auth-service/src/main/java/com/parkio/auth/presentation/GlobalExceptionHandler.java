@@ -11,13 +11,23 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link AuthException}s, validation failures and infrastructure
@@ -41,7 +51,7 @@ public class GlobalExceptionHandler {
         AuthErrorCode code = ex.errorCode();
         HttpStatus status = statusFor(code);
         ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
-        return ResponseEntity.status(status).body(body);
+        return json(status, body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -50,14 +60,54 @@ public class GlobalExceptionHandler {
                 .map(error -> new ApiError.FieldError(error.getField(), error.getDefaultMessage()))
                 .toList();
         ApiError body = ApiError.of("VALIDATION_FAILED", "Request validation failed.", fieldErrors, clock.instant());
-        return ResponseEntity.badRequest().body(body);
+        return json(HttpStatus.BAD_REQUEST, body);
     }
 
-    /** Unreadable / malformed request body (e.g. invalid JSON). */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException ex) {
-        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request body is malformed or unreadable.", clock.instant());
-        return ResponseEntity.badRequest().body(body);
+    /**
+     * Unreadable body (e.g. invalid JSON), a parameter that is missing or not of its type (a malformed id), or
+     * a required header or cookie that was not sent.
+     */
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MissingRequestHeaderException.class,
+            MissingRequestCookieException.class,
+            MethodArgumentTypeMismatchException.class
+    })
+    public ResponseEntity<ApiError> handleUnreadable(Exception ex) {
+        ApiError body = ApiError.of("MALFORMED_REQUEST", malformedRequestMessage(ex), clock.instant());
+        return json(HttpStatus.BAD_REQUEST, body);
+    }
+
+    private static String malformedRequestMessage(Exception ex) {
+        if (ex instanceof HttpMessageNotReadableException) {
+            return "Request body is malformed or unreadable.";
+        }
+        if (ex instanceof MissingRequestHeaderException || ex instanceof MissingRequestCookieException) {
+            return "A required request header or cookie is missing.";
+        }
+        return "Request parameter is missing or malformed.";
+    }
+
+    /**
+     * A request Spring MVC itself turns away (no such path, wrong method, a body type it cannot read, an
+     * answer type it cannot give) is the caller's mistake: it keeps its 4xx status and is not logged or
+     * counted as a server fault. The body is JSON whatever the request accepts: a caller that was just
+     * refused for accepting nothing the service produces could not be told so otherwise.
+     */
+    @ExceptionHandler({
+            NoResourceFoundException.class,
+            HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class,
+            HttpMediaTypeNotAcceptableException.class
+    })
+    public ResponseEntity<ApiError> handleUnroutable(ErrorResponse refusal) {
+        HttpStatusCode status = refusal.getStatusCode();
+        ApiError body = ApiError.of(codeForStatus(status), defaultMessageFor(status), clock.instant());
+        return ResponseEntity.status(status)
+                .headers(refusal.getHeaders())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
     }
 
     /**
@@ -72,18 +122,18 @@ public class GlobalExceptionHandler {
                 codeForStatus(status),
                 ex.getReason() == null ? defaultMessageFor(status) : ex.getReason(),
                 clock.instant());
-        return ResponseEntity.status(status).body(body);
+        return json(status, body);
     }
 
     /**
-     * Concurrent refresh of the same token loses its optimistic-lock race. Keep
-     * the client-facing result indistinguishable from any other invalid refresh.
+     * Another request changed the same record first (a double click, two admins on one account). The refresh
+     * endpoint answers its own lost rotation race as an invalid refresh before it gets here.
      */
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ApiError> handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
-        AuthErrorCode code = AuthErrorCode.INVALID_REFRESH_TOKEN;
-        ApiError body = ApiError.of(code.name(), code.defaultMessage(), clock.instant());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        ApiError body = ApiError.of(AuthErrorCode.CONFLICT.name(), defaultMessageFor(HttpStatus.CONFLICT),
+                clock.instant());
+        return json(HttpStatus.CONFLICT, body);
     }
 
     /**
@@ -92,17 +142,19 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        // The database's message can quote the offending values (a token hash, an address): only the
+        // constraint's name and the SQL state are logged.
+        log.warn("Data integrity violation; constraint={}, sqlState={}", constraintName(ex), sqlState(ex));
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+        return json(HttpStatus.CONFLICT, body);
     }
 
     /**
      * Provider rejection or transport failure during synchronous transactional email.
-     * Used for paths that must surface delivery failure (register, admin resend).
+     * Used for the path that must surface delivery failure (admin resend).
      * Public resend-verification / forgot-password catch {@link EmailDeliveryException}
-     * in the controller so HTTP responses stay enumeration-safe while the service
-     * transaction still rolls back.
+     * in the controller so HTTP responses stay enumeration-safe; registration keeps the
+     * account it has stored and only logs the failure.
      */
     @ExceptionHandler(EmailDeliveryException.class)
     public ResponseEntity<ApiError> handleEmailDelivery(EmailDeliveryException ex) {
@@ -111,7 +163,7 @@ public class GlobalExceptionHandler {
                 "EMAIL_DELIVERY_UNAVAILABLE",
                 "Email delivery is temporarily unavailable. Please try again later.",
                 clock.instant());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+        return json(HttpStatus.SERVICE_UNAVAILABLE, body);
     }
 
     /** Catch-all: anything unmapped becomes a consistent 500 with no leaked detail. */
@@ -119,7 +171,33 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnexpected(Exception ex) {
         log.error("Unexpected error handling request", ex);
         ApiError body = ApiError.of("INTERNAL_ERROR", "An unexpected error occurred.", clock.instant());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+        return json(HttpStatus.INTERNAL_SERVER_ERROR, body);
+    }
+
+    private static String constraintName(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+                return violation.getConstraintName();
+            }
+        }
+        return null;
+    }
+
+    private static String sqlState(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Every error is written as JSON, whatever the request accepts: without a fixed type, a caller that accepts
+     * no JSON (Accept: text/plain) could not be given the error at all and the container answered 500.
+     */
+    private static ResponseEntity<ApiError> json(HttpStatusCode status, ApiError body) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     private static String codeForStatus(HttpStatusCode status) {
@@ -156,8 +234,8 @@ public class GlobalExceptionHandler {
                     ACCOUNT_ERASURE_DISABLED, ACCOUNT_ERASURE_IN_PROGRESS, REGISTRATION_CLOSED,
                     REGISTRATION_INVITE_REQUIRED, REGISTRATION_INVITE_INVALID -> HttpStatus.FORBIDDEN;
             case DURABLE_RECORDING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-            case INVALID_VERIFICATION_TOKEN, INVALID_RESET_TOKEN, WEAK_PASSWORD, PASSWORD_TOO_LONG, INVALID_ADMIN_ACTION ->
-                    HttpStatus.BAD_REQUEST;
+            case INVALID_VERIFICATION_TOKEN, INVALID_RESET_TOKEN, WEAK_PASSWORD, PASSWORD_TOO_LONG, INVALID_ADMIN_ACTION,
+                    CURRENT_PASSWORD_INCORRECT, PASSWORD_UNCHANGED -> HttpStatus.BAD_REQUEST;
             case USER_NOT_FOUND, SESSION_NOT_FOUND -> HttpStatus.NOT_FOUND;
         };
     }

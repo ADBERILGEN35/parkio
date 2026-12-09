@@ -3,6 +3,8 @@ package com.parkio.auth.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.ForgotPasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
@@ -44,6 +46,9 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
+import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
+import java.net.SocketTimeoutException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +56,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,6 +65,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Behavioural unit tests for {@link AuthApplicationService} using in-memory fake
@@ -67,12 +76,14 @@ import org.junit.jupiter.api.Test;
 class AuthApplicationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
+    private static final Duration REFRESH_REUSE_GRACE = Duration.ofSeconds(10);
     private static final String VALID_PASSWORD = "StrongerPass123";
     /** Policy-valid, low-entropy new password for the change-password throttle tests (H-06). */
     private static final String NEW_PASSWORD = "Testtest-testtest-2B";
     private static final Role USER_ROLE =
             new Role(UUID.fromString("00000000-0000-0000-0000-000000000001"), RoleName.USER);
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private FakeAuthUserRepository authUsers;
     private FakeRefreshTokenRepository refreshTokens;
     private FakePasswordResetRepository passwordResetTokens;
@@ -93,6 +104,7 @@ class AuthApplicationServiceTest {
     private FakeEmailVerificationSender emailVerificationSender;
     private FakePasswordResetEmailSender passwordResetEmailSender;
     private MutableClock clock;
+    private FakeTransactions transactions;
     private AuthApplicationService service;
 
     @BeforeEach
@@ -112,7 +124,15 @@ class AuthApplicationServiceTest {
         emailVerificationSender = new FakeEmailVerificationSender();
         passwordResetEmailSender = new FakePasswordResetEmailSender();
         clock = new MutableClock(NOW);
+        transactions = new FakeTransactions();
         service = buildService(RegistrationMode.OPEN, false);
+    }
+
+    private static RegistrationProperties openRegistration() {
+        RegistrationProperties properties = new RegistrationProperties();
+        properties.setMode(RegistrationMode.OPEN);
+        properties.setInviteTtl(Duration.ofDays(7));
+        return properties;
     }
 
     private AuthApplicationService buildService(RegistrationMode mode, boolean priv001Bypass) {
@@ -128,8 +148,8 @@ class AuthApplicationServiceTest {
         return new AuthApplicationService(authUsers, roles, refreshTokens, passwordResetTokens, outbox, inbox,
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
-                new PasswordPolicy(), registrationGate, clock, Duration.ofDays(30), Duration.ofDays(90),
-                Duration.ofHours(24), Duration.ofHours(1));
+                new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
+                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE, meters);
     }
 
     @Test
@@ -146,6 +166,16 @@ class AuthApplicationServiceTest {
         assertThat(emailVerificationSender.tokenFor("new.user@example.com")).isNotBlank();
         assertThat(outbox.events).singleElement()
                 .extracting(UserRegisteredEvent::email).isEqualTo("new.user@example.com");
+    }
+
+    /** user-service starts the profile in the language chosen at registration, so the event names it. */
+    @Test
+    void registrationEventCarriesTheChosenLanguage() {
+        service.register(new RegisterCommand("event-locale@example.com", VALID_PASSWORD, EmailLocale.EN));
+
+        assertThat(new ObjectMapper().registerModule(new JavaTimeModule())
+                        .valueToTree(outbox.events.get(0)).path("locale").asText())
+                .isEqualTo("en");
     }
 
     @Test
@@ -484,26 +514,23 @@ class AuthApplicationServiceTest {
         assertThat(accountFailureCount("owner@example.com")).isEqualTo(before + 1);
     }
 
-    /** Inside a transaction the counters are cleared at commit, not before (and not on rollback). */
+    /** The counters are cleared once the reset has committed, and not when its transaction fails. */
     @Test
     void passwordResetClearsTheCountersOnlyWhenTheTransactionCommits() {
         registerVerified("reset@example.com");
         assertThatThrownBy(() -> service.login(new LoginCommand("reset@example.com", "wrong-password", OTHER_CLIENT)))
                 .isInstanceOf(AuthException.class);
         service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        ResetPasswordCommand reset =
+                new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), NEW_PASSWORD);
 
-        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), "FreshStrong123"));
-            assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isEqualTo(1);
+        transactions.failCommits = true;
+        assertThatThrownBy(() -> service.resetPassword(reset)).isInstanceOf(IllegalStateException.class);
+        assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isEqualTo(1);
 
-            for (var synchronization : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
-                synchronization.afterCommit();
-            }
-            assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isZero();
-        } finally {
-            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
-        }
+        transactions.failCommits = false;
+        service.resetPassword(reset);
+        assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isZero();
     }
 
     /** Clearing the counters is best effort: an unavailable throttle store does not fail a reset. */
@@ -702,6 +729,17 @@ class AuthApplicationServiceTest {
         assertThat(emailVerificationSender.localeFor("locale@example.com")).isEqualTo(EmailLocale.EN);
     }
 
+    /** The reset link goes to the account's owner, so it is in the account's language, as the resend is. */
+    @Test
+    void resetLinkIsWrittenInTheAccountsLanguageNotThePages() {
+        service.register(new RegisterCommand("reset-locale@example.com", VALID_PASSWORD, EmailLocale.EN));
+        service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("reset-locale@example.com")));
+
+        service.forgotPassword(new ForgotPasswordCommand("reset-locale@example.com", EmailLocale.TR));
+
+        assertThat(passwordResetEmailSender.localeFor("reset-locale@example.com")).isEqualTo(EmailLocale.EN);
+    }
+
     @Test
     void forgotPasswordIsEnumerationSafeAndStoresOnlyResetTokenHash() {
         registerVerified("reset@example.com");
@@ -738,6 +776,88 @@ class AuthApplicationServiceTest {
         service.forgotPassword(new ForgotPasswordCommand("pending-reset@example.com"));
 
         assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
+    }
+
+    /** A mail the provider refused went nowhere: the cooldown is given back, or the next request would be dropped. */
+    @Test
+    void refusedResetDeliveryGivesTheCooldownBackAndStoresNoToken() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).containsExactly("reset@example.com");
+        assertThat(passwordResetTokens.byHash).isEmpty();
+    }
+
+    @Test
+    void refusedVerificationResendGivesTheCooldownBackAndKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("resend@example.com", VALID_PASSWORD));
+        String first = emailVerificationSender.tokenFor("resend@example.com");
+        emailVerificationSender.failure = EmailDeliveryException.refused("provider 429 (rate_limited)");
+
+        assertThatThrownBy(() -> service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                .isSameAs(emailVerificationSender.failure);
+
+        assertThat(verificationResendLimiter.released).containsExactly("resend@example.com");
+        assertThat(service.verifyEmail(new VerifyEmailCommand(first)).emailVerified()).isTrue();
+    }
+
+    /** After a time-out or a broken connection the provider may still have sent the mail, so the cooldown stays. */
+    @Test
+    void resetDeliveryThatMayHaveGoneOutKeepsTheCooldown() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).isEmpty();
+        assertThat(passwordResetTokens.byHash).isEmpty();
+    }
+
+    @Test
+    void verificationResendThatMayHaveGoneOutKeepsTheCooldown() {
+        service.register(new RegisterCommand("resend@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        assertThatThrownBy(() -> service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                .isSameAs(emailVerificationSender.failure);
+
+        assertThat(verificationResendLimiter.released).isEmpty();
+    }
+
+    /** Anything that is not the provider's own refusal is treated the same way, whatever raised it. */
+    @Test
+    void anUnexplainedFailureOfAResetRequestKeepsTheCooldown() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = new IllegalStateException("connection pool exhausted");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).isEmpty();
+    }
+
+    /** The account commits before its e-mail goes out, so a failed delivery leaves it to be verified later. */
+    @Test
+    void registrationSurvivesAFailedVerificationEmail() {
+        emailVerificationSender.failure = new IllegalStateException("provider down");
+
+        RegisterResult result = service.register(new RegisterCommand("late-mail@example.com", VALID_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        assertThat(outbox.events).hasSize(1);
+        emailVerificationSender.failure = null;
+        service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("late-mail@example.com"));
+        String resent = emailVerificationSender.tokenFor("late-mail@example.com");
+        assertThat(service.verifyEmail(new VerifyEmailCommand(resent)).emailVerified()).isTrue();
     }
 
     @Test
@@ -801,7 +921,7 @@ class AuthApplicationServiceTest {
                 new ChangePasswordCommand(userId, "wrong", "FreshStrong123")))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
 
         service.changePassword(new ChangePasswordCommand(userId, VALID_PASSWORD, "FreshStrong123"));
 
@@ -812,6 +932,24 @@ class AuthApplicationServiceTest {
         assertThat(refresh.isRevoked()).isTrue();
         assertThat(refresh.revokedReason()).isEqualTo(RefreshTokenRevocationReason.PASSWORD_CHANGED);
         assertThat(service.sessionEpoch(userId)).isEqualTo(before + 1);
+    }
+
+    /** Changing the password to itself would end every session for nothing: it is refused, nothing changes. */
+    @Test
+    void changePasswordRefusesTheCurrentPasswordAsTheNewOne() {
+        AuthResult session = registerVerifiedAndLogin("same@example.com");
+        UUID userId = session.user().id();
+        long epoch = service.sessionEpoch(userId);
+
+        assertThatThrownBy(() -> service.changePassword(
+                new ChangePasswordCommand(userId, VALID_PASSWORD, VALID_PASSWORD, CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode().name())
+                .isEqualTo("PASSWORD_UNCHANGED");
+
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(session.refreshToken())).orElseThrow()
+                .isRevoked()).isFalse();
     }
 
     /**
@@ -830,14 +968,14 @@ class AuthApplicationServiceTest {
                     .isInstanceOf(AuthException.class)
                     .isNotInstanceOf(LoginLockedException.class)
                     .extracting(e -> ((AuthException) e).errorCode())
-                    .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                    .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
         assertThatThrownBy(() -> service.changePassword(
                 new ChangePasswordCommand(userId, "wrong-password", NEW_PASSWORD, CLIENT)))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage())
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage())
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         assertThat(loginFailures.retryAfter("change@example.com", CLIENT, clock.instant()))
                 .isEqualTo(Duration.ofSeconds(30));
 
@@ -845,7 +983,7 @@ class AuthApplicationServiceTest {
         assertThatThrownBy(() -> service.changePassword(
                 new ChangePasswordCommand(userId, VALID_PASSWORD, NEW_PASSWORD, CLIENT)))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage());
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage());
         assertThat(failureCount("change@example.com", CLIENT)).isEqualTo(5);
         assertThat(passwordHasher.matches(VALID_PASSWORD, authUsers.findById(userId).orElseThrow().passwordHash()))
                 .isTrue();
@@ -1007,6 +1145,7 @@ class AuthApplicationServiceTest {
         String laptop = "192.0.2.77";
         String laptopKnown = loginFailures.knownKey(loginFailures.digest("user@example.com"), loginFailures.digest(laptop));
         String reused = second.refreshToken();
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(reused, laptop))).isInstanceOf(AuthException.class);
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand("not-a-token", laptop))).isInstanceOf(AuthException.class);
         assertThatThrownBy(() -> service.login(new LoginCommand("user@example.com", "wrong-password", laptop)))
@@ -1020,6 +1159,7 @@ class AuthApplicationServiceTest {
         AuthResult initial = registerVerifiedAndLogin("user@example.com");
         AuthResult refreshed = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
         String presentedToken = initial.refreshToken();
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presentedToken)))
                 .isInstanceOf(AuthException.class)
@@ -1039,7 +1179,184 @@ class AuthApplicationServiceTest {
         assertThat(reused.revokedReason()).isEqualTo(RefreshTokenRevocationReason.ROTATED);
         assertThat(activeChild.isRevoked()).isTrue();
         assertThat(activeChild.revokedReason()).isEqualTo(RefreshTokenRevocationReason.REUSE_DETECTED);
-        assertThat(activeChild.revokedAt()).isEqualTo(NOW);
+        assertThat(activeChild.revokedAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void aRotatedTokenPresentedAgainInsideTheWindowGetsTheSameUnusedSuccessorOnce() {
+        AuthResult initial = registerVerifiedAndLogin("grace@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE);
+
+        AuthResult replayed = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+
+        assertThat(replayed.refreshToken()).isEqualTo(rotated.refreshToken());
+        assertThat(replayed.refreshTokenExpiresAt()).isEqualTo(rotated.refreshTokenExpiresAt());
+        // Exported as auth_refresh_grace_replay_total.
+        assertThat(meters.get("auth.refresh.grace.replay").counter().count()).isEqualTo(1.0);
+        assertThat(replayed.accessToken()).isNotBlank();
+        assertThat(refreshTokens.countActiveForUser(userId, clock.instant())).isEqualTo(1);
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(initial.refreshToken())).orElseThrow()
+                .isReusedDetected()).isFalse();
+        // The successor works as usual afterwards.
+        assertThat(service.refresh(new RefreshTokenCommand(replayed.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    @Test
+    void aSecondReplayOfTheSameRotatedTokenIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-twice@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+        assertThat(meters.get("auth.refresh.grace.replay").counter().count()).isEqualTo(1.0);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(rotated.refreshToken())).orElseThrow()
+                .revokedReason()).isEqualTo(RefreshTokenRevocationReason.REUSE_DETECTED);
+    }
+
+    @Test
+    void aReplayAfterTheWindowIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-late@example.com");
+        UUID userId = initial.user().id();
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE.plusMillis(1));
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void aReplayAfterTheSuccessorWasUsedIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-used@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(rotated.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    /** The session was ended by its owner: no successor is handed out, and nothing else is ended either. */
+    @Test
+    void aReplayAfterTheSuccessorWasSignedOutIsRefusedAndSignsNobodyOut() {
+        AuthResult initial = registerVerifiedAndLogin("grace-out@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.logout(new LogoutCommand(rotated.refreshToken()));
+        AuthResult other = service.login(new LoginCommand("grace-out@example.com", VALID_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(userId);
+
+        assertRefusedWithoutReuse(initial.refreshToken(), userId, epoch);
+        assertThat(service.refresh(new RefreshTokenCommand(other.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    /**
+     * Reuse ends the family once. Replaying the same old token (or another one of that family) afterwards
+     * finds nothing left to protect: it must not sign the user out of their new sessions again and again.
+     */
+    @Test
+    void anOldTokenReplayedAfterItsFamilyEndedSignsNobodyOutAgain() {
+        AuthResult initial = registerVerifiedAndLogin("replayed-often@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(rotated.refreshToken()));
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
+        assertReuse(initial.refreshToken(), userId, service.sessionEpoch(userId));
+        AuthResult newSession = service.login(new LoginCommand("replayed-often@example.com", VALID_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(userId);
+
+        for (int i = 0; i < 3; i++) {
+            assertRefusedWithoutReuse(initial.refreshToken(), userId, epoch);
+            assertRefusedWithoutReuse(rotated.refreshToken(), userId, epoch);
+        }
+
+        assertThat(service.refresh(new RefreshTokenCommand(newSession.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    private void assertRefusedWithoutReuse(String presented, UUID userId, long epochBefore) {
+        boolean reusedBefore = refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected();
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presented)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected()).isEqualTo(reusedBefore);
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epochBefore);
+    }
+
+    @Test
+    void withTheWindowOffEveryReplayIsReuse() {
+        service = new AuthApplicationService(authUsers,
+                name -> name == RoleName.USER ? Optional.of(USER_ROLE) : Optional.empty(), refreshTokens,
+                passwordResetTokens, outbox, inbox, passwordHasher,
+                user -> new IssuedAccessToken("access-" + user.id(), NOW.plusSeconds(900)), refreshTokenHasher,
+                new FakeSecureTokenGenerator(), loginFailures, verificationResendLimiter, passwordResetLimiter,
+                emailVerificationSender, passwordResetEmailSender, new PasswordPolicy(),
+                new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
+                clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO, new SimpleMeterRegistry());
+        AuthResult initial = registerVerifiedAndLogin("grace-off@example.com");
+        UUID userId = initial.user().id();
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void aWindowLongerThanAMinuteStopsTheStart() {
+        assertThatThrownBy(() -> new AuthApplicationService(authUsers,
+                name -> Optional.empty(), refreshTokens, passwordResetTokens, outbox, inbox, passwordHasher,
+                user -> new IssuedAccessToken("access", NOW), refreshTokenHasher, new FakeSecureTokenGenerator(),
+                loginFailures, verificationResendLimiter, passwordResetLimiter, emailVerificationSender,
+                passwordResetEmailSender, new PasswordPolicy(),
+                new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
+                clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61), new SimpleMeterRegistry()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private void assertReuse(String presented, UUID userId, long epochBefore) {
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presented)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected()).isTrue();
+        assertThat(refreshTokens.countActiveForUser(userId, clock.instant())).isZero();
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epochBefore + 1);
+    }
+
+    /** A token its owner or an operator ended is no sign of theft: presenting it again changes nothing. */
+    @Test
+    void replayingATokenThatWasNotRotatedAwayIsRefusedWithoutReuseDetection() {
+        AuthResult signedOut = registerVerifiedAndLogin("replay@example.com");
+        UUID userId = signedOut.user().id();
+        service.logout(new LogoutCommand(signedOut.refreshToken()));
+        AuthResult endedEverywhere = service.login(new LoginCommand("replay@example.com", VALID_PASSWORD, CLIENT));
+        service.logoutAll(userId);
+        AuthResult endedByPassword = service.login(new LoginCommand("replay@example.com", VALID_PASSWORD, CLIENT));
+        service.changePassword(new ChangePasswordCommand(userId, VALID_PASSWORD, NEW_PASSWORD, CLIENT));
+        AuthResult current = service.login(new LoginCommand("replay@example.com", NEW_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(userId);
+
+        for (AuthResult ended : List.of(signedOut, endedEverywhere, endedByPassword)) {
+            assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(ended.refreshToken())))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(ex -> ((AuthException) ex).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(ended.refreshToken())).orElseThrow()
+                    .isReusedDetected()).isFalse();
+        }
+
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(service.refresh(new RefreshTokenCommand(current.refreshToken())).refreshToken()).isNotBlank();
     }
 
     @Test
@@ -1213,6 +1530,7 @@ class AuthApplicationServiceTest {
         UUID userId = initial.user().id();
         service.refresh(new RefreshTokenCommand(initial.refreshToken()));
         long before = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(initial.refreshToken())))
                 .isInstanceOf(AuthException.class)
@@ -1473,10 +1791,37 @@ class AuthApplicationServiceTest {
         public long countByRole(RoleName roleName) {
             return byId.values().stream().filter(u -> u.hasRole(roleName)).count();
         }
+
+        @Override
+        public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
+            return byId.values().stream().filter(u -> u.hasRole(roleName) && u.status() == status).count();
+        }
+
+        @Override
+        public boolean applyPreferredLocale(UUID userId, com.parkio.auth.domain.EmailLocale locale,
+                                            Instant occurredAt) {
+            return false;
+        }
     }
 
     private static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
         private final Map<String, RefreshToken> byHash = new HashMap<>();
+        private final Set<UUID> replayed = new HashSet<>();
+
+        @Override
+        public boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan,
+                                            Instant now) {
+            RefreshToken parent = byHash.values().stream().filter(t -> t.id().equals(parentId)).findFirst()
+                    .orElse(null);
+            boolean successorUnused = byHash.values().stream().anyMatch(t -> t.id().equals(successorId)
+                    && parentId.equals(t.parentTokenId()) && t.isActive(now));
+            if (parent == null || replayed.contains(parentId) || !parent.isRevoked()
+                    || parent.revokedReason() != RefreshTokenRevocationReason.ROTATED
+                    || parent.revokedAt().isBefore(rotatedNoEarlierThan) || !successorUnused) {
+                return false;
+            }
+            return replayed.add(parentId);
+        }
 
         @Override
         public RefreshToken save(RefreshToken token) {
@@ -1682,9 +2027,13 @@ class AuthApplicationServiceTest {
         private final Map<String, String> tokens = new HashMap<>();
         private final Map<String, EmailLocale> locales = new HashMap<>();
         private final Map<String, Integer> sendCounts = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public void sendVerificationLink(String email, String rawToken, EmailLocale locale) {
+            if (failure != null) {
+                throw failure;
+            }
             tokens.put(email, rawToken);
             locales.put(email, locale);
             sendCounts.merge(email, 1, Integer::sum);
@@ -1705,14 +2054,24 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetEmailSender implements PasswordResetEmailSender {
         private final Map<String, String> tokens = new HashMap<>();
+        private final Map<String, EmailLocale> locales = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public void sendResetLink(String email, String rawToken, EmailLocale locale) {
+            if (failure != null) {
+                throw failure;
+            }
             tokens.put(email, rawToken);
+            locales.put(email, locale);
         }
 
         String tokenFor(String email) {
             return tokens.get(email);
+        }
+
+        EmailLocale localeFor(String email) {
+            return locales.get(email);
         }
 
         List<String> sentEmails() {
@@ -1722,10 +2081,16 @@ class AuthApplicationServiceTest {
 
     private static final class FakeVerificationResendLimiter implements VerificationResendLimiter {
         private final Map<String, Boolean> allowed = new HashMap<>();
+        private final List<String> released = new ArrayList<>();
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return allowed.getOrDefault(normalizedEmail, true);
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            released.add(normalizedEmail);
         }
 
         void allow(String email) {
@@ -1738,9 +2103,30 @@ class AuthApplicationServiceTest {
     }
 
     private static final class FakePasswordResetLimiter implements PasswordResetLimiter {
+        private final List<String> released = new ArrayList<>();
+
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return true;
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            released.add(normalizedEmail);
+        }
+    }
+
+    /** Runs each callback at once; can fail after it, as a commit that does not go through would. */
+    private static final class FakeTransactions implements TransactionOperations {
+        private boolean failCommits;
+
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            T result = action.doInTransaction(new SimpleTransactionStatus());
+            if (failCommits) {
+                throw new IllegalStateException("commit failed");
+            }
+            return result;
         }
     }
 

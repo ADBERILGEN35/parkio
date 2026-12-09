@@ -33,6 +33,9 @@ public interface OutcomeOperationalizationObserverPort extends OutcomeObserverPo
 
     default void recordSchedulerFailed() {}
 
+    /** A trigger reached its failure limit; {@code stage} is its last failure. */
+    default void recordTriggerDeadLettered(String stage) {}
+
     default void recordReplaySuccess() {}
 
     default void recordReplayMismatch() {}

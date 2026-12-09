@@ -19,6 +19,7 @@ public final class MediaFile {
     private final UUID ownerUserId;
     private final String bucketName;
     private final String objectKey;
+    private final String smallObjectKey;
     private final String contentType;
     private final long fileSize;
     private final String checksum;
@@ -44,10 +45,31 @@ public final class MediaFile {
                      Instant updatedAt,
                      Instant deletedAt,
                      Long version) {
+        this(id, ownerUserId, bucketName, objectKey, null, contentType, fileSize, checksum, perceptualHash,
+                claimedRegion, status, createdAt, updatedAt, deletedAt, version);
+    }
+
+    /** {@code smallObjectKey} is null for media stored before small copies were made, or too small for one. */
+    public MediaFile(UUID id,
+                     UUID ownerUserId,
+                     String bucketName,
+                     String objectKey,
+                     String smallObjectKey,
+                     String contentType,
+                     long fileSize,
+                     String checksum,
+                     String perceptualHash,
+                     ClaimedRegion claimedRegion,
+                     MediaStatus status,
+                     Instant createdAt,
+                     Instant updatedAt,
+                     Instant deletedAt,
+                     Long version) {
         this.id = Objects.requireNonNull(id, "id");
         this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
         this.bucketName = Objects.requireNonNull(bucketName, "bucketName");
         this.objectKey = Objects.requireNonNull(objectKey, "objectKey");
+        this.smallObjectKey = smallObjectKey;
         this.contentType = Objects.requireNonNull(contentType, "contentType");
         if (fileSize <= 0) {
             throw new IllegalArgumentException("fileSize must be positive");
@@ -73,7 +95,21 @@ public final class MediaFile {
                                    String perceptualHash,
                                    ClaimedRegion claimedRegion,
                                    Instant now) {
-        return new MediaFile(UUID.randomUUID(), ownerUserId, bucketName, objectKey,
+        return create(ownerUserId, bucketName, objectKey, null, contentType, fileSize, checksum,
+                perceptualHash, claimedRegion, now);
+    }
+
+    public static MediaFile create(UUID ownerUserId,
+                                   String bucketName,
+                                   String objectKey,
+                                   String smallObjectKey,
+                                   String contentType,
+                                   long fileSize,
+                                   String checksum,
+                                   String perceptualHash,
+                                   ClaimedRegion claimedRegion,
+                                   Instant now) {
+        return new MediaFile(UUID.randomUUID(), ownerUserId, bucketName, objectKey, smallObjectKey,
                 contentType, fileSize, checksum, perceptualHash, claimedRegion,
                 MediaStatus.PENDING_SCAN, now, now, null, null);
     }
@@ -147,6 +183,11 @@ public final class MediaFile {
 
     public String objectKey() {
         return objectKey;
+    }
+
+    /** Key of the small copy, if one was stored; see {@link #objectKey()} otherwise. */
+    public String smallObjectKey() {
+        return smallObjectKey;
     }
 
     public String contentType() {
