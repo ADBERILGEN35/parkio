@@ -25,6 +25,7 @@ import javax.imageio.ImageWriter;
 import javax.imageio.event.IIOReadUpdateListener;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.stereotype.Component;
 
 /**
@@ -63,7 +64,10 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     /** Three times the largest encoded output (a full canvas of noise): it is buffered, grown and copied. */
     private static final long ENCODE_BUDGET_BYTES = 12L * 1024 * 1024;
 
-    /** Most heap one {@link #normalize} call takes: decoded pixels, the canvas and the encoder's output. */
+    /**
+     * Most heap one {@link #normalize} call takes: decoded pixels, the canvas and the encoder's
+     * output. The copy of the upload the decoder reads from is released before the last two exist.
+     */
     public static final long WORST_CASE_HEAP_BYTES =
             DECODE_BUDGET_BYTES + 4L * MAX_OUTPUT_EDGE * MAX_OUTPUT_EDGE + ENCODE_BUDGET_BYTES;
 
@@ -85,10 +89,9 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     }
 
     private BufferedImage decode(byte[] content, String detectedContentType) {
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
-            if (input == null) {
-                throw new ImageNormalizationException("Unable to create image input stream");
-            }
+        // Read from memory, not through the temporary file ImageIO would set up: the readers look
+        // for the next marker one byte at a time, and megabytes of that take seconds from a file.
+        try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
             Iterator<ImageReader> readers = ImageIO.getImageReadersByMIMEType(detectedContentType);
             if (!readers.hasNext()) {
                 throw new ImageNormalizationException("No ImageIO reader for " + detectedContentType);

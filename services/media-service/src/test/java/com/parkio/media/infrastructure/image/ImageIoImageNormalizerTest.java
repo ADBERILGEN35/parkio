@@ -2,6 +2,7 @@ package com.parkio.media.infrastructure.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.parkio.media.application.MediaUploadConstraints;
 import com.parkio.media.application.port.ImageNormalizationException;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -86,6 +88,20 @@ class ImageIoImageNormalizerTest {
         assertThat(decode(normalizer.normalize(thirtyScans, "image/jpeg").content()).getWidth()).isEqualTo(64);
         assertThatThrownBy(() -> normalizer.normalize(threeThousandScans, "image/jpeg"))
                 .isInstanceOf(ImageNormalizationException.class);
+    }
+
+    /**
+     * The decoder stops at the pass limit; the rest of the file must not cost much either. The
+     * reader looks for the end of the image there one byte at a time, which took seconds for
+     * these four megabytes of further scans while every such byte was read from a temporary file.
+     */
+    @Test
+    void scansAfterThePassLimitAreNotWorkedThrough() {
+        byte[] hundredThousandScans = TestImages.withRepeatedScan(TestImages.progressivePhotoJpeg(64, 48), 100_000);
+
+        assertTimeout(Duration.ofSeconds(3), () -> assertThatThrownBy(
+                () -> normalizer.normalize(hundredThousandScans, "image/jpeg"))
+                .isInstanceOf(ImageNormalizationException.class));
     }
 
     /**
