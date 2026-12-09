@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { TimeoutError } from '@parkio/api-client';
@@ -319,6 +319,50 @@ describe('RegisterPage', () => {
     expect(screen.queryByText('Email already registered')).not.toBeInTheDocument();
     expect(screen.getByText('Trace: trace-reg-1')).toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('puts a server refusal of a weak password under the password field, without a diagnostic id', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () =>
+        HttpResponse.json(apiErrorBody('WEAK_PASSWORD', 'Weak password', 'trace-reg-2'), {
+          status: 400,
+        }),
+      ),
+    );
+
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText('This password was not accepted. Choose a longer or less predictable one.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Trace: trace-reg-2')).not.toBeInTheDocument();
+  });
+
+  it('fills the form in again when the visitor goes back from "check your e-mail"', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+
+    const { runtime } = await fillAndSubmit({ phoneNumber: '+90 555 000 00 00' });
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    await act(() => runtime.router.navigate(-1));
+
+    expect(await screen.findByLabelText('Full name')).toHaveValue('New Driver');
+    expect(screen.getByLabelText('Email')).toHaveValue('newcomer@parkio.dev');
+    expect(screen.getByLabelText(/Phone number/)).toHaveValue('+90 555 000 00 00');
+    // The password is never kept.
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('starts with an empty form when the visitor opens registration anew after one', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    const { runtime } = await fillAndSubmit();
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    await act(() => runtime.router.navigate('/register'));
+
+    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(screen.getByLabelText('Email')).toHaveValue('');
   });
 
   it('says that the connection failed when the registration gets no answer', async () => {

@@ -59,6 +59,11 @@ export function ResetPasswordPage() {
         setLinkRefused(true);
         return;
       }
+      if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
+        // The user's to fix, under the field it concerns: no diagnostic id.
+        setError('password', { message: t('validation:password.weak') }, { shouldFocus: true });
+        return;
+      }
       const friendly = describeAuthError(error, t('errors:auth.resetPasswordFailed'), t, {
         timeoutMessage: t('errors:auth.timedOutPasswordMayChange'),
       });

@@ -88,4 +88,25 @@ describe('ResetPasswordPage', () => {
     expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password');
   });
+
+  it('puts a server refusal of a weak password under the password field, without a diagnostic id', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/reset-password`, () =>
+        HttpResponse.json(apiErrorBody('WEAK_PASSWORD', 'Weak password', 'trace-reset-2'), {
+          status: 400,
+        })),
+    );
+
+    renderPage();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('New password'), 'FreshStrong123');
+    await user.type(screen.getByLabelText('Confirm password'), 'FreshStrong123');
+    await user.click(screen.getByRole('button', { name: /Reset password/ }));
+
+    expect(
+      await screen.findByText('This password was not accepted. Choose a longer or less predictable one.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^New password/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Trace: trace-reset-2')).not.toBeInTheDocument();
+  });
 });

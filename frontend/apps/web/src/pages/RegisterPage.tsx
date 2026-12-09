@@ -7,7 +7,7 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
@@ -60,14 +60,32 @@ function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unk
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
 
+type RegisterDraft = Pick<RegisterProfileFormValues, 'displayName' | 'email' | 'phoneNumber'>;
+
+/**
+ * What a registration sent, kept in page memory only (never storage, never the password) for the
+ * history entry it was sent from: Back from "check your e-mail" fills the form in again, so a
+ * mistyped address can be corrected. Any other visit to the page drops it. One per app runtime.
+ */
+const registeredDrafts = new WeakMap<object, { readonly entry: string; readonly values: RegisterDraft }>();
+
 /** Allowed in a phone number besides digits: the plus sign, spaces, dots, dashes and parentheses. */
 const PHONE_PATTERN = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
 
 export function RegisterPage() {
-  const { authApi } = useParkioSdk();
+  const sdk = useParkioSdk();
+  const { authApi } = sdk;
   const { t, i18n } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
+  const { key: entryKey } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [draft] = useState(() => {
+    const kept = registeredDrafts.get(sdk);
+    return kept?.entry === entryKey ? kept.values : null;
+  });
+  useEffect(() => {
+    registeredDrafts.delete(sdk);
+  }, [sdk]);
   const setLocale = useLocaleStore((s) => s.setLocale);
   const [inviteToken, setInviteToken] = useState<string | null>(
     () => searchParams.get('invite')?.trim() || readStoredInvite(),
@@ -97,6 +115,7 @@ export function RegisterPage() {
       displayName: '',
       email: '',
       phoneNumber: '',
+      ...draft,
       password: '',
       confirmPassword: '',
       termsAccepted: false,
@@ -168,6 +187,10 @@ export function RegisterPage() {
         registeredId,
       );
       storeInvite(null);
+      registeredDrafts.set(sdk, {
+        entry: entryKey,
+        values: { displayName: values.displayName, email: values.email, phoneNumber: values.phoneNumber },
+      });
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));
       // The address travels in navigation state, never in the URL (CL-F39.1).
@@ -176,6 +199,11 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
       });
+      if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
+        // The user's to fix, under the field it concerns: no diagnostic id.
+        setError('password', { message: t('validation:password.weak') }, { shouldFocus: true });
+        return;
+      }
       const friendly = error instanceof UnreadableRegistrationAnswer
         ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
         : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
