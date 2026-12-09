@@ -26,8 +26,12 @@ public interface UserReportRepository {
     List<UserReport> findByCaseId(UUID caseId, int page, int size);
 
     /**
-     * One page of every report, newest first, or only of those that opened or fed no case. For staff
-     * only: it names the reporters.
+     * One page of every report, newest first (ties by id), or only of those that opened or fed no case.
+     * Leaves out the reports about the viewer's own spots, as far as moderation knows them
+     * ({@code spot_owners}, or a case naming the viewer as owner), and, with
+     * {@code hideAboutViewerAccount}, those about the viewer's account. For staff only: it names the
+     * reporters.
      */
-    List<UserReport> findRecent(boolean withoutCaseOnly, int page, int size);
+    List<UserReport> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
+                                int page, int size);
 }

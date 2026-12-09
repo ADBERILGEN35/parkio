@@ -85,6 +85,8 @@ class ModerationApplicationServiceTest {
     private SpotOwners spotOwners;
     private FakeMediaSpotLinks mediaSpots;
     private ModerationApplicationService service;
+    private ReportIntake intake;
+    private List<SpotSubmitterCheck.FailureKind> uncheckedReports;
 
     @BeforeEach
     void setUp() {
@@ -108,6 +110,8 @@ class ModerationApplicationServiceTest {
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks, targetLock, spotOwners,
                 Clock.fixed(NOW, ZoneOffset.UTC));
+        uncheckedReports = new ArrayList<>();
+        intake = new ReportIntake(service, spotSubmitters, spotOwners, uncheckedReports::add);
     }
 
     @Test
@@ -1686,7 +1690,7 @@ class ModerationApplicationServiceTest {
         UUID spot = UUID.randomUUID();
         spotSubmitters.unknownSpots.add(spot);
 
-        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(UUID.randomUUID(),
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.PARKING_SPOT, spot, ModerationReason.PRIVATE_PROPERTY, null)))
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
@@ -1702,7 +1706,7 @@ class ModerationApplicationServiceTest {
         UUID spot = UUID.randomUUID();
         spotSubmitters.submitterBySpot.put(spot, owner);
 
-        assertThatThrownBy(() -> service.createReport(new CreateReportCommand(owner,
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(owner,
                 ModerationTargetType.PARKING_SPOT, spot, ModerationReason.ILLEGAL_OR_RISKY, null)))
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
@@ -1717,7 +1721,7 @@ class ModerationApplicationServiceTest {
         Mockito.when(spotOwners.findOwner(spot)).thenReturn(Optional.of(UUID.randomUUID()));
         spotSubmitters.unknownSpots.add(spot);
 
-        UserReport report = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+        UserReport report = intake.file(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.PARKING_SPOT, spot, ModerationReason.ILLEGAL_OR_RISKY, null));
 
         assertThat(report.caseId()).isNotNull();
@@ -1729,11 +1733,26 @@ class ModerationApplicationServiceTest {
         UUID spot = UUID.randomUUID();
         spotSubmitters.unavailable = true;
 
-        UserReport report = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+        UserReport report = intake.file(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.PARKING_SPOT, spot, ModerationReason.ILLEGAL_OR_RISKY, "danger"));
 
         assertThat(report.caseId()).isNotNull();
         assertThat(cases.byId.get(report.caseId()).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(uncheckedReports).containsExactly(SpotSubmitterCheck.FailureKind.UNREACHABLE);
+    }
+
+    @Test
+    void aReportTakenUncheckedIsCountedByWhyParkingGaveNoAnswer() {
+        SpotSubmitterCheck wrongSecret = (spotId, userId) -> {
+            throw new SpotSubmitterCheck.Unavailable(SpotSubmitterCheck.FailureKind.CLIENT_ERROR);
+        };
+        ReportIntake misconfigured = new ReportIntake(service, wrongSecret, spotOwners, uncheckedReports::add);
+
+        UserReport report = misconfigured.file(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.WRONG_LOCATION, null));
+
+        assertThat(report.id()).isNotNull();
+        assertThat(uncheckedReports).containsExactly(SpotSubmitterCheck.FailureKind.CLIENT_ERROR);
     }
 
     @Test
@@ -1763,7 +1782,8 @@ class ModerationApplicationServiceTest {
         UserReport caseless = service.createReport(new CreateReportCommand(firstReporter,
                 ModerationTargetType.USER, UUID.randomUUID(), ModerationReason.SPAM_BEHAVIOR, "spam"));
 
-        assertThat(service.listCaseReports(first.caseId(), null, null))
+        UUID staff = UUID.randomUUID();
+        assertThat(service.listCaseReports(first.caseId(), staff, false, null, null))
                 .extracting(UserReport::reporterUserId, UserReport::reason, UserReport::description)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(firstReporter, ModerationReason.ILLEGAL_OR_RISKY,
@@ -1771,13 +1791,60 @@ class ModerationApplicationServiceTest {
                         org.assertj.core.groups.Tuple.tuple(secondReporter, ModerationReason.FAKE_PHOTO,
                                 "not this street"));
         assertThat(second.caseId()).isEqualTo(first.caseId());
-        assertThat(service.listReports(true, null, null)).extracting(UserReport::id)
+        assertThat(service.listReports(true, staff, false, null, null)).extracting(UserReport::id)
                 .containsExactly(caseless.id());
-        assertThat(service.listReports(false, null, null)).hasSize(3);
-        assertThatThrownBy(() -> service.listCaseReports(UUID.randomUUID(), null, null))
+        assertThat(service.listReports(false, staff, false, null, null)).hasSize(3);
+        assertThatThrownBy(() -> service.listCaseReports(UUID.randomUUID(), staff, false, null, null))
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
                 .isEqualTo(ModerationErrorCode.CASE_NOT_FOUND);
+    }
+
+    @Test
+    void aModeratorDoesNotReadWhoReportedTheirOwnAccountUnlessASuperAdmin() {
+        UUID moderator = UUID.randomUUID();
+        UserReport aboutModerator = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.USER, moderator, ModerationReason.ABUSE_REPORT, "about the moderator"));
+        UserReport other = service.createReport(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.USER, UUID.randomUUID(), ModerationReason.ABUSE_REPORT, null));
+
+        assertThatThrownBy(() -> service.listCaseReports(aboutModerator.caseId(), moderator, false, null, null))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.OWN_CASE_DECISION);
+        assertThat(service.listReports(false, moderator, false, null, null)).extracting(UserReport::id)
+                .containsExactly(other.id());
+        // A super admin is exempt here, as from deciding the case.
+        assertThat(service.listCaseReports(aboutModerator.caseId(), moderator, true, null, null))
+                .extracting(UserReport::id).containsExactly(aboutModerator.id());
+        assertThat(service.listReports(false, moderator, true, null, null)).hasSize(2);
+    }
+
+    @Test
+    void aModeratorDoesNotReadWhoReportedTheirOwnSpot() {
+        UUID moderator = UUID.randomUUID();
+        UUID knownSpot = UUID.randomUUID();
+        UUID askedSpot = UUID.randomUUID();
+        Mockito.when(spotOwners.findOwner(knownSpot)).thenReturn(Optional.of(moderator));
+        spotSubmitters.submitterBySpot.put(askedSpot, moderator);
+        UUID knownCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, knownSpot);
+        UUID askedCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, askedSpot);
+
+        for (boolean superAdmin : List.of(false, true)) {
+            for (UUID caseId : List.of(knownCase, askedCase)) {
+                assertThatThrownBy(() -> service.listCaseReports(caseId, moderator, superAdmin, null, null))
+                        .isInstanceOf(ModerationException.class)
+                        .extracting(e -> ((ModerationException) e).errorCode())
+                        .isEqualTo(ModerationErrorCode.OWN_SPOT_DECISION);
+            }
+        }
+        // Reading fails closed: without parking-service's answer the reporters stay hidden.
+        spotSubmitters.unavailable = true;
+        UUID otherModerator = UUID.randomUUID();
+        assertThatThrownBy(() -> service.listCaseReports(askedCase, otherModerator, false, null, null))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.PARKING_UNAVAILABLE);
     }
 
     // --- helpers -----------------------------------------------------------
@@ -1887,9 +1954,15 @@ class ModerationApplicationServiceTest {
             return byId.values().stream().filter(r -> caseId.equals(r.caseId())).toList();
         }
 
+        /** Spot ownership is the adapter's SQL (ConcurrentReportsPostgresIT); only the account rule here. */
         @Override
-        public List<UserReport> findRecent(boolean withoutCaseOnly, int page, int size) {
-            return byId.values().stream().filter(r -> !withoutCaseOnly || r.caseId() == null).toList();
+        public List<UserReport> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
+                                           int page, int size) {
+            return byId.values().stream()
+                    .filter(r -> !withoutCaseOnly || r.caseId() == null)
+                    .filter(r -> !hideAboutViewerAccount
+                            || !(r.targetType() == ModerationTargetType.USER && r.targetId().equals(viewerId)))
+                    .toList();
         }
     }
 

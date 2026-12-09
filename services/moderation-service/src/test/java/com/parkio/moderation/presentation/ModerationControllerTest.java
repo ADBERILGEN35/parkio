@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
@@ -46,12 +47,14 @@ class ModerationControllerTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-08T12:00:00Z"), ZoneOffset.UTC);
 
     private ModerationApplicationService service;
+    private ReportIntake reportIntake;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         service = mock(ModerationApplicationService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new ModerationController(service))
+        reportIntake = mock(ReportIntake.class);
+        mockMvc = MockMvcBuilders.standaloneSetup(new ModerationController(service, reportIntake))
                 .setControllerAdvice(new GlobalExceptionHandler(CLOCK))
                 .build();
     }
@@ -402,7 +405,7 @@ class ModerationControllerTest {
         verify(service, never()).resolveCase(any());
         verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean());
         verify(service, never()).createAppeal(any(), any(), any());
-        verify(service, never()).createReport(any());
+        verify(reportIntake, never()).file(any());
     }
 
     @Test
@@ -591,7 +594,7 @@ class ModerationControllerTest {
                         .content("targetType=USER"))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
-        verify(service, never()).createReport(any());
+        verify(reportIntake, never()).file(any());
     }
 
     // --- staff read the reports; a user never does ---
@@ -603,7 +606,7 @@ class ModerationControllerTest {
         com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
                 UUID.randomUUID(), reporter, ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
                 ModerationReason.FAKE_PHOTO, "not this street", caseId, CLOCK.instant());
-        when(service.listCaseReports(caseId, 1, 20)).thenReturn(List.of(report));
+        when(service.listCaseReports(any(), any(), anyBoolean(), any(), any())).thenReturn(List.of(report));
 
         mockMvc.perform(get("/api/v1/moderation/cases/" + caseId + "/reports").param("page", "1")
                         .param("size", "20")
@@ -615,18 +618,77 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].description").value("not this street"))
                 .andExpect(jsonPath("$[0].caseId").value(caseId.toString()))
                 .andExpect(jsonPath("$[0].createdAt").exists());
+        verify(service).listCaseReports(org.mockito.ArgumentMatchers.eq(caseId), any(),
+                org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.eq(20));
+    }
+
+    @Test
+    void theStaffViewHidesTheTextOfAReportByOrAboutAnErasedAccount() throws Exception {
+        UUID erased = com.parkio.moderation.application.AccountErasureHandler.ERASED_USER_SENTINEL;
+        com.parkio.moderation.domain.UserReport byErased = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), erased, ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
+                ModerationReason.FAKE_PHOTO, "written by an erased account", null, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport aboutErased = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, erased,
+                ModerationReason.SPAM_BEHAVIOR, "about an erased account", null, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport kept = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.SPAM_BEHAVIOR, "still shown", null, CLOCK.instant());
+        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any()))
+                .thenReturn(List.of(byErased, aboutErased, kept));
+        when(service.listCaseReports(any(), any(), anyBoolean(), any(), any())).thenReturn(List.of(byErased));
+
+        mockMvc.perform(get("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].description").value(nullValue()))
+                .andExpect(jsonPath("$[0].reason").value("FAKE_PHOTO"))
+                .andExpect(jsonPath("$[1].description").value(nullValue()))
+                .andExpect(jsonPath("$[2].description").value("still shown"));
+        mockMvc.perform(get("/api/v1/moderation/cases/" + UUID.randomUUID() + "/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].description").value(nullValue()));
+    }
+
+    @Test
+    void readingTheReportsOfACaseAboutOneselfIsRefusedWithTheDecisionCodes() throws Exception {
+        UUID viewer = UUID.randomUUID();
+        UUID ownAccountCase = UUID.randomUUID();
+        UUID ownSpotCase = UUID.randomUUID();
+        when(service.listCaseReports(org.mockito.ArgumentMatchers.eq(ownAccountCase), any(), anyBoolean(), any(),
+                any())).thenThrow(new ModerationException(ModerationErrorCode.OWN_CASE_DECISION, "own account"));
+        when(service.listCaseReports(org.mockito.ArgumentMatchers.eq(ownSpotCase), any(), anyBoolean(), any(),
+                any())).thenThrow(new ModerationException(ModerationErrorCode.OWN_SPOT_DECISION, "own spot"));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/" + ownAccountCase + "/reports")
+                        .header("X-User-Id", viewer.toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+        mockMvc.perform(get("/api/v1/moderation/cases/" + ownSpotCase + "/reports")
+                        .header("X-User-Id", viewer.toString())
+                        .header("X-User-Roles", "admin, super_admin"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_SPOT_DECISION"));
+        verify(service).listCaseReports(ownAccountCase, viewer, false, null, null);
+        verify(service).listCaseReports(ownSpotCase, viewer, true, null, null);
     }
 
     @Test
     void staffListTheReportsThatOpenedNoCase() throws Exception {
-        when(service.listReports(true, null, null)).thenReturn(List.of());
+        UUID viewer = UUID.randomUUID();
+        when(service.listReports(true, viewer, true, null, null)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/moderation/reports").param("withoutCase", "true")
-                        .header("X-User-Id", UUID.randomUUID().toString())
-                        .header("X-User-Roles", "ADMIN"))
+                        .header("X-User-Id", viewer.toString())
+                        .header("X-User-Roles", "SUPER_ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
-        verify(service).listReports(true, null, null);
+        verify(service).listReports(true, viewer, true, null, null);
     }
 
     @Test
@@ -645,7 +707,7 @@ class ModerationControllerTest {
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
-        verify(service, never()).listCaseReports(any(), any(), any());
-        verify(service, never()).listReports(anyBoolean(), any(), any());
+        verify(service, never()).listCaseReports(any(), any(), anyBoolean(), any(), any());
+        verify(service, never()).listReports(anyBoolean(), any(), anyBoolean(), any(), any());
     }
 }

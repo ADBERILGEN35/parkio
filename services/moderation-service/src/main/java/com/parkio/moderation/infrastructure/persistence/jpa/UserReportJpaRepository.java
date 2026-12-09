@@ -20,8 +20,4 @@ public interface UserReportJpaRepository extends JpaRepository<UserReportEntity,
     boolean existsByCaseId(UUID caseId);
 
     List<UserReportEntity> findByCaseIdOrderByCreatedAtDescIdAsc(UUID caseId, Pageable page);
-
-    List<UserReportEntity> findByCaseIdIsNullOrderByCreatedAtDescIdAsc(Pageable page);
-
-    List<UserReportEntity> findAllByOrderByCreatedAtDescIdAsc(Pageable page);
 }
