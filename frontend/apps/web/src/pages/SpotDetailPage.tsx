@@ -48,7 +48,7 @@ import {
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
-import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
@@ -637,8 +637,7 @@ function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
       onError: (error) => {
         setConfirmingClaim(false);
         if (isActiveParkingSessionConflict(error)) {
-          void queryClient
-            .fetchQuery(activeParkingSessionQueryOptions(sdk))
+          void refetchActiveParkingSession(queryClient, sdk)
             .catch(() => undefined);
           showInfo(t('spotDetail.claimAlreadyActive'));
           return;
