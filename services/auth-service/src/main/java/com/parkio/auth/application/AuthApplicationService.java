@@ -48,6 +48,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -535,9 +536,19 @@ public class AuthApplicationService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResult refresh(RefreshTokenCommand command) {
-        // A token that another request rotated or revoked meanwhile fails its version check: that leaves
-        // as an optimistic-locking failure, with nothing of this rotation stored.
-        AuthResult rotated = transactions.execute(status -> rotate(command));
+        AuthResult rotated;
+        try {
+            rotated = transactions.execute(status -> rotate(command, false));
+        } catch (ObjectOptimisticLockingFailureException lostRace) {
+            // Another request rotated or revoked this token meanwhile (a double click, two tabs): its version
+            // check failed and nothing of this attempt is stored. With the grace window on, it is presented
+            // once more, as the replay it now is, and gets the winner's successor; otherwise, or if the
+            // successor cannot be given, it is refused without ending anything.
+            rotated = refreshReuseGrace.isZero() ? null : transactions.execute(status -> rotate(command, true));
+            if (rotated == null) {
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            }
+        }
         if (rotated == null) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
@@ -556,8 +567,10 @@ public class AuthApplicationService {
     /**
      * The database part of a refresh. Returns null for a refusal whose revocations must still commit (the
      * caller then answers with the generic error); every other refusal throws and writes nothing.
+     * {@code afterLostRace}: this request just lost the rotation of the same token, so a rotated token is
+     * no sign of theft; it gets the grace replay or a plain refusal, never reuse detection.
      */
-    private AuthResult rotate(RefreshTokenCommand command) {
+    private AuthResult rotate(RefreshTokenCommand command, boolean afterLostRace) {
         String tokenHash = refreshTokenHasher.hash(command.rawRefreshToken());
         RefreshToken existing = refreshTokens.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN));
@@ -581,6 +594,9 @@ public class AuthApplicationService {
             AuthResult replayed = replayUnusedSuccessor(command.rawRefreshToken(), existing, user, now);
             if (replayed != null) {
                 return replayed;
+            }
+            if (afterLostRace) {
+                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
             }
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),

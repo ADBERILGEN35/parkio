@@ -10,9 +10,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -94,6 +98,23 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(409);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("CONFLICT");
+    }
+
+    /** The database's message quotes the duplicate value; the log names only the constraint and the state. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aDataIntegrityViolationIsLoggedWithoutTheValuesItQuotes(CapturedOutput output) {
+        String quoted = "Key (token_hash)=(aaaabbbbccccdddd) already exists.";
+        java.sql.SQLException sql = new java.sql.SQLException("ERROR: duplicate key value. Detail: " + quoted, "23505");
+        DataIntegrityViolationException ex = new DataIntegrityViolationException("could not execute statement",
+                new org.hibernate.exception.ConstraintViolationException(
+                        "could not execute statement", sql, "uq_refresh_tokens_token_hash"));
+
+        ResponseEntity<ApiError> response = handler.handleDataIntegrity(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(output.getAll()).contains("uq_refresh_tokens_token_hash", "23505")
+                .doesNotContain("aaaabbbbccccdddd").doesNotContain("Detail");
     }
 
     @RestController

@@ -142,7 +142,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        // The database's message can quote the offending values (a token hash, an address): only the
+        // constraint's name and the SQL state are logged.
+        log.warn("Data integrity violation; constraint={}, sqlState={}", constraintName(ex), sqlState(ex));
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
         return json(HttpStatus.CONFLICT, body);
     }
@@ -170,6 +172,24 @@ public class GlobalExceptionHandler {
         log.error("Unexpected error handling request", ex);
         ApiError body = ApiError.of("INTERNAL_ERROR", "An unexpected error occurred.", clock.instant());
         return json(HttpStatus.INTERNAL_SERVER_ERROR, body);
+    }
+
+    private static String constraintName(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+                return violation.getConstraintName();
+            }
+        }
+        return null;
+    }
+
+    private static String sqlState(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
     }
 
     /**
