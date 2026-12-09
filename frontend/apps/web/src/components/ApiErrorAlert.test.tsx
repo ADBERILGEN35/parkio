@@ -1,6 +1,7 @@
 import { NetworkError, ParkioApiError } from '@parkio/api-client';
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { FriendlyApiErrorMessage } from './FriendlyApiErrorMessage';
@@ -42,5 +43,25 @@ describe('error panel copy', () => {
 
     expect(await screen.findByText('Bir şeyler ters gitti. Lütfen yeniden deneyin.')).toBeInTheDocument();
     expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
+  });
+});
+
+/** E2E-WE-41: a failed read offered "try again" in words but nothing to press. */
+describe('FriendlyApiErrorMessage retry', () => {
+  it('offers "Try again" that asks again, and waits while the retry runs', async () => {
+    const onRetry = vi.fn();
+    const { rerender } = renderWithProviders(
+      <FriendlyApiErrorMessage error={new NetworkError('offline')} onRetry={onRetry} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(<FriendlyApiErrorMessage error={new NetworkError('offline')} onRetry={onRetry} retrying />);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+  });
+
+  it('offers nothing to press where the page gives no retry', () => {
+    renderWithProviders(<FriendlyApiErrorMessage error={new NetworkError('offline')} />);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

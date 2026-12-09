@@ -112,3 +112,31 @@ describe('describeLocalizedApiError with the shared error catalogue', () => {
     });
   });
 });
+
+/** The server's `Retry-After` on a 429 or 503 is shown as a wait, never acted on by itself. */
+describe('describeLocalizedApiError with a wait', () => {
+  const t = i18n.getFixedT('en');
+  const limited = (status: number, code: string, retryAfterMs?: number) =>
+    new ParkioApiError(
+      status,
+      { code, message: BACKEND_TEXT, traceId: 'trace-674', timestamp: '2026-11-30T10:00:00Z' },
+      retryAfterMs === undefined ? {} : { retryAfterMs },
+    );
+
+  it('adds the seconds or minutes the server asked to wait', () => {
+    expect(describeLocalizedApiError(limited(429, 'RATE_LIMITED', 30_000), t).message).toMatch(
+      /Wait 30 seconds before trying again\.$/,
+    );
+    expect(describeLocalizedApiError(limited(503, 'SERVICE_UNAVAILABLE', 90_000), t).message).toMatch(
+      /Wait 2 minutes before trying again\.$/,
+    );
+    expect(describeLocalizedApiError(limited(429, '', 1_000), t).message).toBe(
+      `${t('errors:common.rateLimited')} Wait 1 second before trying again.`,
+    );
+  });
+
+  it('adds nothing without a wait, or for other statuses', () => {
+    expect(describeLocalizedApiError(limited(429, '', undefined), t).message).toBe(t('errors:common.rateLimited'));
+    expect(describeLocalizedApiError(limited(404, '', 30_000), t).message).toBe(t('errors:common.notFound'));
+  });
+});

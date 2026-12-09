@@ -1,7 +1,7 @@
 import { type ParkioApiError, isParkioApiError } from '@parkio/api-client';
 import { ErrorMessage } from './ErrorMessage';
 import { useTranslation } from 'react-i18next';
-import { describeLocalizedApiError } from '@/i18n/map-api-error';
+import { describeLocalizedApiError, withRetryWait } from '@/i18n/map-api-error';
 
 export type ApiErrorMapper = (error: ParkioApiError) => string | null;
 
@@ -17,7 +17,7 @@ export function ApiErrorAlert({ error, mapper, fallback }: ApiErrorAlertProps) {
   if (isParkioApiError(error)) {
     const mapped = mapper?.(error);
     const described = mapped
-      ? { message: mapped, code: error.code, traceId: error.traceId || undefined }
+      ? { message: withRetryWait(mapped, error, t), code: error.code, traceId: error.traceId || undefined }
       : describeLocalizedApiError(error, t, 'errors:common.generic');
     return <ErrorMessage {...described} />;
   }

@@ -5,7 +5,11 @@
     "forbidden": "Bu işlemi gerçekleştirmek için yetkiniz yok.",
     "notFound": "İstenen kaynak bulunamadı.",
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
-    "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin."
+    "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
+    "retryInSeconds_one": "{{count}} saniye bekleyip yeniden deneyin.",
+    "retryInSeconds_other": "{{count}} saniye bekleyip yeniden deneyin.",
+    "retryInMinutes_one": "{{count}} dakika bekleyip yeniden deneyin.",
+    "retryInMinutes_other": "{{count}} dakika bekleyip yeniden deneyin."
   },
   "auth": {
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",

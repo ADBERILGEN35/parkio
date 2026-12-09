@@ -159,3 +159,17 @@ describe('describeAuthError', () => {
     });
   });
 });
+
+/** The server's `Retry-After` on a 429 or 503 is shown as a wait, never acted on by itself. */
+describe('describeAuthError with a wait', () => {
+  it('tells the user how long to wait before trying again', () => {
+    const t = i18n.getFixedT('tr');
+    const error = new RateLimitError(
+      { code: '', message: 'Too many', traceId: 'trace-1', timestamp: '2026-11-30T10:00:00Z' },
+      { retryAfterMs: 45_000 },
+    );
+    expect(describeAuthError(error, 'fallback', t).message).toBe(
+      `${t('errors:auth.rateLimited')} 45 saniye bekleyip yeniden deneyin.`,
+    );
+  });
+});
