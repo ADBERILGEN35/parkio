@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { AccountNotVerifiedError } from '@parkio/api-client';
@@ -46,9 +46,10 @@ export default function LoginScreen() {
   // frame: a second sign-in would open a second session.
   const inFlight = useRef(false);
   // Shown once: a session the server ended while the app was open (expired, revoked elsewhere).
-  const [sessionEnded] = useState(
-    () => useAuthStore.getState().consumeSessionEndReason() !== null,
-  );
+  const [sessionEnded] = useState(() => useAuthStore.getState().sessionEndReason !== null);
+  useEffect(() => {
+    useAuthStore.getState().consumeSessionEndReason();
+  }, []);
 
   const submit = async () => {
     if (inFlight.current) return;

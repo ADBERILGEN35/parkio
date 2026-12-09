@@ -156,6 +156,8 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       // The session ends here, durable record included: the api client calls no onAuthFailure
       // for a request whose session has ended meanwhile (#786), so nothing else clears it.
       tokenStorage.clearTokens();
+      // The new refresh token is valid on the server but kept nowhere: revoke it, best effort.
+      void authApi.logout(result.refreshToken).catch(() => undefined);
       useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
