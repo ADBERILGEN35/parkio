@@ -43,6 +43,8 @@ public class RedisWaitlistRateLimiter implements WaitlistRateLimiter {
     private Mono<Void> checkKey(String key, WaitlistProperties.RateLimit limit) {
         return redis.execute(COUNT_IN_WINDOW, List.of(key), List.of(String.valueOf(limit.getWindow().toMillis())))
                 .next()
+                // Without a count the attempt cannot be weighed: refuse it rather than let it through.
+                .switchIfEmpty(Mono.error(new IllegalStateException("waitlist rate limit script returned no count")))
                 .flatMap(count -> count > limit.getMaxAttempts()
                         ? Mono.error(new WaitlistRateLimitExceededException())
                         : Mono.empty());
