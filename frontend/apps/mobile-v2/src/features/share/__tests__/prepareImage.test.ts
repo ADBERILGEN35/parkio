@@ -53,10 +53,10 @@ describe('prepareImage', () => {
   it('resolves only after the draft copy has been written', async () => {
     // The native copy runs on a background thread and can finish well after the call returns.
     const realCopy = File.prototype.copy;
-    let finishCopy: (() => void) | null = null;
+    const copyControl: { finish: (() => void) | null } = { finish: null };
     const copy = jest.spyOn(File.prototype, 'copy').mockImplementation(function (this: File, destination) {
       return new Promise<void>((resolve, reject) => {
-        finishCopy = () => void realCopy.call(this, destination).then(resolve, reject);
+        copyControl.finish = () => void realCopy.call(this, destination).then(resolve, reject);
       });
     });
     try {
@@ -65,13 +65,13 @@ describe('prepareImage', () => {
         settled = true;
         return result;
       });
-      while (!finishCopy) {
+      while (!copyControl.finish) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(settled).toBe(false);
 
-      finishCopy!();
+      copyControl.finish();
       const prepared = await pending;
       expect(new File(prepared.uri).textSync()).toBe('jpeg-bytes');
     } finally {
@@ -83,7 +83,7 @@ describe('prepareImage', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const copy = jest.spyOn(File.prototype, 'copy').mockImplementation(function (this: File, destination) {
       // A failed copy can leave a half-written destination behind.
-      destination.write('');
+      (destination as File).write('');
       return Promise.reject(new Error('disk-full'));
     });
     try {
