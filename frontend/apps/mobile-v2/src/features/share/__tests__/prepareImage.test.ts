@@ -13,7 +13,7 @@ jest.mock('expo-image-manipulator', () => {
     ImageManipulator: {
       manipulate: jest.fn((source: unknown) => {
         let size = typeof source === 'string' ? { ...mockDecoded } : null;
-        const context = {
+        const context: { resize: (target: { width?: number; height?: number }) => unknown; renderAsync: () => Promise<unknown> } = {
           resize: jest.fn((target: { width?: number; height?: number }) => {
             const from = source as { width: number; height: number };
             size = target.width
@@ -30,7 +30,6 @@ jest.mock('expo-image-manipulator', () => {
 });
 
 import { File, Paths } from 'expo-file-system';
-import { ImageManipulator } from 'expo-image-manipulator';
 import { prepareImage, resetDraftPhotoCopySeq, isAppOwnedDraftPhotoUri } from '../prepareImage';
 
 describe('prepareImage', () => {
