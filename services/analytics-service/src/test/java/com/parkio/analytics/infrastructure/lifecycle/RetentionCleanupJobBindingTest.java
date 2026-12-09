@@ -88,6 +88,36 @@ class RetentionCleanupJobBindingTest {
         }
     }
 
+    @Test
+    void shutdownStopsARunningDrainAfterItsCurrentBatch() throws Exception {
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger batches = new java.util.concurrent.atomic.AtomicInteger();
+        JdbcTemplate fullBatches = new JdbcTemplate() {
+            @Override
+            public int update(String sql, Object... args) {
+                batches.incrementAndGet();
+                started.countDown();
+                try {
+                    Thread.sleep(60_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return 10; // always a full batch: only the interrupt can end the loop
+            }
+        };
+        RetentionCleanupJob job = new RetentionCleanupJob(
+                fullBatches, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
+                Duration.ofDays(7), Duration.ofDays(30), 10, Duration.ofMinutes(2));
+        assertThat(job.startCleanup()).isTrue();
+        assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        long before = System.nanoTime();
+        job.destroy();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(4));
+        assertThat(batches.get()).isEqualTo(1);
+    }
+
     private static final class CapturingJdbcTemplate extends JdbcTemplate {
         private final List<Invocation> invocations = new ArrayList<>();
         private final int[] deletedPerCall;

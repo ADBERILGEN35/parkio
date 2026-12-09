@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,8 @@ public class RetentionCleanupJob implements DisposableBean {
     private final Duration inboxRetention;
     private final int batchSize;
     private final Duration maxRunPerTable;
+    private static final long SHUTDOWN_WAIT_SECONDS = 5;
+
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "retention-cleanup");
@@ -90,8 +93,15 @@ public class RetentionCleanupJob implements DisposableBean {
             worker.execute(() -> {
                 try {
                     cleanup();
+                    if (stopping()) {
+                        log.info("Retention cleanup stopped for shutdown");
+                    }
                 } catch (RuntimeException e) {
-                    log.error("Retention cleanup failed", e);
+                    if (stopping()) {
+                        log.info("Retention cleanup stopped for shutdown: {}", e.getMessage());
+                    } else {
+                        log.error("Retention cleanup failed", e);
+                    }
                 } finally {
                     running.set(false);
                 }
@@ -103,14 +113,28 @@ public class RetentionCleanupJob implements DisposableBean {
         }
     }
 
+    /** Interrupts a running drain, which stops after its current batch, and waits for it briefly. */
     @Override
     public void destroy() {
         worker.shutdownNow();
+        try {
+            if (!worker.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                log.warn("Retention cleanup did not stop within {} s", SHUTDOWN_WAIT_SECONDS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public void cleanup() {
         cleanupOutbox();
-        cleanupInbox();
+        if (!Thread.currentThread().isInterrupted()) {
+            cleanupInbox();
+        }
+    }
+
+    private boolean stopping() {
+        return worker.isShutdown() || Thread.currentThread().isInterrupted();
     }
 
     public int cleanupOutbox() {
@@ -127,12 +151,13 @@ public class RetentionCleanupJob implements DisposableBean {
     private int drain(String deleteSql, Instant cutoff) {
         long deadline = System.nanoTime() + maxRunPerTable.toNanos();
         int total = 0;
-        while (true) {
+        while (!Thread.currentThread().isInterrupted()) {
             int deleted = jdbc.update(deleteSql, Timestamp.from(cutoff), batchSize);
             total += deleted;
             if (deleted < batchSize || System.nanoTime() - deadline >= 0) {
                 return total;
             }
         }
+        return total;
     }
 }
