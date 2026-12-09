@@ -247,6 +247,18 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('tab', { name: 'Profile & Account' })).toHaveFocus();
   });
 
+  it('wraps the section tabs on a narrow screen instead of hiding or cutting them', async () => {
+    useProfileHandlers();
+    renderProfile();
+
+    const tablist = await screen.findByRole('tablist');
+    expect(tablist).toHaveClass('flex-wrap');
+    expect(tablist).not.toHaveClass('overflow-x-auto');
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(tab.querySelector('.truncate')).toBeNull();
+    }
+  });
+
   it('stays on the chosen section when the language changes after arriving with ?section=', async () => {
     useProfileHandlers();
     renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
