@@ -12,7 +12,6 @@ import {
   nearbyRoadsideSegmentsQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
-  spotMediaAccessUrlQueryOptions,
   spotMediaUrlStaleTime,
 } from './parking';
 import { myReportsQueryOptions } from './reports';
@@ -123,21 +122,6 @@ describe('me and parking query options', () => {
     const signal = new AbortController().signal;
     await mySpotsQueryOptions(sdk).queryFn!({ signal } as never);
     expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
-  });
-
-  it('keeps the small photo copy and the original under different keys', async () => {
-    const sdk = createSdkMock();
-    const original = spotMediaAccessUrlQueryOptions(sdk, 'spot-1');
-    const small = spotMediaAccessUrlQueryOptions(sdk, 'spot-1', 'small');
-    expect(original.queryKey).not.toEqual(small.queryKey);
-    const signal = new AbortController().signal;
-    await original.queryFn!({ signal } as never);
-    expect(sdk.parkingApi.getSpotMediaAccessUrl).toHaveBeenLastCalledWith('spot-1', { signal });
-    await small.queryFn!({ signal } as never);
-    expect(sdk.parkingApi.getSpotMediaAccessUrl).toHaveBeenLastCalledWith('spot-1', {
-      signal,
-      variant: 'small',
-    });
   });
 
   it('reuses a signed photo link until shortly before it expires', () => {

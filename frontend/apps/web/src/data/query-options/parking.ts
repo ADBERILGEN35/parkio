@@ -206,18 +206,12 @@ export function spotMediaUrlStaleTime(expiresAt: string | undefined, now: number
 /**
  * A new signed link changes the image URL and downloads the photo again, so the link is reused
  * while it is valid (a tab switch does not fetch one) and replaced shortly before it expires.
- * The page also asks for a new one once when the image fails to load. Lists and thumbnails ask
- * for the `small` copy; the spot page shows the original, so the copy is part of the key.
+ * The page also asks for a new one once when the image fails to load.
  */
-export function spotMediaAccessUrlQueryOptions(
-  sdk: ParkioSdk,
-  spotId: string,
-  variant?: 'small',
-) {
+export function spotMediaAccessUrlQueryOptions(sdk: ParkioSdk, spotId: string) {
   return queryOptions({
-    queryKey: parkingKeys.spotMediaAccessUrl(spotId, variant),
-    queryFn: ({ signal }) =>
-      sdk.parkingApi.getSpotMediaAccessUrl(spotId, variant ? { signal, variant } : { signal }),
+    queryKey: parkingKeys.spotMediaAccessUrl(spotId),
+    queryFn: ({ signal }) => sdk.parkingApi.getSpotMediaAccessUrl(spotId, { signal }),
     staleTime: (query) => spotMediaUrlStaleTime(query.state.data?.expiresAt),
     gcTime: SPOT_MEDIA_URL_FALLBACK_STALE_MS,
   });
