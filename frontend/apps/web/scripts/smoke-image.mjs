@@ -164,6 +164,23 @@ async function checkPublicStaticSurface() {
     failures.push('/explore did not return the crawler-readable public entry');
   }
 
+  // Each HTML entry names the hashed bundles of this release. An entry the browser may reuse
+  // without asking keeps loading the previous release after a deploy, when its chunks are gone.
+  for (const path of ['/', '/explore', '/map']) {
+    const response = path === '/explore' ? explore : await fetch(`${baseUrl}${path}`);
+    const cacheControl = response.headers.get('cache-control') ?? '(none)';
+    console.log(`smoke-image: cache ${path} = ${cacheControl}`);
+    if (cacheControl !== 'no-cache') {
+      failures.push(`${path} must be served with Cache-Control: no-cache, got ${cacheControl}`);
+    }
+  }
+
+  const manifest = await fetch(`${baseUrl}/manifest.webmanifest`);
+  const manifestType = manifest.headers.get('content-type') ?? '(none)';
+  if (!manifestType.startsWith('application/manifest+json')) {
+    failures.push(`/manifest.webmanifest must be application/manifest+json, got ${manifestType}`);
+  }
+
   for (const [path, location] of [
     ['/privacy', 'https://parkio.dev/privacy/'],
     ['/terms', 'https://parkio.dev/terms/'],

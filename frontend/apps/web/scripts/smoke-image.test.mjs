@@ -38,9 +38,17 @@ function fixtureEnvSource(scenario) {
 function buildFixtureImage(scenario) {
   const context = mkdtempSync(join(tmpdir(), `parkio-smoke-${scenario}-`));
   const image = `parkio/web-smoke-fixture:${runId}-${scenario}`;
+  // The fixture runs on an nginx without add_header_inherit, where a location's own add_header
+  // drops the server-level ones, so every location that sets a cache policy repeats the CSP.
+  const csp = "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'\" always;";
+  const noCache = 'add_header Cache-Control "no-cache";';
   const mapLocation = scenario === 'unmounted-route'
-    ? '  location = /map { try_files /map-unmounted.html =404; }'
+    ? `  location = /map { ${csp} ${noCache} try_files /map-unmounted.html =404; }`
     : '';
+  const exploreCache = scenario === 'explore-without-cache-policy' ? '' : noCache;
+  const manifestLocation = scenario === 'untyped-manifest'
+    ? ''
+    : '  location = /manifest.webmanifest { types { } default_type application/manifest+json; }';
   writeFileSync(
     join(context, 'Dockerfile'),
     'FROM nginx:1.27-alpine\nCOPY default.conf /etc/nginx/conf.d/default.conf\nCOPY public/ /usr/share/nginx/html/\n',
@@ -51,12 +59,14 @@ function buildFixtureImage(scenario) {
       'server {',
       '  listen 80;',
       '  root /usr/share/nginx/html;',
-      "  add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'\" always;",
+      `  ${csp}`,
       '  location = /privacy { return 302 https://parkio.dev/privacy/; }',
       '  location = /terms { return 302 https://parkio.dev/terms/; }',
-      '  location = /explore { try_files /explore/index.html =404; }',
+      `  location = /explore { ${csp} ${exploreCache} try_files /explore/index.html =404; }`,
       mapLocation,
       '  location / { try_files $uri $uri/ /index.html; }',
+      `  location = /index.html { ${csp} ${noCache} }`,
+      manifestLocation,
       '}',
       '',
     ].filter((line) => line !== '').join('\n'),
@@ -119,6 +129,8 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['empty-key', false, /VITE_MAPTILER_KEY is EMPTY/],
     ['wrong-app-env', false, /build-arg wiring is wrong/],
     ['white-screen', false, /SPA white-screen|uncaught page error/],
+    ['explore-without-cache-policy', false, /\/explore must be served with Cache-Control: no-cache/],
+    ['untyped-manifest', false, /\/manifest\.webmanifest must be application\/manifest\+json/],
   ];
 
   try {
