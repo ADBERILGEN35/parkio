@@ -13,12 +13,13 @@ describe('upperCaseFor', () => {
   });
 
   it('does not rely on the engine knowing Turkish', () => {
-    const original = String.prototype.toLocaleUpperCase;
-    String.prototype.toLocaleUpperCase = String.prototype.toUpperCase;
+    const spy = jest.spyOn(String.prototype, 'toLocaleUpperCase').mockImplementation(function (this: string) {
+      return this.toUpperCase();
+    });
     try {
       expect(upperCaseFor('Profil', 'tr')).toBe('PROFİL');
     } finally {
-      String.prototype.toLocaleUpperCase = original;
+      spy.mockRestore();
     }
   });
 });
