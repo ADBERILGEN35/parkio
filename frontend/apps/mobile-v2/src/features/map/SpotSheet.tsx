@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -52,17 +52,14 @@ function OpenSpotSheet({
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const sheetRef = useRef<BottomSheet>(null);
   const now = useNowTick(1000);
   const photo = useSpotPhoto(spot.id);
   const { colors } = theme;
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
+  // The owner mounts a new sheet for each opening (it starts at the peek); a refreshed spot keeps
+  // the position the user dragged it to.
   useCloseOnBack(closeOnBack, onClose);
-
-  useEffect(() => {
-    sheetRef.current?.snapToIndex(0);
-  }, [spot.id, spot]);
 
   const handleChange = useCallback(
     (index: number) => {
@@ -82,7 +79,6 @@ function OpenSpotSheet({
 
   return (
     <BottomSheet
-      ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}

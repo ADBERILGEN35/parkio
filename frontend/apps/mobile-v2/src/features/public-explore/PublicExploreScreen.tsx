@@ -73,6 +73,8 @@ export function PublicExploreScreen() {
   const [gpsAdopted, setGpsAdopted] = useState(false);
   const [searchActive, setSearchActive] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Every opening mounts a new sheet, so one hidden under the sign-in gate cannot stay stuck.
+  const [sheetOpening, setSheetOpening] = useState(0);
   // Bumped on every map ready: a reloaded map document (theme change, retry) starts empty, so
   // the effects below send everything again. Zero until the first document is ready.
   const [mapRevision, setMapRevision] = useState(0);
@@ -84,6 +86,7 @@ export function PublicExploreScreen() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      setSheetOpening((opening) => opening + 1);
       return () => setFocused(false);
     }, []),
   );
@@ -291,6 +294,7 @@ export function PublicExploreScreen() {
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);
+    setSheetOpening((opening) => opening + 1);
   }, []);
 
   const clearSelection = useCallback(() => {
@@ -483,6 +487,7 @@ export function PublicExploreScreen() {
       ) : null}
 
       <MunicipalFacilitySheet
+        key={`facility-${sheetOpening}`}
         facility={selectedFacility}
         distanceMeters={selectedDistance}
         freshnessClock={freshnessClock}

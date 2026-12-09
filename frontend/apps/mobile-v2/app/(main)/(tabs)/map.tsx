@@ -178,6 +178,7 @@ export default function MapScreen() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      setSheetOpening((opening) => opening + 1);
       recheckLocationRef.current?.();
       return () => setFocused(false);
     }, []),
@@ -187,7 +188,12 @@ export default function MapScreen() {
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
   const [viewCenter, setViewCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  // The place chosen from the search: marked on the map until another search or a clear.
+  const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
+  // Every opening mounts a new sheet: a sheet hidden without telling the screen (another sheet
+  // shown over it, the tab left) cannot be brought back by a later snap.
+  const [sheetOpening, setSheetOpening] = useState(0);
   const [permissionDismissed, setPermissionDismissed] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [promptVisible, setPromptVisible] = useState(false);
@@ -470,10 +476,14 @@ export default function MapScreen() {
     mapRef.current?.setSelectedMunicipal(selectedMunicipal?.id ?? null);
   }, [municipalDiscovery, selectedMunicipal?.id, mapRevision]);
 
-  // Assistant destination marker + recommendation highlights (flag-off: clear).
+  // Assistant destination marker + recommendation highlights (flag-off: the chosen place, if any).
   useEffect(() => {
     if (!spaEnabled || !assistant.destination) {
-      mapRef.current?.setDestinationMarker(null);
+      mapRef.current?.setDestinationMarker(
+        pickedPlace
+          ? { lat: pickedPlace.lat, lng: pickedPlace.lng, label: pickedPlace.primary }
+          : null,
+      );
       mapRef.current?.setRecommendedHighlights(null);
       return;
     }
@@ -497,6 +507,7 @@ export default function MapScreen() {
     spaEnabled,
     t,
     mapRevision,
+    pickedPlace,
   ]);
 
   // Active parked-car marker (ParkingSession) — independent of SPA destination.
@@ -578,6 +589,7 @@ export default function MapScreen() {
   }, []);
 
   const searchHere = useCallback(() => {
+    located.current = true;
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     setSearchCenter(viewCenter);
@@ -602,6 +614,9 @@ export default function MapScreen() {
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
+    // A first position that arrives later must not take the map away from the chosen place.
+    located.current = true;
+    setPickedPlace(place);
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     moveCamera({ ...target, zoom: LOCATED_ZOOM });
@@ -609,10 +624,23 @@ export default function MapScreen() {
     setViewCenter(target);
   }, [moveCamera]);
 
+  const clearPickedPlace = useCallback(() => {
+    setPickedPlace(null);
+    const position = location.position;
+    if (position) {
+      setSelectedSpotId(null);
+      setSelectedMunicipalId(null);
+      moveCamera({ ...position, zoom: LOCATED_ZOOM });
+      setSearchCenter(position);
+      setViewCenter(position);
+    }
+  }, [location.position, moveCamera]);
+
   const selectSpot = useCallback(
     (id: string) => {
       setSelectedMunicipalId(null);
       setSelectedSpotId(id);
+      setSheetOpening((opening) => opening + 1);
       if (spaEnabled && assistant.destination) {
         const match = assistant.recommendations.data?.candidates.find(
           (c) => c.channel === 'COMMUNITY_SPOT' && c.refId === id,
@@ -627,6 +655,7 @@ export default function MapScreen() {
     (id: string) => {
       setSelectedSpotId(null);
       setSelectedMunicipalId(id);
+      setSheetOpening((opening) => opening + 1);
       trackProductEvent('facility_preview_opened', { selectionOrigin: 'map' });
       if (spaEnabled && assistant.destination) {
         const match = assistant.recommendations.data?.candidates.find(
@@ -854,6 +883,9 @@ export default function MapScreen() {
           onSearchArea={searchHere}
           onLocate={locate}
           onPickPlace={pickPlace}
+          selectedPlace={pickedPlace}
+          onClearPlace={clearPickedPlace}
+          closeOnBack={focused}
         />
         {spaEnabled ? (
           <AssistantEntryControl
@@ -993,6 +1025,7 @@ export default function MapScreen() {
       ) : null}
 
       <SpotSheet
+        key={`spot-${sheetOpening}`}
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
@@ -1005,6 +1038,7 @@ export default function MapScreen() {
 
       {municipalDiscovery ? (
         <MunicipalFacilitySheet
+          key={`facility-${sheetOpening}`}
           facility={selectedMunicipal}
           distanceMeters={selectedMunicipalDistance}
           freshnessClock={municipalFreshnessClock}
