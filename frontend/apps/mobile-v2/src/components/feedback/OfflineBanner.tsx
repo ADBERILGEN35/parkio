@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
@@ -14,13 +15,18 @@ export function OfflineBanner() {
   const theme = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  useAnnounceOnIos(online ? null : t('common.offline'));
 
   if (online) {
     return null;
   }
 
   return (
-    <View pointerEvents="none" style={[styles.host, { bottom: insets.bottom + 92 }]}>
+    <View
+      pointerEvents="none"
+      style={[styles.host, { bottom: insets.bottom + 92 }]}
+      accessibilityLiveRegion="polite"
+    >
       <Animated.View
         entering={FadeInDown.duration(250)}
         exiting={FadeOutDown.duration(200)}
