@@ -71,4 +71,19 @@ describe('AuthSplitLayout', () => {
     expect(screen.queryByRole('group', { name: 'Language' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Türkçe' })).not.toBeInTheDocument();
   });
+
+  it('does not let a link language change the interface of a signed-in user', async () => {
+    await withLocale('tr');
+    useLocaleStore.setState({ locale: 'tr' });
+    renderWithProviders(
+      <AuthSplitLayout title="Koşullar" subtitle="Taslak">
+        <p>Metin</p>
+      </AuthSplitLayout>,
+      { authRoles: ['USER'], initialEntries: ['/terms?lang=en'] },
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Koşullar' })).toBeInTheDocument();
+    expect(useLocaleStore.getState().locale).toBe('tr');
+    expect(document.documentElement.lang).toBe('tr');
+  });
 });
