@@ -812,7 +812,14 @@ first. moderation-service gives the photo **one case, on the spot**:
 - A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`) and targets
   `PARKING_SPOT`. A media object keeps its link, except after a re-share (parking-service lets
   a photo be shared again once its spot failed review): the link moves to a spot whose review
-  has not failed, from one whose review failed or that was created earlier (`spot_owners`). If the upload's result already
+  has not failed, from one whose review failed, that was created earlier (`spot_owners`), or
+  whose creation moderation never saw while it saw the new spot's. A result for the media
+  alone that arrives before the new spot's own result still goes to the failed spot and opens
+  nothing; the new spot's own result (ai-validation reuses its verdict for the photo) then opens
+  the case and moves the link. Known gap: when the old spot has no `spot_owners` row, its
+  failure is not recorded yet and the new spot's `ParkingSpotCreated` has not arrived either,
+  the link stays on the old spot until a later result names the new spot (`ParkingSpotCreated`
+  carries no media id, so the creation cannot repair it); only media-only results are affected. If the upload's result already
   opened a case on the media, that case moves to the spot (same case id, reports, assignment
   and status); no new event is published for the move. If the spot already has an open case of
   its own (from a report or a community verification), both stay open and a warning is logged.

@@ -193,7 +193,8 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   and for the spot; the result that names the spot links the media to it
   (`media_spot_links`) and moves a case the upload's result opened on the media to the spot.
   After a re-share of the photo the link follows the new spot (the one whose review has not
-  failed, or the newer one), so a later result for the media alone reaches the live spot.
+  failed, the newer one, or the one whose creation moderation saw), so a later result for the
+  media alone reaches the live spot; the gap is described in `event-contracts.md`.
   Only a media object no result linked to a spot gets a `MEDIA` case.
 - `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
