@@ -124,7 +124,8 @@
     "title": "Erişim reddedildi",
     "forbidden": "Yasak",
     "adminRequired": "Bu alan için yönetici rolü gerekir.",
-    "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir."
+    "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir.",
+    "goToMap": "Haritaya git"
   },
   "spotStatus": {
     "PENDING_VALIDATION": "Doğrulanıyor",

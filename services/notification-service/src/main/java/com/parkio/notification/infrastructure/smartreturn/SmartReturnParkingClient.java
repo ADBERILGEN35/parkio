@@ -1,10 +1,13 @@
 package com.parkio.notification.infrastructure.smartreturn;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -15,11 +18,14 @@ public class SmartReturnParkingClient {
 
     public SmartReturnParkingClient(
             RestClient.Builder builder,
+            ObjectProvider<HttpClientSettings> httpClientSettings,
             @Value("${parkio.smart-return.parking-service.base-url:http://localhost:8083}") String baseUrl,
-            @Value("${parkio.gateway.internal-secret}") String gatewaySecret) {
-        this.restClient = builder.baseUrl(baseUrl)
-                .defaultHeader("X-Gateway-Auth", gatewaySecret)
-                .build();
+            @Value("${parkio.gateway.internal-secret}") String gatewaySecret,
+            @Value("${" + SmartReturnRestClients.CONNECT_TIMEOUT_PROPERTY + ":2s}") Duration connectTimeout,
+            @Value("${" + SmartReturnRestClients.READ_TIMEOUT_PROPERTY + ":10s}") Duration readTimeout) {
+        this.restClient = SmartReturnRestClients.build(builder,
+                httpClientSettings.getIfAvailable(HttpClientSettings::defaults), baseUrl, gatewaySecret,
+                connectTimeout, readTimeout);
     }
 
     public List<NearbySpot> searchNearby(UUID userId, double latitude, double longitude, int radiusMeters, int limit) {
