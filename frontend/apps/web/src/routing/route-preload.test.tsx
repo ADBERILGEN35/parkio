@@ -1,8 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
-import { Suspense, createElement } from 'react';
+import { Component, Suspense, createElement, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { compileAppRoutes, createAppRouter, preloadRouteModules } from './create-app-router';
-import { ROUTE_ELEMENT_REGISTRY } from './route-elements';
+import { ROUTE_ELEMENT_REGISTRY, lazyComponent } from './route-elements';
 import { ROUTE_COMPONENT_KEYS } from './route-manifest';
 
 const loads = vi.hoisted(() => ({ leaderboard: 0, notifications: 0, gamification: 0 }));
@@ -73,4 +73,52 @@ describe('route module preloading', () => {
     expect(committed).toContain('fallback');
     expect(screen.getByRole('heading', { name: 'Notifications page' })).toBeInTheDocument();
   });
+
+  it('reports a failed load to the error boundary, and a later preload recovers', async () => {
+    let attempts = 0;
+    const registration = lazyComponent(() => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error('chunk failed'))
+        : Promise.resolve({ default: () => <h1>Recovered page</h1> });
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const first = await renderInBoundary(registration.lazyComponent!);
+      expect(screen.getByRole('alert')).toHaveTextContent('chunk failed');
+      first.unmount();
+
+      registration.preload?.();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await renderInBoundary(registration.lazyComponent!);
+      expect(screen.getByRole('heading', { name: 'Recovered page' })).toBeInTheDocument();
+      expect(attempts).toBe(2);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
 });
+
+class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children;
+  }
+}
+
+async function renderInBoundary(page: ComponentType) {
+  let result!: ReturnType<typeof render>;
+  await act(async () => {
+    result = render(
+      <Boundary>
+        <Suspense fallback={<p>Loading</p>}>{createElement(page)}</Suspense>
+      </Boundary>,
+    );
+  });
+  return result;
+}

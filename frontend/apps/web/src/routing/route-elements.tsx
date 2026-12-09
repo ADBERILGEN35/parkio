@@ -46,7 +46,7 @@ function eager(component: ComponentType): RouteElementRegistration {
  * does not hold the page back for its fallback throttle and the page's queries start in the same
  * commit. Otherwise it is an ordinary React.lazy page.
  */
-function lazyComponent(
+export function lazyComponent(
   loader: () => Promise<{ default: ComponentType }>,
 ): RouteElementRegistration {
   let loaded: ComponentType | undefined;
