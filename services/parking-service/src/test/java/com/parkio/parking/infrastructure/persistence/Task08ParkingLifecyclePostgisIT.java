@@ -201,14 +201,40 @@ class Task08ParkingLifecyclePostgisIT {
     /** A create looks its photo up while it holds the photo's lock; that must not read every spot. */
     @Test
     void photoLookupOfACreateIsServedByAnIndex() {
-        String plan = jdbc.execute((ConnectionCallback<String>) connection -> {
+        assertThat(planOf("SELECT 1 FROM parking_spots WHERE media_id = " + NO_ONE
+                + " AND status <> 'REVIEW_FAILED'")).contains("idx_parking_spots_media_id");
+    }
+
+    /**
+     * What one account erasure looks up by the user alone, in tables that only grow. The older
+     * indexes of these tables lead with the subject type or cover only part of the rows.
+     */
+    @Test
+    void accountErasureLookupsAreServedByIndexes() {
+        assertThat(planOf("DELETE FROM parking_sessions WHERE user_id = " + NO_ONE))
+                .contains("idx_parking_sessions_user_id ");
+        assertThat(planOf("UPDATE trust_ledger SET subject_id = subject_id WHERE subject_id = " + NO_ONE))
+                .contains("idx_trust_ledger_subject_id ");
+        assertThat(planOf("SELECT id FROM trust_snapshot WHERE subject_id = " + NO_ONE))
+                .contains("idx_trust_snapshot_subject_id ");
+        assertThat(planOf("UPDATE fraud_evaluation_ledger SET subject_id = subject_id WHERE subject_id = " + NO_ONE))
+                .contains("idx_fraud_evaluation_ledger_subject_id ");
+        assertThat(planOf("UPDATE pending_reward_ledger SET reward_subject_id = reward_subject_id"
+                + " WHERE reward_subject_id = " + NO_ONE))
+                .contains("idx_pending_reward_ledger_subject_id ");
+    }
+
+    private static final String NO_ONE = "'00000000-0000-0000-0000-000000000000'";
+
+    /** The plan of a statement when a sequential scan is the last resort: what the planner can use. */
+    private String planOf(String sql) {
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
-                // An almost empty table is read as a whole; this asks what the planner can use.
+                // An almost empty table is read as a whole otherwise.
                 statement.execute("SET LOCAL enable_seqscan = off");
                 StringBuilder lines = new StringBuilder();
-                try (ResultSet rows = statement.executeQuery("EXPLAIN SELECT 1 FROM parking_spots WHERE media_id"
-                        + " = '00000000-0000-0000-0000-000000000000' AND status <> 'REVIEW_FAILED'")) {
+                try (ResultSet rows = statement.executeQuery("EXPLAIN " + sql)) {
                     while (rows.next()) {
                         lines.append(rows.getString(1)).append('\n');
                     }
@@ -219,8 +245,6 @@ class Task08ParkingLifecyclePostgisIT {
                 connection.setAutoCommit(true);
             }
         });
-
-        assertThat(plan).contains("idx_parking_spots_media_id");
     }
 
     @Test
