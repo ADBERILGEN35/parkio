@@ -8,7 +8,7 @@ import ModerationQueueScreen from '../../../../app/(main)/moderation/index';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { moderationApi } from '@/services/api';
+import { moderationApi, parkingApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000c1';
@@ -28,6 +28,10 @@ jest.mock('@/services/api', () => ({
     resolveModerationAppeal: jest.fn(),
     assignModerationCase: jest.fn(),
   },
+  parkingApi: {
+    getSpot: jest.fn(),
+    getSpotMediaAccessUrl: jest.fn(),
+  },
 }));
 
 const getModerationCase = moderationApi.getModerationCase as jest.Mock;
@@ -35,6 +39,17 @@ const getModerationCases = moderationApi.getModerationCases as jest.Mock;
 const getModerationAppeals = moderationApi.getModerationAppeals as jest.Mock;
 const resolveModerationCase = moderationApi.resolveModerationCase as jest.Mock;
 const resolveModerationAppeal = moderationApi.resolveModerationAppeal as jest.Mock;
+const getSpot = parkingApi.getSpot as jest.Mock;
+const getSpotMediaAccessUrl = parkingApi.getSpotMediaAccessUrl as jest.Mock;
+
+function apiError(status: number, code: string) {
+  return new ParkioApiError(status, {
+    code,
+    message: 'refused',
+    traceId: 'trace-refused',
+    timestamp: '2026-06-11T10:00:00Z',
+  });
+}
 
 function forbidden(message: string) {
   return new ParkioApiError(403, {
@@ -59,6 +74,29 @@ const userCase: ModerationCase = {
   openedAt: '2026-06-11T09:00:00Z',
   updatedAt: '2026-06-11T09:00:00Z',
   resolvedAt: null,
+};
+
+const spotCase: ModerationCase = {
+  ...userCase,
+  targetType: 'PARKING_SPOT',
+  targetId: '0b8f6c3a-0000-4000-8000-0000000000s1',
+  reason: 'FAKE_PHOTO',
+};
+
+const photoCase: ModerationCase = {
+  ...userCase,
+  targetType: 'MEDIA',
+  targetId: '0b8f6c3a-0000-4000-8000-0000000000p1',
+  reason: 'FAKE_PHOTO',
+};
+
+const spot = {
+  id: spotCase.targetId,
+  addressText: 'Kordon Boyu 12',
+  parkingContext: 'STREET',
+  status: 'SUSPICIOUS',
+  legalStatus: 'UNKNOWN',
+  description: null,
 };
 
 const openAppeal: ModerationAppeal = {
@@ -106,18 +144,15 @@ function renderScreen(ui: React.ReactElement) {
 }
 
 const CONTENT_ACTIONS = ['Sorun yok — kapat', 'Paylaşımı reddet', 'Riskli işaretle'];
-const ACCOUNT_ACTIONS = [
-  'Güven puanı düşür (−10)',
-  'Puan düş (−25)',
-  'Kullanıcıyı askıya al',
-  'Hesabı geri aç',
-];
+const ACCOUNT_ACTIONS = ['Güven puanı düşür', 'Puan düş', 'Kullanıcıyı askıya al', 'Hesabı geri aç'];
 
 /** #678: the resolve options follow moderation-service's rules for the caller's role. */
 describe('moderation resolve actions by role', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getModerationCase.mockResolvedValue(userCase);
+    getSpot.mockResolvedValue(spot);
+    getSpotMediaAccessUrl.mockResolvedValue({ accessUrl: 'https://media.parkio.test/photo.jpg' });
   });
 
   afterEach(() => {
@@ -149,7 +184,7 @@ describe('moderation resolve actions by role', () => {
     });
     renderScreen(<ModerationCaseScreen />);
 
-    expect(await screen.findByText('Dolu işaretle')).toBeTruthy();
+    expect(await screen.findByText('Dolu işaretlendi')).toBeTruthy();
   });
 
   it('keeps the moderator copy for a refused content action', async () => {
@@ -182,6 +217,7 @@ describe('moderation resolve actions by role', () => {
 
   it('offers a moderator the content actions only', async () => {
     signInAs(['MODERATOR']);
+    getModerationCase.mockResolvedValue(spotCase);
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
@@ -194,16 +230,105 @@ describe('moderation resolve actions by role', () => {
     }
   });
 
-  it('offers an admin the account actions too, never MARK_FILLED', async () => {
+  it('offers an admin the account actions on an account case, never a spot decision or MARK_FILLED', async () => {
     signInAs(['ADMIN']);
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
 
-    for (const label of [...CONTENT_ACTIONS, ...ACCOUNT_ACTIONS]) {
+    for (const label of ['Sorun yok — kapat', ...ACCOUNT_ACTIONS]) {
       expect(screen.getByLabelText(label)).toBeTruthy();
     }
-    expect(screen.queryByLabelText('Dolu işaretle')).toBeNull();
+    for (const label of ['Paylaşımı reddet', 'Riskli işaretle', 'Dolu işaretle']) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
+  });
+
+  it('offers no account action on a spot case, even to an admin', async () => {
+    signInAs(['ADMIN']);
+    getModerationCase.mockResolvedValue(spotCase);
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Karar'));
+
+    for (const label of CONTENT_ACTIONS) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+    }
+    for (const label of ACCOUNT_ACTIONS) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
+  });
+
+  it('offers only the dismissal on a photo case', async () => {
+    signInAs(['ADMIN']);
+    getModerationCase.mockResolvedValue(photoCase);
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Karar'));
+
+    expect(screen.getByLabelText('Sorun yok — kapat')).toBeTruthy();
+    for (const label of [...ACCOUNT_ACTIONS, 'Paylaşımı reddet', 'Riskli işaretle']) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
+  });
+
+  it('says why a decision about the caller\'s own account is refused', async () => {
+    signInAs(['ADMIN']);
+    resolveModerationCase.mockRejectedValue(apiError(403, 'OWN_CASE_DECISION'));
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Karar'));
+    fireEvent.press(screen.getByLabelText('Kullanıcıyı askıya al'));
+    fireEvent.press(await screen.findByLabelText('Tamam'));
+
+    expect(
+      await screen.findByText('Kendi hesabınızla ilgili bir vakada veya itirazda karar veremezsiniz.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Yönetici yetkisi gerekir')).toBeNull();
+  });
+
+  it('reloads a case whose decision was refused, so a case closed meanwhile shows as closed', async () => {
+    signInAs(['MODERATOR']);
+    resolveModerationCase.mockRejectedValue(apiError(409, 'INVALID_CASE_STATE'));
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Karar'));
+    getModerationCase.mockResolvedValue({
+      ...userCase,
+      status: 'RESOLVED',
+      resolutionAction: 'APPROVE',
+      resolvedAt: '2026-06-11T10:00:00Z',
+    });
+    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    fireEvent.press(await screen.findByLabelText('Tamam'));
+
+    expect(await screen.findByText('Sorun yok — kapatıldı')).toBeTruthy();
+    expect(screen.queryByLabelText('Karar notu (isteğe bağlı)')).toBeNull();
+  });
+
+  it('limits the decision note to what the server accepts, with a visible counter', async () => {
+    signInAs(['MODERATOR']);
+    renderScreen(<ModerationCaseScreen />);
+
+    const field = await screen.findByLabelText('Karar notu (isteğe bağlı)');
+    expect(field.props.maxLength).toBe(1000);
+    fireEvent.changeText(field, 'Konum yanlış.');
+    expect(screen.getByText('13 / 1000')).toBeTruthy();
+  });
+
+  it('says the evidence photo could not be loaded and loads it again on retry', async () => {
+    signInAs(['MODERATOR']);
+    getModerationCase.mockResolvedValue(spotCase);
+    getSpotMediaAccessUrl.mockRejectedValueOnce(apiError(404, 'SPOT_NOT_FOUND'));
+    renderScreen(<ModerationCaseScreen />);
+
+    expect(await screen.findByText('Fotoğraf yüklenemedi.')).toBeTruthy();
+    expect(screen.getByText('Kordon Boyu 12')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Tekrar dene'));
+
+    await waitFor(() => expect(screen.queryByText('Fotoğraf yüklenemedi.')).toBeNull());
+    expect(getSpotMediaAccessUrl).toHaveBeenCalledTimes(2);
   });
 
   it('shows a refused admin action in Turkish, not the server message', async () => {
