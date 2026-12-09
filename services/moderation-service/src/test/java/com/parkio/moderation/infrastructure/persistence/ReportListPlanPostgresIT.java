@@ -81,6 +81,14 @@ class ReportListPlanPostgresIT {
                         .append(" size=200 (staff viewer, not super admin)\n").append(plan).append("\n\n");
             }
         }
+        // GET /cases/{caseId}/reports: what Spring Data derives from findByCaseIdOrderByCreatedAtDescIdAsc.
+        String casePlan = String.join("\n", jdbc.queryForList("""
+                EXPLAIN (ANALYZE, BUFFERS)
+                SELECT * FROM user_reports WHERE case_id = CAST(md5('case2') AS uuid)
+                ORDER BY created_at DESC, id ASC OFFSET 0 ROWS FETCH FIRST 200 ROWS ONLY
+                """, String.class));
+        plans.add(casePlan);
+        out.append("== case reports, page 0 size=200\n").append(casePlan).append("\n\n");
         Path file = Path.of("build", "report-list-plans.txt");
         Files.createDirectories(file.getParent());
         Files.writeString(file, out.toString(), StandardCharsets.UTF_8);
