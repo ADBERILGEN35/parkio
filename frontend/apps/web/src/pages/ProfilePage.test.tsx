@@ -259,6 +259,18 @@ describe('ProfilePage', () => {
     expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('writes the avatar initial with the Turkish capital İ', async () => {
+    await withLocale('tr');
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, displayName: 'ismail' })),
+    );
+    renderProfile();
+
+    expect(await screen.findByRole('heading', { name: 'ismail' })).toBeInTheDocument();
+    expect(screen.getByText('İ')).toBeInTheDocument();
+  });
+
   it('shows the vehicle empty state when no vehicle is configured', async () => {
     useProfileHandlers();
     renderProfile();
