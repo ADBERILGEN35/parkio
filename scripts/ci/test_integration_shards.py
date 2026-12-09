@@ -265,6 +265,58 @@ class CommandLine(unittest.TestCase):
         code, out = self.main("verify", "--shards", "[]", "--records", str(self.work / "absent"))
         self.assertEqual(code, 1)
 
+    def flatten(self, directory: Path) -> Path:
+        """download-artifact v5+ extracts a lone matching artifact straight into the path (run 48387749822)."""
+        root = directory.parent
+        for path in directory.iterdir():
+            path.rename(root / path.name)
+        directory.rmdir()
+        return root
+
+    def verify_records(self, matrix: list[str]) -> tuple[int, str]:
+        return self.main("verify", "--shards", json.dumps(matrix), "--records", str(self.work / "records"))
+
+    def test_the_full_run_passes_verify_from_the_single_artifact_layout(self):
+        self.flatten(self.run_shard("all"))
+        code, out = self.verify_records(["all"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("each in exactly one of 1 shard(s) (all 12); the reuse check passed in all.", out)
+
+    def test_the_reuse_marker_counts_only_when_present_in_the_single_artifact_layout(self):
+        self.flatten(self.run_shard("all", reuse_passed=False))
+        code, out = self.verify_records(["all"])
+        self.assertEqual(code, 1)
+        self.assertIn("shard all planned the reuse check but left no proof that it passed", out)
+
+    def test_a_flat_record_in_a_several_shard_matrix_is_refused(self):
+        self.flatten(self.run_shard("rest"))
+        code, out = self.verify_records(list(shards.SHARDS))
+        self.assertEqual(code, 1)
+        self.assertIn("a flat plan.json (shard 'rest') is the layout of one downloaded record, but this run's matrix has 3 shards", out)
+        for shard in shards.SHARDS:
+            self.assertIn(f"shard {shard} left no record", out)
+
+    def test_a_flat_record_naming_another_shard_is_refused(self):
+        self.flatten(self.run_shard("all"))
+        code, out = self.verify_records(["rest"])
+        self.assertEqual(code, 1)
+        self.assertIn("the flat plan.json names shard 'all', this run's matrix has only rest", out)
+        self.assertIn("shard rest left no record", out)
+
+    def test_a_flat_record_beside_shard_directories_is_refused(self):
+        self.flatten(self.run_shard("all"))
+        self.run_shard("rest")
+        code, out = self.verify_records(["all"])
+        self.assertEqual(code, 1)
+        self.assertIn("the records hold a flat plan.json beside integration-shard-* directories", out)
+        self.assertIn("shard all left no record", out)
+
+    def test_an_empty_download_still_fails_a_one_shard_matrix(self):
+        (self.work / "records").mkdir()
+        code, out = self.verify_records(["all"])
+        self.assertEqual(code, 1)
+        self.assertIn("shard all left no record", out)
+
     def test_record_fails_when_gradle_ran_less_than_the_shard(self):
         directory = self.work / "records" / "integration-shard-parking-user"
         self.assertEqual(self.main("select", "--shard", "parking-user", "--dry-run", str(self.work / "dry-run.log"),
