@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AccountNotVerifiedError } from '@parkio/api-client';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { resetVerificationResendsForTests } from '@/features/auth/verificationResend';
+import { forgetVerificationResends } from '@/features/auth/verificationResend';
 import CheckEmailScreen from '../../../../app/(auth)/check-email';
 import LoginScreen from '../../../../app/(auth)/login';
 
@@ -58,7 +58,7 @@ describe('verification resend cooldown', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    resetVerificationResendsForTests();
+    forgetVerificationResends();
     mockParams.mockReturnValue({ email: EMAIL });
     mockResend.mockResolvedValue(undefined);
   });
@@ -93,10 +93,7 @@ describe('verification resend cooldown', () => {
       fireEvent.press(resendButton());
     });
 
-    expect(mockToast).toHaveBeenCalledWith(
-      tr['auth.checkEmail.resent'].replace('{minutes}', '5'),
-      'success',
-    );
+    expect(mockToast).toHaveBeenCalledWith(tr['auth.checkEmail.resent'], 'success');
     expect(mockToast).not.toHaveBeenCalledWith('Doğrulama e-postası gönderildi.', expect.anything());
   });
 

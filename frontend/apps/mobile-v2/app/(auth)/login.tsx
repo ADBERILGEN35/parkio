@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextInput } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { AccountNotVerifiedError } from '@parkio/api-client';
 import { loginSchema } from '@parkio/validation';
@@ -14,11 +14,10 @@ import {
   peekPendingAuthGateIntent,
 } from '@/features/auth/authGateIntents';
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
-import { knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
+import { forgetAuthEmail, knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
 import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 import {
   recordVerificationResend,
-  VERIFICATION_RESEND_COOLDOWN_MINUTES,
   verificationResendWaitSeconds,
 } from '@/features/auth/verificationResend';
 import {
@@ -51,6 +50,8 @@ export default function LoginScreen() {
   // The keyboard's submit key is not disabled like the button, and two presses can land in one
   // frame: a second sign-in would open a second session.
   const inFlight = useRef(false);
+  // The sign-in error is shown on the password field: focus goes there so that it is read out.
+  const passwordRef = useRef<TextInput>(null);
   // Shown once: a session the server ended while the app was open (expired, revoked elsewhere).
   const [sessionEnded] = useState(() => useAuthStore.getState().sessionEndReason !== null);
   useEffect(() => {
@@ -59,11 +60,13 @@ export default function LoginScreen() {
 
   const submit = async () => {
     if (inFlight.current) return;
+    rememberAuthEmail(email);
     const parsed = loginSchema.safeParse({ email: email.trim(), password });
     if (!parsed.success) {
       trackProductEvent('auth_login_attempted');
       trackProductEvent('auth_login_failed', { authFailureReason: 'validation' });
       setError({ message: t('auth.login.invalid'), traceId: null });
+      passwordRef.current?.focus();
       return;
     }
     inFlight.current = true;
@@ -98,6 +101,7 @@ export default function LoginScreen() {
         trackProductEvent('auth_login_failed', { authFailureReason: 'unknown' });
         setError(describeApiError(raw, t));
       }
+      passwordRef.current?.focus();
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -106,15 +110,13 @@ export default function LoginScreen() {
 
   const resendVerification = async () => {
     const address = email.trim();
+    rememberAuthEmail(address);
     // Inside the server's cooldown a request sends nothing: the check-email screen shows the wait.
     if (verificationResendWaitSeconds(address) === 0) {
       try {
         await authApi.resendVerification({ email: address, locale });
         recordVerificationResend(address);
-        toast.show(
-          t('auth.checkEmail.resent', { minutes: VERIFICATION_RESEND_COOLDOWN_MINUTES }),
-          'success',
-        );
+        toast.show(t('auth.checkEmail.resent'), 'success');
       } catch (raw) {
         toast.show(describeApiError(raw, t).message, 'error');
         return;
@@ -137,10 +139,11 @@ export default function LoginScreen() {
         value={email}
         onChangeText={(value) => {
           setEmail(value);
-          rememberAuthEmail(value);
+          if (!value.trim()) forgetAuthEmail();
         }}
       />
       <TextField
+        ref={passwordRef}
         label={t('auth.password')}
         password
         autoComplete="current-password"

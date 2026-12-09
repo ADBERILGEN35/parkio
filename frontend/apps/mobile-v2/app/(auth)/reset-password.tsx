@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, View, type TextInput } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
@@ -31,6 +31,8 @@ export default function ResetPasswordScreen() {
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const passwordTooLong = !isWithinPasswordByteLimit(password);
 
@@ -38,13 +40,18 @@ export default function ResetPasswordScreen() {
     setError(null);
     setConfirmError(null);
     setPasswordError(null);
-    if (passwordTooLong) return;
+    if (passwordTooLong) {
+      passwordRef.current?.focus();
+      return;
+    }
     if (!isStrongPassword(password)) {
       setPasswordError(t('auth.passwordRulesUnmet'));
+      passwordRef.current?.focus();
       return;
     }
     if (password !== confirm) {
       setConfirmError(t('auth.reset.mismatch'));
+      confirmRef.current?.focus();
       return;
     }
     setSubmitting(true);
@@ -53,6 +60,7 @@ export default function ResetPasswordScreen() {
       setSuccess(true);
     } catch (raw) {
       setError(describeApiError(raw, t));
+      confirmRef.current?.focus();
     } finally {
       setSubmitting(false);
     }
@@ -91,6 +99,7 @@ export default function ResetPasswordScreen() {
     <AuthScreen title={t('auth.reset.title')}>
       <View style={styles.passwordBlock}>
         <TextField
+          ref={passwordRef}
           label={t('auth.reset.newPassword')}
           password
           autoComplete="new-password"
@@ -104,6 +113,7 @@ export default function ResetPasswordScreen() {
         <PasswordChecklist password={password} />
       </View>
       <TextField
+        ref={confirmRef}
         label={t('auth.reset.confirmPassword')}
         password
         value={confirm}

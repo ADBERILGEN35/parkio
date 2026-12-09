@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, View, type TextInput } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { isStrongPassword, isWithinPasswordByteLimit, registerSchema } from '@parkio/validation';
 import { appConfig } from '@/config/env';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -26,6 +27,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type FormField = 'displayName' | 'email' | 'password';
 type FieldError = { message: string; traceId: string | null };
+const FIELD_ORDER: readonly FormField[] = ['displayName', 'email', 'password'];
 
 export default function RegisterScreen() {
   const theme = useTheme();
@@ -45,6 +47,14 @@ export default function RegisterScreen() {
   const [consentError, setConsentError] = useState(false);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const passwordTooLong = !isWithinPasswordByteLimit(password);
+  // After a failed submit the first field with an error takes focus, so that it is read out.
+  const nameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const focusField = (fieldName: FormField) =>
+    ({ displayName: nameRef, email: emailRef, password: passwordRef })[fieldName].current?.focus();
+  useAnnounceOnIos(formError?.message);
+  useAnnounceOnIos(consentError ? t('auth.register.consentRequired') : null);
 
   const editField = (fieldName: FormField, setValue: (value: string) => void) => (value: string) => {
     setValue(value);
@@ -85,6 +95,9 @@ export default function RegisterScreen() {
     if (invalid || !parsed.success) {
       trackProductEvent('auth_signup_attempted');
       trackProductEvent('auth_signup_failed', { authFailureReason: 'validation' });
+      const first = FIELD_ORDER.find((fieldName) => nextErrors[fieldName]);
+      if (first) focusField(first);
+      else if (passwordTooLong) focusField('password');
       return;
     }
 
@@ -107,6 +120,7 @@ export default function RegisterScreen() {
           ? described.message
           : t(target.field === 'email' ? 'auth.invalidEmail' : 'auth.passwordRulesUnmet');
         setFieldErrors({ [target.field]: { message, traceId: described.traceId } });
+        focusField(target.field);
       } else {
         setFormError(described);
       }
@@ -141,6 +155,7 @@ export default function RegisterScreen() {
   return (
     <AuthScreen title={t('auth.register.title')} subtitle={t('auth.register.verifyNote')}>
       <TextField
+        ref={nameRef}
         label={t('profile.account.displayName')}
         placeholder={t('profile.account.displayNamePlaceholder')}
         value={displayName}
@@ -149,6 +164,7 @@ export default function RegisterScreen() {
         autoComplete="name"
       />
       <TextField
+        ref={emailRef}
         label={t('auth.email')}
         placeholder={t('auth.emailPlaceholder')}
         autoCapitalize="none"
@@ -161,6 +177,7 @@ export default function RegisterScreen() {
       />
       <View style={styles.passwordBlock}>
         <TextField
+          ref={passwordRef}
           label={t('auth.password')}
           password
           autoComplete="new-password"
@@ -185,12 +202,17 @@ export default function RegisterScreen() {
         </View>
       </View>
       {consentError && (
-        <AppText variant="bodySm" color={theme.colors.error}>
+        <AppText
+          variant="bodySm"
+          color={theme.colors.error}
+          accessibilityLiveRegion="polite"
+          accessibilityRole="alert"
+        >
           {t('auth.register.consentRequired')}
         </AppText>
       )}
       {formError ? (
-        <View style={styles.formError}>
+        <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
           <AppText variant="bodyMd" color={theme.colors.error}>
             {formError.message}
           </AppText>

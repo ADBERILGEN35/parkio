@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { forgotPasswordSchema } from '@parkio/validation';
@@ -7,7 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
-import { knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
+import { forgetAuthEmail, knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
@@ -25,13 +25,16 @@ export default function ForgotPasswordScreen() {
 
   // The keyboard's submit key is not disabled like the button.
   const inFlight = useRef(false);
+  const emailRef = useRef<TextInput>(null);
 
   const submit = async () => {
     if (inFlight.current) return;
+    rememberAuthEmail(email);
     const parsed = forgotPasswordSchema.safeParse({ email: email.trim() });
     if (!parsed.success) {
       const empty = email.trim().length === 0;
       setError({ message: t(empty ? 'common.requiredField' : 'auth.invalidEmail'), traceId: null });
+      emailRef.current?.focus();
       return;
     }
     inFlight.current = true;
@@ -42,6 +45,7 @@ export default function ForgotPasswordScreen() {
       setSent(true);
     } catch (raw) {
       setError(describeApiError(raw, t));
+      emailRef.current?.focus();
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -68,6 +72,7 @@ export default function ForgotPasswordScreen() {
   return (
     <AuthScreen title={t('auth.forgot.title')} subtitle={t('auth.forgot.body')}>
       <TextField
+        ref={emailRef}
         label={t('auth.email')}
         placeholder={t('auth.emailPlaceholder')}
         autoCapitalize="none"
@@ -76,7 +81,7 @@ export default function ForgotPasswordScreen() {
         value={email}
         onChangeText={(value) => {
           setEmail(value);
-          rememberAuthEmail(value);
+          if (!value.trim()) forgetAuthEmail();
         }}
         error={error?.message ?? null}
         traceId={error?.traceId ?? null}

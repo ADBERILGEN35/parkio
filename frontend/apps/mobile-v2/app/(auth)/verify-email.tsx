@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/Button';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import {
   recordVerificationResend,
-  VERIFICATION_RESEND_COOLDOWN_MINUTES,
   verificationResendWaitSeconds,
 } from '@/features/auth/verificationResend';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -61,7 +60,7 @@ export default function VerifyEmailScreen() {
     try {
       await authApi.resendVerification({ email, locale });
       recordVerificationResend(email);
-      toast.show(t('auth.checkEmail.resent', { minutes: VERIFICATION_RESEND_COOLDOWN_MINUTES }), 'success');
+      toast.show(t('auth.checkEmail.resent'), 'success');
     } catch (raw) {
       toast.show(describeApiError(raw, t).message, 'error');
     }

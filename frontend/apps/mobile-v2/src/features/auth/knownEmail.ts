@@ -1,6 +1,7 @@
 /**
- * The address last used on an auth screen, so that the next one (sign-in after registration, reset
- * or a resend) does not ask for it again. In memory only, and never part of a link.
+ * The address last submitted on an auth form, so that the next one (sign-in after registration,
+ * reset or a resend) does not ask for it again. In memory only, never part of a link, and forgotten
+ * at sign-out so that the next person on a shared phone does not see it.
  */
 let known = '';
 
@@ -13,6 +14,6 @@ export function knownAuthEmail(): string {
   return known;
 }
 
-export function forgetAuthEmailForTests(): void {
+export function forgetAuthEmail(): void {
   known = '';
 }

@@ -1,11 +1,12 @@
 /**
- * auth-service sends at most one verification link per address in this window and answers a
- * request inside it with the same 202 as a sent one (so that it reveals no account). A copy of the
- * server's default (`parkio.security.email-verification.resend-cooldown`, PT5M): the app waits at
- * least as long before it offers another resend.
+ * auth-service sends at most one verification link per address in its cooldown and answers a
+ * request inside it with the same 202 as a sent one (so that it reveals no account). The app waits
+ * at least this long before it offers another resend. A copy of the server's default:
+ * `parkio.security.email-verification.resend-cooldown` in
+ * `services/auth-service/src/main/resources/application.yml` (env
+ * `PARKIO_EMAIL_VERIFICATION_RESEND_COOLDOWN`, PT5M). Raise it here if the server's is raised.
  */
-export const VERIFICATION_RESEND_COOLDOWN_MINUTES = 5;
-const VERIFICATION_RESEND_COOLDOWN_MS = VERIFICATION_RESEND_COOLDOWN_MINUTES * 60_000;
+const VERIFICATION_RESEND_COOLDOWN_MS = 5 * 60_000;
 
 /** Kept in memory only: an address is not worth storing on the device for this. */
 const lastRequestAt = new Map<string, number>();
@@ -25,6 +26,7 @@ export function verificationResendWaitSeconds(email: string, now = Date.now()): 
   return Math.max(0, Math.ceil((last + VERIFICATION_RESEND_COOLDOWN_MS - now) / 1000));
 }
 
-export function resetVerificationResendsForTests(): void {
+/** At sign-out, with the remembered address. */
+export function forgetVerificationResends(): void {
   lastRequestAt.clear();
 }
