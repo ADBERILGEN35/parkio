@@ -629,6 +629,10 @@ resilience4j:
         failure-rate-threshold: 50
         wait-duration-in-open-state: 30s
         permitted-number-of-calls-in-half-open-state: 2
+        # Our own limiter or bulkhead turning a call away says nothing about the provider's health.
+        ignore-exceptions:
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+          - io.github.resilience4j.bulkhead.BulkheadFullException
   bulkhead:
     instances:
       geocoding:
