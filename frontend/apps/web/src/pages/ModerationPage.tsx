@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
+import { effectiveMediaVariant, isParkioApiError, type ParkioApiError } from '@parkio/api-client';
 import {
   ADMIN_MODERATION_ACTIONS,
   MODERATION_STATUSES,
@@ -45,9 +45,15 @@ import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
 import { moderationKeys, parkingKeys } from '@/data/keys';
+import {
+  SPOT_MEDIA_URL_FALLBACK_STALE_MS,
+  spotMediaUrlStaleTime,
+} from '@/data/query-options/parking';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
+import { StaffQueryError } from './admin/StaffQueryError';
 import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
 import {
   AccountRef,
@@ -242,7 +248,12 @@ function SpotReviewQueueCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError && query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
+        <StaffQueryError
+          error={query.error}
+          mapper={(error) => mapModerationError(t, error)}
+          onRetry={query.refetch}
+          retrying={query.isFetching}
+        />
       ) : (
         <>
           {/* A failed background refresh keeps the last list, and the notes typed into it. */}
@@ -325,7 +336,8 @@ function SpotReviewItem({
   // The photo link is asked for only when the row comes near the screen: a long queue asking
   // for every link at once runs into the gateway's rate limit.
   const [itemRef, nearViewport] = useNearViewport<HTMLLIElement>();
-  const mediaQuery = useSpotMediaAccessUrlQuery(item.id, { enabled: nearViewport });
+  const mediaQuery = useSmallSpotPhotoQuery(item.id, nearViewport);
+  const [fullPhotoOpen, setFullPhotoOpen] = useState(false);
   // The image's own load result, per link: a new link starts unseen again.
   const [image, setImage] = useState<{ url: string; loaded: boolean } | null>(null);
   const accessUrl = mediaQuery.data?.accessUrl;
@@ -402,13 +414,25 @@ function SpotReviewItem({
   return (
     <li ref={itemRef} className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <div className="flex flex-col gap-md sm:flex-row">
-        <SpotReviewPhoto
-          query={mediaQuery}
-          imageFailed={imageFailed}
-          onImageLoad={(url) => setImage({ url, loaded: true })}
-          onImageError={(url) => setImage({ url, loaded: false })}
-          onRetry={retryPhoto}
-        />
+        <div className="flex shrink-0 flex-col items-start gap-xs">
+          <SpotReviewPhoto
+            query={mediaQuery}
+            imageFailed={imageFailed}
+            onImageLoad={(url) => setImage({ url, loaded: true })}
+            onImageError={(url) => setImage({ url, loaded: false })}
+            onRetry={retryPhoto}
+          />
+          {mediaQuery.isSuccess && !imageFailed ? (
+            <Button
+              variant="ghost"
+              aria-expanded={fullPhotoOpen}
+              onClick={() => setFullPhotoOpen((open) => !open)}
+            >
+              <Icon name={fullPhotoOpen ? 'close' : 'zoom_out_map'} className="text-[16px] leading-none" />
+              {fullPhotoOpen ? t('spotReviews.photoFullClose') : t('spotReviews.photoFullOpen')}
+            </Button>
+          ) : null}
+        </div>
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
           <p className="m-0 break-words text-body-md font-semibold text-on-surface">
             {item.addressText ?? `${item.latitude}, ${item.longitude}`}
@@ -463,6 +487,10 @@ function SpotReviewItem({
           </div>
         </div>
       </div>
+
+      {fullPhotoOpen && mediaQuery.data ? (
+        <FullSpotPhoto spotId={item.id} thumbnail={mediaQuery.data} />
+      ) : null}
 
       <div className="mt-md flex flex-col gap-sm">
         {ownSpot ? (
@@ -541,6 +569,56 @@ function decidedByOther(error: unknown): boolean {
   return isParkioApiError(error) && error.status === 409 && error.code === 'INVALID_CASE_STATE';
 }
 
+/**
+ * The link to a queued spot's small copy, for the 192 px thumbnail: the original is several
+ * megapixels. The copy is part of the key, so it never stands in for the original elsewhere.
+ */
+function useSmallSpotPhotoQuery(spotId: string, enabled: boolean) {
+  const { parkingApi } = useParkioSdk();
+  return useQuery({
+    queryKey: [...parkingKeys.spotMediaAccessUrl(spotId), 'small'],
+    queryFn: ({ signal }) => parkingApi.getSpotMediaAccessUrl(spotId, { signal, variant: 'small' }),
+    staleTime: (query) => spotMediaUrlStaleTime(query.state.data?.expiresAt),
+    gcTime: SPOT_MEDIA_URL_FALLBACK_STALE_MS,
+    enabled,
+  });
+}
+
+/** The original photo, asked for only when the moderator opens it. */
+function FullSpotPhoto({
+  spotId,
+  thumbnail,
+}: {
+  spotId: string;
+  thumbnail: { accessUrl: string; variant?: string | null };
+}) {
+  const { t } = useTranslation('moderation');
+  // A media-service without small copies already answered with the original.
+  const thumbnailIsOriginal = effectiveMediaVariant(thumbnail) === 'original';
+  const original = useSpotMediaAccessUrlQuery(spotId, { enabled: !thumbnailIsOriginal });
+  const url = thumbnailIsOriginal ? thumbnail.accessUrl : original.data?.accessUrl;
+
+  return (
+    <div className="mt-md overflow-hidden rounded-lg bg-surface-container">
+      {url ? (
+        <img src={url} alt={t('spotReviews.photoFullAlt')} className="max-h-[70vh] w-full object-contain" />
+      ) : (
+        <div className="flex flex-col items-center gap-xs p-md text-center">
+          <p className="m-0 text-label-sm text-on-surface-variant">
+            {original.isError ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
+          </p>
+          {original.isError ? (
+            <Button variant="ghost" onClick={() => void original.refetch()} disabled={original.isFetching}>
+              <Icon name="refresh" className="text-[16px] leading-none" />
+              {t('spotReviews.photoRetry')}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The submitted photo: parking-service lets a moderator open the photo of a spot in review. */
 function SpotReviewPhoto({
   query,
@@ -549,7 +627,7 @@ function SpotReviewPhoto({
   onImageError,
   onRetry,
 }: {
-  query: ReturnType<typeof useSpotMediaAccessUrlQuery>;
+  query: ReturnType<typeof useSmallSpotPhotoQuery>;
   imageFailed: boolean;
   onImageLoad: (url: string) => void;
   onImageError: (url: string) => void;
@@ -561,15 +639,13 @@ function SpotReviewPhoto({
   return (
     <div className="aspect-[4/3] w-full shrink-0 overflow-hidden rounded-lg bg-surface-container sm:w-48">
       {query.isSuccess && !imageFailed ? (
-        <a href={query.data.accessUrl} target="_blank" rel="noopener noreferrer">
-          <img
-            src={query.data.accessUrl}
-            alt={t('spotReviews.photoAlt')}
-            className="h-full w-full object-cover"
-            onLoad={() => onImageLoad(query.data.accessUrl)}
-            onError={() => onImageError(query.data.accessUrl)}
-          />
-        </a>
+        <img
+          src={query.data.accessUrl}
+          alt={t('spotReviews.photoAlt')}
+          className="h-full w-full object-cover"
+          onLoad={() => onImageLoad(query.data.accessUrl)}
+          onError={() => onImageError(query.data.accessUrl)}
+        />
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-xs p-sm text-center">
           <p className="m-0 text-label-sm text-on-surface-variant">
@@ -627,7 +703,12 @@ function CasesCard({
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
+        <StaffQueryError
+          error={query.error}
+          mapper={(error) => mapModerationError(t, error)}
+          onRetry={query.refetch}
+          retrying={query.isFetching}
+        />
       ) : query.data.length === 0 ? (
         <EmptyState
           icon="inbox"
@@ -792,7 +873,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   if (query.isError) {
     return (
       <Card title={t('detail.title')}>
-        <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
+        <StaffQueryError
+          error={query.error}
+          mapper={(error) => mapModerationError(t, error)}
+          onRetry={query.refetch}
+          retrying={query.isFetching}
+        />
       </Card>
     );
   }
@@ -974,7 +1060,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   </select>
                 </label>
                 {errors.action ? (
-                  <p className="m-0 text-label-sm text-error">{errors.action.message}</p>
+                  <p className="m-0 text-label-sm text-error">
+                    {fieldErrorMessage(t, errors.action, {
+                      label: t('detail.resolveWithAction'),
+                      issues: { invalid_type: 'detail.actionRequired', invalid_enum_value: 'detail.actionRequired' },
+                    })}
+                  </p>
                 ) : null}
                 {selectedAction === 'DEDUCT_POINTS' || selectedAction === 'REDUCE_TRUST' ? (
                   // The amount comes from the server's penalty rules; no read returns it (#26).
@@ -995,7 +1086,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 </label>
                 <NoteCounter length={watch('note')?.length ?? 0} />
                 {errors.note ? (
-                  <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
+                  <p className="m-0 text-label-sm text-error">
+                    {fieldErrorMessage(t, errors.note, {
+                      label: t('detail.noteFieldLabel'),
+                      max: DECISION_NOTE_MAX_LENGTH,
+                    })}
+                  </p>
                 ) : null}
 
                 <Button
@@ -1050,7 +1146,12 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapModerationError(t, error)} />
+        <StaffQueryError
+          error={query.error}
+          mapper={(error) => mapModerationError(t, error)}
+          onRetry={query.refetch}
+          retrying={query.isFetching}
+        />
       ) : query.data.length === 0 ? (
         <EmptyState icon="balance" title={t('appeals.emptyTitle')} />
       ) : (
@@ -1189,7 +1290,12 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
           </label>
         </div>
         {errors.accepted ? (
-          <p className="m-0 text-label-sm text-error">{errors.accepted.message}</p>
+          <p className="m-0 text-label-sm text-error">
+            {fieldErrorMessage(t, errors.accepted, {
+              label: t('appeals.decisionFieldLabel'),
+              issues: { invalid_type: 'appeals.choiceRequired' },
+            })}
+          </p>
         ) : null}
 
         <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
@@ -1202,7 +1308,14 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
           />
         </label>
         <NoteCounter length={watch('note')?.length ?? 0} />
-        {errors.note ? <p className="m-0 text-label-sm text-error">{errors.note.message}</p> : null}
+        {errors.note ? (
+          <p className="m-0 text-label-sm text-error">
+            {fieldErrorMessage(t, errors.note, {
+              label: t('detail.noteFieldLabel'),
+              max: DECISION_NOTE_MAX_LENGTH,
+            })}
+          </p>
+        ) : null}
 
         <Button type="submit" disabled={resolveMutation.isPending} className="self-start">
           {resolveMutation.isPending ? t('appeals.resolving') : t('appeals.resolveAppeal')}
