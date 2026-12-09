@@ -10,10 +10,10 @@ import { ModeratorNote } from './ModeratorNote';
 import { TechnicalDetailsAccordion, type TechnicalDetailRow } from './TechnicalDetailsAccordion';
 import {
   getRejectionPresentation,
+  isKnownRejectionCode,
   type RejectionPresentationVariant,
 } from '@/lib/getRejectionPresentation';
 import { useLocale, useT, type Translator } from '@/i18n/LocaleProvider';
-import type { TranslationKey } from '@/i18n/translations';
 import { formatDateTime } from '@/lib/time';
 import { useAuthStore } from '@/state/authStore';
 import { spacing } from '@/theme/tokens';
@@ -80,10 +80,8 @@ export function DecisionCard({
 
   // A code without a sentence in the catalogue would show the server's own (English, internal)
   // text: the owner gets the neutral sentence instead.
-  const knownCode =
-    presentation.code !== null &&
-    t(`rejection.codes.${presentation.code}` as TranslationKey) !== `rejection.codes.${presentation.code}`;
-  const message = staffViewer || knownCode ? presentation.message : t('rejection.codes.UNKNOWN');
+  const message =
+    staffViewer || isKnownRejectionCode(presentation.code) ? presentation.message : t('rejection.codes.UNKNOWN');
 
   const metadataItems: DecisionMetadataItem[] = [
     { label: t('rejection.sourceLabel'), value: presentation.sourceLabel },

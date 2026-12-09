@@ -114,15 +114,18 @@ describe('DecisionCard', () => {
     policyVersion: null,
   };
 
-  it('gives the owner the neutral sentence for an unknown code, not the server text', () => {
-    signInAs(['USER']);
-    renderWithProviders(<DecisionCard rejection={UNKNOWN} />);
+  it.each(['FUTURE_UNKNOWN_CODE', 'UNKNOWN'])(
+    'gives the owner the neutral sentence for the code %s, not the server text',
+    (code) => {
+      signInAs(['USER']);
+      renderWithProviders(<DecisionCard rejection={{ ...UNKNOWN, code }} />);
 
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
       'Kayıt doğrulama politikası kapsamında reddedildi.',
     );
-    expect(screen.queryByText(/Compat fallback|FUTURE_UNKNOWN_CODE/)).toBeNull();
-  });
+      expect(screen.queryByText(/Compat fallback|FUTURE_UNKNOWN_CODE/)).toBeNull();
+    },
+  );
 
   it('shows staff the server text for an unknown code', () => {
     signInAs(['MODERATOR']);
