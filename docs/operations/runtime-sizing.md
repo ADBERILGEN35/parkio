@@ -122,8 +122,10 @@ Set once in `docker-compose.apps.yml` via `JAVA_TOOL_OPTIONS` (override per-env 
   stored in several scans (a progressive one) holds up to 36 MiB of coefficients outside
   the heap, 44 MiB with the decoder's other buffers (42 MiB measured), for every upload
   in flight; a JPEG stored in one scan takes about 9 MiB. The JVM itself took 241 MiB
-  outside the heap on a running instance (class metadata, compiled code, thread stacks,
-  collector and allocator data), so the service reserves 256 MiB for it. At startup it
+  outside the heap on a running instance of the local stack (class metadata, compiled
+  code, thread stacks, collector and allocator data; serial collector and first compiler
+  tier only, so a hosted instance with G1 and both tiers takes more and should be
+  measured), and the service reserves 256 MiB for it. At startup it
   sizes its upload slots to the smallest of the configured number, what half the heap
   carries (84 MiB an upload) and what the container limit less the largest heap and that
   reserve carries (44 MiB an upload), never below one, and logs the figures. At 768 MB

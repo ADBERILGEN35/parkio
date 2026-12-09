@@ -213,8 +213,10 @@ The hosted-beta container (768 MB, 65 % heap, pool of 8) gets one slot: its 500 
 would carry two uploads, but 12 MiB are left outside the heap, less than one upload's
 worst case, and the service logs a warning about it at startup. With 1024 MB, or with a
 heap share of 44 to 55 % on 768 MB, it gets two. A 224 MB heap carries one. The figures
-outside the heap were measured by hand (42 MiB for a progressive JPEG at the limit,
-241 MiB for a running JVM with a 224 MB heap); no test asserts them.
+outside the heap were measured by hand and no test asserts them: 42 MiB for a
+progressive JPEG at the limit, and 241 MiB for the JVM of the local stack after uploads
+(224 MB heap, serial collector, first compiler tier only). A hosted instance runs G1 and
+both compiler tiers and has not been measured; expect its share to be larger.
 
 One account may store `daily-limit` new files in any 24 hours; the next new photo
 answers `429 MEDIA_QUOTA_EXCEEDED` and stores nothing. Its `Retry-After` gives the
