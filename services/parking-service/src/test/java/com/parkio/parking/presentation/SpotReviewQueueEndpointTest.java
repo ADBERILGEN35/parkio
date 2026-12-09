@@ -180,6 +180,13 @@ class SpotReviewQueueEndpointTest {
                     .andExpect(jsonPath("$.rejection", hasKey("rejectedBy")))
                     .andExpect(jsonPath("$.rejection.rejectedBy").value(nullValue()));
         }
+        mockMvc.perform(authenticated(get("/api/v1/parking/my-spots"), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].rejection", hasKey("rejectedBy")))
+                .andExpect(jsonPath("$[0].rejection.rejectedBy").value(nullValue()));
+        // Nobody else without a staff role can open a rejected spot at all.
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{id}", spot), UUID.randomUUID()))
+                .andExpect(status().isNotFound());
         mockMvc.perform(moderator(get("/api/v1/parking/spots/{id}", spot)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejection.rejectedBy").value(rejecter.toString()));
