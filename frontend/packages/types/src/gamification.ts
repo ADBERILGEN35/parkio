@@ -81,8 +81,9 @@ export interface LevelRule {
 
 /**
  * One ranked row (`GET /gamification/leaderboard`) — mirrors `LeaderboardEntryResponse`.
- * No display names: a newer gamification-service sends a pseudonymous `userId` on other users'
- * rows, a short public `handle` and `isMe` on the caller's own row; an older one sends neither.
+ * No display names. A newer gamification-service sends, on every row, a short public `handle`
+ * and `isMe` (true only on the caller's own row), and a pseudonymous `userId` on other users'
+ * rows; an older one sends neither field.
  */
 export interface LeaderboardEntry {
   rank: number;
