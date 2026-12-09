@@ -3,6 +3,7 @@ package com.parkio.parking.application.recommendation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -45,14 +46,19 @@ import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class RecommendationApplicationServiceTest {
 
@@ -267,6 +273,56 @@ class RecommendationApplicationServiceTest {
         assertEquals(RankingStatus.FALLBACK, result.rankingStatus());
         assertTrue(result.candidates().getFirst().reasons().stream()
                 .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+    }
+
+    @Test
+    void communityLookupAroundTheDestinationIsNotStoredAsASearch() {
+        when(community.searchNearby(any())).thenReturn(List.of());
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        service.recommend(query(true, true, 10));
+
+        ArgumentCaptor<SearchNearbyQuery> captor = ArgumentCaptor.forClass(SearchNearbyQuery.class);
+        verify(community).searchNearby(captor.capture());
+        assertFalse(captor.getValue().logSearch());
+    }
+
+    @Test
+    void aChannelThatNeverAnswersIsDegradedWithinTheBudget() {
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            RecommendationApplicationService bounded = new RecommendationApplicationService(
+                    community,
+                    municipal,
+                    favourites,
+                    new DeterministicParkingCandidateRanker(clock),
+                    rankingProperties,
+                    new RankingMetrics(new SimpleMeterRegistry()),
+                    disabledShadowOrchestrator(),
+                    null,
+                    clock,
+                    new RecommendationMetrics(new SimpleMeterRegistry()),
+                    threads);
+            when(community.searchNearby(any())).thenAnswer(invocation -> {
+                release.await();
+                return List.of();
+            });
+            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                    facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
+                            MunicipalOccupancyFreshness.LIVE, 5, 40)));
+
+            RecommendationResult result = assertTimeoutPreemptively(
+                    Duration.ofSeconds(10), () -> bounded.recommend(query(true, true, 10)));
+
+            assertTrue(result.partial());
+            assertEquals(InventoryChannelStatus.DEGRADED, result.communityStatus());
+            assertEquals(InventoryChannelStatus.AVAILABLE, result.municipalStatus());
+            assertEquals(1, result.candidates().size());
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+        }
     }
 
     @Test

@@ -19,6 +19,7 @@ import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.domain.place.Destination;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -27,8 +28,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +55,13 @@ public class RecommendationApplicationService {
     static final int CHANNEL_FETCH_MULTIPLIER = 2;
     static final int MAX_COMMUNITY_FETCH = 50;
     static final int MAX_MUNICIPAL_FETCH = 100;
+
+    /**
+     * Both inventory channels share this budget. A channel still running at the deadline counts as
+     * DEGRADED so a slow query or a pool wait cannot hold the request (and its caller) without
+     * limit; the pool's own connection timeout is 2 s.
+     */
+    static final Duration CHANNEL_BUDGET = Duration.ofSeconds(3);
 
     private static final Comparator<ParkingCandidate> BASELINE_ORDER =
             Comparator.comparingInt(ParkingCandidate::distanceMeters)
@@ -132,8 +143,9 @@ public class RecommendationApplicationService {
                 ? fetchMunicipalAsync(query)
                 : ChannelFetch.disabled();
 
-        communityFetch.await();
-        municipalFetch.await();
+        long deadline = System.nanoTime() + CHANNEL_BUDGET.toNanos();
+        communityFetch.await(deadline);
+        municipalFetch.await(deadline);
 
         int requestedFailures = 0;
         int requestedSuccesses = 0;
@@ -422,7 +434,7 @@ public class RecommendationApplicationService {
         CompletableFuture<List<ParkingCandidate>> future = CompletableFuture.supplyAsync(
                 () -> {
                     int fetchLimit = channelFetchLimit(query.limit(), MAX_COMMUNITY_FETCH);
-                    SearchNearbyQuery nearby = new SearchNearbyQuery(
+                    SearchNearbyQuery nearby = SearchNearbyQuery.destinationLookup(
                             query.requesterUserId(),
                             query.destination().latitude(),
                             query.destination().longitude(),
@@ -482,28 +494,41 @@ public class RecommendationApplicationService {
             return new ChannelFetch(null, future);
         }
 
-        void await() {
+        void await(long deadlineNanos) {
             if (future == null) {
                 return;
             }
             try {
-                List<ParkingCandidate> result = future.join();
+                long remaining = Math.max(0L, deadlineNanos - System.nanoTime());
+                List<ParkingCandidate> result = future.get(remaining, TimeUnit.NANOSECONDS);
                 this.candidates = result == null ? List.of() : List.copyOf(result);
                 this.status = candidates.isEmpty()
                         ? InventoryChannelStatus.EMPTY
                         : InventoryChannelStatus.AVAILABLE;
                 this.failed = false;
-            } catch (RuntimeException ex) {
-                Throwable cause = ex instanceof CompletionException && ex.getCause() != null
+            } catch (TimeoutException ex) {
+                future.cancel(true);
+                log.warn("recommendation inventory channel timed out budgetMs={}", CHANNEL_BUDGET.toMillis());
+                degrade();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                degrade();
+            } catch (ExecutionException | RuntimeException ex) {
+                Throwable cause = (ex instanceof ExecutionException || ex instanceof CompletionException)
+                                && ex.getCause() != null
                         ? ex.getCause()
                         : ex;
                 log.warn(
                         "recommendation inventory channel failed type={}",
                         cause.getClass().getSimpleName());
-                this.candidates = List.of();
-                this.status = InventoryChannelStatus.DEGRADED;
-                this.failed = true;
+                degrade();
             }
+        }
+
+        private void degrade() {
+            this.candidates = List.of();
+            this.status = InventoryChannelStatus.DEGRADED;
+            this.failed = true;
         }
 
         InventoryChannelStatus status() {
