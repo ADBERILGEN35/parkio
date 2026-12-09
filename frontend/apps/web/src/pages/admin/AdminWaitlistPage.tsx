@@ -107,10 +107,10 @@ export function AdminWaitlistPage() {
   return (
     <PageShell title={t('waitlist.title')}>
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('waitlist.subtitle')}</p>
-      <p className="mb-lg mt-0 text-body-sm text-on-surface-variant">{t('waitlist.distinction')}</p>
+      <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('waitlist.distinction')}</p>
 
       <Card title={t('waitlist.countsTitle')} className="mb-lg">
-        <p className="mb-sm mt-0 text-body-sm text-on-surface-variant">{t('waitlist.countsNote')}</p>
+        <p className="mb-sm mt-0 text-body-md text-on-surface-variant">{t('waitlist.countsNote')}</p>
         {summaryQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : summaryQuery.isError ? (
@@ -141,9 +141,9 @@ export function AdminWaitlistPage() {
               ))}
             </select>
           </label>
-          <label>
-            <span className="mb-xs block text-label-md font-semibold">{t('waitlist.createdFrom')}</span>
+          <div>
             <Input
+              label={t('waitlist.createdFrom')}
               type="datetime-local"
               value={toLocalDateTimeInput(createdFrom)}
               onChange={(e) =>
@@ -152,10 +152,10 @@ export function AdminWaitlistPage() {
                 })
               }
             />
-          </label>
-          <label>
-            <span className="mb-xs block text-label-md font-semibold">{t('waitlist.createdTo')}</span>
+          </div>
+          <div>
             <Input
+              label={t('waitlist.createdTo')}
               type="datetime-local"
               value={toLocalDateTimeInput(createdTo)}
               onChange={(e) =>
@@ -164,28 +164,28 @@ export function AdminWaitlistPage() {
                 })
               }
             />
-          </label>
+          </div>
           <Button type="button" variant="ghost" onClick={() => setParams(new URLSearchParams())}>
             {t('common.reset')}
           </Button>
         </div>
         <div className="mt-md flex flex-col gap-sm md:flex-row md:items-end">
-          <label>
-            <span className="mb-xs block text-label-md font-semibold">{t('waitlist.confirmedFrom')}</span>
+          <div>
             <Input
+              label={t('waitlist.confirmedFrom')}
               type="datetime-local"
               value={toLocalDateTimeInput(confirmedFrom)}
               onChange={(e) => setConfirmedFrom(fromLocalDateTimeInput(e.target.value))}
             />
-          </label>
-          <label>
-            <span className="mb-xs block text-label-md font-semibold">{t('waitlist.confirmedTo')}</span>
+          </div>
+          <div>
             <Input
+              label={t('waitlist.confirmedTo')}
               type="datetime-local"
               value={toLocalDateTimeInput(confirmedTo)}
               onChange={(e) => setConfirmedTo(fromLocalDateTimeInput(e.target.value))}
             />
-          </label>
+          </div>
           <Button type="button" onClick={() => void onExportConfirmed()} disabled={exporting}>
             {exporting ? t('waitlist.exporting') : t('waitlist.exportConfirmed')}
           </Button>
@@ -196,11 +196,11 @@ export function AdminWaitlistPage() {
           </div>
         ) : null}
         {exportTruncation ? (
-          <p role="status" className="mb-0 mt-sm text-body-sm font-semibold text-on-surface">
+          <p role="status" className="mb-0 mt-sm text-body-md font-semibold text-on-surface">
             {t('waitlist.exportTruncated', exportTruncation)}
           </p>
         ) : null}
-        <p className="mb-0 mt-sm text-body-sm text-on-surface-variant">{t('waitlist.exportNote')}</p>
+        <p className="mb-0 mt-sm text-body-md text-on-surface-variant">{t('waitlist.exportNote')}</p>
       </Card>
 
       <Card title={t('waitlist.subscriptions')} className="mt-lg">
@@ -213,7 +213,7 @@ export function AdminWaitlistPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left text-body-sm">
+              <table className="w-full min-w-[720px] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('waitlist.table.fullName')}</th>
@@ -259,7 +259,7 @@ export function AdminWaitlistPage() {
               >
                 {t('common.previous')}
               </Button>
-              <span className="text-body-sm text-on-surface-variant">
+              <span className="text-body-md text-on-surface-variant">
                 {t('waitlist.pageLabel', {
                   page: page + 1,
                   pages: Math.max(listQuery.data.totalPages, 1),
