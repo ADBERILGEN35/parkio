@@ -335,9 +335,10 @@ parkio:
       # at most 12 KB encoded, so 64 KB leaves room without letting a few oversized bodies
       # fill a service's heap.
       max-size: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:64KB}
-      # POST /api/v1/media/upload only. Follows the edge proxy's PARKIO_MAX_UPLOAD_SIZE;
-      # media-service applies its own, smaller multipart limits.
-      upload-max-size: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:25MB}
+      # POST /api/v1/media/upload only. media-service refuses a multipart request over 15 MB
+      # itself (spring.servlet.multipart.max-request-size), so a larger body is not worth
+      # carrying to it. Raise the two together.
+      upload-max-size: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:15MB}
     cors:
       # Lock down to the real web/app origins in each environment. Empty by
       # default â†’ no cross-origin browser access is permitted (safe default).

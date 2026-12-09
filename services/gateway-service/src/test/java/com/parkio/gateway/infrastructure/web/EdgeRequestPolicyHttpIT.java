@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
@@ -41,6 +42,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.cloud.gateway.filter.ratelimit.RateLimiter;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
@@ -130,6 +132,9 @@ class EdgeRequestPolicyHttpIT {
     @Autowired
     private WebTestClient webTestClient;
 
+    @LocalServerPort
+    private int port;
+
     @MockitoBean
     private RedisRateLimiter redisRateLimiter;
 
@@ -196,6 +201,25 @@ class EdgeRequestPolicyHttpIT {
         upload(photo).expectStatus().isOk();
 
         assertThat(serviceBodyBytes.get(requestId).get()).isGreaterThan(photo.length);
+    }
+
+    /**
+     * media-service refuses a multipart request over 15 MB itself, so the gateway carries no more
+     * than that to it. Only the request head is sent here: the declared length is enough to refuse.
+     */
+    @Test
+    void photoUploadOverMediaServicesOwnRequestLimitIsRefusedOnItsDeclaredLength() throws IOException {
+        long overTheLimit = 15L * 1024 * 1024 + 1;
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(("POST /api/v1/media/upload HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Content-Type: multipart/form-data; boundary=photo\r\nContent-Length: " + overTheLimit
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(response).startsWith("HTTP/1.1 413").contains("\"code\":\"FILE_TOO_LARGE\"");
+        }
     }
 
     /**

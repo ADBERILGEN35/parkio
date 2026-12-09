@@ -25,13 +25,13 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The per-route body limit with its default sizes: 64 KB for every route, 25 MB for the photo
+ * The per-route body limit with its default sizes: 64 KB for every route, 15 MB for the photo
  * upload. A declared length over the limit is refused unread; a streamed body is cut off at it.
  */
 class RequestBodyLimitWebFilterTest {
 
     private static final long JSON_LIMIT = 64 * 1024;
-    private static final long UPLOAD_LIMIT = 25 * 1024 * 1024;
+    private static final long UPLOAD_LIMIT = 15 * 1024 * 1024;
     private static final String LOGIN = "/api/v1/auth/login";
     private static final String UPLOAD = "/api/v1/media/upload";
 

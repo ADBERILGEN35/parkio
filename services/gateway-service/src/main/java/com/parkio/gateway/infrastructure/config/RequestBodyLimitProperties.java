@@ -12,7 +12,7 @@ import org.springframework.util.unit.DataSize;
 public class RequestBodyLimitProperties {
 
     private DataSize maxSize = DataSize.ofKilobytes(64);
-    private DataSize uploadMaxSize = DataSize.ofMegabytes(25);
+    private DataSize uploadMaxSize = DataSize.ofMegabytes(15);
 
     public DataSize getMaxSize() {
         return maxSize;
