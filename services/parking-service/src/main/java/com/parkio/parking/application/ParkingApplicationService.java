@@ -244,9 +244,10 @@ public class ParkingApplicationService {
     /**
      * Issues a short-lived signed URL for the photo of a spot the requester may
      * see. The owner can always access their own spot's photo; a moderator can access
-     * the photo of a spot waiting on moderation, which the review queue needs to decide it
-     * (#808); everyone else only while the spot is publicly visible (ACTIVE/VERIFIED, not
-     * expired, not illegal/risky — the same rule as nearby search). Hidden, rejected,
+     * the photo of any spot, as with the spot detail: the review queue (#808), reports and
+     * appeals are all about spots that are hidden from everyone else, and the photo is their
+     * evidence; everyone else only while the spot is publicly visible (ACTIVE/VERIFIED, not
+     * expired, not illegal/risky — the same rule as nearby search). For them hidden, rejected,
      * filled or expired spots answer {@code SPOT_NOT_FOUND} (404) so spot ids cannot be
      * probed/enumerated.
      *
@@ -264,8 +265,11 @@ public class ParkingApplicationService {
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        boolean moderatorReview = canModerate && spot.isPendingModeration();
-        if (!spot.isOwnedBy(requesterUserId) && !moderatorReview && !spot.isVisibleForSearch(now)) {
+        if (!spot.isOwnedBy(requesterUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
+            throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
+        }
+        if (spot.mediaId() == null) {
+            // The closed spot of an erased owner keeps no photo.
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
         MediaAccessPort.MediaAccessGrant grant = mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId);

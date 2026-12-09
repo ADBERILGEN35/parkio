@@ -1809,7 +1809,7 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void moderatorGetsThePhotoOfASpotInReviewButNotOfADecidedHiddenSpot() {
+    void moderatorGetsThePhotoOfASpotInReviewAndOfAHiddenSpot() {
         ParkingSpot inReview = submitForReview(NOW);
         UUID moderator = UUID.randomUUID();
 
@@ -1820,14 +1820,33 @@ class ParkingApplicationServiceTest {
         assertThat(mediaAccess.lastRequesterUserId).isEqualTo(moderator);
         // Without the role the spot stays hidden, exactly as before.
         assertMediaAccessNotFound(inReview.id(), moderator);
-        // The role opens only spots that wait on moderation, not every hidden spot.
-        ParkingSpot rejected = buildSpot(UUID.randomUUID(), ParkingSpotStatus.REJECTED,
-                NOW.plus(5, ChronoUnit.MINUTES), LegalStatus.LEGAL);
-        spots.save(rejected);
-        assertThatThrownBy(() -> service.getSpotMediaAccessUrl(rejected.id(), moderator, true))
+        // A report or an appeal is about a spot that is already hidden: the photo is its evidence.
+        for (ParkingSpotStatus hidden : List.of(ParkingSpotStatus.REJECTED, ParkingSpotStatus.EXPIRED,
+                ParkingSpotStatus.FILLED, ParkingSpotStatus.SUSPICIOUS, ParkingSpotStatus.REVIEW_FAILED)) {
+            ParkingSpot spot = buildSpot(UUID.randomUUID(), hidden, NOW.plus(5, ChronoUnit.MINUTES),
+                    LegalStatus.LEGAL);
+            spots.save(spot);
+            assertThat(service.getSpotMediaAccessUrl(spot.id(), moderator, true).mediaId())
+                    .as("photo of a %s spot", hidden)
+                    .isEqualTo(spot.mediaId());
+            assertMediaAccessNotFound(spot.id(), moderator);
+        }
+    }
+
+    @Test
+    void moderatorPhotoRequestForASpotThatKeepsNoPhotoIsNotFound() {
+        // Erasing an owner closes their spots and removes the photo reference.
+        ParkingSpot closed = new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), null, 41.0, 29.0, null, null,
+                false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(),
+                ParkingSpotStatus.EXPIRED, 1.0, 0, 0, NOW.minus(1, ChronoUnit.MINUTES), NOW, NOW, 0L,
+                NOW, NOW.plus(Duration.ofHours(24)), 0, null, null, null);
+        spots.save(closed);
+
+        assertThatThrownBy(() -> service.getSpotMediaAccessUrl(closed.id(), UUID.randomUUID(), true))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.SPOT_NOT_FOUND);
+        assertThat(mediaAccess.requestCount).isZero();
     }
 
     @Test

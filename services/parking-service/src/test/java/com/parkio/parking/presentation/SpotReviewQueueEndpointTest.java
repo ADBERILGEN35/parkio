@@ -148,6 +148,21 @@ class SpotReviewQueueEndpointTest {
     }
 
     @Test
+    void staffOpenThePhotoOfARejectedSpotThatOthersCannotSee() throws Exception {
+        String rejected = createSpot(UUID.randomUUID(), "FAILED");
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", rejected),
+                        UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SPOT_NOT_FOUND"));
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", rejected),
+                        UUID.randomUUID()).header("X-User-Roles", "USER,ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spotId").value(rejected))
+                .andExpect(jsonPath("$.accessUrl").isNotEmpty());
+    }
+
+    @Test
     void queueMarksTheSpotTheReadingModeratorSubmittedWithoutNamingAnyOwner() throws Exception {
         // #808: a moderator may not decide on their own spot, so the queue tells them which it is.
         UUID moderatorId = UUID.randomUUID();
