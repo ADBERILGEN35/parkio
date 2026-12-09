@@ -132,6 +132,29 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
   useAuthStore.getState().setSession(response.user);
 }
 
+/**
+ * Each server call of a sign-out waits at most this long. The local sign-out never depends on
+ * them, and the sign-out window (no "session ended" notice) closes when the sign-out ends.
+ */
+export const SIGN_OUT_SERVER_CALL_LIMIT_MS = 8_000;
+
+class ServerCallLimitReached extends Error {
+  constructor() {
+    super('server_call_limit_reached');
+    this.name = 'ServerCallLimitReached';
+  }
+}
+
+function withinServerCallLimit<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ServerCallLimitReached()), SIGN_OUT_SERVER_CALL_LIMIT_MS);
+  });
+  return Promise.race([call, limit]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export interface SignOutResult {
   /**
    * `allDevices` only: whether the server revoked every session of the user. When it did not,
@@ -179,7 +202,7 @@ async function signOutSteps(options?: { allDevices?: boolean }): Promise<SignOut
 
   if (refreshToken) {
     try {
-      await authApi.logout(refreshToken);
+      await withinServerCallLimit(authApi.logout(refreshToken));
     } catch (error) {
       console.warn(
         '[auth] server-side logout failed (local sign-out already applied)',
@@ -197,7 +220,7 @@ async function signOutSteps(options?: { allDevices?: boolean }): Promise<SignOut
 
 async function revokeAllSessions(): Promise<boolean> {
   try {
-    await authApi.logoutAll();
+    await withinServerCallLimit(authApi.logoutAll());
     return true;
   } catch (error) {
     console.warn(
