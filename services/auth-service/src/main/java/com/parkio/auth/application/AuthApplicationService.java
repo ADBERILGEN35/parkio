@@ -51,7 +51,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -547,7 +547,7 @@ public class AuthApplicationService {
         AuthResult rotated;
         try {
             rotated = transactions.execute(status -> rotate(command, false));
-        } catch (ObjectOptimisticLockingFailureException lostRace) {
+        } catch (OptimisticLockingFailureException lostRace) {
             // Another request rotated or revoked this token meanwhile (a double click, two tabs): its version
             // check failed and nothing of this attempt is stored. With the grace window on, it is presented
             // once more, as the replay it now is, and gets the winner's successor; otherwise, or if the
