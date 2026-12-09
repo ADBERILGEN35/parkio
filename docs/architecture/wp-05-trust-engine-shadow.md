@@ -216,6 +216,8 @@ Trust processing is isolated from parking lifecycle writes:
 - trust scheduler runs later
 - single-row trust processing uses `@Transactional(propagation = Propagation.REQUIRES_NEW)` in `TrustShadowRowProcessor`
 - duplicate and projection failures are converted into bounded internal results
+- a failed update of any stage rolls its row transaction back, so no ledger row stays without its snapshot
+- failed runs are counted per outcome in `trust_shadow_outcome_attempts`; after five in a row (an outcome the running build cannot read, or an update that fails) the claim leaves the outcome out for a day at a time
 
 ## 24. Replay and rebuild
 

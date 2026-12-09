@@ -1,7 +1,9 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.port.TrustShadowAttemptsPort;
 import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
+import com.parkio.parking.application.trust.TrustShadowFailureStage;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeHistoryJpaRepository;
 import com.parkio.parking.infrastructure.persistence.jpa.ValidatedOutcomeForTrustRow;
@@ -31,14 +33,17 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
     private final OutcomeHistoryJpaRepository outcomes;
     private final OutcomeHistoryRecordReader historyReader;
     private final TrustShadowObserverPort observer;
+    private final TrustShadowAttemptsPort attempts;
 
     public ValidatedOutcomeForTrustReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
             OutcomeHistoryRecordReader historyReader,
-            TrustShadowObserverPort observer) {
+            TrustShadowObserverPort observer,
+            TrustShadowAttemptsPort attempts) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
+        this.attempts = attempts;
     }
 
     @Override
@@ -53,8 +58,10 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
             } catch (RuntimeException ex) {
                 // A row this build cannot read (written by a newer one, or damaged) is left for a
                 // later run; failing here would fail every row claimed with it, on every run.
-                // It is claimed again on each run, so it is counted and not only logged.
+                // It is counted and not only logged, and its runs are counted so that it stops
+                // taking a place in every batch.
                 observer.recordOutcomeUnreadable();
+                attempts.recordFailure(row.getId(), TrustShadowFailureStage.OUTCOME_READ_FAILURE);
                 log.warn("Trust shadow left an unreadable outcome outcomeId={} cause={}", row.getId(), ex.toString());
             }
         }

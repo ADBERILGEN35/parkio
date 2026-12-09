@@ -31,6 +31,11 @@ public class TrustShadowMetrics implements TrustShadowObserverPort {
     }
 
     @Override
+    public void recordOutcomeSetAside() {
+        registry.counter("parkio.parking.trust.outcome.set_aside").increment();
+    }
+
+    @Override
     public void recordEvidenceProduced(TrustEvidence evidence) {
         registry.counter("parkio.parking.trust.evidence.produced", evidenceTags(evidence)).increment();
     }

@@ -160,9 +160,14 @@ class TrustShadowPersistencePostgresIT {
 
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
 
+    private static final AtomicBoolean FAIL_EVERY_SNAPSHOT_UPSERT = new AtomicBoolean(false);
+
+    private static final int FAILED_RUNS_BEFORE_SET_ASIDE = 5;
+
     @BeforeEach
     void cleanDatabase() {
         FAIL_NEXT_SNAPSHOT_UPSERT.set(false);
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(false);
         jdbc.update("DELETE FROM trust_snapshot");
         jdbc.update("DELETE FROM trust_ledger");
         jdbc.update("DELETE FROM pending_reward_ledger");
@@ -273,6 +278,61 @@ class TrustShadowPersistencePostgresIT {
                 .containsExactly(readable.outcomeRecord().recordId());
         // The row is claimed again on every run until it can be read, so it has to be visible.
         assertThat(meters.counter("parkio.parking.trust.outcome.unreadable").count()).isEqualTo(countedBefore + 1);
+    }
+
+    /** An unreadable outcome takes a place in every batch; a few of them must not keep all places. */
+    @Test
+    void unreadableOutcomeIsSetAsideAfterAFewRunsAndTriedAgainLater() {
+        UUID reporter = fixedReporter();
+        ValidatedOutcomeForTrust unreadable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForTrust readable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z"));
+        jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
+                unreadable.outcomeRecord().recordId());
+        double setAsideBefore = meters.counter("parkio.parking.trust.outcome.set_aside").count();
+
+        // A batch of one: the older, unreadable outcome takes the only place.
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            assertThat(claim(1)).isEmpty();
+        }
+        assertThat(claim(1)).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+        assertThat(meters.counter("parkio.parking.trust.outcome.set_aside").count()).isEqualTo(setAsideBefore + 1);
+
+        // A day later it gets one run again, so a build that can read it picks it up unaided.
+        jdbc.update("UPDATE trust_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
+        assertThat(claim(1)).isEmpty();
+        assertThat(claim(1)).hasSize(1);
+    }
+
+    /**
+     * The snapshot write fails after the ledger row was written. Nothing of the outcome may stay,
+     * or the ledger row alone would take it out of the claim; so it is run again, and set aside.
+     */
+    @Test
+    void outcomeWhoseUpdateKeepsFailingIsWrittenInNoPartAndSetAside() {
+        candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(true);
+
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tick -> {
+                assertThat(outcomes.claimPendingReporterOutcomes(10)).singleElement()
+                        .extracting(row -> processor.process(row).status())
+                        .isEqualTo(TrustShadowProcessingResult.Status.FAILED);
+                // The count of failed runs must not depend on how the claiming run ends.
+                tick.setRollbackOnly();
+            });
+        }
+
+        assertThat(trustLedgerJpa.count()).isZero();
+        assertThat(claim(10)).isEmpty();
+    }
+
+    private List<ValidatedOutcomeForTrust> claim(int limit) {
+        return new TransactionTemplate(transactionManager)
+                .execute(tick -> outcomes.claimPendingReporterOutcomes(limit));
     }
 
     /**
@@ -808,6 +868,9 @@ class TrustShadowPersistencePostgresIT {
                         TrustSubject subject,
                         TrustDomain domain,
                         java.util.function.Supplier<TrustSnapshot> nextSnapshot) {
+                    if (FAIL_EVERY_SNAPSHOT_UPSERT.get()) {
+                        throw new IllegalStateException("forced test failure");
+                    }
                     if (FAIL_NEXT_SNAPSHOT_UPSERT.compareAndSet(true, false)) {
                         throw new TrustShadowProjectionConflictException(
                                 "forced test conflict", new RuntimeException("forced"));

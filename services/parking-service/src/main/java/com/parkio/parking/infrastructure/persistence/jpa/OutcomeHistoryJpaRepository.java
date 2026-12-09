@@ -34,7 +34,8 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
     /**
      * {@code evidenceOutcomes} lists, as {@code CLASSIFICATION/PRIMARY_REASON}, the outcomes that
      * become trust evidence. The others never get the ledger row that takes a row out of this
-     * claim, so without the filter the oldest {@code limit} of them would fill every batch.
+     * claim, so without the filter the oldest {@code limit} of them would fill every batch. For
+     * the same reason an outcome whose runs keep failing waits for its next attempt.
      */
     @Query(
             value = """
@@ -50,6 +51,12 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND tl.subject_id = ps.owner_user_id
                           AND tl.trust_domain = 'PARKING_REPORT_ACCURACY'
                           AND tl.trust_policy_version = 'trust-policy-v1'
+                    )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM trust_shadow_outcome_attempts ta
+                        WHERE ta.outcome_history_id = oh.id
+                          AND ta.next_attempt_at > now()
                     )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit

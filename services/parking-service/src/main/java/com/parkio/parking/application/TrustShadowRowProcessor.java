@@ -1,6 +1,7 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.ParkingOwnerFence;
+import com.parkio.parking.application.port.TrustShadowAttemptsPort;
 import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
@@ -23,16 +24,19 @@ public class TrustShadowRowProcessor {
 
     private final TrustShadowApplicationService service;
     private final ParkingOwnerFence ownerFence;
+    private final TrustShadowAttemptsPort attempts;
     private final int maxAttempts;
     private final TransactionTemplate transactions;
 
     public TrustShadowRowProcessor(
             TrustShadowApplicationService service,
             ParkingOwnerFence ownerFence,
+            TrustShadowAttemptsPort attempts,
             PlatformTransactionManager transactionManager,
             @Value("${parkio.lifecycle.trust-shadow.max-attempts:3}") int maxAttempts) {
         this.service = Objects.requireNonNull(service, "service");
         this.ownerFence = Objects.requireNonNull(ownerFence, "ownerFence");
+        this.attempts = Objects.requireNonNull(attempts, "attempts");
         this.maxAttempts = Math.max(MIN_ATTEMPTS, maxAttempts);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -46,18 +50,24 @@ public class TrustShadowRowProcessor {
                     return TrustShadowProcessingResult.skipped(candidate.outcomeRecord().recordId());
                 }
                 TrustShadowProcessingResult result = service.process(candidate);
-                if (result.status() == TrustShadowProcessingResult.Status.FAILED
-                        && result.failureStage().orElse(null) == TrustShadowFailureStage.SNAPSHOT_CONFLICT) {
+                if (result.status() == TrustShadowProcessingResult.Status.FAILED) {
+                    // Whatever failed, nothing of the outcome may stay: a ledger row without its
+                    // snapshot would also take the outcome out of the claim for good.
                     status.setRollbackOnly();
                 }
                 return result;
             });
             if (last.status() != TrustShadowProcessingResult.Status.FAILED
                     || last.failureStage().orElse(null) != TrustShadowFailureStage.SNAPSHOT_CONFLICT) {
-                return last;
+                break;
             }
         }
-        return Objects.requireNonNull(last, "last");
+        Objects.requireNonNull(last, "last");
+        if (last.status() == TrustShadowProcessingResult.Status.FAILED) {
+            attempts.recordFailure(
+                    last.sourceOutcomeRecordId(), last.failureStage().orElse(TrustShadowFailureStage.UNKNOWN));
+        }
+        return last;
     }
 }
 
