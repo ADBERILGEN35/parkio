@@ -8,6 +8,7 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.PointsDeductedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
@@ -148,13 +149,14 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "TrustScoreUpdated")) {
             return;
         }
-        String direction = event.newScore() >= event.previousScore() ? "increased" : "decreased";
-        createInAppNotification(event.userId(), NotificationType.WARNING,
+        boolean increased = event.newScore() >= event.previousScore();
+        // Good news is filed with the other score gains, so the clients neither warn nor list it under moderation.
+        createInAppNotification(event.userId(), increased ? NotificationType.POINT_EARNED : NotificationType.WARNING,
                 Map.of(
-                        "messageKey", "trustChanged",
+                        "messageKey", increased ? "trustIncreased" : "trustChanged",
                         "previousScore", Integer.toString(event.previousScore()),
                         "newScore", Integer.toString(event.newScore()),
-                        "direction", direction),
+                        "direction", increased ? "increased" : "decreased"),
                 Map.of("deeplink", "/profile"));
     }
 
@@ -165,6 +167,21 @@ public class NotificationApplicationService {
         createInAppNotification(event.ownerUserId(), NotificationType.WARNING,
                 Map.of("messageKey", "spotRejectedIllegal"),
                 Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
+    }
+
+    /**
+     * The owner's spot was never published because it could not be reviewed in time. Not a penalty, so not a
+     * warning; the link opens the owner's spots, where it can be shared again.
+     */
+    public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
+        if (!claimEvent(event.eventId(), ParkingSpotReviewFailedEvent.TYPE)) {
+            return;
+        }
+        if (event.isLiveFailure()) {
+            createInAppNotification(event.ownerUserId(), NotificationType.SYSTEM,
+                    Map.of("messageKey", "spotReviewFailed"),
+                    Map.of("deeplink", "/my-spots"));
+        }
     }
 
     // --- Moderation action events (parkio.moderation.action) ---

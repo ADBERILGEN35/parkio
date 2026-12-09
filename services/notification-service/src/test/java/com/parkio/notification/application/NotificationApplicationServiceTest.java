@@ -12,6 +12,7 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
@@ -439,6 +440,63 @@ class NotificationApplicationServiceTest {
                             .containsEntry("direction", "decreased")
                             .containsEntry("deeplink", "/profile");
                 });
+    }
+
+    /** A higher trust score is good news: not a warning, and not under the clients' moderation filters. */
+    @Test
+    void trustScoreIncreaseIsNotStoredAsAWarning() {
+        UUID user = UUID.randomUUID();
+
+        service.handleTrustScoreUpdated(new TrustScoreUpdatedEvent(
+                UUID.randomUUID(), user, 50, 52, "SPOT_VERIFIED", UUID.randomUUID(), NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.POINT_EARNED);
+                    assertThat(n.title()).isEqualTo("Güven puanınız yükseldi");
+                    assertThat(n.body()).isEqualTo("Güven puanınız 50 değerinden 52 değerine yükseldi.");
+                    assertThat(n.metadata()).containsEntry("messageKey", "trustIncreased")
+                            .containsEntry("previousScore", "50")
+                            .containsEntry("newScore", "52")
+                            .containsEntry("deeplink", "/profile")
+                            .doesNotContainKey("points");
+                });
+    }
+
+    /** A spot that could not be reviewed in time is the platform's failure: the owner is told, without a warning. */
+    @Test
+    void reviewFailedSpotTellsTheOwnerItWasNotPublished() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                UUID.randomUUID(), spotId, owner, "STALE_BEFORE_PUBLICATION", NOW));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+                    assertThat(n.title()).isEqualTo("Paylaşımınız incelenemedi");
+                    assertThat(n.metadata()).containsEntry("messageKey", "spotReviewFailed")
+                            .containsEntry("deeplink", "/my-spots");
+                });
+    }
+
+    /**
+     * parking-service re-emits old failures for moderation-service, and emits one for every spot an erased owner
+     * left: neither is news for the owner.
+     */
+    @Test
+    void reviewFailureReemissionsAndErasedOwnersCreateNoNotification() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                ParkingSpotReviewFailedEvent.reemissionEventId(spotId), spotId, owner,
+                "MODERATION_RETRIES_EXHAUSTED", NOW));
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, "OWNER_ERASED", NOW));
+
+        assertThat(notifications.byId).isEmpty();
     }
 
     @Test
