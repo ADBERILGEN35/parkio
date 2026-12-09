@@ -3,6 +3,7 @@ package com.parkio.notification.infrastructure.smartreturn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
@@ -613,7 +614,7 @@ class SmartReturnSchedulerTest {
         assertThat(summary.returnChecksClaimed()).isEqualTo(1);
         assertThat(summary.noSpots()).isEqualTo(1);
         assertThat(summary.notificationsCreated()).isZero();
-        verify(notifications, never()).createSmartReturnParkingAvailable(user, "Konak");
+        verify(notifications, never()).createSmartReturnParkingAvailable(user, "Konak", NOW.plusSeconds(900));
         verify(users).completeReturnCheck(user, CLAIMED_AT, false, NOW);
     }
 
@@ -644,7 +645,7 @@ class SmartReturnSchedulerTest {
         assertThat(summary.claimRetries()).isEqualTo(1);
         assertThat(summary.noSpots()).isZero();
         assertThat(summary.notificationsCreated()).isEqualTo(1);
-        verify(notifications).createSmartReturnParkingAvailable(user, "Konak");
+        verify(notifications).createSmartReturnParkingAvailable(user, "Konak", NOW.plusSeconds(900));
         verify(users).completeReturnCheck(user, CLAIMED_AT, true, NOW);
     }
 
@@ -678,12 +679,34 @@ class SmartReturnSchedulerTest {
 
         scheduler.runReturnChecks();
 
-        verify(notifications).createSmartReturnParkingAvailable(user, "Konak");
+        verify(notifications).createSmartReturnParkingAvailable(user, "Konak", NOW.plusSeconds(900));
         verify(users).completeReturnCheck(user, null, true, NOW);
     }
 
+    /**
+     * One candidate whose completion fails neither stops the others in the tick nor gets a second notification
+     * when user-service hands the check out again: the notification is keyed by the user's expected return.
+     */
+    @Test
+    void aFailingCandidateDoesNotStopTheOthersAndARetriedCheckIsKeyedToTheSameReturn() {
+        UUID failing = UUID.randomUUID();
+        UUID next = UUID.randomUUID();
+        when(users.claimDueReturnChecks(NOW, 100)).thenReturn(List.of(candidate(failing, false), candidate(next, false)));
+        when(parking.searchNearby(any(), anyDouble(), anyDouble(), anyInt(), anyInt()))
+                .thenReturn(List.of(new SmartReturnParkingClient.NearbySpot(
+                        UUID.randomUUID(), "Konak", "AVAILABLE", NOW.plusSeconds(900))));
+        doThrow(new IllegalStateException("user-service restarting"))
+                .when(users).completeReturnCheck(failing, CLAIMED_AT, true, NOW);
+
+        SmartReturnSchedulerTickSummary summary = scheduler.runReturnChecks();
+
+        assertThat(summary.failures()).isEqualTo(1);
+        verify(users).completeReturnCheck(next, CLAIMED_AT, true, NOW);
+        verify(notifications).createSmartReturnParkingAvailable(failing, "Konak", NOW.plusSeconds(900));
+    }
+
     private void verifyNoAvailabilityNotification() {
-        verify(notifications, never()).createSmartReturnParkingAvailable(any(), any());
+        verify(notifications, never()).createSmartReturnParkingAvailable(any(), any(), any());
     }
 
     @Test
@@ -698,7 +721,7 @@ class SmartReturnSchedulerTest {
         scheduler.runReturnChecks();
         scheduler.runReturnChecks();
 
-        verify(notifications, times(1)).createSmartReturnParkingAvailable(user, "Konak");
+        verify(notifications, times(1)).createSmartReturnParkingAvailable(user, "Konak", NOW.plusSeconds(900));
         verify(users, times(1)).completeReturnCheck(user, CLAIMED_AT, true, NOW);
     }
 
