@@ -2,6 +2,7 @@ package com.parkio.auth.presentation;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -57,6 +58,15 @@ class ClientMistakeHttpTest {
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("x"))
                 .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("REQUEST_REJECTED"));
+    }
+
+    /** The caller asks for a type the service does not produce. The refusal is JSON all the same. */
+    @Test
+    void anAnswerTypeTheServiceCannotGiveIsNotAcceptable() throws Exception {
+        mockMvc.perform(signedIn(get("/api/v1/admin/users"), RoleName.ADMIN).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("REQUEST_REJECTED"));
     }
 

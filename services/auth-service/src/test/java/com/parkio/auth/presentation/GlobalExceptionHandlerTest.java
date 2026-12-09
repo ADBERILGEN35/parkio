@@ -1,6 +1,9 @@
 package com.parkio.auth.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
@@ -9,20 +12,29 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * #722: a {@link ResponseStatusException} keeps its own status, and its code comes from that
- * status, as parking-service's {@code codeForStatus} does. Every such error used to get the code
- * FORBIDDEN, so a 429 or a 5xx would have read as "no permission" in both apps.
- */
 class GlobalExceptionHandlerTest {
 
     private final GlobalExceptionHandler handler =
             new GlobalExceptionHandler(Clock.fixed(Instant.parse("2026-11-30T12:00:00Z"), ZoneOffset.UTC));
 
+    private final MockMvc probe = MockMvcBuilders.standaloneSetup(new Probe()).setControllerAdvice(handler).build();
+
+    /**
+     * #722: a {@link ResponseStatusException} keeps its own status, and its code comes from that
+     * status, as parking-service's {@code codeForStatus} does. Every such error used to get the code
+     * FORBIDDEN, so a 429 or a 5xx would have read as "no permission" in both apps.
+     */
     @ParameterizedTest(name = "{0} keeps its status and gets the code {1}")
     @CsvSource({
             "400, BAD_REQUEST",
@@ -55,5 +67,31 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("FORBIDDEN");
         assertThat(response.getBody().message()).isEqualTo("Origin is not allowed for cookie-backed auth requests.");
+    }
+
+    /**
+     * No endpoint requires a header or a cookie today. One that does answers their absence as the caller's
+     * mistake, like a missing parameter, and not as a server fault.
+     */
+    @ParameterizedTest(name = "{0} without its required value is a malformed request")
+    @ValueSource(strings = {"/probe/header", "/probe/cookie"})
+    void aRequiredHeaderOrCookieThatWasNotSentIsAMalformedRequest(String path) throws Exception {
+        probe.perform(get(path))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @RestController
+    static class Probe {
+
+        @GetMapping("/probe/header")
+        String header(@RequestHeader("X-Probe") String value) {
+            return value;
+        }
+
+        @GetMapping("/probe/cookie")
+        String cookie(@CookieValue("probe") String value) {
+            return value;
+        }
     }
 }

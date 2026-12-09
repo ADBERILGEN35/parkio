@@ -11,13 +11,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -59,33 +63,51 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
-    /** Unreadable body (e.g. invalid JSON), or a parameter that is missing or not of its type (a malformed id). */
+    /**
+     * Unreadable body (e.g. invalid JSON), a parameter that is missing or not of its type (a malformed id), or
+     * a required header or cookie that was not sent.
+     */
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
+            MissingRequestHeaderException.class,
+            MissingRequestCookieException.class,
             MethodArgumentTypeMismatchException.class
     })
     public ResponseEntity<ApiError> handleUnreadable(Exception ex) {
-        String message = ex instanceof HttpMessageNotReadableException
-                ? "Request body is malformed or unreadable."
-                : "Request parameter is missing or malformed.";
-        ApiError body = ApiError.of("MALFORMED_REQUEST", message, clock.instant());
+        ApiError body = ApiError.of("MALFORMED_REQUEST", malformedRequestMessage(ex), clock.instant());
         return ResponseEntity.badRequest().body(body);
     }
 
+    private static String malformedRequestMessage(Exception ex) {
+        if (ex instanceof HttpMessageNotReadableException) {
+            return "Request body is malformed or unreadable.";
+        }
+        if (ex instanceof MissingRequestHeaderException || ex instanceof MissingRequestCookieException) {
+            return "A required request header or cookie is missing.";
+        }
+        return "Request parameter is missing or malformed.";
+    }
+
     /**
-     * A request Spring MVC itself turns away (no such path, wrong method, a body type it cannot read) is the
-     * caller's mistake: it keeps its 4xx status and is not logged or counted as a server fault.
+     * A request Spring MVC itself turns away (no such path, wrong method, a body type it cannot read, an
+     * answer type it cannot give) is the caller's mistake: it keeps its 4xx status and is not logged or
+     * counted as a server fault. The body is JSON whatever the request accepts: a caller that was just
+     * refused for accepting nothing the service produces could not be told so otherwise.
      */
     @ExceptionHandler({
             NoResourceFoundException.class,
             HttpRequestMethodNotSupportedException.class,
-            HttpMediaTypeNotSupportedException.class
+            HttpMediaTypeNotSupportedException.class,
+            HttpMediaTypeNotAcceptableException.class
     })
     public ResponseEntity<ApiError> handleUnroutable(ErrorResponse refusal) {
         HttpStatusCode status = refusal.getStatusCode();
         ApiError body = ApiError.of(codeForStatus(status), defaultMessageFor(status), clock.instant());
-        return ResponseEntity.status(status).headers(refusal.getHeaders()).body(body);
+        return ResponseEntity.status(status)
+                .headers(refusal.getHeaders())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
     }
 
     /**
