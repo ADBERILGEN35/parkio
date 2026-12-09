@@ -16,7 +16,9 @@ import {
   type GatewayRoute,
 } from '@/test/fakeGateway';
 import { usersApi } from '../api';
-import { bootstrapSession, retrySessionRestore } from '../auth';
+import { bootstrapSession, retrySessionRestore, signOut } from '../auth';
+import * as appErrors from '../appErrors';
+import * as productAnalytics from '../productAnalytics';
 import {
   __resetSecureStoreCoordinatorForTests,
   __setSecureStoreBackendForTests,
@@ -26,13 +28,26 @@ import { tokenStorage } from '../tokenStorage';
 
 class MemoryBackend implements SecureStoreBackend {
   map = new Map<string, string>();
+  /** How many of the next reads or writes fail, as a keystore error does. */
+  failingGets = 0;
+  failingSets = 0;
+  deletedKeys: string[] = [];
   async getItemAsync(key: string) {
+    if (this.failingGets > 0) {
+      this.failingGets -= 1;
+      throw new Error('keystore_unavailable');
+    }
     return this.map.get(key) ?? null;
   }
   async setItemAsync(key: string, value: string) {
+    if (this.failingSets > 0) {
+      this.failingSets -= 1;
+      throw new Error('keystore_unavailable');
+    }
     this.map.set(key, value);
   }
   async deleteItemAsync(key: string) {
+    this.deletedKeys.push(key);
     this.map.delete(key);
   }
 }
@@ -170,7 +185,45 @@ describe('session lifecycle through the real api client (#672)', () => {
       // The SecureStore delete is not awaited by the 401 path.
       await Promise.resolve();
       expectSignedOut();
+      // Sign-in then says that the session ended.
+      expect(useAuthStore.getState().sessionEndReason).toBe('expired');
     });
+  });
+
+  describe("the user's own sign-out", () => {
+    beforeEach(() => {
+      useAuthStore.getState().setSession(user);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([[false], [true]])(
+      'says nothing about an ended session when a request is refused during it (all devices: %p)',
+      async (allDevices) => {
+        gateway({
+          'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+          'POST /auth/logout': () => ({ status: 204, data: undefined }),
+          'POST /auth/logout-all': () => ({ status: 204, data: undefined }),
+        });
+        // A screen's request in the window where the tokens are cleared but the status is not yet.
+        jest
+          .spyOn(productAnalytics, 'resetProductAnalyticsIdentity')
+          .mockImplementation(async () => {
+            await usersApi.getMyProfile().catch(() => undefined);
+          });
+
+        const clearedErrors = jest.spyOn(appErrors, 'clearAppErrors');
+
+        await signOut({ allDevices });
+
+        expect(clearedErrors).toHaveBeenCalled();
+
+        expect(useAuthStore.getState().status).toBe('anonymous');
+        expect(useAuthStore.getState().sessionEndReason).toBeNull();
+      },
+    );
   });
 
   describe('a cold start (AUTH-19)', () => {
@@ -230,6 +283,62 @@ describe('session lifecycle through the real api client (#672)', () => {
 
       expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(2);
       expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    it('restores the session when one keystore read fails, without deleting the record', async () => {
+      gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 1;
+      backend.deletedKeys = [];
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+      expect(backend.deletedKeys).not.toContain(SESSION_KEY);
+    });
+
+    it('is pending, with the record kept, while the keystore cannot be read, and a retry restores it', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 10;
+      backend.deletedKeys = [];
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('restorePending');
+      expect(backend.map.has(SESSION_KEY)).toBe(true);
+      expect(backend.deletedKeys).not.toContain(SESSION_KEY);
+      expect(seen).toHaveLength(0);
+
+      backend.failingGets = 0;
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+    });
+
+    it('signs out when a retry finds no stored session after all', async () => {
+      gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 10;
+      await bootstrapSession();
+      expect(useAuthStore.getState().status).toBe('restorePending');
+
+      backend.failingGets = 0;
+      backend.map.clear();
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('anonymous');
+    });
+
+    it('keeps the rotated session when one keystore write fails', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingSets = 1;
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+      expect(JSON.parse(backend.map.get(SESSION_KEY) as string).refreshToken).toBe('refresh-new');
+      expect(seen).toHaveLength(1);
     });
 
     it('does nothing once the session is no longer pending', async () => {
