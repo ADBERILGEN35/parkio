@@ -426,9 +426,88 @@ function buildGsub(ligatures: Ligature[], lookupFlag: number, featureTag: string
 }
 
 /**
+ * The source with the text of its line and block comments replaced by spaces; string and template
+ * literals stay as they are, so a `//` in a URL or a `/*` in a string is not taken for a comment.
+ * Template expressions (`${...}`) are read as code. Regular expression literals are not
+ * recognised; an unescaped `//` cannot occur in one outside a character class.
+ */
+export function withoutComments(source: string): string {
+  let out = '';
+  let i = 0;
+  // One entry per open template expression: the number of `{` still open inside it.
+  const templateBraces: number[] = [];
+  const blank = (text: string) => text.replace(/[^\r\n]/g, ' ');
+  const readTemplate = () => {
+    // From just after an opening backtick or a closing `}` of an expression.
+    while (i < source.length) {
+      const char = source[i];
+      if (char === '\\') {
+        out += source.slice(i, i + 2);
+        i += 2;
+      } else if (char === '`') {
+        out += char;
+        i += 1;
+        return;
+      } else if (char === '$' && source[i + 1] === '{') {
+        out += '${';
+        i += 2;
+        templateBraces.push(0);
+        return;
+      } else {
+        out += char;
+        i += 1;
+      }
+    }
+  };
+  while (i < source.length) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (char === '/' && next === '/') {
+      const end = source.indexOf('\n', i);
+      const stop = end === -1 ? source.length : end;
+      out += blank(source.slice(i, stop));
+      i = stop;
+    } else if (char === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      const stop = end === -1 ? source.length : end + 2;
+      out += blank(source.slice(i, stop));
+      i = stop;
+    } else if (char === "'" || char === '"') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== char && source[j] !== '\n') {
+        j += source[j] === '\\' ? 2 : 1;
+      }
+      out += source.slice(i, j + 1);
+      i = j + 1;
+    } else if (char === '`') {
+      out += char;
+      i += 1;
+      readTemplate();
+    } else if (templateBraces.length > 0 && (char === '{' || char === '}')) {
+      out += char;
+      i += 1;
+      const depth = templateBraces.length - 1;
+      if (char === '{') {
+        templateBraces[depth] += 1;
+      } else if (templateBraces[depth] > 0) {
+        templateBraces[depth] -= 1;
+      } else {
+        templateBraces.pop();
+        readTemplate();
+      }
+    } else {
+      out += char;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/**
  * Every string literal of the app's source that is an icon name of the full font. Names reach
  * `<Icon name>` through props, maps and ternaries, so the scan does not look for `<Icon` but for
  * the literals the names come from; a word that is also an icon name only costs one glyph.
+ * Comments are left out (withoutComments): an icon named in a comment ships no glyph.
  */
 export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlySet<string>): string[] {
   const found = new Set<string>();
@@ -438,7 +517,7 @@ export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlyS
       return;
     }
     if (!/\.tsx?$/.test(file) || /\.(test|spec)\.tsx?$/.test(file)) return;
-    const source = readFileSync(file, 'utf8');
+    const source = withoutComments(readFileSync(file, 'utf8'));
     for (const match of source.matchAll(/(['"`])([a-z0-9_]+)\1/g)) {
       if (fontNames.has(match[2])) found.add(match[2]);
     }
