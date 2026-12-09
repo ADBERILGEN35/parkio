@@ -1,8 +1,10 @@
 package com.parkio.media.infrastructure.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.media.application.MediaUploadConstraints;
+import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.testsupport.TestImages;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -54,6 +56,36 @@ class ImageIoImageNormalizerTest {
         assertThat(ImageIoImageNormalizer.subsampling(7200, 5400, 3)).isEqualTo(2);
         // A 16-bit RGBA PNG: eight bytes a pixel and four more for the copy Java2D draws from.
         assertThat(ImageIoImageNormalizer.subsampling(8000, 5000, 12)).isEqualTo(4);
+    }
+
+    @Test
+    void aProgressivePhotoWithinTheDecoderBudgetIsStoredLikeAnyOther() throws IOException {
+        byte[] photo = TestImages.progressivePhotoJpeg(4000, 3000);
+
+        BufferedImage stored = decode(normalizer.normalize(photo, "image/jpeg").content());
+
+        assertThat(stored.getWidth()).isEqualTo(2048);
+        assertThat(stored.getHeight()).isEqualTo(1536);
+    }
+
+    /** The decoder would hold 49 MiB of coefficients for it outside the heap. */
+    @Test
+    void aProgressivePhotoBeyondTheDecoderBudgetIsRefused() {
+        byte[] photo = TestImages.progressivePhotoJpeg(4800, 3600);
+
+        assertThatThrownBy(() -> normalizer.normalize(photo, "image/jpeg"))
+                .isInstanceOf(ImageNormalizationException.class);
+    }
+
+    @Test
+    void aJpegStoredInMoreScansThanADecoderShouldRedrawIsRefused() throws IOException {
+        byte[] photo = TestImages.progressivePhotoJpeg(64, 48);
+        byte[] thirtyScans = TestImages.withRepeatedScan(photo, 20);
+        byte[] threeThousandScans = TestImages.withRepeatedScan(photo, 3000);
+
+        assertThat(decode(normalizer.normalize(thirtyScans, "image/jpeg").content()).getWidth()).isEqualTo(64);
+        assertThatThrownBy(() -> normalizer.normalize(threeThousandScans, "image/jpeg"))
+                .isInstanceOf(ImageNormalizationException.class);
     }
 
     /**

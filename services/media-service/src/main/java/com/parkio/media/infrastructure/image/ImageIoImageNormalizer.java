@@ -22,6 +22,7 @@ import javax.imageio.ImageReader;
 import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.event.IIOReadUpdateListener;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>The heap one image takes does not grow with its pixel count: the source is decoded
  * subsampled into a fixed budget, drawn once (upright, scaled to the stored size) onto a
- * canvas of at most {@link #MAX_OUTPUT_EDGE} squared, and that canvas is encoded.
+ * canvas of at most {@link #MAX_OUTPUT_EDGE} squared, and that canvas is encoded. What the JPEG
+ * decoder takes outside the heap, and the passes it makes over an image, are bounded as well.
  */
 @Component
 public class ImageIoImageNormalizer implements ImageNormalizer {
@@ -44,6 +46,19 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
 
     /** Heap the decoded source pixels may take: a 12.5-megapixel photo at three bytes a pixel. */
     static final long DECODE_BUDGET_BYTES = 36L * 1024 * 1024;
+
+    /**
+     * Memory outside the heap the JPEG decoder may take for one image. It holds every coefficient
+     * of a JPEG stored in several scans (a progressive one), about three bytes a pixel: such a
+     * photo of 12.5 megapixels fits, a larger one is refused.
+     */
+    static final long COEFFICIENT_BUDGET_BYTES = 36L * 1024 * 1024;
+
+    /**
+     * An image stored in this many passes or more is refused. The decoder draws the whole image
+     * again for every scan of a progressive JPEG, and a few kilobytes can hold thousands of scans.
+     */
+    static final int PASS_LIMIT = 32;
 
     /** Three times the largest encoded output (a full canvas of noise): it is buffered, grown and copied. */
     private static final long ENCODE_BUDGET_BYTES = 12L * 1024 * 1024;
@@ -87,6 +102,10 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
                 if (constraints.exceedsImageLimits(width, height)) {
                     throw new ImageNormalizationException("Image dimensions exceed configured limits");
                 }
+                if ("image/jpeg".equals(detectedContentType)
+                        && JpegCoefficientBuffer.bytes(content) > COEFFICIENT_BUDGET_BYTES) {
+                    throw new ImageNormalizationException("JPEG stored in several scans exceeds the decoder budget");
+                }
                 Iterator<ImageTypeSpecifier> types = reader.getImageTypes(0);
                 if (!types.hasNext()) {
                     throw new ImageNormalizationException("Unsupported image type");
@@ -94,9 +113,15 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
                 int step = subsampling(width, height, bytesPerPixel(types.next()));
                 ImageReadParam param = reader.getDefaultReadParam();
                 param.setSourceSubsampling(step, step, 0, 0);
+                param.setSourceProgressivePasses(0, PASS_LIMIT);
+                PassCounter passes = new PassCounter();
+                reader.addIIOReadUpdateListener(passes);
                 BufferedImage image = reader.read(0, param);
                 if (image == null) {
                     throw new ImageNormalizationException("ImageIO returned no image");
+                }
+                if (passes.started >= PASS_LIMIT) {
+                    throw new ImageNormalizationException("Image is stored in too many passes");
                 }
                 return image;
             } finally {
@@ -173,6 +198,41 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
             case 8 -> new AffineTransform(0, -1, 1, 0, 0, width);
             default -> new AffineTransform();
         };
+    }
+
+    /** Counts the passes the decoder makes over an image; it stops by itself at {@link #PASS_LIMIT}. */
+    private static final class PassCounter implements IIOReadUpdateListener {
+
+        private int started;
+
+        @Override
+        public void passStarted(ImageReader source, BufferedImage image, int pass, int minPass, int maxPass,
+                                int minX, int minY, int periodX, int periodY, int[] bands) {
+            started++;
+        }
+
+        @Override
+        public void imageUpdate(ImageReader source, BufferedImage image, int minX, int minY, int width,
+                                int height, int periodX, int periodY, int[] bands) {
+        }
+
+        @Override
+        public void passComplete(ImageReader source, BufferedImage image) {
+        }
+
+        @Override
+        public void thumbnailPassStarted(ImageReader source, BufferedImage thumbnail, int pass, int minPass,
+                                         int maxPass, int minX, int minY, int periodX, int periodY, int[] bands) {
+        }
+
+        @Override
+        public void thumbnailUpdate(ImageReader source, BufferedImage thumbnail, int minX, int minY, int width,
+                                    int height, int periodX, int periodY, int[] bands) {
+        }
+
+        @Override
+        public void thumbnailPassComplete(ImageReader source, BufferedImage thumbnail) {
+        }
     }
 
     private static byte[] writeJpeg(BufferedImage image) {

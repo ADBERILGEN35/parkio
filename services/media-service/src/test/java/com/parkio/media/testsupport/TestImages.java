@@ -5,7 +5,11 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 
 public final class TestImages {
 
@@ -25,6 +29,61 @@ public final class TestImages {
      * byte per pixel while the JPEG still decodes to three.
      */
     public static byte[] photoJpeg(int width, int height) {
+        return write("jpeg", photo(width, height));
+    }
+
+    /** {@link #photoJpeg} stored progressively: ten scans, each over the whole image. */
+    public static byte[] progressivePhotoJpeg(int width, int height) {
+        ImageWriter writer = ImageIO.getImageWritersByMIMEType("image/jpeg").next();
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+             ImageOutputStream out = ImageIO.createImageOutputStream(bytes)) {
+            writer.setOutput(out);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+            writer.write(null, new IIOImage(photo(width, height), null, null), param);
+            out.flush();
+            return bytes.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);
+        } finally {
+            writer.dispose();
+        }
+    }
+
+    /**
+     * The progressive JPEG with its second scan stored {@code times} more times. Each copy sets
+     * the same coefficients again: the picture is unchanged, only the decoder's work grows.
+     */
+    public static byte[] withRepeatedScan(byte[] jpeg, int times) {
+        int firstEnd = endOfScan(jpeg, 2);
+        int secondEnd = endOfScan(jpeg, firstEnd);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, secondEnd);
+        for (int i = 0; i < times; i++) {
+            out.write(jpeg, firstEnd, secondEnd - firstEnd);
+        }
+        out.write(jpeg, secondEnd, jpeg.length - secondEnd);
+        return out.toByteArray();
+    }
+
+    /** Offset of the first marker after the image data of the next scan at or after {@code offset}. */
+    private static int endOfScan(byte[] jpeg, int offset) {
+        while ((jpeg[offset + 1] & 0xFF) != 0xDA) {
+            offset += 2 + segmentLength(jpeg, offset);
+        }
+        offset += 2 + segmentLength(jpeg, offset);
+        // Inside image data 0xFF is followed by zero or by a restart marker.
+        while ((jpeg[offset] & 0xFF) != 0xFF || jpeg[offset + 1] == 0 || (jpeg[offset + 1] & 0xF8) == 0xD0) {
+            offset++;
+        }
+        return offset;
+    }
+
+    private static int segmentLength(byte[] jpeg, int marker) {
+        return ((jpeg[marker + 2] & 0xFF) << 8) | (jpeg[marker + 3] & 0xFF);
+    }
+
+    private static BufferedImage photo(int width, int height) {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_INDEXED);
         Graphics2D graphics = image.createGraphics();
         try {
@@ -35,7 +94,7 @@ public final class TestImages {
         } finally {
             graphics.dispose();
         }
-        return write("jpeg", image);
+        return image;
     }
 
     /** The JPEG with an EXIF segment that carries only the orientation tag. */
