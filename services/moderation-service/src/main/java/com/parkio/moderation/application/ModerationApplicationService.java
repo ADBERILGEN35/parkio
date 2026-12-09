@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
+import com.parkio.moderation.application.port.CaseTargetLock;
 import com.parkio.moderation.application.port.InboxEventRepository;
 import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
@@ -52,6 +53,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -95,6 +97,7 @@ public class ModerationApplicationService {
     private final MediaSpotLinkRepository mediaSpots;
     private final SpotReviewFailureRepository spotReviewFailures;
     private final SpotModerationLock spotLock;
+    private final CaseTargetLock targetLock;
     private final SpotOwners spotOwners;
     private final Clock clock;
 
@@ -110,6 +113,7 @@ public class ModerationApplicationService {
                                         MediaSpotLinkRepository mediaSpots,
                                         SpotReviewFailureRepository spotReviewFailures,
                                         SpotModerationLock spotLock,
+                                        CaseTargetLock targetLock,
                                         SpotOwners spotOwners,
                                         Clock clock) {
         this.cases = cases;
@@ -124,13 +128,17 @@ public class ModerationApplicationService {
         this.mediaSpots = mediaSpots;
         this.spotReviewFailures = spotReviewFailures;
         this.spotLock = spotLock;
+        this.targetLock = targetLock;
         this.spotOwners = spotOwners;
         this.clock = clock;
     }
 
     // --- User-facing use cases ---
 
-    /** Files a report. Serious reasons open (or feed) a moderation case immediately. */
+    /**
+     * Files a report. Serious reasons open (or feed) a moderation case immediately. Users file through
+     * {@link ReportIntake}, which checks a reported spot with parking-service before this runs.
+     */
     public UserReport createReport(CreateReportCommand command) {
         if (!ownerFence.admitWrite(command.reporterUserId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
@@ -153,6 +161,11 @@ public class ModerationApplicationService {
                 && spotOwners.isOwnedBy(command.targetId(), command.reporterUserId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report a spot you shared.");
         }
+        if (command.targetType() == ModerationTargetType.MEDIA && mediaSpots.findSpotOf(command.targetId())
+                .filter(spot -> spotOwners.isOwnedBy(spot, command.reporterUserId())).isPresent()) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "You cannot report a photo of a spot you shared.");
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
@@ -163,7 +176,8 @@ public class ModerationApplicationService {
                 command.targetId(), command.reason(), command.description(), now);
 
         if (command.reason().isSerious()) {
-            lockIfSpot(command.targetType(), command.targetId());
+            // Two serious reports about one target at once must not both open a case, or both count.
+            lockTarget(command.targetType(), command.targetId());
             // One reporter counts once on a case, whatever reasons they pick.
             Optional<ModerationCase> active = cases.findActiveByTarget(command.targetType(), command.targetId());
             if (active.isPresent() && reports.existsByReporterAndCaseId(command.reporterUserId(), active.get().id())) {
@@ -257,6 +271,43 @@ public class ModerationApplicationService {
         return requireCase(caseId);
     }
 
+    /**
+     * A page of the reports that fed the case, newest first, for staff: with reporter, reason and text.
+     * Who reported a moderator is not theirs to read: a case about the caller's own account is refused
+     * ({@code OWN_CASE_DECISION}, a super admin excepted) and one about their own spot or a photo of it
+     * ({@code OWN_SPOT_DECISION}), as taking or deciding it is. Unlike taking it, reading fails closed:
+     * when parking-service cannot say who submitted the spot, {@code PARKING_UNAVAILABLE}. Runs without
+     * a transaction, so that call holds no connection; each read opens its own.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<UserReport> listCaseReports(UUID caseId, UUID viewerId, boolean viewerIsSuperAdmin,
+                                            Integer page, Integer size) {
+        ModerationCase moderationCase = requireCase(caseId);
+        refuseOwnAccountCase(moderationCase, viewerId, viewerIsSuperAdmin);
+        if (concernsOwnSpot(moderationCase, viewerId, false)) {
+            throw ownSpotDecision();
+        }
+        return reports.findByCaseId(caseId, pageIndex(page), pageSize(size));
+    }
+
+    /**
+     * A page of reports for staff, newest first. With {@code withoutCaseOnly}, only the reports that
+     * opened or fed no case: those with a reason that opens no case, and those about a spot whose
+     * review had ended. Reports about the viewer's own account (unless a super admin views) and about
+     * spots moderation knows to be theirs, or photos of them, are left out. A report about a spot or a
+     * photo whose owner moderation cannot tell is listed with its reporter withheld, unless a super
+     * admin views: the viewer might be its owner. {@link #listCaseReports} shows it in full once
+     * parking-service settles who owns the spot.
+     */
+    @Transactional(readOnly = true)
+    public List<StaffListedReport> listReports(boolean withoutCaseOnly, UUID viewerId, boolean viewerIsSuperAdmin,
+                                        Integer page, Integer size) {
+        return reports.findRecent(withoutCaseOnly, viewerId, !viewerIsSuperAdmin, pageIndex(page), pageSize(size))
+                .stream()
+                .map(listed -> new StaffListedReport(listed.report(), listed.ownerUnknown() && !viewerIsSuperAdmin))
+                .toList();
+    }
+
     public ModerationCase assignCase(UUID caseId, UUID moderatorId) {
         return assignCase(caseId, moderatorId, false);
     }
@@ -273,7 +324,7 @@ public class ModerationApplicationService {
         }
         ModerationCase moderationCase = requireCase(caseId);
         refuseOwnAccountCase(moderationCase, moderatorId, callerIsSuperAdmin);
-        if (takesOwnSpot(moderationCase, moderatorId)) {
+        if (concernsOwnSpot(moderationCase, moderatorId, true)) {
             throw ownSpotDecision();
         }
         moderationCase.assignTo(moderatorId, clock.instant());
@@ -325,8 +376,9 @@ public class ModerationApplicationService {
      * {@code REJECT} rejects it. The decision is recorded like any case resolution (the case,
      * an append-only {@link ModerationDecision} and the resolution events) and reaches
      * parking-service through the same approval / rejection events. It resolves the spot's
-     * open case when it has one, and otherwise opens and resolves its
-     * {@link ModerationCase#openSpotReview spot review case}, so no case is left open behind it.
+     * open case when one is open and no user report fed it, and otherwise opens and resolves its
+     * {@link ModerationCase#openSpotReview spot review case}. A case users reported stays open for
+     * staff: the queue shows nothing about reports, so its decision must not dismiss them.
      *
      * <p>A moderator may not decide on a spot they submitted (owner decision, #808): parking-service,
      * which owns the spots, is asked first, and the decision is refused with
@@ -339,11 +391,10 @@ public class ModerationApplicationService {
      * would ignore the decision.
      *
      * <p>A spot that already has a moderator decision is refused ({@code INVALID_CASE_STATE}),
-     * so a second moderator or a stale queue page cannot decide it again. The check is not
-     * atomic: two decisions made at the same moment (two from the queue, or one from the queue
-     * and one on the spot's open case) can both be recorded. parking-service applies them in
-     * the order they arrive and ignores a queue decision once the spot has left
-     * {@code PENDING_REVIEW}, so the spot ends in one state while the audit keeps both.
+     * so a second moderator or a stale queue page cannot decide it again. The check is repeated
+     * under the spot's lock, which every decision on the spot takes, so a queue decision that waited
+     * there while another decision on the spot committed is refused too. A later decision on a case
+     * users reported is not refused this way: staff may still take a published spot down.
      *
      * <p>The audit records the moderator's decision, not its effect: parking-service checks the
      * spot's time to publish when the approval arrives, and fails the spot as stale instead of
@@ -374,11 +425,17 @@ public class ModerationApplicationService {
         if (submitter == SpotSubmitterCheck.Answer.SUBMITTED) {
             throw ownSpotDecision();
         }
-        // The spot's review may have failed while parking-service answered (see resolveCase).
+        // The spot's review may have failed, or another decision committed, while parking-service
+        // answered or this waited for the lock (see resolveCase); under the lock both checks are exact.
         spotLock.lock(command.spotId());
         refuseIfSpotReviewEnded(command.spotId());
+        if (cases.hasSpotDecision(command.spotId())) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    "This spot already has a moderation decision.");
+        }
         Instant now = clock.instant();
         ModerationCase reviewCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, command.spotId())
+                .filter(openCase -> !reports.existsByCaseId(openCase.id()))
                 .orElseGet(() -> {
                     ModerationCase opened = cases.save(ModerationCase.openSpotReview(command.spotId(), now));
                     outbox.append(ModerationCaseOpenedEvent.of(opened, now));
@@ -491,7 +548,7 @@ public class ModerationApplicationService {
         return appeal;
     }
 
-    // --- Event handlers (invoked directly for now; a Kafka consumer will call them) ---
+    // --- Event handlers (called by the Kafka consumers in infrastructure/messaging) ---
 
     /** A community-rejected spot opens a case for moderator review/audit. */
     public void handleParkingSpotRejected(ParkingSpotRejectedEvent event) {
@@ -706,11 +763,12 @@ public class ModerationApplicationService {
     }
 
     /**
-     * Whether taking the case would hand the moderator their own spot (or a photo of it). The owner
-     * comes from the case, then from {@code spot_owners}, and only then from parking-service; when
-     * parking-service cannot answer, the take is let through, since the decision checks again.
+     * Whether the case is about the moderator's own spot (or a photo of it). The owner comes from the
+     * case, then from {@code spot_owners}, and only then from parking-service. When parking-service
+     * cannot answer, {@code tolerateUnavailable} lets a take through (the decision checks again);
+     * otherwise {@code PARKING_UNAVAILABLE} is thrown.
      */
-    private boolean takesOwnSpot(ModerationCase moderationCase, UUID moderatorId) {
+    private boolean concernsOwnSpot(ModerationCase moderationCase, UUID moderatorId, boolean tolerateUnavailable) {
         UUID spotId;
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             if (moderationCase.ownerUserId() != null) {
@@ -732,7 +790,7 @@ public class ModerationApplicationService {
         try {
             return spotSubmitters.isSubmittedBy(spotId, moderatorId);
         } catch (ModerationException unavailable) {
-            if (unavailable.errorCode() != ModerationErrorCode.PARKING_UNAVAILABLE) {
+            if (unavailable.errorCode() != ModerationErrorCode.PARKING_UNAVAILABLE || !tolerateUnavailable) {
                 throw unavailable;
             }
             log.warn("Own-spot check skipped on assignment: parking-service unavailable caseId={}",
@@ -760,10 +818,15 @@ public class ModerationApplicationService {
         }
     }
 
-    /** Takes the spot's lock (#814) when the target is a spot. */
-    private void lockIfSpot(ModerationTargetType targetType, UUID targetId) {
+    /**
+     * Serializes the use cases that open or feed a case about the target: the spot's lock (#814) for
+     * a spot, a lock on the target for an account or a photo.
+     */
+    private void lockTarget(ModerationTargetType targetType, UUID targetId) {
         if (targetType == ModerationTargetType.PARKING_SPOT) {
             spotLock.lock(targetId);
+        } else {
+            targetLock.lock(targetType, targetId);
         }
     }
 
@@ -849,7 +912,7 @@ public class ModerationApplicationService {
 
     private void openCaseIfAbsent(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
                                   ModerationReason reason, ModerationSeverity severity) {
-        lockIfSpot(targetType, targetId);
+        lockTarget(targetType, targetId);
         if (spotReviewEnded(targetType, targetId)) {
             // #814: a late signal about a spot that will never be published opens no case.
             return;

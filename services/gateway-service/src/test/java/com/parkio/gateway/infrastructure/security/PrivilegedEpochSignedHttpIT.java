@@ -171,7 +171,7 @@ class PrivilegedEpochSignedHttpIT {
 
     @Test
     void signedEpochZeroTokenIsAccepted() {
-        getExport(token(ADMIN_ID, 0)).expectStatus().isOk();
+        expectWholeExport(getExport(token(ADMIN_ID, 0)).expectStatus().isOk());
     }
 
     @Test
@@ -226,7 +226,17 @@ class PrivilegedEpochSignedHttpIT {
         epochBody.set("{\"userId\":\"" + ADMIN_ID + "\",\"sessionEpoch\":1}");
         getExport(token(ADMIN_ID, 0)).expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.code").isEqualTo("TOKEN_REVOKED");
-        getExport(token(ADMIN_ID, 1)).expectStatus().isOk();
+        expectWholeExport(getExport(token(ADMIN_ID, 1)).expectStatus().isOk());
+    }
+
+    /**
+     * The export answers 200 with its CSV header before it reads the first page, so a test that
+     * stopped at the status left the server calling the shared repository mock afterwards. A
+     * call that lands while the next test stubs that mock takes the stub's answer for another
+     * method (Mockito's WrongTypeOfReturnValue). Reading the whole body waits for the last call.
+     */
+    private static void expectWholeExport(WebTestClient.ResponseSpec response) {
+        response.expectBody().returnResult();
     }
 
     private WebTestClient.ResponseSpec getExport(String token) {

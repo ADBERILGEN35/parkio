@@ -7,9 +7,9 @@ afterEach(() => {
 });
 
 describe('openParkingLocationInMaps', () => {
-  it('opens a safe HTTPS maps URL with noopener features', () => {
-    const opened = { opener: {} as Window | null };
-    const open = vi.fn<typeof window.open>(() => opened as unknown as Window);
+  it('opens a safe HTTPS maps URL with noopener features and reports success', () => {
+    // Browsers return null for a window opened with `noopener`, also when the tab opened.
+    const open = vi.fn<typeof window.open>(() => null);
     vi.stubGlobal('open', open);
 
     expect(openParkingLocationInMaps(38.42, 27.14)).toBe(true);
@@ -20,7 +20,6 @@ describe('openParkingLocationInMaps', () => {
     expect(target).toBe('_blank');
     expect(features).toContain('noopener');
     expect(features).toContain('noreferrer');
-    expect(opened.opener).toBeNull();
   });
 
   it('returns false for invalid coordinates without opening', () => {
@@ -30,8 +29,13 @@ describe('openParkingLocationInMaps', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('returns false when the browser blocks the popup', () => {
-    vi.stubGlobal('open', vi.fn(() => null));
+  it('returns false when the browser refuses to open a window', () => {
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => {
+        throw new Error('blocked');
+      }),
+    );
     expect(openParkingLocationInMaps(38.42, 27.14)).toBe(false);
   });
 });

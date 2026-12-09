@@ -11,7 +11,9 @@ public class MediaContentException extends RuntimeException {
         NOT_FOUND,
         TOO_LARGE,
         UNSUPPORTED_TYPE,
-        UNAVAILABLE
+        UNAVAILABLE,
+        /** The stored photo itself cannot be read (empty, truncated or corrupt): retrying returns the same. */
+        UNDECODABLE
     }
 
     private final Reason reason;

@@ -1,6 +1,7 @@
 package com.parkio.moderation.presentation;
 
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
@@ -63,9 +64,11 @@ public class ModerationController {
     private static final int MAX_PAGE = 10_000;
 
     private final ModerationApplicationService moderationService;
+    private final ReportIntake reportIntake;
 
-    public ModerationController(ModerationApplicationService moderationService) {
+    public ModerationController(ModerationApplicationService moderationService, ReportIntake reportIntake) {
         this.moderationService = moderationService;
+        this.reportIntake = reportIntake;
     }
 
     // --- User-facing endpoints ---
@@ -76,7 +79,7 @@ public class ModerationController {
     public ResponseEntity<ReportResponse> createReport(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @Valid @RequestBody CreateReportRequest request) {
-        UserReport report = moderationService.createReport(new CreateReportCommand(
+        UserReport report = reportIntake.file(new CreateReportCommand(
                 requireUserId(userId), request.targetType(), request.targetId(),
                 request.reason(), request.description()));
         return ResponseEntity
@@ -147,6 +150,46 @@ public class ModerationController {
             @PathVariable("caseId") UUID caseId) {
         requireModerator(userId, roles);
         return CaseResponse.from(moderationService.getCase(caseId));
+    }
+
+    @Operation(summary = "List the reports behind a moderation case (moderator)",
+            description = "Newest first, with reporter id, reason, description and time. Paged: page from 0, "
+                    + "size 1-200 (default 200). A case about the caller's own account (403 OWN_CASE_DECISION, "
+                    + "SUPER_ADMIN excepted) or own spot (403 OWN_SPOT_DECISION) is refused.")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/cases/{caseId}/reports")
+    public List<ReportResponse> listCaseReports(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("caseId") UUID caseId,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        UUID viewerId = requireModerator(userId, roles);
+        requireValidPage(page);
+        return moderationService.listCaseReports(caseId, viewerId, hasSuperAdminRole(roles), page, size).stream()
+                .map(ReportResponse::forStaff)
+                .toList();
+    }
+
+    @Operation(summary = "List reports (moderator)",
+            description = "Newest first. withoutCase=true lists only the reports that opened or fed no case. "
+                    + "Reports about the caller's own account (SUPER_ADMIN excepted) or own spots are left out; "
+                    + "for a spot or photo whose owner moderation cannot tell, reporterUserId and description are "
+                    + "null (SUPER_ADMIN excepted). "
+                    + "Paged: page from 0, size 1-200 (default 200).")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/reports")
+    public List<ReportResponse> listReports(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "withoutCase", required = false, defaultValue = "false") boolean withoutCase,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        UUID viewerId = requireModerator(userId, roles);
+        requireValidPage(page);
+        return moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size).stream()
+                .map(listed -> ReportResponse.forStaff(listed.report(), listed.reporterWithheld()))
+                .toList();
     }
 
     @Operation(summary = "Assign moderation case (moderator)")

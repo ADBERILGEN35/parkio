@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { FlatList, StyleSheet, View, type ViewToken } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
@@ -31,11 +31,43 @@ export default function MySpotsScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('all');
   const { colors } = theme;
+  // Tabs stay mounted: a hidden list neither polls, ticks nor loads photos.
+  const [focused, setFocused] = useState(true);
+  const queryClient = useQueryClient();
+  const shownBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      // Nothing polled while hidden: a list that is shown again loads again when it is stale.
+      if (shownBefore.current) {
+        // A load that is already running is kept, not restarted per tab switch.
+        void queryClient.refetchQueries(
+          { queryKey: mySpotsQueryOptions().queryKey, stale: true },
+          { cancelRefetch: false },
+        );
+      }
+      shownBefore.current = true;
+      return () => setFocused(false);
+    }, [queryClient]),
+  );
+  // Each photo link is a request from the shared parking rate limit: only rows on screen ask.
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
+  // FlatList refuses a handler that changes between renders.
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    setVisibleIds(new Set(viewableItems.filter((item) => item.isViewable).map((item) => String(item.key))));
+  }, []);
+  // The spinner belongs to a pull, not to the background poll.
+  const [pulling, setPulling] = useState(false);
 
   const mySpots = useQuery({
     ...mySpotsQueryOptions(),
-    refetchInterval: 30_000,
+    refetchInterval: focused ? 30_000 : false,
   });
+  const refetchMySpots = mySpots.refetch;
+  const pullToRefresh = useCallback(() => {
+    setPulling(true);
+    void refetchMySpots().finally(() => setPulling(false));
+  }, [refetchMySpots]);
 
   const state = queryScreenState(mySpots);
   const spots = useMemo(() => {
@@ -83,38 +115,55 @@ export default function MySpotsScreen() {
           title={t('mySpots.loadError')}
           onRetry={() => void mySpots.refetch()}
         />
-      ) : spots.length === 0 ? (
-        <EmptyState
-          title={t('mySpots.empty.title')}
-          ctaLabel={t('mySpots.empty.cta')}
-          onCtaPress={() => {
-            useShareSessionStore.getState().begin('my-spots', '/(main)/(tabs)/my-spots');
-            router.push({ pathname: '/(main)/share', params: { source: 'camera' } });
-          }}
-        />
       ) : (
         <FlatList
           data={spots}
           keyExtractor={(spot) => spot.id}
-          contentContainerStyle={styles.list}
-          refreshing={mySpots.isRefetching}
-          onRefresh={() => void mySpots.refetch()}
-          renderItem={({ item }) => <MySpotRow spot={item} />}
+          contentContainerStyle={[styles.list, spots.length === 0 && styles.emptyList]}
+          // Inside the list, so an empty list can still be pulled to refresh.
+          ListEmptyComponent={
+            (mySpots.data?.length ?? 0) > 0 ? (
+              // The user has spots, only none in this filter.
+              <EmptyState
+                title={t('mySpots.emptyFilter.title')}
+                ctaLabel={t('mySpots.emptyFilter.cta')}
+                onCtaPress={() => setFilter('all')}
+              />
+            ) : (
+              <EmptyState
+                title={t('mySpots.empty.title')}
+                ctaLabel={t('mySpots.empty.cta')}
+                onCtaPress={() => {
+                  useShareSessionStore.getState().begin('my-spots', '/(main)/(tabs)/my-spots');
+                  router.push({ pathname: '/(main)/share', params: { source: 'camera' } });
+                }}
+              />
+            )
+          }
+          refreshing={pulling}
+          onRefresh={pullToRefresh}
+          onViewableItemsChanged={onViewableItemsChanged}
+          renderItem={({ item }) => (
+            <MySpotRow spot={item} onScreen={focused && visibleIds.has(item.id)} paused={!focused} />
+          )}
         />
       )}
     </SafeAreaView>
   );
 }
 
-function MySpotRow({ spot }: { spot: Spot }) {
+function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; paused: boolean }) {
   const t = useT();
   const router = useRouter();
-  const photo = useSpotPhoto(spot.id);
+  // A new link is a new signed URL and so a new download of the same picture: a row keeps its
+  // link when the app returns to the foreground and gets a fresh one when it mounts again.
+  const photo = useSpotPhoto(spot.id, { enabled: onScreen, refetchOnWindowFocus: false });
 
   return (
     <SpotCard
       spot={spot}
       photoUri={photo.data ?? null}
+      clockPaused={paused}
       onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
       footer={
         <View style={styles.ownerFooter}>
@@ -136,5 +185,6 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 10 },
   loading: { padding: 20, gap: 14 },
   list: { padding: 20, paddingTop: 6, gap: 14, paddingBottom: 28 },
+  emptyList: { flexGrow: 1, justifyContent: 'center' },
   ownerFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 },
 });

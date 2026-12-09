@@ -80,10 +80,17 @@ account status on every protected route:
    `UserStatusClient`). That endpoint returns only `{ userId, status }` — no profile
    data — and is **internal-only** (the gateway routes only `/api/v1/**`, so
    `/internal/**` is never publicly reachable).
-3. **Only `ACTIVE` is allowed through.** Any other status (`SUSPENDED`/`BANNED`/…), or
-   an unknown/not-yet-provisioned account (user-service `404`), is rejected with a
-   `403` `ApiError` (`code: ACCOUNT_NOT_ACTIVE`). A single code is used so the edge
-   does not leak whether an account exists or its exact moderation state.
+3. **Only `ACTIVE` is allowed through.** Any other status (`SUSPENDED`/`BANNED`/…) is
+   rejected with a `403` `ApiError` (`code: ACCOUNT_NOT_ACTIVE`). A single code is used
+   so the edge does not leak the account's exact moderation state. An account that
+   has no profile (user-service `404`) is refused with `503`
+   (`code: ACCOUNT_SETUP_PENDING`, `Retry-After: 2`), which the apps show as "your
+   account is being prepared" instead of the suspended screen. That is the state of a
+   new account for a moment: the profile is created from the registration event,
+   after the account can already sign in. It is also the state of an erased account,
+   whose profile row is deleted: the access tokens it still holds get this answer
+   until the session-epoch check below refuses them. auth-service raises the epoch
+   when the erasure starts, so that takes at most the epoch cache TTL.
 4. **Fail closed.** If the status cannot be determined (user-service unreachable,
    timeout, or unexpected error) the request is rejected with `503`
    (`code: USER_STATUS_UNAVAILABLE`) rather than being let through on an unknown status.
@@ -133,7 +140,12 @@ closes that gap and cuts the revocation lag from the token TTL down to a short c
    account-status check.
 7. **Brief cache.** Resolved epochs are cached in-memory for a small TTL (default `30s`,
    `SessionEpochCache`); unavailable lookups are never cached. This TTL **is** the
-   access-token revocation window.
+   access-token revocation window for a change the gateway does not relay (refresh-token
+   reuse detection, a password reset, another gateway instance).
+8. **Changes the gateway relays.** When logout-all, a password change, an account deletion,
+   or an admin's suspension, session revocation or role change succeeds,
+   `SessionEpochChangeGlobalFilter` drops the affected user's cached epoch before the answer
+   reaches the client, so that user's other sessions are refused at their next request.
 
 Public auth routes and actuator carry no identity and are **never** epoch-checked. Config
 lives under `parkio.gateway.session-epoch.*` (`base-url`, `cache-ttl`, `request-timeout`;

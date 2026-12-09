@@ -31,10 +31,42 @@ export const preferencesUpdateSchema = z.object({
   notificationsEnabled: z.boolean(),
 });
 
+/** Mirrors user-service `UserVehicleProfile.PLATE_MAX_LENGTH`, counted on the stored form. */
+export const PLATE_MAX_LENGTH = 16;
+
+/**
+ * The form user-service stores a plate in: trimmed, then upper-cased with the locale-independent
+ * Unicode mapping (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become "I" whatever the
+ * device language is, and "ß" becomes "SS". Use it to show the saved value after a save.
+ */
+export function normalizePlate(plate: string): string {
+  // Java String#trim removes only U+0000 to U+0020, so a no-break space stays, as on the server.
+  // String#toUpperCase is locale-independent by specification, unlike toLocaleUpperCase.
+  let start = 0;
+  let end = plate.length;
+  while (start < end && plate.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && plate.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return plate.slice(start, end).toUpperCase();
+}
+
 /** Vehicle upsert form. Empty vehicle type / plate clear the stored value (PUT replaces). */
 export const vehicleUpsertSchema = z.object({
   vehicleType: z.enum(VEHICLE_TYPES).or(z.literal('')),
-  plate: z.string().trim().max(16, 'Plate must be at most 16 characters'),
+  plate: z
+    .string()
+    .trim()
+    .superRefine((plate, ctx) => {
+      // Upper-casing can lengthen a plate, and the server checks the length after it.
+      if (normalizePlate(plate).length > PLATE_MAX_LENGTH) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.too_big,
+          maximum: PLATE_MAX_LENGTH,
+          type: 'string',
+          inclusive: true,
+          message: `Plate must be at most ${PLATE_MAX_LENGTH} characters`,
+        });
+      }
+    }),
 });
 
 /** Messages of the Smart Return forms. Web passes its localized copy (#675); the default is English. */

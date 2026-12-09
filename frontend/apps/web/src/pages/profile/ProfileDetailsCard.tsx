@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { Profile } from '@parkio/types';
+import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { Button, Icon, Input, LoadingState } from '@parkio/ui';
 import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -10,7 +11,9 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
+import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useFollowServerValues } from './useFollowServerValues';
 
 export function ProfileDetailsCard() {
   const { t } = useTranslation('settings');
@@ -24,7 +27,7 @@ export function ProfileDetailsCard() {
     >
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <ProfileForm profile={query.data} />
@@ -46,27 +49,56 @@ function ProfileForm({ profile }: { profile: Profile }) {
     onError: () => showError(t('profile.saveError')),
   });
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ProfileUpdateFormValues>({
-    resolver: zodResolver(profileUpdateSchema),
-    defaultValues: {
+  const serverValues = useMemo<ProfileUpdateFormValues>(
+    () => ({
       displayName: profile.displayName ?? '',
       phoneNumber: profile.phoneNumber ?? '',
       city: profile.city ?? '',
-    },
+    }),
+    [profile.displayName, profile.phoneNumber, profile.city],
+  );
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    getValues,
+    setValue,
+    setError,
+    formState: { errors, isDirty },
+  } = useForm<ProfileUpdateFormValues>({
+    resolver: zodResolver(profileUpdateSchema),
+    defaultValues: serverValues,
   });
 
-  // Empty fields are omitted from the PATCH body (backend leaves them unchanged).
+  // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
+  useFollowServerValues({ getValues, reset, setValue }, serverValues);
+
+  // The PATCH carries only the fields that differ from the stored profile: absent means "leave
+  // unchanged", and an empty string clears the phone number or the city.
   const onSubmit = handleSubmit((values) => {
-    mutation.mutate({
-      displayName: values.displayName || undefined,
-      phoneNumber: values.phoneNumber || undefined,
-      city: values.city || undefined,
-    });
+    if (values.displayName === '' && serverValues.displayName !== '') {
+      setError('displayName', { type: TRANSLATED_ERROR, message: t('profile.displayNameRequired') });
+      return;
+    }
+    const body: UpdateProfileRequest = {};
+    if (values.displayName !== serverValues.displayName) body.displayName = values.displayName;
+    if (values.phoneNumber !== serverValues.phoneNumber) body.phoneNumber = values.phoneNumber;
+    if (values.city !== serverValues.city) body.city = values.city;
+    if (Object.keys(body).length === 0) return;
+    mutation.mutate(body);
   });
+
+  const phoneHintId = useId();
+  const nameError = fieldErrorMessage(t, errors.displayName, {
+    label: t('profile.displayName'),
+    issues: { custom: 'validation:displayName.min', too_big: 'validation:displayName.max' },
+  });
+  const phoneError = fieldErrorMessage(t, errors.phoneNumber, {
+    label: t('profile.phoneNumber'),
+    issues: { too_big: 'validation:phoneNumber.max' },
+  });
+  const cityError = fieldErrorMessage(t, errors.city, { label: t('profile.city'), max: 100 });
 
   const profileBasics = [
     { label: t('profile.displayName'), complete: Boolean(profile.displayName?.trim()) },
@@ -87,20 +119,33 @@ function ProfileForm({ profile }: { profile: Profile }) {
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
             {missingBasics.length > 0
               ? t('profile.missing', { items: missingBasics.join(', ') })
-              : t('actions.saved', { ns: 'common' })}
+              : t('profile.basicsComplete')}
           </p>
         </div>
-        <Input label={t('profile.displayName')} error={errors.displayName?.message} {...register('displayName')} />
-        <Input label={t('profile.phoneNumber')} autoComplete="tel" error={errors.phoneNumber?.message} {...register('phoneNumber')} />
-        <Input label={t('profile.city')} error={errors.city?.message} {...register('city')} />
+        <Input id="profile-display-name" label={t('profile.displayName')} error={nameError} {...register('displayName')} />
+        <div className="flex flex-col gap-xs">
+          <Input
+            id="profile-phone-number"
+            label={t('profile.phoneNumber')}
+            type="tel"
+            autoComplete="tel"
+            error={phoneError}
+            aria-describedby={phoneError ? `${phoneHintId} profile-phone-number-error` : phoneHintId}
+            {...register('phoneNumber')}
+          />
+          <p id={phoneHintId} className="m-0 text-label-sm text-on-surface-variant">
+            {t('profile.phoneHint')}
+          </p>
+        </div>
+        <Input id="profile-city" label={t('profile.city')} error={cityError} {...register('city')} />
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
-        {mutation.isSuccess ? (
+        {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending} className="self-start">
+        <Button type="submit" disabled={mutation.isPending || !isDirty} className="self-start">
           {mutation.isPending ? t('profile.saving') : t('profile.save')}
         </Button>
       </fieldset>

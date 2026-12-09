@@ -1,6 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '../cn';
-import { Card } from './Card';
 import { Surface } from './Surface';
 
 export interface SkeletonBlockProps extends HTMLAttributes<HTMLDivElement> {
@@ -47,6 +46,28 @@ export function SkeletonText({
   );
 }
 
+export interface SkeletonLabelProps {
+  /**
+   * Localized accessible label, from the app's i18n layer. Without one the region is named in the
+   * page's language (`<html lang>`): Turkish, or English for an English page.
+   */
+  label?: string;
+}
+
+function defaultLoadingLabel(): string {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return lang.toLowerCase().startsWith('en') ? 'Loading…' : 'Yükleniyor…';
+}
+
+/** The status region's name and announced text; the shapes inside are decorative. */
+function loadingLabel(label: string | undefined): string {
+  return label || defaultLoadingLabel();
+}
+
+function LoadingLabel({ label }: { label: string }) {
+  return <span className="sr-only">{label}</span>;
+}
+
 function CardFrame({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cn('rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-lg shadow-soft', className)}>
@@ -76,9 +97,15 @@ export function SpotCardSkeleton({ className }: { className?: string }) {
   );
 }
 
-export function SpotDetailSkeleton() {
+export function SpotDetailSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
-    <div className="flex flex-col gap-lg lg:flex-row lg:items-start" role="status" aria-label="Loading spot details">
+    <div
+      className="flex flex-col gap-lg lg:flex-row lg:items-start"
+      role="status"
+      aria-label={name}
+    >
+      <LoadingLabel label={name} />
       <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-lg">
         <SkeletonBlock className="order-1 aspect-[4/3] w-full shadow-deep md:aspect-[16/9]" rounded="3xl" />
         <div className="order-3 flex flex-col gap-lg lg:order-none">
@@ -122,9 +149,16 @@ export function SpotDetailSkeleton() {
   );
 }
 
-export function NotificationSkeleton({ count = 4 }: { count?: number }) {
+export function NotificationSkeleton({ count = 4, label }: { count?: number } & SkeletonLabelProps) {
+  const name = loadingLabel(label);
   return (
-    <Surface level="card" className="flex flex-col gap-md p-md md:p-lg" role="status" aria-label="Loading notifications">
+    <Surface
+      level="card"
+      className="flex flex-col gap-md p-md md:p-lg"
+      role="status"
+      aria-label={name}
+    >
+      <LoadingLabel label={name} />
       {Array.from({ length: count }).map((_, index) => (
         <div key={index} className="flex gap-sm rounded-xl bg-surface-container-low/50 p-sm">
           <SkeletonBlock className="h-9 w-9 shrink-0" rounded="full" />
@@ -142,9 +176,11 @@ export function NotificationSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-export function ProfileSkeleton() {
+export function ProfileSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
-    <div className="flex flex-col gap-lg" role="status" aria-label="Loading profile">
+    <div className="flex flex-col gap-lg" role="status" aria-label={name}>
+      <LoadingLabel label={name} />
       <CardFrame>
         <div className="flex items-center gap-md">
           <SkeletonBlock className="h-16 w-16 shrink-0" rounded="full" />
@@ -162,7 +198,8 @@ export function ProfileSkeleton() {
           ))}
         </div>
       </CardFrame>
-      <Card title="Profile">
+      <CardFrame>
+        <SkeletonBlock className="mb-md h-6 w-32" rounded="full" />
         <div className="flex flex-col gap-md">
           <SkeletonBlock className="h-16" rounded="2xl" />
           <SkeletonBlock className="h-16" rounded="lg" />
@@ -170,14 +207,16 @@ export function ProfileSkeleton() {
           <SkeletonBlock className="h-16" rounded="lg" />
           <SkeletonBlock className="h-10 w-32" rounded="full" />
         </div>
-      </Card>
+      </CardFrame>
     </div>
   );
 }
 
-export function LeaderboardSkeleton() {
+export function LeaderboardSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
-    <div className="flex flex-col gap-lg" role="status" aria-label="Loading leaderboard">
+    <div className="flex flex-col gap-lg" role="status" aria-label={name}>
+      <LoadingLabel label={name} />
       <Surface level="raised" className="rounded-3xl p-lg">
         <SkeletonBlock className="h-4 w-36" rounded="full" />
         <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-3">
@@ -213,13 +252,15 @@ export function LeaderboardSkeleton() {
   );
 }
 
-export function MapSearchSkeleton() {
+export function MapSearchSkeleton({ label }: SkeletonLabelProps = {}) {
+  const name = loadingLabel(label);
   return (
     <div
       className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset,4rem)] top-0 z-0 overflow-hidden bg-background md:bottom-0 md:top-[var(--parkio-desktop-nav-height,4rem)]"
       role="status"
-      aria-label="Loading map"
+      aria-label={name}
     >
+      <LoadingLabel label={name} />
       <SkeletonBlock className="absolute inset-0 h-full w-full" rounded="sm" />
       <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-center px-sm md:justify-start md:px-md md:pl-lg">
         <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] rounded-2xl border border-outline-variant/20 bg-surface/80 p-md shadow-deep backdrop-blur-xl">

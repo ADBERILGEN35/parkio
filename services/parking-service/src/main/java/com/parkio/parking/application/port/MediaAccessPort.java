@@ -1,6 +1,7 @@
 package com.parkio.parking.application.port;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -17,12 +18,38 @@ import java.util.UUID;
 public interface MediaAccessPort {
 
     /**
-     * Requests a signed GET URL for {@code mediaId}. {@code requesterUserId} is
-     * forwarded for audit logging only.
+     * Requests a signed GET URL for the {@code variant} copy of {@code mediaId}.
+     * {@code requesterUserId} is forwarded for audit logging only.
      */
-    MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId);
+    MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId, Variant variant);
 
-    /** Signed access grant: the URL is short-lived and never persisted. */
-    record MediaAccessGrant(UUID mediaId, String accessUrl, Instant expiresAt) {
+    /**
+     * Signed access grant: the URL is short-lived and never persisted. {@code variant} is the
+     * copy the URL serves, which can be the original when a small copy was asked for.
+     */
+    record MediaAccessGrant(UUID mediaId, String accessUrl, Instant expiresAt, Variant variant) {
+    }
+
+    /**
+     * Which stored copy of a photo is wanted: the stored image, or the small copy media-service
+     * makes for lists and previews. Wire names are lower case.
+     */
+    enum Variant {
+        ORIGINAL,
+        SMALL;
+
+        public String wireName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** Parses a wire name; anything else is refused with an {@link IllegalArgumentException}. */
+        public static Variant fromWireName(String value) {
+            for (Variant variant : values()) {
+                if (variant.wireName().equals(value)) {
+                    return variant;
+                }
+            }
+            throw new IllegalArgumentException("variant must be original or small");
+        }
     }
 }

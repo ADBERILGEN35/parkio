@@ -217,3 +217,19 @@ describe('Smart Return screen across the local day boundary (#717)', () => {
     expect(today().queryByText('Akıllı Dönüş 18:30')).toBeNull();
   });
 });
+
+describe('Smart Return screen: home label', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('clears a stored label that the user emptied', async () => {
+    usersApi.getSmartReturn.mockResolvedValue(settings({ homeLabel: 'Synthetic home' }));
+    usersApi.updateSmartReturnSettings.mockResolvedValue(settings({ homeLabel: null }));
+    const view = renderWithProviders(<SmartReturnScreen />);
+    fireEvent.press(await view.findByText('Haritadan seç'));
+    fireEvent.changeText(view.getByDisplayValue('Synthetic home'), '   ');
+    // The home picker is the last modal on the screen.
+    fireEvent.press(view.getAllByText('Kaydet').at(-1)!);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(1));
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({ homeLabel: '' });
+  });
+});

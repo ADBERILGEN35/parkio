@@ -229,6 +229,27 @@ class SmartReturnDuePromptsPostgresIT {
     }
 
     @Test
+    void aSuspendedUserGetsNeitherTheMorningPromptNorAReturnCheck() {
+        CLOCK.set(Instant.parse("2026-12-01T04:30:00Z"));
+        UUID active = user(1, true, true);
+        UUID suspended = user(2, true, true);
+        users.markSmartReturnLeftByCar(active,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T15:30:00Z")));
+        users.markSmartReturnLeftByCar(suspended,
+                new SmartReturnReturnTimeCommand(Instant.parse("2026-12-01T15:30:00Z")));
+        UUID suspendedNotAnswered = user(3, true, true);
+        UUID activeNotAnswered = user(4, true, true);
+        jdbc.update("UPDATE user_profiles SET status = 'SUSPENDED' WHERE auth_user_id IN (?, ?)",
+                suspended, suspendedNotAnswered);
+
+        CLOCK.set(Instant.parse("2026-12-01T05:00:00Z"));
+        assertThat(claim(DAY, 10)).containsExactly(activeNotAnswered);
+        assertThat(users.claimDueSmartReturnChecks(Instant.parse("2026-12-01T15:20:00Z"), 10))
+                .extracting(SmartReturnCheckCandidate::userId)
+                .containsExactly(active);
+    }
+
+    @Test
     void rowsSavedWithoutAnAnswerDayCountForTheDayTheyAreDatedBy() {
         // As saved before V24, or by an older instance: no smart_return_answered_date.
         UUID notByCar = user(1, true, true);

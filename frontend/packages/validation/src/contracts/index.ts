@@ -15,3 +15,4 @@ export * from './notification';
 export * from './parking';
 export * from './user';
 export * from './waitlist';
+export * from './unknown-enum';

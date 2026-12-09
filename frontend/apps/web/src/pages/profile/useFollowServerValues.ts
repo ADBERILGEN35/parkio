@@ -1,0 +1,45 @@
+import { useEffect, useRef } from 'react';
+import type { FieldValues, Path, PathValue, UseFormReturn } from 'react-hook-form';
+
+/** Inputs hold strings ("5000") where the server holds numbers (5000); both mean the same value. */
+function sameValue(left: unknown, right: unknown): boolean {
+  return left === right || String(left) === String(right);
+}
+
+/** What the server stores for a typed value: user-service trims text fields. */
+function trimText(_key: string, value: unknown): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
+
+/**
+ * Keeps a settings form in step with the server values it was loaded from. When newer server values
+ * arrive (a save, a refetch, another tab), every field still showing the previous server value takes
+ * the new one, and only the fields the user changed since keep their text and stay dirty. Dirty state
+ * is computed against the newest server values, so a saved field is clean again and a later save
+ * never sends an old value back over a newer one. `normalize` maps typed text to what the server
+ * stores (trimmed by default), so "Ada " saved as "Ada" counts as the saved value.
+ */
+export function useFollowServerValues<T extends FieldValues>(
+  form: Pick<UseFormReturn<T>, 'getValues' | 'reset' | 'setValue'>,
+  serverValues: T,
+  normalize: (key: string, value: unknown) => unknown = trimText,
+): void {
+  const { getValues, reset, setValue } = form;
+  const previous = useRef(serverValues);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = serverValues;
+    if (before === serverValues) return;
+
+    const current = getValues() as Record<string, unknown>;
+    // Messages already shown (a refused empty name) stay until the user edits the field.
+    reset(serverValues, { keepErrors: true });
+    for (const key of Object.keys(serverValues)) {
+      const mine = current[key];
+      const stored = normalize(key, mine);
+      if (sameValue(stored, before[key]) || sameValue(stored, serverValues[key])) continue;
+      setValue(key as Path<T>, mine as PathValue<T, Path<T>>, { shouldDirty: true });
+    }
+  }, [getValues, normalize, reset, serverValues, setValue]);
+}

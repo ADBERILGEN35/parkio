@@ -1,6 +1,8 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -76,11 +78,11 @@ class SpotReviewQueueEndpointTest {
         jdbc.update("DELETE FROM parking_sessions");
         jdbc.update("DELETE FROM parking_spots");
         reset(mediaAccess, mediaReadiness);
-        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class)))
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), any()))
                 .thenAnswer(invocation -> new MediaAccessPort.MediaAccessGrant(
                         invocation.getArgument(0),
                         "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
-                        Instant.now().plus(Duration.ofMinutes(5))));
+                        Instant.now().plus(Duration.ofMinutes(5)), MediaAccessPort.Variant.ORIGINAL));
     }
 
     @Test
@@ -145,6 +147,49 @@ class SpotReviewQueueEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.spotId").value(inReview))
                 .andExpect(jsonPath("$.accessUrl").isNotEmpty());
+    }
+
+    @Test
+    void staffOpenThePhotoOfARejectedSpotThatOthersCannotSee() throws Exception {
+        String rejected = createSpot(UUID.randomUUID(), "FAILED");
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", rejected),
+                        UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SPOT_NOT_FOUND"));
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", rejected),
+                        UUID.randomUUID()).header("X-User-Roles", "USER,ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spotId").value(rejected))
+                .andExpect(jsonPath("$.accessUrl").isNotEmpty());
+    }
+
+    @Test
+    void onlyAModeratorWhoDoesNotOwnTheSpotIsToldWhoRejectedIt() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID rejecter = UUID.randomUUID();
+        String spot = createSpot(owner, "WARNING");
+        parking.rejectSpotByModerator(
+                UUID.fromString(spot), UUID.randomUUID(), Instant.now().plusSeconds(1), rejecter, null);
+
+        // The key stays in the body with a null value: both clients require it to be present.
+        for (String ownerView : List.of("/api/v1/parking/spots/{id}", "/api/v1/parking/my-spots/{id}")) {
+            mockMvc.perform(authenticated(get(ownerView, spot), owner).header("X-User-Roles", "USER,MODERATOR"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.rejection.source").value("MODERATOR"))
+                    .andExpect(jsonPath("$.rejection", hasKey("rejectedBy")))
+                    .andExpect(jsonPath("$.rejection.rejectedBy").value(nullValue()));
+        }
+        mockMvc.perform(authenticated(get("/api/v1/parking/my-spots"), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].rejection", hasKey("rejectedBy")))
+                .andExpect(jsonPath("$[0].rejection.rejectedBy").value(nullValue()));
+        // Nobody else without a staff role can open a rejected spot at all.
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{id}", spot), UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(moderator(get("/api/v1/parking/spots/{id}", spot)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rejection.rejectedBy").value(rejecter.toString()));
     }
 
     @Test

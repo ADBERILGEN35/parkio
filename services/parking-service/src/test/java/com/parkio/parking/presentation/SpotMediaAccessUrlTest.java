@@ -2,6 +2,8 @@ package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -19,10 +21,14 @@ import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +40,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * HTTP-contract tests for {@code GET /api/v1/parking/spots/{spotId}/media-access-url}:
@@ -58,6 +65,9 @@ class SpotMediaAccessUrlTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private DataSource dataSource;
+
+    @Autowired
     private ParkingApplicationService parking;
 
     @MockitoBean
@@ -76,11 +86,11 @@ class SpotMediaAccessUrlTest {
         jdbc.update("DELETE FROM parking_sessions");
         jdbc.update("DELETE FROM parking_spots");
         reset(mediaAccess, mediaReadiness);
-        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class)))
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), any()))
                 .thenAnswer(invocation -> new MediaAccessPort.MediaAccessGrant(
                         invocation.getArgument(0),
                         "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
-                        Instant.parse("2026-06-09T12:05:00Z")));
+                        Instant.parse("2026-06-09T12:05:00Z"), MediaAccessPort.Variant.ORIGINAL));
     }
 
     @Test
@@ -142,10 +152,68 @@ class SpotMediaAccessUrlTest {
     }
 
     @Test
+    void smallVariantIsAskedForAndTheServedCopyIsNamed() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        String spotId = createSpot(owner, mediaId);
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), eq(MediaAccessPort.Variant.SMALL)))
+                .thenAnswer(invocation -> new MediaAccessPort.MediaAccessGrant(invocation.getArgument(0),
+                        "https://minio.local/signed/small?sig=test", Instant.parse("2026-06-09T12:05:00Z"),
+                        MediaAccessPort.Variant.SMALL));
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId)
+                                .param("variant", "small"), UUID.randomUUID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mediaId").value(mediaId.toString()))
+                .andExpect(jsonPath("$.variant").value("small"));
+
+        verify(mediaAccess).requestAccessUrl(eq(mediaId), any(UUID.class), eq(MediaAccessPort.Variant.SMALL));
+    }
+
+    @Test
+    void withoutAVariantTheOriginalIsAskedForAndNamed() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        String spotId = createSpot(owner, mediaId);
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("original"));
+
+        verify(mediaAccess).requestAccessUrl(eq(mediaId), eq(owner), eq(MediaAccessPort.Variant.ORIGINAL));
+    }
+
+    @Test
+    void aSmallRequestServedAsTheOriginalSaysSo() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String spotId = createSpot(owner, UUID.randomUUID());
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId)
+                                .param("variant", "small"), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("original"));
+    }
+
+    @Test
+    void anUnknownVariantIsRefusedBeforeMediaServiceIsAsked() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String spotId = createSpot(owner, UUID.randomUUID());
+
+        for (String variant : List.of("thumbnail", "SMALL", "Small", " small")) {
+            mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId)
+                                    .param("variant", variant), owner))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+
+        verify(mediaAccess, never()).requestAccessUrl(any(UUID.class), any(UUID.class), any());
+    }
+
+    @Test
     void mediaServiceOutageDegradesToServiceUnavailable() throws Exception {
         UUID owner = UUID.randomUUID();
         String spotId = createSpot(owner, UUID.randomUUID());
-        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class)))
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), any()))
                 .thenThrow(new ParkingException(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE,
                         "Spot photo is temporarily unavailable."));
 
@@ -179,7 +247,48 @@ class SpotMediaAccessUrlTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("MEDIA_NOT_READY"));
 
-        verify(mediaAccess, never()).requestAccessUrl(any(UUID.class), any(UUID.class));
+        verify(mediaAccess, never()).requestAccessUrl(any(UUID.class), any(UUID.class), any());
+    }
+
+    /** A slow media-service must not keep database connections out of the pool. */
+    @Test
+    void mediaServiceIsAskedOutsideAnyTransaction() throws Exception {
+        List<Boolean> inTransaction = new ArrayList<>();
+        List<Integer> connectionsHeld = new ArrayList<>();
+        doAnswer(invocation -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            connectionsHeld.add(connectionsOutOfThePool());
+            return null;
+        }).when(mediaReadiness).ensureMediaReady(any(UUID.class), any(UUID.class));
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), any())).thenAnswer(invocation -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            connectionsHeld.add(connectionsOutOfThePool());
+            return new MediaAccessPort.MediaAccessGrant(invocation.getArgument(0),
+                    "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
+                    Instant.parse("2026-06-09T12:05:00Z"), MediaAccessPort.Variant.ORIGINAL);
+        });
+        UUID owner = UUID.randomUUID();
+        String spotId = createSpot(owner, UUID.randomUUID());
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId), owner))
+                .andExpect(status().isOk());
+
+        assertThat(inTransaction).containsExactly(false, false);
+        assertThat(connectionsHeld).containsExactly(0, 0);
+    }
+
+    /**
+     * What the pool has lent out while the request waits. A connection the request holds stays
+     * out for the whole call; one a background job borrows comes back, so that is waited out.
+     */
+    private int connectionsOutOfThePool() throws Exception {
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        int out = pool.getActiveConnections();
+        for (int i = 0; out > 0 && i < 100; i++) {
+            Thread.sleep(20);
+            out = pool.getActiveConnections();
+        }
+        return out;
     }
 
     @Test

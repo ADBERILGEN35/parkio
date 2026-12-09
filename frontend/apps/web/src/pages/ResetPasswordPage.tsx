@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { isParkioApiError } from '@parkio/api-client';
 import { passwordRequirementState, type ResetPasswordFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
@@ -8,7 +9,6 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
-import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import {
   createResetPasswordSchema,
@@ -24,11 +24,11 @@ export function ResetPasswordPage() {
   const { t } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  // Reset e-mails carry &lang=; the link's language wins over a stored preference (CL-F21).
-  useLinkLocale();
   const token = searchParams.get('token') ?? '';
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
+  /** The server refused the link's token: it was used, replaced or has expired. */
+  const [linkRefused, setLinkRefused] = useState(false);
 
   const schema = useMemo(() => createResetPasswordSchema(t), [t]);
   const requirements = useMemo(() => getPasswordRequirements(t), [t]);
@@ -47,12 +47,6 @@ export function ResetPasswordPage() {
   const passwordState = passwordRequirementState(passwordValue);
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!token) {
-      const missing = t('auth:resetPassword.missingToken');
-      setApiError(missing);
-      showError(missing);
-      return;
-    }
     setApiError(null);
     setTraceId(undefined);
     try {
@@ -61,7 +55,13 @@ export function ResetPasswordPage() {
       showSuccess(t('auth:resetPassword.success'));
       navigate('/login?passwordReset=success', { replace: true });
     } catch (error) {
-      const friendly = describeAuthError(error, t('errors:auth.resetPasswordFailed'), t);
+      if (isParkioApiError(error) && error.code === 'INVALID_RESET_TOKEN') {
+        setLinkRefused(true);
+        return;
+      }
+      const friendly = describeAuthError(error, t('errors:auth.resetPasswordFailed'), t, {
+        timeoutMessage: t('errors:auth.timedOutPasswordMayChange'),
+      });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
       showError(friendly.message);
@@ -73,12 +73,29 @@ export function ResetPasswordPage() {
     }
   });
 
+  // There is no endpoint to check a token before use, so a dead link shows here once refused.
+  if (!token || linkRefused) {
+    return (
+      <AuthSplitLayout
+        title={t('auth:resetPassword.linkUnusableTitle')}
+        subtitle={t(linkRefused ? 'auth:resetPassword.linkRefused' : 'auth:resetPassword.missingToken')}
+      >
+        <Link
+          to="/forgot-password"
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-lg py-sm text-label-md font-semibold text-on-primary"
+        >
+          {t('auth:resetPassword.requestNewLink')}
+        </Link>
+      </AuthSplitLayout>
+    );
+  }
+
   return (
     <AuthSplitLayout
       title={t('auth:resetPassword.title')}
       subtitle={t('auth:resetPassword.subtitle')}
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:resetPassword.password')}
           type="password"
@@ -109,7 +126,7 @@ export function ResetPasswordPage() {
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting || !token} className="w-full">
+        <Button type="submit" disabled={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:resetPassword.submitting') : t('auth:resetPassword.submit')}
           {isSubmitting ? null : <Icon name="lock_reset" className="text-[18px] leading-none" />}
         </Button>

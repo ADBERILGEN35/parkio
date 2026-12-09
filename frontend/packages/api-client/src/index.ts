@@ -9,8 +9,21 @@ export { createAuthApi, type AuthApi } from './auth';
 export { createPublicExploreApi, type PublicExploreApi } from './public-explore';
 export { createPublicGeocodingApi, type PublicGeocodingApi } from './public-geocoding';
 export { createUsersApi, type UsersApi } from './users';
-export { createParkingApi, type ParkingApi } from './parking';
-export { createMediaApi, type MediaApi, type MediaFilePart, type UploadMediaOptions } from './media';
+export {
+  createParkingApi,
+  MY_SPOTS_MAX_LIMIT,
+  type MySpotsOptions,
+  type ParkingApi,
+} from './parking';
+export {
+  createMediaApi,
+  type MediaAccessUrlOptions,
+  type MediaApi,
+  type MediaFilePart,
+  type UploadMediaOptions,
+} from './media';
+// The photo link answers' effective copy; defined with the answer types.
+export { effectiveMediaVariant, MEDIA_VARIANTS, type MediaVariant } from '@parkio/types';
 export { createNotificationsApi, type NotificationsApi } from './notifications';
 export { createGamificationApi, type GamificationApi } from './gamification';
 export { createModerationApi, type ModerationApi } from './moderation';
@@ -83,6 +96,8 @@ export {
   SDK_ERROR_KINDS,
   SERIALIZED_PARKIO_ERROR_VERSION,
   parseApiError,
+  parseRetryAfterSeconds,
+  RETRY_AFTER_MAX_SECONDS,
   toParkioError,
   toSdkError,
   classifySdkError,

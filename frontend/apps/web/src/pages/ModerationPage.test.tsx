@@ -46,7 +46,11 @@ const openAppeal: ModerationAppeal = {
 
 const MINUTE_MS = 60_000;
 
+/** Requests to the owner-only `GET /parking/my-spots/{id}`; reset by `useModerationHandlers`. */
+let ownerSpotReads = 0;
+
 function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
+  ownerSpotReads = 0;
   server.use(
     http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([openCase])),
@@ -65,10 +69,15 @@ function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
     http.get(`${API_BASE}/parking/spots/:spotId`, () =>
       HttpResponse.json({ code: 'SPOT_NOT_FOUND', message: 'Not found', traceId: 't' }, { status: 404 }),
     ),
-    // ...and asks whether the moderator submitted it (#808): not among their own spots.
-    http.get(`${API_BASE}/parking/my-spots/:spotId`, () =>
-      HttpResponse.json({ code: 'SPOT_NOT_FOUND', message: 'Not found', traceId: 't' }, { status: 404 }),
-    ),
+    // A server without the staff report reads (before #908): 404 with no error code.
+    http.get(`${API_BASE}/moderation/cases/:caseId/reports`, () => new HttpResponse(null, { status: 404 })),
+    // ...and only POST /moderation/reports, so a GET there is 405.
+    http.get(`${API_BASE}/moderation/reports`, () => new HttpResponse(null, { status: 405 })),
+    // The owner-only spot read is never a staff read (E2E-WD-16): counted, and a test fails on it.
+    http.get(`${API_BASE}/parking/my-spots/:spotId`, () => {
+      ownerSpotReads += 1;
+      return new HttpResponse(null, { status: 404 });
+    }),
   );
 }
 
@@ -129,10 +138,27 @@ function spotReviewCase(spotId: string, action: 'APPROVE' | 'REJECT'): Moderatio
   };
 }
 
-/** The spots listed in the review queue, in page order. */
-async function reviewQueueItems(): Promise<HTMLElement[]> {
-  const list = await screen.findByRole('list', { name: 'Spots waiting for review' });
-  return within(list).getAllByRole('listitem');
+/**
+ * The spots listed in the review queue, in page order, once their photos are displayed: a spot
+ * is published only after its photo could be seen (jsdom loads no images, so the load is fired).
+ */
+async function reviewQueueItems(name = 'Spots waiting for review'): Promise<HTMLElement[]> {
+  const list = await screen.findByRole('list', { name });
+  const items = within(list).getAllByRole('listitem');
+  const photos = await waitFor(() => items.map((item) => within(item).getByRole('img')));
+  photos.forEach((photo) => fireEvent.load(photo));
+  return items;
+}
+
+/** The open case, now about an account. */
+const userCase: ModerationCase = { ...openCase, targetType: 'USER', reason: 'ABUSE_REPORT' };
+
+function useUserCaseHandlers() {
+  useModerationHandlers();
+  server.use(
+    http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([userCase])),
+    http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(userCase)),
+  );
 }
 
 describe('ModerationPage', () => {
@@ -188,9 +214,9 @@ describe('ModerationPage', () => {
 });
 
 /** The resolve action list a role gets for an open case (#678). */
-async function offeredActions(roles: AuthRoleName[]): Promise<string[]> {
+async function offeredActions(roles: AuthRoleName[], caseName = /Fake photo/): Promise<string[]> {
   renderWithProviders(<ModerationPage />, { authRoles: roles, initialEntries: ['/moderation'] });
-  await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
+  await userEvent.setup().click(await screen.findByRole('button', { name: caseName }));
   const select = await screen.findByLabelText(/Resolve with action/);
   return within(select)
     .getAllByRole('option')
@@ -204,17 +230,93 @@ describe('ModerationPage resolve actions', () => {
     expect(await offeredActions(['MODERATOR'])).toEqual(['Approve', 'Reject', 'Mark risky']);
   });
 
-  it('offers an admin the account-level actions too', async () => {
+  // Account actions on a spot case closed it and changed nothing; moderation-service refuses them.
+  it('offers an admin only the spot decisions on a case about a spot', async () => {
     useModerationHandlers();
-    expect(await offeredActions(['ADMIN'])).toEqual([
+    expect(await offeredActions(['ADMIN'])).toEqual(['Approve', 'Reject', 'Mark risky']);
+  });
+
+  it('offers an admin the account actions on a case about an account', async () => {
+    useUserCaseHandlers();
+    expect(await offeredActions(['ADMIN'], /Abuse or harassment/)).toEqual([
       'Approve',
-      'Reject',
-      'Mark risky',
       'Reduce trust',
       'Deduct points',
       'Suspend user',
       'Restore user',
     ]);
+  });
+
+  it('offers a moderator only dismissal on a case about an account', async () => {
+    useUserCaseHandlers();
+    expect(await offeredActions(['MODERATOR'], /Abuse or harassment/)).toEqual(['Approve']);
+  });
+
+  it('starts the form of another case empty', async () => {
+    const otherCase: ModerationCase = {
+      ...openCase,
+      id: '0b8f6c3a-0000-0000-0000-0000000000c3',
+      reason: 'WRONG_LOCATION',
+    };
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([openCase, otherCase])),
+      http.get(`${API_BASE}/moderation/cases/${otherCase.id}`, () => HttpResponse.json(otherCase)),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'REJECT');
+    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Meant for the first case');
+    await user.click(screen.getByRole('button', { name: /Wrong location/ }));
+
+    expect(await screen.findByRole('heading', { name: 'Wrong location' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Resolve with action/)).toHaveValue('');
+    expect(screen.getByLabelText(/Note \(optional\)/)).toHaveValue('');
+  });
+
+  it('moves focus to the case detail when a case is selected', async () => {
+    useModerationHandlers();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+
+    expect(screen.getByRole('region', { name: 'Case detail' })).toHaveFocus();
+  });
+
+  it('limits a case note to what moderation-service stores, and counts it', async () => {
+    useModerationHandlers();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const note = await screen.findByLabelText(/Note \(optional\)/);
+    expect(note).toHaveAttribute('maxLength', '1000');
+    await user.type(note, 'Seen');
+    expect(screen.getByText('4/1000 characters')).toBeInTheDocument();
+  });
+
+  it('says why a decision about the admin\'s own account is refused', async () => {
+    await withLocale('tr');
+    useUserCaseHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('OWN_CASE_DECISION', 'Own account.'), { status: 403 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    // The shared catalogue's text for the code, not the page's role copy.
+    expect(await screen.findByText(/OWN_CASE_DECISION/)).toBeInTheDocument();
+    expect(screen.queryByText('Moderatör veya yönetici rolü gerekir.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bu işlem için yönetici rolü gerekir.')).not.toBeInTheDocument();
   });
 
   it('never offers MARK_FILLED, which moderation-service refuses for every role', async () => {
@@ -242,7 +344,8 @@ describe('ModerationPage resolve actions', () => {
 
     await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
 
-    expect(await screen.findByText(/Mark filled/)).toBeInTheDocument();
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    expect(await within(detail).findByText(/Mark filled/)).toBeInTheDocument();
   });
 
   // #814: the spot's review ended in parking-service before a moderator decided.
@@ -380,9 +483,9 @@ describe('ModerationPage resolve actions', () => {
     useModerationHandlers();
     const resolutions: unknown[] = [];
     server.use(
-      // The spot is among the moderator's own spots.
-      http.get(`${API_BASE}/parking/my-spots/:spotId`, ({ params }) =>
-        HttpResponse.json({ id: params.spotId, status: 'ACTIVE' }),
+      // moderation-service refuses the case's reports: the spot is the moderator's own.
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
+        HttpResponse.json(apiErrorBody('OWN_SPOT_DECISION', 'Own spot.'), { status: 403 }),
       ),
       http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, async ({ request }) => {
         resolutions.push(await request.json());
@@ -404,6 +507,8 @@ describe('ModerationPage resolve actions', () => {
     expect(action).toBeDisabled();
     expect(action).toHaveAccessibleDescription(reason);
     expect(screen.getByLabelText(/Not \(isteğe bağlı\)/)).toBeDisabled();
+    // Taking the case would only hold it away from the moderators who may decide it.
+    expect(screen.getByRole('button', { name: 'Bana ata' })).toBeDisabled();
 
     // Even a submitted form sends nothing.
     fireEvent.change(action, { target: { value: 'APPROVE' } });
@@ -432,7 +537,7 @@ describe('ModerationPage resolve actions', () => {
 
   it('shows a refused admin action as needing the admin role, in Turkish', async () => {
     await withLocale('tr');
-    useModerationHandlers();
+    useUserCaseHandlers();
     server.use(
       http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
         HttpResponse.json(
@@ -449,7 +554,7 @@ describe('ModerationPage resolve actions', () => {
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
-    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
     await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
 
@@ -690,10 +795,126 @@ describe('ModerationPage spot review queue', () => {
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
-    const list = await screen.findByRole('list', { name: 'İnceleme bekleyen yerler' });
-    await user.click(within(list).getByRole('button', { name: 'Yayınla' }));
+    const [item] = await reviewQueueItems('İnceleme bekleyen yerler');
+    await user.click(within(item).getByRole('button', { name: 'Yayınla' }));
 
     expect(await screen.findByText('Bu yer için zaten karar verilmiş.')).toBeInTheDocument();
+  });
+
+  // Two staff members on one spot: the refetch drops the spot, but the second one must see why.
+  it('keeps a spot someone else decided, with the refusal and the note, until it is removed', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () => {
+        // By now the spot is no longer waiting.
+        server.use(http.get(`${API_BASE}/parking/review-queue`, () => HttpResponse.json([])));
+        return HttpResponse.json(
+          apiErrorBody('INVALID_CASE_STATE', 'This spot already has a moderation decision.'),
+          { status: 409 },
+        );
+      }),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/moderation'],
+    });
+
+    const [item] = await reviewQueueItems();
+    await user.type(within(item).getByLabelText(/Internal note/), 'Blocks the ramp');
+    await user.click(within(item).getByRole('button', { name: 'Reject' }));
+
+    expect(await within(item).findByText('This spot already has a decision.')).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith(
+      'Someone else already decided this spot; your decision and note were not saved.',
+    );
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toEqual([]),
+    );
+    const [kept] = await reviewQueueItems();
+    expect(within(kept).getByLabelText(/Internal note/)).toHaveValue('Blocks the ramp');
+    expect(within(kept).getByRole('button', { name: 'Reject' })).toBeDisabled();
+
+    await user.click(within(kept).getByRole('button', { name: 'Remove from list' }));
+    expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
+  });
+
+  it('does not publish a spot whose photo could not be loaded, and loads it again on request', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    let photoAvailable = false;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/:spotId/media-access-url`, ({ params }) =>
+        photoAvailable
+          ? HttpResponse.json({
+              spotId: params.spotId,
+              mediaId: '0b8f6c3a-0000-0000-0000-0000000000d9',
+              accessUrl: `https://signed.example/${String(params.spotId)}.jpg`,
+              expiresAt: new Date(Date.now() + 5 * MINUTE_MS).toISOString(),
+            })
+          : HttpResponse.json(apiErrorBody('NOT_FOUND', 'Gone.'), { status: 404 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const list = await screen.findByRole('list', { name: 'Spots waiting for review' });
+    const [item] = within(list).getAllByRole('listitem');
+    expect(await within(item).findByText('Photo unavailable')).toBeInTheDocument();
+    const publish = within(item).getByRole('button', { name: 'Publish' });
+    expect(publish).toBeDisabled();
+    expect(publish).toHaveAccessibleDescription(
+      'A spot cannot be published unseen. You can still reject it.',
+    );
+    expect(within(item).getByRole('button', { name: 'Reject' })).toBeEnabled();
+
+    photoAvailable = true;
+    await user.click(within(item).getByRole('button', { name: 'Load the photo again' }));
+    const photo = await within(item).findByRole('img');
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    fireEvent.load(photo);
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
+  });
+
+  it('publishes a spot only while its photo is displayed', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const list = await screen.findByRole('list', { name: 'Spots waiting for review' });
+    const [item] = within(list).getAllByRole('listitem');
+    const photo = await within(item).findByRole('img');
+    // The signed link arrived, the image has not loaded yet.
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    expect(within(item).getByRole('button', { name: 'Reject' })).toBeEnabled();
+
+    fireEvent.load(photo);
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
+
+    fireEvent.error(photo);
+    expect(await within(item).findByText('Photo unavailable')).toBeInTheDocument();
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  it('shows the reason of another refusal instead of saying someone else decided', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json(apiErrorBody('CONFLICT', 'Conflict.'), { status: 409 }),
+      ),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Reject' }));
+
+    expect(await within(item).findByText(/Code: CONFLICT|CONFLICT/)).toBeInTheDocument();
+    expect(within(item).queryByText('This spot already has a decision.')).not.toBeInTheDocument();
+    expect(within(item).queryByRole('button', { name: 'Remove from list' })).not.toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalledWith(
+      'Someone else already decided this spot; your decision and note were not saved.',
+    );
   });
 
   it('offers no decision once a spot can no longer be published', async () => {
@@ -741,8 +962,7 @@ describe('ModerationPage spot review queue', () => {
     );
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
-    const list = await screen.findByRole('list', { name: 'İnceleme bekleyen yerler' });
-    const [own, other] = within(list).getAllByRole('listitem');
+    const [own, other] = await reviewQueueItems('İnceleme bekleyen yerler');
     const reason =
       'Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.';
     expect(within(own).getByText(reason)).toBeInTheDocument();
@@ -784,5 +1004,368 @@ describe('ModerationPage spot review queue', () => {
     ).toBeInTheDocument();
     expect(within(item).queryByText('Moderator or admin role required.')).not.toBeInTheDocument();
     expect(showSuccess).not.toHaveBeenCalled();
+  });
+});
+
+const SIGNED_IN_USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+const REPORTER_ID = '0b8f6c3a-0000-0000-0000-0000000000b1';
+
+function staffReport(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '0b8f6c3a-0000-0000-0000-0000000000b9',
+    reporterUserId: REPORTER_ID,
+    targetType: 'PARKING_SPOT',
+    targetId: openCase.targetId,
+    reason: 'FAKE_PHOTO',
+    description: 'The photo shows a different street.',
+    caseId: CASE_ID,
+    createdAt: '2026-06-11T08:59:00Z',
+    ...overrides,
+  };
+}
+
+async function openFirstCase(roles: AuthRoleName[]) {
+  renderWithProviders(<ModerationPage />, { authRoles: roles, initialEntries: ['/moderation'] });
+  await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
+  return screen.getByRole('region', { name: 'Case detail' });
+}
+
+describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
+  it('shows the reports behind a case, with the reporter linked for an admin', async () => {
+    useModerationHandlers();
+    let query = '';
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, ({ request }) => {
+        query = new URL(request.url).search;
+        return HttpResponse.json([
+          // A newer server may add fields; an erased reporter's report has no text.
+          staffReport({ futureField: { nested: true } }),
+          staffReport({
+            id: '0b8f6c3a-0000-0000-0000-0000000000ba',
+            reporterUserId: SIGNED_IN_USER_ID,
+            reason: 'WRONG_LOCATION',
+            description: null,
+          }),
+          { reason: 'SPAM_BEHAVIOR' },
+        ]);
+      }),
+    );
+
+    const detail = await openFirstCase(['ADMIN']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+
+    // No paging parameters: the server's default (200) holds every report of a normal case.
+    expect(query).toBe('');
+    expect(within(section).getByText('The photo shows a different street.')).toBeInTheDocument();
+    expect(within(section).getByText('Wrong location')).toBeInTheDocument();
+    expect(within(section).getByText(/No text/)).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Open account 0b8f6c3a…' })).toHaveAttribute(
+      'href',
+      `/admin/users/${REPORTER_ID}`,
+    );
+    expect(within(section).getByText('you')).toBeInTheDocument();
+    // The entry without an id is left out.
+    expect(within(section).getAllByRole('listitem')).toHaveLength(2);
+    expect(ownerSpotReads).toBe(0);
+  });
+
+  it('shows a moderator the reporter as a short id without a link', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () => HttpResponse.json([staffReport()])),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+
+    expect(within(section).getByText('0b8f6c3a…')).toHaveAttribute('title', REPORTER_ID);
+    expect(within(section).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('leaves the section and the card out against a server without the reports reads', async () => {
+    useModerationHandlers();
+
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByRole('button', { name: 'Resolve case' })).toBeEnabled();
+    await new Promise((tick) => setTimeout(tick, 50));
+    expect(within(detail).queryByText('Reports behind this case')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reports without a case')).not.toBeInTheDocument();
+    expect(ownerSpotReads).toBe(0);
+  });
+
+  it('shows an outage of the reports read with a retry, not as a missing feature', async () => {
+    useModerationHandlers();
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 })
+          : HttpResponse.json([staffReport()]);
+      }),
+      http.get(`${API_BASE}/moderation/reports`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    expect(await within(section).findByText(/INTERNAL_ERROR/)).toBeInTheDocument();
+    const card = screen.getByText('Reports without a case').closest('section, div')!;
+    expect(await within(card as HTMLElement).findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await userEvent.setup().click(within(section).getByRole('button', { name: 'Try again' }));
+
+    expect(await within(section).findByText('The photo shows a different street.')).toBeInTheDocument();
+  });
+
+  it('names an erased reporter instead of linking the stand-in id', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
+        HttpResponse.json([staffReport({ reporterUserId: '00000000-0000-4000-8000-000000000001', description: null })]),
+      ),
+    );
+
+    const detail = await openFirstCase(['ADMIN']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+
+    expect(await within(section).findByText('deleted account')).toBeInTheDocument();
+    expect(within(section).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(section).getByText(/account was erased/)).toBeInTheDocument();
+  });
+
+  it('says why the reports could not be read when the case is unknown', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
+        HttpResponse.json(apiErrorBody('CASE_NOT_FOUND', 'Case not found.'), { status: 404 }),
+      ),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+
+    expect(await within(section).findByText(/CASE_NOT_FOUND/)).toBeInTheDocument();
+  });
+
+  it('says that a case about the caller\'s own account is not theirs to decide', async () => {
+    useUserCaseHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
+        HttpResponse.json(apiErrorBody('OWN_CASE_DECISION', 'Own account.'), { status: 403 }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+    await userEvent.setup().click(await screen.findByRole('button', { name: /abuse/i }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+
+    expect(await within(detail).findByText(/about your own account/)).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeDisabled();
+    expect(within(detail).queryByText('Reports behind this case')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/OWN_CASE_DECISION/)).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when the owner check could not be made', async () => {
+    useModerationHandlers();
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(apiErrorBody('PARKING_UNAVAILABLE', 'Try later.'), { status: 503 })
+          : HttpResponse.json([staffReport()]);
+      }),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Try again' }));
+
+    expect(await within(section).findByText('The photo shows a different street.')).toBeInTheDocument();
+  });
+
+  it('asks for older reports of a case while a full page comes back', async () => {
+    useModerationHandlers();
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, ({ request }) => {
+        const search = new URL(request.url).search;
+        queries.push(search);
+        return HttpResponse.json(
+          search === ''
+            ? Array.from({ length: 200 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0001-${String(index).padStart(12, '0')}` }),
+              )
+            : [staffReport({ id: 'oldest', description: 'First report' })],
+        );
+      }),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Older' }));
+
+    expect(await within(section).findByText('First report')).toBeInTheDocument();
+    // The button is gone (last page): the keyboard stays on the first new report.
+    await waitFor(() => expect(within(section).getByText('First report').closest('li')).toHaveFocus());
+    expect(queries).toEqual(['', '?page=1&size=200']);
+    expect(within(section).queryByRole('button', { name: 'Older' })).not.toBeInTheDocument();
+  });
+
+  it('closes the resolve form once a decision is refused as being about the moderator\'s own spot', async () => {
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('OWN_SPOT_DECISION', 'Own spot.'), { status: 403 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'APPROVE');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    await waitFor(() => expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeDisabled());
+    expect(within(detail).getByRole('button', { name: /Assign to me/ })).toBeDisabled();
+  });
+
+  it('puts the keyboard on the retry when an older page fails', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, ({ request }) =>
+        new URL(request.url).search === ''
+          ? HttpResponse.json(
+              Array.from({ length: 200 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0002-${String(index).padStart(12, '0')}` }),
+              ),
+            )
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+      http.get(`${API_BASE}/moderation/reports`, ({ request }) =>
+        new URL(request.url).searchParams.get('page') === '0'
+          ? HttpResponse.json(
+              Array.from({ length: 50 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0003-${String(index).padStart(12, '0')}`, caseId: null }),
+              ),
+            )
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await user.click(await within(section).findByRole('button', { name: 'Older' }));
+    await waitFor(() => expect(within(section).getByRole('button', { name: 'Try again' })).toHaveFocus());
+
+    const card = screen.getByText('Reports without a case').closest('section, div') as HTMLElement;
+    await user.click(await within(card).findByRole('button', { name: /Older/ }));
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Try again' })).toHaveFocus());
+  });
+
+  it('lists the reports without a case and pages through them', async () => {
+    useModerationHandlers();
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/moderation/reports`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        queries.push(params.toString());
+        const page = Number(params.get('page'));
+        return HttpResponse.json(
+          page === 0
+            ? Array.from({ length: 50 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0000-${String(index).padStart(12, '0')}`, caseId: null }),
+              )
+            : [
+                staffReport({ id: 'older-one', description: 'Oldest report', caseId: null }),
+                // Owner not yet known to moderation: reporter and text are withheld (#908).
+                staffReport({ id: 'withheld', reporterUserId: null, description: null, caseId: null }),
+              ],
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Reports without a case')).toBeInTheDocument();
+    expect(queries[0]).toBe('withoutCase=true&page=0&size=50');
+    await user.click(await screen.findByRole('button', { name: /Older/ }));
+
+    expect(await screen.findByText('Oldest report')).toBeInTheDocument();
+    expect(screen.getByText(/might be yours/)).toBeInTheDocument();
+    // "Older" is disabled on the last page: the keyboard moves to the page's first report.
+    await waitFor(() => expect(screen.getByText('Oldest report').closest('li')).toHaveFocus());
+    expect(queries).toContain('withoutCase=true&page=1&size=50');
+    expect(screen.getByRole('button', { name: /Older/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Newer/ })).toBeEnabled();
+  });
+});
+
+describe('ModerationPage people and outcomes (E2E-WD-15, -26, -27)', () => {
+  it('names the caller as the assigned moderator and offers no second assignment', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({ ...openCase, status: 'IN_REVIEW', assignedModeratorId: SIGNED_IN_USER_ID }),
+      ),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByText('you')).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: /Assign to me/ })).not.toBeInTheDocument();
+  });
+
+  it('shows another assigned moderator as a short id linked for an admin', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({ ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID }),
+      ),
+    );
+
+    const detail = await openFirstCase(['ADMIN']);
+
+    expect(await within(detail).findByRole('link', { name: 'Open account 0b8f6c3a…' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: /Assign to me/ })).toBeInTheDocument();
+  });
+
+  it('says that a penalty amount is not known to the panel', async () => {
+    useUserCaseHandlers();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /abuse/i }));
+
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'DEDUCT_POINTS');
+
+    expect(screen.getByText(/penalty rules/)).toBeInTheDocument();
+  });
+
+  it('shows the appealed decision, links the appellant and opens the case', async () => {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({
+          ...userCase,
+          status: 'RESOLVED',
+          resolutionAction: 'SUSPEND_USER',
+          resolvedAt: '2026-06-11T09:10:00Z',
+        }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText(/Appealed decision: Suspend user \(case opened for: .*abuse/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open account 0b8f6c3a…' })).toHaveAttribute(
+      'href',
+      `/admin/users/${openAppeal.appealUserId}`,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: '0b8f6c3a…' }));
+
+    expect(screen.getByRole('region', { name: 'Case detail' })).toHaveFocus();
   });
 });

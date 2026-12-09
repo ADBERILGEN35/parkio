@@ -88,7 +88,7 @@ public final class NotificationPersistenceMapper {
         }
     }
 
-    private static String writeMetadata(Map<String, String> metadata) {
+    public static String writeMetadata(Map<String, String> metadata) {
         try {
             return OBJECT_MAPPER.writeValueAsString(metadata == null ? Map.of() : metadata);
         } catch (JsonProcessingException e) {

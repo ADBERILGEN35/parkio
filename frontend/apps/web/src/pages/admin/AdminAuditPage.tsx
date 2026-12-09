@@ -95,14 +95,14 @@ export function AdminAuditPage() {
               <option value="FAILURE">{t('audit.resultFailure')}</option>
             </select>
           </label>
-          <label className="min-w-0 flex-1">
-            <span className="mb-xs block text-label-md font-semibold">{t('audit.correlationLabel')}</span>
+          <div className="min-w-0 flex-1">
             <Input
+              label={t('audit.correlationLabel')}
               value={correlationInput}
               onChange={(e) => changeCorrelation(e.target.value)}
               placeholder={t('audit.correlationPlaceholder')}
             />
-          </label>
+          </div>
         </div>
       </Card>
 
@@ -124,7 +124,7 @@ export function AdminAuditPage() {
                 .map((event) => (
                   <li
                     key={event.id}
-                    className="rounded-md border border-outline-variant/40 px-sm py-sm text-body-sm"
+                    className="rounded-md border border-outline-variant/40 px-sm py-sm text-body-md"
                   >
                     <div className="flex flex-wrap items-center gap-sm">
                       <span className="font-semibold">{event.actionType}</span>

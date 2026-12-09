@@ -254,6 +254,15 @@ strategy:** Caddy would then keep the incoming `X-Forwarded-For` chain, and Spri
 client-controlled entry. If Caddy ever sits behind another load balancer, revisit the forwarding
 design first (for example have that balancer overwrite `X-Forwarded-For`, or run the gateway without
 the framework strategy so the trusted-proxy walk applies).
+The same holds for `X-Forwarded-Prefix`, `X-Forwarded-Port` and `X-Forwarded-Ssl`, which Caddy
+neither sets nor clears: the API block removes them, because a client prefix would change the path
+the gateway's security filters check but not the path the request is routed by.
+
+Request bodies are capped at the edge per path: `PARKIO_MAX_UPLOAD_SIZE` (default `25MB`) for
+`/api/v1/media/upload` only, `PARKIO_MAX_JSON_BODY_SIZE` (default `1MB`) for every other API path.
+Caddy counts the body while it streams it to the gateway, so an oversized body is not refused up
+front: up to the cap can reach the gateway, then Caddy ends the transfer and answers `413` with an
+empty body (not the JSON error envelope the apps parse).
 
 ### DNS
 Point **three** records at the VPS public IP:
@@ -364,12 +373,12 @@ broker-level metrics for Prometheus:
   DLT topic depth (`parkio.dlt.*`).
 - `kafka_brokers` for exporter-visible broker count.
 
-The exporter is filtered to Parkio topics (`parkio.*`) and service consumer groups
-(`*-service`). It is bound to `127.0.0.1:9308` for admin/debug only and is not routed by
+The exporter is filtered to Parkio topics (`parkio.*`) and the services' consumer groups
+(`parkio.*`: every listener sets its own group id, such as `parkio.parking` or `parkio.user.erasure`). It is bound to `127.0.0.1:9308` for admin/debug only and is not routed by
 Caddy. Useful Prometheus/Grafana queries:
 
 ```promql
-max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~".*-service",topic=~"parkio\\..+"})
+max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~"parkio\\..+",topic=~"parkio\\..+"})
 sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})
 up{job="kafka-exporter"}
 kafka_brokers
@@ -683,6 +692,12 @@ The trade-offs:
   Compose passes only `PARKIO_AUTH_JWKS_URI` to the gateway: the other `PARKIO_AUTH_JWKS_*`
   values in `.env` change nothing until they are added to the gateway's `environment` in
   `docker-compose.apps.yml`.
+  The gateway's other tuning keys do reach it: the downstream connect and response timeouts,
+  the `PARKIO_RL_*` rate-limit pairs, the session-epoch and user-status cache TTLs and timeouts,
+  and the waitlist IP and e-mail limits, each with its `application.yml` default
+  (`scripts/slack_biz/deploy/civo/validate-compose-integration.sh` checks that the two defaults
+  are equal). `PARKIO_RL_DEFAULT_BURST` is the exception: `application.yml` uses it with two
+  defaults (60, and 40 on `/api/v1/places/**`), so changing it needs a Compose change.
 
 **Gateway internal secret (`X-Gateway-Auth`).** The gateway sends one secret; downstream
 accepts a set (current + previous) during the window.

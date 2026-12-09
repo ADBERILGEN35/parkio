@@ -18,6 +18,9 @@ import {
 } from '@/lib/spotDiscovery';
 import { DiscoveryResults } from './DiscoveryResults';
 
+const scrollIntoList = vi.hoisted(() => vi.fn());
+vi.mock('./scrollIntoList', () => ({ scrollIntoList }));
+
 function makeSpot(overrides: Partial<PublicSpot> & Pick<PublicSpot, 'id'>): PublicSpot {
   return {
     mediaId: 'm',
@@ -153,6 +156,12 @@ describe('DiscoveryResults', () => {
     expect(screen.getAllByText('Fits your Sedan')).toHaveLength(2);
   });
 
+  it('keeps the filter row from being squeezed by the scrolling column around it', () => {
+    renderWithProviders(<Harness />);
+    // No layout in jsdom: as a scroll container the row may shrink to nothing unless it opts out.
+    expect(screen.getByRole('group', { name: 'Filter results' })).toHaveClass('shrink-0');
+  });
+
   it('defaults to nearest sort (closest spot first)', () => {
     renderWithProviders(<Harness />);
     expect(listAddresses()[0]).toBe('Near Avenue');
@@ -211,30 +220,23 @@ describe('DiscoveryResults', () => {
     );
   });
 
-  it('scrolls a selected spot into view only for map-origin selection', () => {
-    const scrollIntoView = vi.fn();
-    const previous = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
+  it('scrolls a selected spot into view, inside its list only, for map-origin selection', () => {
+    scrollIntoList.mockClear();
 
-    try {
-      renderDiscoveryWithSelection(true, 'near');
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    } finally {
-      Element.prototype.scrollIntoView = previous;
-    }
+    renderDiscoveryWithSelection(true, 'near');
+
+    expect(scrollIntoList).toHaveBeenCalledTimes(1);
+    expect(scrollIntoList.mock.calls[0][0]).toBe(
+      screen.getByRole('button', { name: /Show Near Avenue on map/ }).closest('li'),
+    );
   });
 
   it('does not scroll the list for list-origin selection', () => {
-    const scrollIntoView = vi.fn();
-    const previous = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
+    scrollIntoList.mockClear();
 
-    try {
-      renderDiscoveryWithSelection(false, 'near');
-      expect(scrollIntoView).not.toHaveBeenCalled();
-    } finally {
-      Element.prototype.scrollIntoView = previous;
-    }
+    renderDiscoveryWithSelection(false, 'near');
+
+    expect(scrollIntoList).not.toHaveBeenCalled();
   });
   it('keeps cached results and says the refresh failed when a refetch fails (#669)', async () => {
     const refetch = vi.fn();

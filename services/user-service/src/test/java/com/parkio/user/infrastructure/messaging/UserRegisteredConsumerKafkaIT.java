@@ -28,6 +28,7 @@ import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
+import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -114,7 +115,7 @@ class UserRegisteredConsumerKafkaIT {
 
         assertThat(profiles.byId).hasSize(1); // inbox idempotency: provisioned once
         UserProfile profile = profiles.findByAuthUserId(userId).orElseThrow();
-        assertThat(profile.displayName()).isEqualTo("rider");
+        assertThat(profile.displayName()).startsWith("Sürücü ").doesNotContain("rider");
         assertThat(acks.get()).isEqualTo(2); // both deliveries acknowledged
     }
 
@@ -262,6 +263,11 @@ class UserRegisteredConsumerKafkaIT {
 
         @Override
         public void append(NotificationsSwitchChangedEvent event) {
+            // no-op
+        }
+
+        @Override
+        public void append(PreferredLocaleChangedEvent event) {
             // no-op
         }
     }

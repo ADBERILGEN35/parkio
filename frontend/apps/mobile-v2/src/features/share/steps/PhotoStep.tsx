@@ -6,7 +6,8 @@ import { Card } from '@/components/ui/Card';
 import { FreshnessRing } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { useShareDraftStore } from '../state/shareDraftStore';
+import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface PhotoStepProps {
   onRetake: () => void;
@@ -25,6 +26,12 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
   const photo = useShareDraftStore((s) => s.photo);
   const phase = useShareDraftStore((s) => s.uploadPhase);
   const progress = useShareDraftStore((s) => s.uploadProgress);
+  const errorCode = useShareDraftStore((s) => s.uploadErrorCode);
+  const retryAt = useShareDraftStore((s) => s.uploadRetryAt);
+  const quotaReached = phase === 'failed' && errorCode === PHOTO_QUOTA_CODE;
+  // The server refused this picture: a retry gets the same answer, another picture may not. At
+  // the daily limit another picture is refused too; a retry later works.
+  const refused = phase === 'duplicate' || (phase === 'failed' && errorCode !== null && !quotaReached);
 
   const status = (() => {
     switch (phase) {
@@ -39,7 +46,13 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
       case 'ready':
         return { icon: 'check-circle-outline' as const, label: t('share.upload.ready'), tone: colors.secondary };
       case 'failed':
-        return { icon: 'alert-circle-outline' as const, label: t('share.upload.failed'), tone: colors.error };
+        return {
+          icon: 'alert-circle-outline' as const,
+          label: uploadFailureLabel(errorCode, retryAt, t),
+          tone: colors.error,
+        };
+      case 'duplicate':
+        return { icon: 'alert-circle-outline' as const, label: t('share.upload.duplicate'), tone: colors.error };
       case 'offline':
         return { icon: 'wifi-off' as const, label: t('share.upload.offline'), tone: colors.tertiary };
       case 'cancelled':
@@ -84,9 +97,17 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
             {phase === 'uploading' && (
               <Button label={t('common.cancel')} variant="ghost" size="sm" block={false} onPress={onCancelUpload} />
             )}
-            {(phase === 'failed' || phase === 'cancelled') && (
+            {refused ? (
+              <Button
+                label={t('share.upload.chooseAnother')}
+                variant="tonal"
+                size="sm"
+                block={false}
+                onPress={onPickGallery}
+              />
+            ) : phase === 'failed' || phase === 'cancelled' ? (
               <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
-            )}
+            ) : null}
           </View>
         </Card>
       )}
