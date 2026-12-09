@@ -36,7 +36,7 @@ public final class PathCanonicalization {
         if (decoded.contains("//")) {
             return true;
         }
-        return containsDotDotSegment(decoded);
+        return containsDotSegment(decoded);
     }
 
     private static String decodePath(String rawPath) {
@@ -55,9 +55,13 @@ public final class PathCanonicalization {
         return current;
     }
 
-    private static boolean containsDotDotSegment(String path) {
+    /**
+     * "." as well as "..": a server behind the edge may resolve either one, and would then
+     * serve another path than the one the edge rules were matched against.
+     */
+    private static boolean containsDotSegment(String path) {
         for (String segment : path.split("/", -1)) {
-            if ("..".equals(segment)) {
+            if (".".equals(segment) || "..".equals(segment)) {
                 return true;
             }
         }
