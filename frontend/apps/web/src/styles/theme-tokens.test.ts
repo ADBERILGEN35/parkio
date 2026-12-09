@@ -3,6 +3,27 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import tailwindConfig from '../../tailwind.config.js';
 
+const CSS = readFileSync(resolve(__dirname, './index.css'), 'utf8');
+
+/** A colour token from the light theme in index.css, as its RGB triplet. */
+function token(name: string): [number, number, number] {
+  const match = new RegExp(`--color-${name}:\\s*(\\d+) (\\d+) (\\d+);`).exec(CSS);
+  if (!match) throw new Error(`No colour token --color-${name}`);
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function contrast(a: [number, number, number], b: [number, number, number]): number {
+  const luminance = (rgb: [number, number, number]) => {
+    const [r, g, bl] = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 /**
  * A class name the theme does not define generates no CSS and no build error, so the element
  * silently takes its parent's size. Every type-scale and elevation name used in the web app and
@@ -45,5 +66,18 @@ describe('Tailwind theme tokens', () => {
   it('defines every elevation shadow the app uses', () => {
     const missing = [...usages(ELEVATION_CLASS)].filter(([name]) => !(name in theme.boxShadow));
     expect(missing).toEqual([]);
+  });
+});
+
+/** Tokens the app uses for text, on the surfaces that text sits on (WCAG 1.4.3, 4.5:1). */
+describe('text colour tokens', () => {
+  it.each([
+    ['outline', 'surface-container-lowest'],
+    ['outline', 'surface'],
+    ['outline', 'surface-container-low'],
+    ['outline', 'surface-container'],
+    ['on-surface-variant', 'surface-container'],
+  ])('%s on %s reaches 4.5:1', (text, surface) => {
+    expect(contrast(token(text), token(surface))).toBeGreaterThanOrEqual(4.5);
   });
 });
