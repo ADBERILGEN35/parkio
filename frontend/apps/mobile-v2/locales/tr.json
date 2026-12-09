@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Parkio, paylaştığınız park yerinin fotoğrafını çekmek için kamerayı kullanır.",
+    "NSPhotoLibraryUsageDescription": "Park yeri için bir fotoğraf seçebilmeniz için Parkio'nun fotoğraflarınıza erişmesi gerekir.",
+    "NSLocationWhenInUseUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır; hareket geçmişi saklanmaz.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır; hareket geçmişi saklanmaz.",
+    "NSLocationAlwaysUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır; hareket geçmişi saklanmaz."
+  }
+}
