@@ -196,9 +196,11 @@ describe('describeApiError with the wait the server asked for', () => {
     );
   });
 
-  it('leaves the daily upload limit to its own sentence', () => {
+  // Only the upload flow meets this code, and it says the wait in its own sentence
+  // (uploadFailureLabel); anywhere else the catalogue sentence stands alone, with no second wait.
+  it('adds no wait to the daily upload limit', () => {
     expect(describeApiError(waiting(429, 'MEDIA_QUOTA_EXCEEDED', 600), t).message).toBe(
-      tr['common.error.rateLimited'],
+      API_ERROR_CATALOGUE.MEDIA_QUOTA_EXCEEDED.tr,
     );
   });
 });
