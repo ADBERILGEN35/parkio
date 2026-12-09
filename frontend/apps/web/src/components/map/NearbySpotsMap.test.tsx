@@ -365,6 +365,26 @@ describe('NearbySpotsMap', () => {
       expect(screen.queryByTestId('map-tile-degraded-notice')).not.toBeInTheDocument();
     });
 
+    it('does not take the map load event for recovery: failed tiles are what completes the load', () => {
+      const map = renderMap(vi.fn());
+      const tileError = { type: 'error', error: new Error('tile'), sourceId: 'osm', tile: {} };
+
+      act(() => {
+        map.onStyleData();
+        map.onError(tileError);
+        map.onError(tileError);
+        // MapLibre counts a source whose tiles failed as loaded, so `load` arrives among the errors.
+        map.onLoad();
+        map.onError(tileError);
+      });
+      expect(screen.getByTestId('map-tile-degraded-notice')).toBeInTheDocument();
+
+      act(() => {
+        map.onLoad();
+      });
+      expect(screen.getByTestId('map-tile-degraded-notice')).toBeInTheDocument();
+    });
+
     it('does not report non-tile errors after the style loaded', () => {
       const onStyleUnavailable = vi.fn();
       const map = renderMap(onStyleUnavailable);

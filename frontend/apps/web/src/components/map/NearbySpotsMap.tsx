@@ -454,7 +454,8 @@ export function NearbySpotsMap({
         pitchWithRotate={false}
         onLoad={() => {
           styleReadyRef.current = true;
-          clearTileDegradation();
+          // Not recovery: MapLibre counts a source whose tiles failed as loaded, so `load` follows
+          // the very errors that raised the notice. Only source data that arrives clears it.
           trackProductEvent('map_ready');
         }}
         onStyleData={() => {
