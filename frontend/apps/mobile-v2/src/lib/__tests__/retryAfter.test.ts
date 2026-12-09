@@ -28,6 +28,9 @@ describe('retryAfterMs', () => {
     expect(retryAfterMs(capped as RateLimitError)).toBeNull();
     const hour = toParkioError(429, body, { retryAfterMs: 3_600_000 });
     expect(retryAfterMs(hour as RateLimitError)).toBe(3_600_000);
+    // The boundary: one second under a day is still a time to name.
+    const almostDay = toParkioError(429, body, { retryAfterMs: 24 * 3_600_000 - 1000 });
+    expect(retryAfterMs(almostDay as RateLimitError)).toBe(24 * 3_600_000 - 1000);
   });
 
   it('ignores a wait longer than a day', () => {
