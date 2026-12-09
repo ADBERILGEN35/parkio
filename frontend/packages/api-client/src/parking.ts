@@ -32,6 +32,7 @@ import {
 } from '@parkio/validation';
 import { wrapLongitude } from './coordinates';
 import { IDEMPOTENCY_HEADER } from './idempotency';
+import { mediaVariantParams, type MediaAccessUrlOptions } from './media';
 import { withUuidPathId } from './pathId';
 import type { ObservabilityPorts } from './observability';
 import { parseResponse, parseResponseDetailed } from './response-contract';
@@ -191,12 +192,18 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
     /**
      * Short-lived signed URL for a spot photo.
      * Fetch on demand when rendering — URLs expire (~5m); do not cache long.
+     * `variant: 'small'` asks for the downscaled copy; a parking-service that does not know the
+     * parameter answers the original, so read the answer with `effectiveMediaVariant`.
      */
-    getSpotMediaAccessUrl(spotId: string, options?: RequestOptions): Promise<SpotMediaAccessUrl> {
+    getSpotMediaAccessUrl(
+      spotId: string,
+      options?: MediaAccessUrlOptions,
+    ): Promise<SpotMediaAccessUrl> {
       return withUuidPathId(spotId, 'spotId', (id) =>
         client
           .get<SpotMediaAccessUrl>(`/parking/spots/${id}/media-access-url`, {
             signal: options?.signal,
+            ...mediaVariantParams(options?.variant),
           })
           .then((r) => r.data),
       );

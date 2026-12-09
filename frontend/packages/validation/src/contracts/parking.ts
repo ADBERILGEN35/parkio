@@ -141,6 +141,8 @@ export const spotMediaAccessUrlResponseSchema = z
     mediaId: uuidSchema,
     accessUrl: z.string(),
     expiresAt: instantSchema,
+    // Any string: an unknown copy name is read as the original (effectiveMediaVariant).
+    variant: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<SpotMediaAccessUrlResponse>;
 
