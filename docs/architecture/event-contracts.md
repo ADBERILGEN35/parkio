@@ -861,6 +861,14 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 - **Version:** 1. **Compatibility:** append-only. `ownerUserId` is optional by design;
   consumers must tolerate its absence (skip owner-targeted side effects). `fromReviewQueue`
   is an additive, optional field (#808); every consumer ignores fields it does not know.
+- **What it does not say:** whether parking-service applied the rejection. moderation-service
+  refuses a decision on a spot whose review failed and a second queue decision, but it cannot
+  see the spot's live state (claimed, expired, already rejected, out of review) or parking's
+  stale-event check, and parking-service ignores the decision in those cases. Owner-facing
+  effects that must follow the spot's real outcome belong on parking-service's
+  `ParkingSpotRejectionApplied`. `ownerUserId` keeps being sent until notification-service and
+  gamification-service no longer read it from this event; dropping it earlier would silence the
+  notice and the penalty for rejections that do apply.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
