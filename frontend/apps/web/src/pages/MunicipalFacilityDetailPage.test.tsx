@@ -57,7 +57,7 @@ vi.mock('@/components/map/SpotMap', () => ({
 }));
 
 function renderDetail(
-  path: string,
+  path: string | { pathname: string; search?: string; state?: unknown },
   options?: { municipalDiscoveryEnabled?: boolean },
 ) {
   return renderWithProviders(
@@ -240,14 +240,33 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('Pricing')).not.toBeInTheDocument();
   });
 
-  it('shows distance from optional discovery deep-link and location address', async () => {
+  it('shows the distance the map handed over, and links back to the map as it was left', async () => {
     stubFacility({ addressText: 'Konak, İzmir', displayName: 'Konak Otopark' });
 
-    renderDetail(`/facilities/${FACILITY_ID}?d=650`);
+    renderDetail({
+      pathname: `/facilities/${FACILITY_ID}`,
+      state: { distanceMeters: 650, mapSearch: '?lat=38.46&lng=27.21&place=Bornova' },
+    });
 
     expect(await screen.findByTestId('municipal-facility-distance')).toHaveTextContent(/650/);
     expect(screen.getByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
     expect(screen.getByTestId('municipal-facility-location-distance')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute(
+      'href',
+      '/map?lat=38.46&lng=27.21&place=Bornova',
+    );
+  });
+
+  it('shows no distance for a distance written into the link', async () => {
+    stubFacility({ addressText: 'Konak, İzmir', displayName: 'Konak Otopark' });
+
+    // Whoever opens a shared link is somewhere else than the person who sent it.
+    renderDetail(`/facilities/${FACILITY_ID}?d=650`);
+
+    expect(await screen.findByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
+    expect(screen.queryByTestId('municipal-facility-distance')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('municipal-facility-location-distance')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute('href', '/map');
   });
 
   it.each(['izmir-izum-otoparklar', 'istanbul-ispark-parks'])('renders stale %s retained values without live occupancy', async (source) => {
