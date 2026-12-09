@@ -83,11 +83,12 @@ public final class MunicipalSourceFailureClassifier {
         if (node instanceof SocketTimeoutException timeout) {
             return Optional.of(socketTimeoutCategory(timeout));
         }
-        if (node instanceof SocketException socket) {
-            String message = safeLower(socket.getMessage());
-            if (message.contains("connection reset") || message.contains("broken pipe")) {
-                return Optional.of(MunicipalSourceFailureCategory.CONNECTION_REFUSED);
-            }
+        if (node instanceof SocketException) {
+            // Its timeout, refusal and no-route subtypes are handled above. What is left is a connection
+            // the peer dropped: "Connection reset", "Broken pipe", and on Linux mostly "Unexpected end of
+            // file from server" for a proxy that resets while HttpsURLConnection tunnels. The JDK reports
+            // them all as a plain SocketException, so the type, not the message, decides.
+            return Optional.of(MunicipalSourceFailureCategory.CONNECTION_REFUSED);
         }
 
         String simple = node.getClass().getSimpleName().toLowerCase(Locale.ROOT);

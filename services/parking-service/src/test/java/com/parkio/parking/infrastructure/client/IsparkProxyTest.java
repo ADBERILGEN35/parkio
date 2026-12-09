@@ -27,6 +27,7 @@ import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -151,11 +152,12 @@ class IsparkProxyTest {
     }
 
     /**
-     * A proxy that is down never makes the client go to the feed directly. How the operating system
-     * reports a dead proxy port varies (a refusal, a reset, a connect time-out, or a read time-out when a
-     * full backlog still completes the handshake; on the Linux CI runner a reset once came back as an
-     * error the classifier calls UNKNOWN), so the test asserts only that the fetch fails as an I/O error
-     * and that no request reached the feed.
+     * A proxy that is down never makes the client go to the feed directly, and the failure is classified
+     * as a connection failure. How the operating system reports a dead proxy port varies: a refused port
+     * is a {@code ConnectException}; a reset is a {@code SocketException} saying "Connection reset"
+     * (Windows) or, on Linux, mostly "Unexpected end of file from server"; a full backlog is a refusal
+     * (Windows) or a connect time-out (Linux), or a read time-out when the handshake still completes. On
+     * failure the message shows the exception chain.
      */
     @ParameterizedTest(name = "{0}")
     @EnumSource(DeadProxy.class)
@@ -163,15 +165,24 @@ class IsparkProxyTest {
         try (DeadProxy.Port port = dead.open()) {
             Throwable failure = catchThrowable(client("localhost", "127.0.0.1", port.number())::fetch);
 
-            assertThat(failure).isInstanceOf(ResourceAccessException.class);
+            assertThat(failure).as(chainOf(failure)).isInstanceOf(ResourceAccessException.class);
+            assertThat(MunicipalSourceFailureClassifier.classify(failure)).as(chainOf(failure)).isIn(dead.categories);
             assertThat(feedHits).as("requests that reached the feed").hasValue(0);
         }
+    }
+
+    private static String chainOf(Throwable failure) {
+        StringBuilder chain = new StringBuilder("exception chain:");
+        for (Throwable node = failure; node != null; node = node.getCause()) {
+            chain.append(" <- ").append(node.getClass().getName()).append(": ").append(node.getMessage());
+        }
+        return chain.toString();
     }
 
     /** Ways a proxy port can be dead. Each holds its port until closed, so no other listener can take it. */
     enum DeadProxy {
         /** Bound but never listening: the port refuses connections. */
-        REFUSING {
+        REFUSING(MunicipalSourceFailureCategory.CONNECTION_REFUSED) {
             @Override
             Port open() throws IOException {
                 Socket bound = new Socket();
@@ -180,7 +191,7 @@ class IsparkProxyTest {
             }
         },
         /** Accepts each connection and resets it at once. */
-        RESETTING {
+        RESETTING(MunicipalSourceFailureCategory.CONNECTION_REFUSED) {
             @Override
             Port open() throws IOException {
                 ServerSocket listener = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
@@ -202,7 +213,9 @@ class IsparkProxyTest {
          * Listening with a full backlog and never accepting. Depending on the operating system a new
          * connection is refused (Windows) or left unanswered until the connect time-out (Linux).
          */
-        FULL {
+        FULL(MunicipalSourceFailureCategory.CONNECTION_REFUSED,
+                MunicipalSourceFailureCategory.CONNECT_TIMEOUT,
+                MunicipalSourceFailureCategory.READ_TIMEOUT) {
             @Override
             Port open() throws IOException {
                 ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
@@ -216,9 +229,22 @@ class IsparkProxyTest {
                         return new Port(listener.getLocalPort(), held);
                     }
                 }
-                throw new IllegalStateException("the backlog never filled");
+                for (Closeable closeable : held) {
+                    closeable.close();
+                }
+                // Not a pass: the scenario cannot be built here, so the case is reported as aborted.
+                assumeTrue(false, "this host accepted 64 connections into a listener with a backlog of 1, so a "
+                        + "full-backlog proxy port cannot be built here");
+                throw new AssertionError("unreachable");
             }
         };
+
+        /** The failure categories a fetch through this dead port may be classified as. */
+        final Set<MunicipalSourceFailureCategory> categories;
+
+        DeadProxy(MunicipalSourceFailureCategory... categories) {
+            this.categories = Set.of(categories);
+        }
 
         abstract Port open() throws IOException;
 
