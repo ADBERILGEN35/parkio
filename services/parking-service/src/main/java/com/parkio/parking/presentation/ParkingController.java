@@ -111,7 +111,8 @@ public class ParkingController {
                             request.latitude(), request.longitude(), request.addressText(), request.description(),
                             request.manualLocationEdited(), request.suitableVehicleTypes(), request.parkingContext(),
                             request.legalStatus(), request.violationReasons());
-                    // Without a checked photo only when the record expired after it was read.
+                    // Without a checked photo only when the record expired after it was read. Then
+                    // media-service is asked inside this transaction: rare, and the answer is the same.
                     ParkingSpot spot = photo != null
                             ? parkingService.submitSpot(command, photo)
                             : parkingService.createSpot(command);
