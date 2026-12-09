@@ -30,9 +30,11 @@ import com.parkio.gamification.domain.TrustRule;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
 import com.parkio.gamification.domain.event.GamificationEvent;
+import com.parkio.gamification.domain.event.PointsDeductedEvent;
 import com.parkio.gamification.domain.event.PointsEarnedEvent;
 import com.parkio.gamification.domain.event.TrustScoreUpdatedEvent;
 import com.parkio.gamification.domain.event.UserLevelChangedEvent;
+import com.parkio.gamification.domain.event.UserLevelDecreasedEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -391,6 +393,63 @@ class GamificationApplicationServiceTest {
 
         assertThat(trustScores.byUser).isEmpty();
         assertThat(transactions.all).isEmpty();
+    }
+
+    @Test
+    void penaltyBelowAReachedThresholdIsNotPublishedAsALevelChange() {
+        UUID owner = UUID.randomUUID();
+        for (int i = 0; i < 4; i++) {
+            service.handleParkingSpotClaimed(
+                    new ParkingSpotClaimedEvent(UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), NOW));
+        }
+        outbox.events.clear();
+
+        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
+                "ILLEGAL_OR_RISKY", NOW)); // 120 - 25 = 95, below the level-2 threshold
+
+        assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(1);
+        assertThat(outbox.eventsOfType("UserLevelChanged")).isEmpty();
+        List<GamificationEvent> decreases = outbox.eventsOfType("UserLevelDecreased");
+        assertThat(decreases).hasSize(1);
+        UserLevelDecreasedEvent decrease = (UserLevelDecreasedEvent) decreases.get(0);
+        assertThat(decrease.previousLevel()).isEqualTo(2);
+        assertThat(decrease.newLevel()).isEqualTo(1);
+        assertThat(decrease.totalPoints()).isEqualTo(95);
+        assertThat(decrease.aggregateVersion()).isEqualTo(4L);
+    }
+
+    @Test
+    void penaltyLargerThanTheBalanceRecordsAndAnnouncesTheAppliedAmount() {
+        UUID owner = UUID.randomUUID();
+        service.handleParkingSpotActivated(new ParkingSpotActivatedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, NOW)); // +5
+
+        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
+                "ILLEGAL_OR_RISKY", NOW)); // rule says 25, only 5 left
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isZero();
+        PointTransaction deduction = transactions.all.get(1);
+        assertThat(deduction.points()).isEqualTo(5);
+        PointsDeductedEvent deducted = (PointsDeductedEvent) outbox.eventsOfType("PointsDeducted").get(0);
+        assertThat(deducted.points()).isEqualTo(5);
+        assertThat(deducted.totalPoints()).isZero();
+    }
+
+    @Test
+    void penaltyOnAnEmptyBalanceIsRecordedButNotAnnounced() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpotRejectedByModeratorEvent rejection = new ParkingSpotRejectedByModeratorEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
+                "ILLEGAL_OR_RISKY", NOW);
+
+        service.handleParkingSpotRejectedByModerator(rejection);
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isZero();
+        assertThat(transactions.all).singleElement()
+                .satisfies(transaction -> assertThat(transaction.points()).isZero());
+        assertThat(outbox.eventsOfType("PointsDeducted")).isEmpty();
     }
 
     // --- Fakes -----------------------------------------------------------

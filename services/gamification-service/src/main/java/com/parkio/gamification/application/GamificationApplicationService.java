@@ -35,6 +35,7 @@ import com.parkio.gamification.domain.event.PointsDeductedEvent;
 import com.parkio.gamification.domain.event.PointsEarnedEvent;
 import com.parkio.gamification.domain.event.TrustScoreUpdatedEvent;
 import com.parkio.gamification.domain.event.UserLevelChangedEvent;
+import com.parkio.gamification.domain.event.UserLevelDecreasedEvent;
 import com.parkio.gamification.domain.exception.GamificationErrorCode;
 import com.parkio.gamification.domain.exception.GamificationException;
 import java.time.Clock;
@@ -271,25 +272,31 @@ public class GamificationApplicationService {
         UserLevelProgress progress = progressRepository.findByUserId(userId)
                 .orElseGet(() -> UserLevelProgress.createDefault(userId, now));
         int previousLevel = progress.currentLevel();
+        long previousTotal = progress.totalPoints();
 
         long delta = direction == PointDirection.EARNED ? magnitude : -magnitude;
         progress.applyPoints(delta, levelRuleSet(), now);
         UserLevelProgress saved = progressRepository.save(progress);
+        // The total never goes below zero, so a penalty can take less than its rule says.
+        long applied = Math.abs(saved.totalPoints() - previousTotal);
 
         pointTransactions.save(PointTransaction.record(userId, idempotencyKey, sourceType, direction,
-                magnitude, relatedEventId, relatedSpotId, now));
+                applied, relatedEventId, relatedSpotId, now));
 
         long version = savedVersion(saved.version());
         if (direction == PointDirection.EARNED) {
-            outbox.append(PointsEarnedEvent.of(userId, magnitude, sourceType, saved.totalPoints(),
+            outbox.append(PointsEarnedEvent.of(userId, applied, sourceType, saved.totalPoints(),
                     relatedEventId, now, version));
-        } else {
-            outbox.append(PointsDeductedEvent.of(userId, magnitude, sourceType, saved.totalPoints(),
+        } else if (applied > 0) {
+            outbox.append(PointsDeductedEvent.of(userId, applied, sourceType, saved.totalPoints(),
                     relatedEventId, now, version));
         }
 
-        if (saved.currentLevel() != previousLevel) {
+        if (saved.currentLevel() > previousLevel) {
             outbox.append(UserLevelChangedEvent.of(userId, previousLevel, saved.currentLevel(),
+                    saved.totalPoints(), now, version));
+        } else if (saved.currentLevel() < previousLevel) {
+            outbox.append(UserLevelDecreasedEvent.of(userId, previousLevel, saved.currentLevel(),
                     saved.totalPoints(), now, version));
         }
 

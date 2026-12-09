@@ -13,6 +13,7 @@ public sealed interface GamificationEvent permits
         PointsEarnedEvent,
         PointsDeductedEvent,
         UserLevelChangedEvent,
+        UserLevelDecreasedEvent,
         ContributionScoreUpdatedEvent,
         TrustScoreUpdatedEvent,
         UserErasureAcknowledgedEvent,
