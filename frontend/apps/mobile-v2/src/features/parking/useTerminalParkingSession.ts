@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   CancellationError,
   NetworkError,
@@ -136,7 +136,8 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
   }, [queryClient]);
 
   const reconcileActive = useCallback(async (): Promise<ParkingSessionResponse | null> => {
-    return queryClient.fetchQuery(activeParkingSessionQueryOptions());
+    // A paused check would hold the card in "checking" for as long as the phone is offline.
+    return queryClient.fetchQuery({ ...activeParkingSessionQueryOptions(), networkMode: 'always' });
   }, [queryClient]);
 
   const runTerminal = useCallback(
@@ -145,6 +146,14 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
         return;
       }
       if (sessionIdRef.current !== targetSessionId) {
+        return;
+      }
+
+      if (!onlineManager.isOnline()) {
+        // Nothing can be sent: offer the retry at once instead of an unclear outcome later.
+        operationRef.current = op;
+        setOperation(op);
+        setPhase('rejected');
         return;
       }
 
