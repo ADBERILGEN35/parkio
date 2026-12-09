@@ -136,6 +136,19 @@ describe('service worker across releases', () => {
     online = true;
   });
 
+  it('gives an e-mail link opened offline the offline page too (WX-22)', async () => {
+    online = true;
+    const caches = new FakeCacheStorage();
+    const build = await installBuild(caches, 'build-a');
+
+    online = false;
+    for (const path of ['/verify-email?token=abc', '/reset-password?token=abc', '/login']) {
+      const page = await build(path, 'navigate');
+      expect(await page!.text()).toBe('body of /offline.html');
+    }
+    online = true;
+  });
+
   it('caches assets only under their plain path', async () => {
     online = true;
     const caches = new FakeCacheStorage();

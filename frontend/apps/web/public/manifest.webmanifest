@@ -1,11 +1,14 @@
 {
+  "id": "/",
   "name": "Parkio",
   "short_name": "Parkio",
-  "description": "Community-powered parking intelligence for finding, sharing, verifying, and managing real-world parking availability.",
+  "description": "Topluluk destekli park bilgisi: park yeri bulun, paylaşın ve doğrulayın.",
+  "lang": "tr",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f8faf8",
+  "background_color": "#f8f9ff",
   "theme_color": "#0050CB",
   "icons": [
     {

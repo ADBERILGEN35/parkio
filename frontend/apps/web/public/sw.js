@@ -28,13 +28,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   const isSameOrigin = url.origin === self.location.origin;
 
-  if (SENSITIVE_PATH.test(url.pathname) || request.headers.has('authorization')) {
-    event.respondWith(fetch(request));
+  // A navigation first, whatever its path: /login, /reset-password and /verify-email are app pages
+  // too, and an e-mail link opened offline must get the offline page, not the browser's error.
+  // Navigations are never cached.
+  if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).catch(() => caches.match('/offline.html')));
     return;
   }
 
-  if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match('/offline.html')));
+  if (SENSITIVE_PATH.test(url.pathname) || request.headers.has('authorization')) {
+    event.respondWith(fetch(request));
     return;
   }
 
