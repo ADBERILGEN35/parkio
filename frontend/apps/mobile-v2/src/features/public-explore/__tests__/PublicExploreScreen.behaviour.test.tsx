@@ -333,6 +333,30 @@ describe('PublicExploreScreen map behaviour', () => {
     jest.restoreAllMocks();
   });
 
+  it('does not send the user to the settings right after the system dialog was refused', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    // iOS: the first "Don't Allow" already makes the permission final.
+    let canAskAgain = true;
+    mockLocation = location({
+      status: 'unknown',
+      position: null,
+      getCanAskAgain: () => canAskAgain,
+      request: jest.fn(async () => {
+        canAskAgain = false;
+        return null;
+      }),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
   it('offers the settings when the location permission can no longer be asked for', () => {
     mockLocation = location({ status: 'denied', canAskAgain: false, position: null });
     renderWithProviders(<PublicExploreScreen />);

@@ -543,6 +543,24 @@ describe('MapScreen chosen place', () => {
     expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
   });
 
+  it('moves to the user once a fix arrives after a locate that found none', async () => {
+    mockLocation.mockReturnValue(
+      location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),
+    );
+    const view = renderWithProviders(<MapScreen />);
+    pick();
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+  });
+
   it('stays on the chosen place when the first position arrives later', () => {
     mockLocation.mockReturnValue(location({ position: null }));
     const view = renderWithProviders(<MapScreen />);

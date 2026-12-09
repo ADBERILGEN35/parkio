@@ -619,6 +619,8 @@ export default function MapScreen() {
       setViewCenter(position);
     } else {
       // The locate control used to do nothing here; the location notice now says why (#683).
+      // The fix that arrives later still moves the map once, also after a picked place.
+      located.current = false;
       setLocateFailed(true);
       setLocationNoticeDismissed(false);
     }

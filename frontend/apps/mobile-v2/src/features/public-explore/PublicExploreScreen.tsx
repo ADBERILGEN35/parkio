@@ -282,11 +282,14 @@ export function PublicExploreScreen() {
   }, [applyDiscoveryOrigin, centreOn, userLocation]);
 
   const locate = useCallback(async () => {
+    // Only a denial that was already final: on iOS the first refusal in the system dialog makes
+    // it final at once, and the settings would then follow that dialog straight away.
+    const couldAsk = location.getCanAskAgain();
     const position = (await location.request()) ?? (await location.refresh());
     if (!position) {
       // Keep what is shown (a destination or an earlier fix) and say why nothing moved.
       setLocateFailed(true);
-      if (!location.getCanAskAgain()) promptLocationSettings(t);
+      if (!couldAsk && !location.getCanAskAgain()) promptLocationSettings(t);
       return;
     }
     // Successful locate clears destination and rediscovers around user.
