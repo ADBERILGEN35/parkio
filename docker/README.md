@@ -683,6 +683,12 @@ The trade-offs:
   Compose passes only `PARKIO_AUTH_JWKS_URI` to the gateway: the other `PARKIO_AUTH_JWKS_*`
   values in `.env` change nothing until they are added to the gateway's `environment` in
   `docker-compose.apps.yml`.
+  The gateway's other tuning keys do reach it: the downstream connect and response timeouts,
+  the `PARKIO_RL_*` rate-limit pairs, the session-epoch and user-status cache TTLs and timeouts,
+  and the waitlist IP and e-mail limits, each with its `application.yml` default
+  (`scripts/slack_biz/deploy/civo/validate-compose-integration.sh` checks that the two defaults
+  are equal). `PARKIO_RL_DEFAULT_BURST` is the exception: `application.yml` uses it with two
+  defaults (60, and 40 on `/api/v1/places/**`), so changing it needs a Compose change.
 
 **Gateway internal secret (`X-Gateway-Auth`).** The gateway sends one secret; downstream
 accepts a set (current + previous) during the window.

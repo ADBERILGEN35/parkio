@@ -196,6 +196,35 @@ AUTH_ALLOWED = {
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY",
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS",
 }
+# Settings a service reads from its application.yml that the production Compose set now passes. A
+# Compose `${VAR:-default}` overrides the YAML default, so each key leaves the drift comparison and the
+# check below requires its rendered value to equal the single default the service's application.yml
+# gives it (a key the YAML does not hold, or holds with two defaults, fails).
+YAML_PINNED = {
+    # GW-07: the gateway's documented timeouts, rate limits and cache budgets.
+    "gateway-service": (
+        "PARKIO_JWT_ISSUER",
+        "PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT",
+        "PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT",
+        "PARKIO_RL_AUTH_REPLENISH", "PARKIO_RL_AUTH_BURST",
+        "PARKIO_RL_ADMIN_REPLENISH", "PARKIO_RL_ADMIN_BURST",
+        "PARKIO_RL_DEFAULT_REPLENISH",
+        "PARKIO_RL_PARKING_REPLENISH", "PARKIO_RL_PARKING_BURST",
+        "PARKIO_RL_GEOCODING_REPLENISH", "PARKIO_RL_GEOCODING_BURST",
+        "PARKIO_RL_MEDIA_REPLENISH", "PARKIO_RL_MEDIA_BURST",
+        "PARKIO_RL_PUBLIC_EXPLORE_REPLENISH", "PARKIO_RL_PUBLIC_EXPLORE_BURST",
+        "PARKIO_RL_PUBLIC_GEOCODING_REPLENISH", "PARKIO_RL_PUBLIC_GEOCODING_BURST",
+        "PARKIO_SESSION_EPOCH_CACHE_TTL", "PARKIO_SESSION_EPOCH_TIMEOUT",
+        "PARKIO_USER_STATUS_CACHE_TTL", "PARKIO_USER_STATUS_TIMEOUT",
+        "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
+        "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
+    ),
+}
+
+
+def yaml_defaults(service, key):
+    text = open(f"{root}/services/{service}/src/main/resources/application.yml", encoding="utf-8").read()
+    return {m.group(1) for m in re.finditer(r"\$\{" + re.escape(key) + r":([^}]*)\}", text)}
 
 # Root-filesystem hardening (B8) is checked by scripts/assert-compose-hardening.sh, which records
 # every tmpfs entry and media-service's anonymous /tmp volume, so this drift check leaves them to it
@@ -226,6 +255,11 @@ def strip_allowlisted_env(model, from_base=False):
         genv.pop(k, None)
     for k in AUTH_ALLOWED:
         aenv.pop(k, None)
+    for svc_name, keys in YAML_PINNED.items():
+        if svc_name in m["services"]:
+            senv = m["services"][svc_name].setdefault("environment", {})
+            for k in keys:
+                senv.pop(k, None)
     if "parking-service" in m["services"]:
         penv = m["services"]["parking-service"].setdefault("environment", {})
         for k in PARKING_ALLOWED:
@@ -359,7 +393,20 @@ check("gateway full-name-required mapped", genv.get("PARKIO_WAITLIST_FULL_NAME_R
 check("gateway export row cap mapped", genv.get("PARKIO_WAITLIST_EXPORT_MAX_ROWS") == "50000")
 check("gateway consent text version required by example/default", genv.get("PARKIO_WAITLIST_CONSENT_REQUIRED") == "true")
 check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATION_MODE") == "closed")
-penv = dis["services"].get("parking-service", {}).get("environment", {})
+for svc_name, keys in sorted(YAML_PINNED.items()):
+    senv = dis["services"].get(svc_name, {}).get("environment", {})
+    drift = []
+    for k in keys:
+        defaults = yaml_defaults(svc_name, k)
+        if len(defaults) != 1 or senv.get(k) != next(iter(defaults)):
+            drift.append(f"{k}: compose={senv.get(k)!r} yml={sorted(defaults)!r}")
+    check(f"{svc_name} mapped settings equal application.yml defaults by example/default",
+          not drift, "; ".join(drift) or f"{len(keys)} keys")
+check("gateway and auth-service resolve the same JWT issuer and audience",
+      genv.get("PARKIO_JWT_ISSUER") == aenv.get("PARKIO_JWT_ISSUER")
+      and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
+      f"issuer {genv.get('PARKIO_JWT_ISSUER')}/{aenv.get('PARKIO_JWT_ISSUER')}")
+penv =dis["services"].get("parking-service", {}).get("environment", {})
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
 feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.get(k) != v}
