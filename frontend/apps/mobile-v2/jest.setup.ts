@@ -55,11 +55,16 @@ jest.mock('expo-file-system', () => {
     delete(): void {
       files.delete(this.key);
     }
-    copy(destination: File): void {
+    // Same shape as expo-file-system 56: copy() returns a promise, copySync() does not.
+    copy(destination: File, options?: { overwrite?: boolean }): Promise<void> {
+      return Promise.resolve().then(() => this.copySync(destination, options));
+    }
+    // As strict as the library: a missing source and an existing destination are refused.
+    copySync(destination: File, options?: { overwrite?: boolean }): void {
       const content = files.get(this.key);
-      if (content !== undefined) {
-        files.set(destination.key, content);
-      }
+      if (content === undefined) throw new Error('ENOENT');
+      if (files.has(destination.key) && !options?.overwrite) throw new Error('DestinationAlreadyExists');
+      files.set(destination.key, content);
     }
   }
   class Directory {

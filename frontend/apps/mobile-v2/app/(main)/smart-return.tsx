@@ -8,6 +8,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -40,6 +41,7 @@ export default function SmartReturnScreen() {
   // server value — no hydration effect needed.
   const [homeLabelEdit, setHomeLabelEdit] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [deleteHomeOpen, setDeleteHomeOpen] = useState(false);
   const [returnMinutesEdit, setReturnMinutesEdit] = useState<number | null>(null);
 
   const serverReturnMinutes = (() => {
@@ -89,6 +91,29 @@ export default function SmartReturnScreen() {
       return;
     }
     save({ enabled }, true);
+  };
+
+  // Turning the feature off keeps the home; only this asks the server to forget it.
+  const deleteHome = () => {
+    mutations.updateSettings.mutate(
+      { enabled: false, clearHome: true },
+      {
+        onSuccess: (stored) => {
+          setDeleteHomeOpen(false);
+          setHomeLabelEdit(null);
+          // A server without clearHome turns the feature off and keeps the home.
+          if (stored.homeLatitude != null || stored.homeLongitude != null) {
+            toast.show(t('smartReturn.deleteHome.notDeleted'), 'error');
+          } else {
+            toast.show(t('smartReturn.deleteHome.done'), 'success');
+          }
+        },
+        onError: () => {
+          setDeleteHomeOpen(false);
+          toast.show(t('common.error.generic'), 'error');
+        },
+      },
+    );
   };
 
   const stepTime = (delta: number) => {
@@ -166,6 +191,16 @@ export default function SmartReturnScreen() {
                 onPress={() => setPickerOpen(true)}
               />
             </View>
+            {data.homeLatitude != null ? (
+              <Button
+                label={t('smartReturn.deleteHome')}
+                variant="ghost"
+                size="sm"
+                block={false}
+                icon="delete-outline"
+                onPress={() => setDeleteHomeOpen(true)}
+              />
+            ) : null}
           </Card>
 
           {/* Default return time */}
@@ -210,6 +245,18 @@ export default function SmartReturnScreen() {
           </Card>
         </ScrollView>
       )}
+
+      <ConfirmModal
+        visible={deleteHomeOpen}
+        title={t('smartReturn.deleteHome.title')}
+        body={t('smartReturn.deleteHome.body')}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        confirmVariant="destructive"
+        loading={mutations.updateSettings.isPending}
+        onConfirm={deleteHome}
+        onCancel={() => setDeleteHomeOpen(false)}
+      />
 
       <HomePickerModal
         visible={pickerOpen}

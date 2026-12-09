@@ -12,7 +12,13 @@ const mockPlaces = {
   isFetching: false,
 };
 
-jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+const mockMap: { onMoveEnd?: (event: { lat: number; lng: number; byGesture?: boolean }) => void } = {};
+jest.mock('@/features/map/MapSurface', () => ({
+  MapSurface: (props: { onMoveEnd?: (event: { lat: number; lng: number; byGesture?: boolean }) => void }) => {
+    mockMap.onMoveEnd = props.onMoveEnd;
+    return null;
+  },
+}));
 jest.mock('@/features/map/hooks', () => ({
   useLocation: () => ({
     status: 'granted',
@@ -76,5 +82,54 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     expect(screen.getByText('Konum hassasiyeti iyi (±7 m)')).toBeTruthy();
+  });
+
+  it('clears a picked address when "Konumuma git" moves the pin away from it', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, North Quarter');
+
+    fireEvent.press(screen.getByText('Konumuma git'));
+    await flush();
+
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
+    expect(useShareDraftStore.getState().addressText).toBe('');
+    expect(screen.getByPlaceholderText('Cadde, mahalle veya yer adı').props.value).toBe('');
+  });
+
+  it('clears a picked address when the pin is dragged away from it', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+
+    act(() => mockMap.onMoveEnd?.({ lat: 38.4192, lng: 27.1287, byGesture: true }));
+
+    expect(useShareDraftStore.getState().addressText).toBe('');
+  });
+
+  it('keeps a picked address when the pin is only nudged to the exact entrance', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+
+    act(() => mockMap.onMoveEnd?.({ lat: 38.4302, lng: 27.1401, byGesture: true }));
+
+    expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, North Quarter');
+  });
+
+  it('keeps an address the user typed when the pin moves', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Kapının önü');
+
+    act(() => mockMap.onMoveEnd?.({ lat: 38.45, lng: 27.15, byGesture: true }));
+    fireEvent.press(screen.getByText('Konumuma git'));
+    await flush();
+
+    expect(useShareDraftStore.getState().addressText).toBe('Kapının önü');
   });
 });

@@ -11,6 +11,7 @@ import { TextField } from '@/components/ui/TextField';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation, usePlaceSearch } from '@/features/map/hooks';
 import { useT } from '@/i18n/LocaleProvider';
+import { placeFullText, placeSecondaryLine } from '@/lib/placeText';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useShareDraftStore } from '../state/shareDraftStore';
 
@@ -58,6 +59,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const gpsAccuracy = useShareDraftStore((s) => s.gpsAccuracy);
   const setLocation = useShareDraftStore((s) => s.setLocation);
   const setAddressText = useShareDraftStore((s) => s.setAddressText);
+  const pickAddress = useShareDraftStore((s) => s.pickAddress);
   const setGpsAccuracy = useShareDraftStore((s) => s.setGpsAccuracy);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -124,10 +126,9 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
 
   const pickPlace = (place: GeocodeResult) => {
     setSearchQuery('');
-    setAddressText(place.secondary ? `${place.primary}, ${place.secondary}` : place.primary);
     seededRef.current = true;
     followDeviceRef.current = false;
-    setLocation({ latitude: place.lat, longitude: place.lng }, { manual: true, source: 'address' });
+    pickAddress(placeFullText(place), { latitude: place.lat, longitude: place.lng });
     Keyboard.dismiss();
     mapRef.current?.flyTo({ lat: place.lat, lng: place.lng, zoom: LOCATED_ZOOM, silent: true });
   };
@@ -271,9 +272,9 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
                   <AppText variant="bodySm" numberOfLines={1}>
                     {place.primary}
                   </AppText>
-                  {place.secondary ? (
+                  {placeSecondaryLine(place) ? (
                     <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                      {place.secondary}
+                      {placeSecondaryLine(place)}
                     </AppText>
                   ) : null}
                 </View>

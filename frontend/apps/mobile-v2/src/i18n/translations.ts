@@ -804,6 +804,13 @@ export const tr = {
   'smartReturn.homeUnset': 'Henüz ayarlanmadı',
   'smartReturn.setHome': 'Haritadan seç',
   'smartReturn.homeLabelPlaceholder': 'Etiket (örn. Ev)',
+  'smartReturn.deleteHome': 'Ev konumunu sil',
+  'smartReturn.deleteHome.title': 'Ev konumunuz silinsin mi?',
+  'smartReturn.deleteHome.body':
+    'Kayıtlı ev konumunuz silinir ve Akıllı Dönüş kapanır. Yeniden ayarlayana kadar hatırlatma almazsınız.',
+  'smartReturn.deleteHome.done': 'Ev konumunuz silindi.',
+  'smartReturn.deleteHome.notDeleted':
+    'Ev konumunuz silinemedi; Akıllı Dönüş kapatıldı. Silmeyi daha sonra tekrar deneyin.',
   'smartReturn.returnTime': 'Varsayılan dönüş saati',
   'smartReturn.lead': 'Hatırlatma',
   'smartReturn.leadValue': '{m} dk önce',
@@ -1990,6 +1997,13 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.homeUnset': 'Not set yet',
   'smartReturn.setHome': 'Pick on the map',
   'smartReturn.homeLabelPlaceholder': 'Label (e.g. Home)',
+  'smartReturn.deleteHome': 'Delete home location',
+  'smartReturn.deleteHome.title': 'Delete your home location?',
+  'smartReturn.deleteHome.body':
+    'Your saved home location is deleted and Smart Return is turned off. You get no reminders until you set it up again.',
+  'smartReturn.deleteHome.done': 'Your home location was deleted.',
+  'smartReturn.deleteHome.notDeleted':
+    'Your home location could not be deleted; Smart Return was turned off. Try deleting it again later.',
   'smartReturn.returnTime': 'Default return time',
   'smartReturn.lead': 'Reminder',
   'smartReturn.leadValue': '{m} min before',

@@ -42,11 +42,9 @@ function concat(chunks: Uint8Array[]): ArrayBuffer {
 /**
  * Uploads the prepared draft photo as an in-memory multipart body.
  *
- * Android's networking layer sends a `{ uri }` form part from a stream that can be read once.
- * When OkHttp sends a request again on a new connection (a pooled one closed while the photo
- * picker was open), the repeated request carries an empty file part and the server answers
- * EMPTY_FILE. A byte body is written again in full, so that repeat is harmless. The prepared
- * photo is at most 1600 px on its longer side, so holding it in memory is cheap.
+ * Reading the bytes first lets an empty file be caught on the phone, and a byte body is written
+ * again in full if the networking layer repeats the request. The prepared photo is at most
+ * 1600 px on its longer side, so holding it in memory is cheap.
  */
 export async function uploadDraftPhoto(
   file: MediaFilePart,
