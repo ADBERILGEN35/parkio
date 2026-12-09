@@ -33,6 +33,7 @@ export function AdminUserDetailPage() {
   const { t } = useTranslation('admin');
   const { id = '' } = useParams();
   const roles = useAuthStore((s) => s.roles);
+  const signedInUserId = useAuthStore((s) => s.user?.id);
   const isSuper = hasSuperAdminRole(roles);
   const qc = useQueryClient();
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -100,6 +101,9 @@ export function AdminUserDetailPage() {
   const user = detail.data.user;
   // auth-service refuses everything but taking access away for these accounts.
   const erasureLocked = isErasureLockedUserStatus(user.status);
+  // Suspending the signed-in account or changing its roles would lock this admin out, with no way
+  // back from the panel.
+  const ownAccount = signedInUserId === user.id;
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
       case 'suspend':
@@ -173,7 +177,7 @@ export function AdminUserDetailPage() {
 
   return (
     <PageShell title={user.email}>
-      <p className="mb-lg mt-0 font-mono text-body-sm text-on-surface-variant">
+      <p className="mb-lg mt-0 font-mono text-body-md text-on-surface-variant">
         <Link to="/admin/users" className="text-primary no-underline hover:underline">
           {t('users.detail.breadcrumbUsers')}
         </Link>{' '}
@@ -204,12 +208,17 @@ export function AdminUserDetailPage() {
             </div>
           </dl>
           {erasureLocked ? (
-            <p className="mt-md mb-0 text-body-sm text-on-surface-variant">
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.erasureLockedNote')}
             </p>
           ) : null}
+          {ownAccount ? (
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
+              {t('users.detail.ownAccountNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {!erasureLocked && user.status !== 'SUSPENDED' ? (
+            {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
               <Button type="button" onClick={() => setPending({ type: 'suspend' })}>
                 {t('users.suspend.button')}
               </Button>
@@ -238,8 +247,13 @@ export function AdminUserDetailPage() {
               </SoftBadge>
             ))}
           </div>
+          {ownAccount ? (
+            <p className="mt-md mb-0 text-label-md text-on-surface-variant">
+              {t('users.detail.ownAccountNote')}
+            </p>
+          ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {(['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[]).map((role) => {
+            {(ownAccount ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
@@ -262,7 +276,7 @@ export function AdminUserDetailPage() {
             })}
           </div>
           {!isSuper ? (
-            <p className="mt-sm mb-0 text-body-sm text-on-surface-variant">
+            <p className="mt-sm mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.rolesSuperAdminRequired')}
             </p>
           ) : null}
@@ -282,8 +296,8 @@ export function AdminUserDetailPage() {
                   className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline-variant/40 px-sm py-sm"
                 >
                   <div>
-                    <div className="font-mono text-body-sm">{session.sessionId}</div>
-                    <div className="text-body-sm text-on-surface-variant">
+                    <div className="font-mono text-body-md">{session.sessionId}</div>
+                    <div className="text-body-md text-on-surface-variant">
                       {session.revoked
                         ? t('users.detail.sessionRevoked', {
                             reason: session.revokedReason ?? t('common.na'),
@@ -319,7 +333,7 @@ export function AdminUserDetailPage() {
           ) : (
             <ul className="m-0 list-none space-y-sm p-0">
               {detail.data.recentAuditEvents.map((event) => (
-                <li key={event.id} className="border-b border-outline-variant/30 py-sm text-body-sm">
+                <li key={event.id} className="border-b border-outline-variant/30 py-sm text-body-md">
                   <div className="font-semibold">{event.actionType}</div>
                   <div className="text-on-surface-variant">
                     {new Date(event.occurredAt).toLocaleString()} · {event.result}
@@ -333,8 +347,7 @@ export function AdminUserDetailPage() {
       </div>
 
       <AdminConfirmDialog
-        // One dialog per action. The dialog traps no focus, so a keyboard user can open another
-        // action while it is open; that action must not inherit the reason typed for this one.
+        // One dialog per action: an action never inherits the reason typed for another one.
         key={pending ? JSON.stringify(pending) : 'closed'}
         open={pending != null}
         title={dialogCopy.title}

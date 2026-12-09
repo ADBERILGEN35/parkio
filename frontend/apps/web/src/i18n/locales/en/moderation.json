@@ -15,6 +15,8 @@
     "photoAlt": "Photo of the spot waiting for review",
     "photoLoading": "Loading photo…",
     "photoUnavailable": "Photo unavailable",
+    "photoRetry": "Load the photo again",
+    "photoRequired": "A spot cannot be published unseen. You can still reject it.",
     "noteLabel": "Internal note (optional)",
     "noteHint": "Kept with the decision. The spot owner does not see it.",
     "approve": "Publish",
@@ -22,7 +24,9 @@
     "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
     "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
     "rejected": "Rejection recorded.",
-    "alreadyDecided": "This spot already has a decision."
+    "alreadyDecided": "This spot already has a decision.",
+    "decidedByOther": "Someone else already decided this spot; your decision and note were not saved.",
+    "dismissDecided": "Remove from list"
   },
   "cases": {
     "title": "Cases",
@@ -62,6 +66,7 @@
     "resolveHint": "APPROVE dismisses the case; any other action upholds it.",
     "selectAction": "Select an action…",
     "noteOptional": "Note (optional)",
+    "noteCounter": "{{count}}/{{max}} characters",
     "resolveCase": "Resolve case",
     "resolving": "Resolving…",
     "resolveSuccess": "Case resolved.",
