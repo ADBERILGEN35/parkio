@@ -38,6 +38,7 @@ import com.parkio.notification.domain.exception.NotificationException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class NotificationApplicationService {
+
+    /**
+     * Active push tokens one user may hold. Each of the user's notifications queues one push per active token,
+     * and one worker sends every user's pushes, so an account cannot be allowed to register tokens without limit.
+     */
+    static final int MAX_ACTIVE_DEVICE_TOKENS = 10;
 
     private final NotificationRepository notifications;
     private final DeviceTokenRepository deviceTokens;
@@ -306,13 +313,23 @@ public class NotificationApplicationService {
         }
         Instant now = clock.instant();
         tokenHandover.deactivateForOtherUsers(command.token(), command.userId(), now);
-        return deviceTokens.findByUserIdAndToken(command.userId(), command.token())
+        DeviceToken registered = deviceTokens.findByUserIdAndToken(command.userId(), command.token())
                 .map(existing -> {
                     existing.reactivate(now);
                     return deviceTokens.save(existing);
                 })
                 .orElseGet(() -> deviceTokens.save(
                         DeviceToken.register(command.userId(), command.token(), command.platform(), now)));
+        // Over the limit, the tokens registered longest ago go: most likely reinstalled or replaced devices.
+        List<DeviceToken> others = deviceTokens.findActiveByUserId(command.userId()).stream()
+                .filter(token -> !token.id().equals(registered.id()))
+                .sorted(Comparator.comparing(DeviceToken::updatedAt))
+                .toList();
+        for (int i = 0; i < others.size() - (MAX_ACTIVE_DEVICE_TOKENS - 1); i++) {
+            others.get(i).deactivate(now);
+            deviceTokens.save(others.get(i));
+        }
+        return registered;
     }
 
     /** Deactivates the caller's own device token; another user's id is treated as not found. */

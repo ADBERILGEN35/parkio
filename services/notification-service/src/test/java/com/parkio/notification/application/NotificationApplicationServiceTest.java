@@ -255,6 +255,24 @@ class NotificationApplicationServiceTest {
         assertThat(deviceTokens.byId).hasSize(1);
     }
 
+    /** One account cannot fill the shared push queue by registering tokens without limit. */
+    @Test
+    void registeringBeyondTheLimitDeactivatesTheOldestTokens() {
+        UUID user = UUID.randomUUID();
+        for (int i = 0; i < NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS + 2; i++) {
+            Clock later = Clock.fixed(NOW.plusSeconds(i), ZoneOffset.UTC);
+            new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox, outbox,
+                    new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
+                    userLocales, ownerFence, later)
+                    .registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-" + i, DevicePlatform.ANDROID));
+        }
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .hasSize(NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS)
+                .doesNotContain("token-0", "token-1")
+                .contains("token-11");
+    }
+
     @Test
     void duplicateTokenDoesNotCreateASecondRow() {
         UUID user = UUID.randomUUID();
