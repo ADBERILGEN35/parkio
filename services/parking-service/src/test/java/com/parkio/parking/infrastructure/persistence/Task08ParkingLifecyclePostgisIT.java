@@ -8,6 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
+import com.parkio.parking.application.OutcomeValidationApplicationService;
+import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort;
+import com.parkio.parking.application.port.OutcomeOperationalizationObserverPort;
+import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.infrastructure.lifecycle.OutcomeValidationTriggerJob;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
@@ -34,6 +40,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -90,6 +98,18 @@ class Task08ParkingLifecyclePostgisIT {
 
     @Autowired
     private ParkingApplicationService parking;
+
+    @Autowired
+    private OutcomeEvaluationTriggerPort triggerPort;
+
+    @Autowired
+    private OutcomeValidationApplicationService outcomeValidation;
+
+    @Autowired
+    private OutcomeOperationalizationObserverPort outcomeObserver;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @MockitoBean
     private MediaReadinessPort mediaReadiness;
@@ -196,6 +216,73 @@ class Task08ParkingLifecyclePostgisIT {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
 
         assertThat(count("parking_spots")).isEqualTo(1);
+    }
+
+    /** Spots created in the same instant: the limited list must start where the whole list starts. */
+    @Test
+    void mySpotsWithTheSameCreationTimeAreOrderedByIdBothWithAndWithoutALimit() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID first = createdSpotId(owner);
+        UUID second = createdSpotId(owner);
+        UUID lower = first.compareTo(second) < 0 ? first : second;
+        UUID higher = lower.equals(first) ? second : first;
+        for (UUID spot : List.of(higher, lower)) {
+            jdbc.update("UPDATE parking_spots SET created_at = TIMESTAMPTZ '2026-12-09 10:00:00+00' WHERE id = ?",
+                    spot);
+        }
+
+        assertThat(parking.listMySpots(owner, null)).extracting(ParkingSpot::id).containsExactly(higher, lower);
+        assertThat(parking.listMySpots(owner, 1)).extracting(ParkingSpot::id).containsExactly(higher);
+    }
+
+    /**
+     * A trigger type this build cannot read (written by a newer build, or by hand) used to fail
+     * the whole batch before any row was handled, on every run, and its failure count never moved.
+     */
+    @Test
+    void anUnreadableTriggerIsCountedAndDeadLetteredWhileTheRestOfTheBatchIsProcessed() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        jdbc.update("DELETE FROM outcome_evaluation_triggers");
+        UUID unreadable = insertTrigger(spotId, "A_TYPE_FROM_A_NEWER_BUILD", "2026-12-09 09:00:00+00");
+        UUID readable = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:01:00+00");
+        // The job is off in tests; this runs one tick in a transaction, as its scheduled method does.
+        OutcomeValidationTriggerJob job = new OutcomeValidationTriggerJob(
+                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), 100);
+        Runnable tick = () -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> job.processPendingTriggers());
+
+        tick.run();
+
+        assertThat(jdbc.queryForObject("SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, readable)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Integer.class, unreadable)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT last_failure_stage FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                String.class, unreadable)).isEqualTo("UNREADABLE_TRIGGER");
+
+        for (int run = 1; run < 10; run++) {
+            tick.run();
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT dead_lettered FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, unreadable)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, unreadable)).isFalse();
+    }
+
+    private UUID insertTrigger(UUID spotId, String type, String createdAt) {
+        UUID evaluationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO outcome_evaluation_triggers (id, evaluation_id, parking_spot_id, trigger_type,
+                    trigger_reference, evidence_cutoff_at, created_at)
+                VALUES (?, ?, ?, ?, ?, TIMESTAMPTZ '2026-12-09 09:30:00+00', CAST(? AS TIMESTAMPTZ))
+                """,
+                UUID.nameUUIDFromBytes(("outcome-trigger|" + evaluationId).getBytes(StandardCharsets.UTF_8)),
+                evaluationId, spotId, type, UUID.randomUUID(), createdAt);
+        return evaluationId;
     }
 
     /** A create looks its photo up while it holds the photo's lock; that must not read every spot. */
