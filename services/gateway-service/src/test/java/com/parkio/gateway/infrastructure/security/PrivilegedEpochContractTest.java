@@ -135,6 +135,28 @@ class PrivilegedEpochContractTest {
         assertThat(local("/api/v1/waitlist/export", current)).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
+    /**
+     * Password change or "sign out everywhere", then a new sign-in while the gateway still holds
+     * the previous epoch: no time passes here, and the cache keeps its production TTL (30 s).
+     */
+    @Test
+    void signedTokenIssuedAfterAnEpochBumpWorksAtOnceAtEveryPrivilegedBoundary() {
+        String routedBefore = token(ADMIN_ID, List.of("ADMIN"), 0);
+        String localBefore = token(OTHER_ID, List.of("ADMIN"), 0);
+        assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", routedBefore)).isNull();
+        assertThat(local("/api/v1/waitlist/export", localBefore)).isNull();
+
+        currentEpoch.put(ADMIN_ID, 1L);
+        currentEpoch.put(OTHER_ID, 1L);
+
+        assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", token(ADMIN_ID, List.of("ADMIN"), 1))).isNull();
+        assertThat(local("/api/v1/waitlist/export", token(OTHER_ID, List.of("ADMIN"), 1))).isNull();
+        // The gateway has now seen the new epoch, so the superseded tokens stop without waiting
+        // for the cache to expire.
+        assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", routedBefore)).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(local("/api/v1/waitlist/export", localBefore)).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
     @Test
     void missingAndInvalidJwtNeverReachAdminRoutes() {
         assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", null)).isEqualTo(HttpStatus.UNAUTHORIZED);

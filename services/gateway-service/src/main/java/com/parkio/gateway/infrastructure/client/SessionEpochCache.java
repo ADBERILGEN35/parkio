@@ -21,7 +21,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class SessionEpochCache {
 
-    private record Entry(long epoch, Instant expiresAt) {
+    /**
+     * {@code decidesUpTo} is the newest token epoch the lookup behind this entry answered for:
+     * the epoch itself, or a higher token epoch that the lookup refused.
+     */
+    private record Entry(long epoch, long decidesUpTo, Instant expiresAt) {
     }
 
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
@@ -33,8 +37,18 @@ public class SessionEpochCache {
         this.ttl = properties.getCacheTtl();
     }
 
-    /** Returns the cached epoch if present and unexpired; prunes it on expiry. */
-    public OptionalLong get(String userId) {
+    /**
+     * Returns the cached epoch if it is present, unexpired and able to decide a token that
+     * carries {@code tokenEpoch}; prunes the entry on expiry.
+     *
+     * <p>A token newer than the cached epoch was issued after that epoch was read (a password
+     * change or logout-all followed by a new sign-in), so the entry is stale for it and only a
+     * fresh lookup may decide it. The exception is a token epoch that the lookup behind this
+     * entry already refused, which happens only when the epoch went backwards (a database
+     * recovery): it stays refused from the cache, so such a token cannot cost a lookup per
+     * request.
+     */
+    public OptionalLong get(String userId, long tokenEpoch) {
         Entry entry = entries.get(userId);
         if (entry == null) {
             return OptionalLong.empty();
@@ -43,10 +57,11 @@ public class SessionEpochCache {
             entries.remove(userId, entry);
             return OptionalLong.empty();
         }
-        return OptionalLong.of(entry.epoch());
+        return tokenEpoch <= entry.decidesUpTo() ? OptionalLong.of(entry.epoch()) : OptionalLong.empty();
     }
 
-    public void put(String userId, long epoch) {
-        entries.put(userId, new Entry(epoch, clock.instant().plus(ttl)));
+    /** Stores the epoch a lookup returned for a request whose token carried {@code tokenEpoch}. */
+    public void put(String userId, long epoch, long tokenEpoch) {
+        entries.put(userId, new Entry(epoch, Math.max(epoch, tokenEpoch), clock.instant().plus(ttl)));
     }
 }

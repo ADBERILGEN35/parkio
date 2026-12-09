@@ -152,6 +152,84 @@ class SessionEpochGlobalFilterTest {
         verify(client, times(1)).fetchCurrentEpoch(USER_ID); // second request served from cache
     }
 
+    /**
+     * Password change or "sign out everywhere", then a new sign-in inside the cache window. The
+     * cache keeps its production TTL (30 s) and the clock never moves, so nothing expires here.
+     */
+    @Test
+    void tokenNewerThanTheCachedEpochIsDecidedByAFreshLookup() {
+        when(client.fetchCurrentEpoch(USER_ID)).thenReturn(Mono.just(2L), Mono.just(3L));
+        filter.filter(protectedExchange(2L), new CapturingChain()).block();
+
+        CapturingChain newSession = new CapturingChain();
+        filter.filter(protectedExchange(3L), newSession).block();
+
+        assertThat(newSession.wasInvoked()).isTrue();
+        verify(client, times(2)).fetchCurrentEpoch(USER_ID);
+
+        // That lookup also taught the gateway the new epoch: the superseded token stops at once,
+        // and the new session is served from the cache again.
+        ServerWebExchange superseded = protectedExchange(2L);
+        CapturingChain supersededChain = new CapturingChain();
+        filter.filter(superseded, supersededChain).block();
+        CapturingChain newSessionAgain = new CapturingChain();
+        filter.filter(protectedExchange(3L), newSessionAgain).block();
+
+        assertThat(supersededChain.wasInvoked()).isFalse();
+        assertThat(superseded.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(newSessionAgain.wasInvoked()).isTrue();
+        verify(client, times(2)).fetchCurrentEpoch(USER_ID);
+    }
+
+    @Test
+    void tokenNewerThanAFreshEpochStaysRejectedWithoutALookupPerRequest() {
+        when(client.fetchCurrentEpoch(USER_ID)).thenReturn(Mono.just(2L));
+        filter.filter(protectedExchange(2L), new CapturingChain()).block();
+
+        for (int request = 0; request < 3; request++) {
+            ServerWebExchange exchange = protectedExchange(3L);
+            CapturingChain chain = new CapturingChain();
+            filter.filter(exchange, chain).block();
+
+            assertThat(chain.wasInvoked()).isFalse();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+        CapturingChain current = new CapturingChain();
+        filter.filter(protectedExchange(2L), current).block();
+
+        assertThat(current.wasInvoked()).isTrue();
+        // One lookup filled the cache and one refused the newer token; its repeats cost none.
+        verify(client, times(2)).fetchCurrentEpoch(USER_ID);
+    }
+
+    @Test
+    void tokenOlderThanTheCachedEpochIsRejectedWithoutALookup() {
+        when(client.fetchCurrentEpoch(USER_ID)).thenReturn(Mono.just(3L));
+        filter.filter(protectedExchange(3L), new CapturingChain()).block();
+        CapturingChain chain = new CapturingChain();
+        ServerWebExchange exchange = protectedExchange(2L);
+
+        filter.filter(exchange, chain).block();
+
+        assertThat(chain.wasInvoked()).isFalse();
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(client, times(1)).fetchCurrentEpoch(USER_ID);
+    }
+
+    @Test
+    void tokenNewerThanTheCachedEpochFailsClosedWhenTheLookupIsUnavailable() {
+        when(client.fetchCurrentEpoch(USER_ID)).thenReturn(Mono.just(2L),
+                Mono.error(new SessionEpochUnavailableException("auth-service down")));
+        filter.filter(protectedExchange(2L), new CapturingChain()).block();
+        CapturingChain chain = new CapturingChain();
+        ServerWebExchange exchange = protectedExchange(3L);
+
+        filter.filter(exchange, chain).block();
+
+        assertThat(chain.wasInvoked()).isFalse();
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     private static ServerWebExchange protectedExchange(Long tokenEpoch) {
         MockServerHttpRequest request = MockServerHttpRequest
                 .method(HttpMethod.GET, "/api/v1/users/me")

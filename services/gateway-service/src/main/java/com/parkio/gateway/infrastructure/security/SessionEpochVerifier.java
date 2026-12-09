@@ -16,8 +16,9 @@ import reactor.core.publisher.Mono;
  * (routed traffic) and {@link WaitlistAdminSecurityWebFilter} (local waitlist admin
  * controllers) so both enforce one contract: a stale epoch is rejected with {@code 401},
  * an epoch that cannot be resolved fails closed with {@code 503}, and resolved epochs are
- * briefly cached ({@link SessionEpochCache}). {@code onValid} is only subscribed when the
- * token's epoch is current.
+ * briefly cached ({@link SessionEpochCache}). A token newer than the cached epoch is decided
+ * by a fresh lookup, so a session started right after an epoch bump works at once.
+ * {@code onValid} is only subscribed when the token's epoch is current.
  */
 @Component
 public class SessionEpochVerifier {
@@ -42,7 +43,9 @@ public class SessionEpochVerifier {
             return reject(exchange);
         }
 
-        OptionalLong cached = epochCache.get(userId);
+        // Empty also when the token is newer than the cached epoch: the cache is stale then,
+        // not the token, and the lookup below decides.
+        OptionalLong cached = epochCache.get(userId, tokenEpoch);
         if (cached.isPresent()) {
             return decide(exchange, tokenEpoch, cached.getAsLong(), onValid);
         }
@@ -50,7 +53,7 @@ public class SessionEpochVerifier {
         return epochClient.fetchCurrentEpoch(userId)
                 .switchIfEmpty(Mono.error(new SessionEpochUnavailableException("session epoch lookup was empty")))
                 .flatMap(currentEpoch -> {
-                    epochCache.put(userId, currentEpoch);
+                    epochCache.put(userId, currentEpoch, tokenEpoch);
                     return decide(exchange, tokenEpoch, currentEpoch, onValid);
                 })
                 .onErrorResume(SessionEpochUnavailableException.class, ex ->
