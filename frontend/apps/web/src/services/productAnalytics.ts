@@ -42,6 +42,15 @@ function readEnv(name: string): string | undefined {
   }
 }
 
+/** Whether localStorage can be used: merely reading it throws when the browser blocks storage. */
+function localStorageUsable(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage !== null;
+  } catch {
+    return false;
+  }
+}
+
 function ensureClient(): ProductAnalyticsClient {
   if (client) return client;
   const vendorEnabled = readEnv('VITE_PRODUCT_ANALYTICS_VENDOR_ENABLED') === 'true';
@@ -52,7 +61,7 @@ function ensureClient(): ProductAnalyticsClient {
     !import.meta.env.PROD && readEnv('VITE_PRODUCT_ANALYTICS_ALLOW_TEST_SINK') === 'true';
   client = new ProductAnalyticsClient({
     platform: 'web',
-    storage: typeof localStorage === 'undefined' ? createMemoryStorage() : createWebLocalStorage(),
+    storage: localStorageUsable() ? createWebLocalStorage() : createMemoryStorage(),
     vendorEnabled,
     allowTestSink,
     posthog: apiKey && host ? { apiKey, host } : undefined,

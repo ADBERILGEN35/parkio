@@ -7,6 +7,7 @@ import {
   getPendingProfile,
   getPendingProfileFor,
   hasPendingProfile,
+  isDefaultDisplayName,
   pendingProfileStorageContainsPhoneForTests,
   resetPendingProfileMemoryForTests,
   setPendingProfile,
@@ -286,5 +287,21 @@ describe('clearPendingProfileOf', () => {
     // Should a record of the ended account come back, it no longer finds that phone here.
     storeAsAnotherTab(OWNER, 'Driver A');
     expect(getPendingProfile()).toEqual({ ownerUserId: OWNER, displayName: 'Driver A', phoneNumber: undefined });
+  });
+});
+
+describe('isDefaultDisplayName', () => {
+  it('accepts the names user-service gives a new profile', () => {
+    expect(isDefaultDisplayName('wa-pp1', 'wa-pp1@example.test', OWNER)).toBe(true);
+    expect(isDefaultDisplayName('Sürücü 1A1A', 'x@example.test', OWNER)).toBe(true);
+    expect(isDefaultDisplayName('Driver 1A1A', 'x@example.test', OWNER)).toBe(true);
+    expect(isDefaultDisplayName('user', 'a@example.test', OWNER)).toBe(true);
+    expect(isDefaultDisplayName(null, 'x@example.test', OWNER)).toBe(true);
+  });
+
+  it('refuses a name the user chose', () => {
+    expect(isDefaultDisplayName('Sonradan Degisen', 'wa-pp1@example.test', OWNER)).toBe(false);
+    expect(isDefaultDisplayName('Driver 2B2B', 'x@example.test', OWNER)).toBe(false);
+    expect(isDefaultDisplayName('WA-PP1', 'wa-pp1@example.test', OWNER)).toBe(false);
   });
 });

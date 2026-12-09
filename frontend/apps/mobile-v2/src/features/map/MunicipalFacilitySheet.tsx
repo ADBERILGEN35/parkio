@@ -19,6 +19,7 @@ import { trackNavigationStarted } from '@/services/spaTelemetry';
 import { formatDistance } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MunicipalFacilitySheetProps {
   facility: MunicipalFacility | null;
@@ -45,6 +46,11 @@ export interface MunicipalFacilitySheetProps {
    * old the reading is. Omitted → the server's classification, without an age.
    */
   freshnessClock?: MunicipalFreshnessClock;
+  /**
+   * Android Back closes the sheet. Pass false while the owning screen is not on screen (another
+   * tab or a pushed screen): Back belongs to the screen the user sees.
+   */
+  closeOnBack?: boolean;
 }
 
 const PEEK_HEIGHT = 200;
@@ -62,6 +68,7 @@ export function MunicipalFacilitySheet({
   onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
   freshnessClock,
+  closeOnBack = true,
 }: MunicipalFacilitySheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -72,12 +79,15 @@ export function MunicipalFacilitySheet({
   const parkHere = useParkHereAtTarget();
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '48%'], []);
+  useCloseOnBack(facility != null && closeOnBack, onClose);
 
+  // A refreshed answer (a new object for the same facility) keeps where the user dragged it.
+  const facilityId = facility?.id;
   useEffect(() => {
-    if (facility) {
+    if (facilityId) {
       sheetRef.current?.snapToIndex(0);
     }
-  }, [facility?.id, facility]);
+  }, [facilityId]);
 
   const handleChange = useCallback(
     (index: number) => {

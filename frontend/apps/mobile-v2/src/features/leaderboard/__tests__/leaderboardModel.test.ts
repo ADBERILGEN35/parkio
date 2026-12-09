@@ -2,6 +2,7 @@ import type { LeaderboardEntry, LevelStanding } from '@parkio/types';
 import {
   REWARD_HINTS,
   anonymousDriverLabel,
+  isOwnEntry,
   partitionLeaderboard,
   standingProgress,
   topContributorMode,
@@ -50,6 +51,18 @@ describe('leaderboardModel', () => {
     expect(parts.podium.map((e) => e.userId)).toEqual(['a', 'b', 'c']);
     expect(parts.rest.map((e) => e.userId)).toEqual(['me']);
     expect(parts.selfEntry?.rank).toBe(4);
+  });
+
+  it('marks the own row by the real id or, from newer servers, by isMe', () => {
+    const byId = entry({ userId: 'me', rank: 1 });
+    const pseudonymous = { ...entry({ userId: 'p-7f3a', rank: 2 }), isMe: true };
+    const someoneElse = { ...entry({ userId: 'p-11c0', rank: 3 }), isMe: false };
+
+    expect(isOwnEntry(byId, 'me')).toBe(true);
+    expect(isOwnEntry(pseudonymous, 'me')).toBe(true);
+    expect(isOwnEntry(someoneElse, 'me')).toBe(false);
+    expect(isOwnEntry(entry({ userId: 'p-11c0', rank: 3 }), undefined)).toBe(false);
+    expect(partitionLeaderboard([someoneElse, pseudonymous], 'me').selfEntry?.userId).toBe('p-7f3a');
   });
 
   it('builds anonymous labels from user ids', () => {

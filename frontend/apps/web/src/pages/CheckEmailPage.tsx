@@ -45,7 +45,9 @@ export function CheckEmailPage() {
       setMessage(resent);
       showSuccess(resent);
     } catch (error) {
-      const friendly = describeAuthError(error, t('errors:auth.resendFailed'), t);
+      const friendly = describeAuthError(error, t('errors:auth.resendFailed'), t, {
+        timeoutMessage: t('errors:auth.timedOutMailMaySend'),
+      });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
       showError(friendly.message);
