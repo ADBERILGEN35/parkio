@@ -14,11 +14,8 @@ export interface SettingsNavProps {
   onSelect: (id: string) => void;
   /** Id of the panel the tabs control. */
   panelId: string;
-}
-
-/** Id of a section's tab, so the panel can name the tab that labels it. */
-export function settingsTabId(sectionId: string): string {
-  return `settings-tab-${sectionId}`;
+  /** Id of a section's tab, so the panel can name the tab that labels it. */
+  tabIdFor: (sectionId: string) => string;
 }
 
 /**
@@ -29,7 +26,7 @@ export function settingsTabId(sectionId: string): string {
  * tab, arrow keys (both axes, since the strip turns into a rail), Home and End move
  * between tabs and select them.
  */
-export function SettingsNav({ sections, active, onSelect, panelId }: SettingsNavProps) {
+export function SettingsNav({ sections, active, onSelect, panelId, tabIdFor }: SettingsNavProps) {
   const { t } = useTranslation('settings');
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
 
@@ -76,7 +73,7 @@ export function SettingsNav({ sections, active, onSelect, panelId }: SettingsNav
               if (node) tabRefs.current.set(section.id, node);
               else tabRefs.current.delete(section.id);
             }}
-            id={settingsTabId(section.id)}
+            id={tabIdFor(section.id)}
             type="button"
             role="tab"
             aria-selected={isActive}

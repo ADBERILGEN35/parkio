@@ -7,7 +7,7 @@ import { AccountCard } from './profile/AccountCard';
 import { ImpactHero } from './profile/ImpactHero';
 import { PreferencesCard } from './profile/PreferencesCard';
 import { ProfileDetailsCard } from './profile/ProfileDetailsCard';
-import { SettingsNav, settingsTabId, type SettingsSection } from './profile/SettingsNav';
+import { SettingsNav, type SettingsSection } from './profile/SettingsNav';
 import { SmartReturnCard } from './profile/SmartReturnCard';
 import { TrustProgressCard } from './profile/TrustProgressCard';
 import { ParkingHistoryCard } from './profile/ParkingHistoryCard';
@@ -24,6 +24,7 @@ type SectionId =
   | 'trust';
 
 const SETTINGS_PANEL_ID = 'settings-panel';
+const settingsTabId = (sectionId: string) => `settings-tab-${sectionId}`;
 
 export interface ProfilePageProps {
   smartReturnEnabled?: boolean;
@@ -98,6 +99,7 @@ export function ProfilePage({
             active={section}
             onSelect={(id) => setSection(id as SectionId)}
             panelId={SETTINGS_PANEL_ID}
+            tabIdFor={settingsTabId}
           />
         </div>
 
