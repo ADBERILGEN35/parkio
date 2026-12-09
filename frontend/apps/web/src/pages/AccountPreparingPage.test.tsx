@@ -152,6 +152,23 @@ function accountPreparingNavigationViolations(): string[] {
   return violations;
 }
 
+/** `GET /users/me` with the profile user-service created at registration, unless overridden. */
+function profileAnswer(overrides: Record<string, unknown> = {}) {
+  return http.get(`${API_BASE}/users/me`, () =>
+    HttpResponse.json({
+      id: 'profile-1',
+      authUserId: meUser.id,
+      email: meUser.email,
+      displayName: 'tester',
+      phoneNumber: null,
+      city: null,
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T10:00:00Z',
+      ...overrides,
+    }),
+  );
+}
+
 function notActive() {
   return HttpResponse.json(
     apiErrorBody('ACCOUNT_NOT_ACTIVE', 'Account is not active', 'trace-prov-1'),
@@ -196,6 +213,7 @@ describe('AccountPreparingPage', () => {
     setPendingProfile({ displayName: 'New Driver' }, meUser.id);
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer(),
       http.patch(`${API_BASE}/users/me`, () =>
         HttpResponse.json(
           apiErrorBody(
@@ -254,6 +272,7 @@ describe('AccountPreparingPage', () => {
 
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer(),
       http.patch(`${API_BASE}/users/me`, async ({ request }) => {
         patchBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({});
@@ -280,6 +299,7 @@ describe('AccountPreparingPage', () => {
     let patchBody: Record<string, unknown> | null = null;
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer(),
       http.patch(`${API_BASE}/users/me`, async ({ request }) => {
         patchBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({});
@@ -303,6 +323,63 @@ describe('AccountPreparingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue to Parkio' }));
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
+  });
+
+  it('never writes the registration name over a name the user has set since', async () => {
+    setPendingProfile({ displayName: 'Registered Name', phoneNumber: '5551234567' }, meUser.id);
+    let patchBody: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer({ displayName: 'Changed Later' }),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        patchBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({});
+      }),
+    );
+
+    const { runtime } = renderPreparing();
+
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    expect(patchBody).toEqual({ phoneNumber: '5551234567' });
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
+    expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
+  });
+
+  it('sends nothing when the profile already has a chosen name and a phone', async () => {
+    setPendingProfile({ displayName: 'Registered Name', phoneNumber: '5551234567' }, meUser.id);
+    let patches = 0;
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer({ displayName: 'Changed Later', phoneNumber: '5550000000' }),
+      http.patch(`${API_BASE}/users/me`, () => {
+        patches += 1;
+        return HttpResponse.json({});
+      }),
+    );
+
+    renderPreparing();
+
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    expect(patches).toBe(0);
+    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
+  });
+
+  it('replaces the neutral default name user-service gives a new profile', async () => {
+    setPendingProfile({ displayName: 'Registered Name' }, meUser.id);
+    let patchBody: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      profileAnswer({ displayName: 'Driver 6F96' }),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        patchBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({});
+      }),
+    );
+
+    renderPreparing();
+
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    expect(patchBody).toEqual({ displayName: 'Registered Name' });
   });
 
   it('shows the preparing state and never marks suspended while provisioning', async () => {

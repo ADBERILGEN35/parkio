@@ -563,6 +563,17 @@ describe('LoginPage', () => {
     server.use(
       http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)),
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(authResponse.user)),
+      http.get(`${API_BASE}/users/me`, () =>
+        HttpResponse.json({
+          id: 'profile-1',
+          authUserId: authResponse.user.id,
+          email: authResponse.user.email,
+          displayName: 'tester',
+          phoneNumber: null,
+          city: null,
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T10:00:00Z',
+        })),
       http.patch(`${API_BASE}/users/me`, () => HttpResponse.json({})),
     );
 

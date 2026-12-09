@@ -1,5 +1,5 @@
 import { UnauthorizedError } from '@parkio/api-client';
-import type { User } from '@parkio/types';
+import type { Profile, User } from '@parkio/types';
 import { Button, Icon, SkeletonBlock, Surface } from '@parkio/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import {
   claimPendingProfileFor,
   clearPendingProfile,
   hasPendingProfile,
+  isDefaultDisplayName,
 } from '@/auth/pendingProfile';
 import { useAuthStore } from '@/auth/store';
 
@@ -79,24 +80,49 @@ export function AccountPreparingPage() {
         return;
       }
 
-      const requestPhoneReentry = Boolean(pending.needsPhoneReentry && !pending.phoneNumber);
       // The exact credential of the verified session; the SDK stamps this token
       // (not whatever replaced it in storage) and only retries after a refresh
       // that still yields this account.
       const boundAccessToken = authStore.getState().accessToken;
-
-      // Re-entry-only: nothing to PATCH; ask the user to add phone from Profile.
-      if (!pending.displayName && !pending.phoneNumber && requestPhoneReentry) {
-        setPhoneReentryNotice(true);
-        return;
-      }
-
       if (!boundAccessToken) {
         endProvisioning();
         return;
       }
 
       setPhase('saving-profile');
+      // The record may be older than changes made since on another device: only fields the user
+      // has not set yet are filled in. The record is already gone, so this is the one attempt.
+      let profile: Profile;
+      try {
+        profile = await usersApi.getMyProfile();
+      } catch {
+        if (!isCurrentRun(runId) || !sessionUnchanged()) return;
+        setProfileWarning(true);
+        return;
+      }
+      if (!isCurrentRun(runId) || !sessionUnchanged()) return;
+      if (profile.authUserId !== user.id) {
+        endProvisioning();
+        return;
+      }
+      const displayName =
+        pending.displayName && isDefaultDisplayName(profile.displayName, profile.email ?? user.email, user.id)
+          ? pending.displayName
+          : undefined;
+      const phoneNumber = pending.phoneNumber && !profile.phoneNumber ? pending.phoneNumber : undefined;
+      const requestPhoneReentry = Boolean(
+        pending.needsPhoneReentry && !pending.phoneNumber && !profile.phoneNumber,
+      );
+
+      if (!displayName && !phoneNumber) {
+        if (requestPhoneReentry) {
+          setPhoneReentryNotice(true);
+        } else {
+          endProvisioning();
+        }
+        return;
+      }
+
       try {
         await usersApi.updateMyProfileAs(
           {
@@ -106,10 +132,7 @@ export function AccountPreparingPage() {
               return state.accessToken === refreshedAccessToken && state.user?.id === user.id;
             },
           },
-          {
-            displayName: pending.displayName || undefined,
-            phoneNumber: pending.phoneNumber || undefined,
-          },
+          { displayName, phoneNumber },
         );
         if (!isCurrentRun(runId) || !sessionUnchanged()) return;
         if (requestPhoneReentry) {

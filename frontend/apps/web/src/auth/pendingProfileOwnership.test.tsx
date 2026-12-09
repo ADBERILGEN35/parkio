@@ -56,6 +56,23 @@ interface PatchRecord {
 function recordProfilePatches(): PatchRecord[] {
   const patches: PatchRecord[] = [];
   server.use(
+    // The profile as user-service creates it, for whichever account the bearer names.
+    http.get(`${API_BASE}/users/me`, ({ request }) => {
+      const auth = request.headers.get('authorization') ?? '';
+      const owner = [ACCOUNT_A, ACCOUNT_B].find((account) => auth.endsWith(account.id));
+      return owner
+        ? HttpResponse.json({
+          id: `profile-${owner.id}`,
+          authUserId: owner.id,
+          email: owner.email,
+          displayName: owner.email.split('@')[0],
+          phoneNumber: null,
+          city: null,
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T10:00:00Z',
+        })
+        : HttpResponse.json({}, { status: 401 });
+    }),
     http.patch(`${API_BASE}/users/me`, async ({ request }) => {
       patches.push({
         body: (await request.json()) as Record<string, unknown>,
@@ -105,7 +122,7 @@ async function registerThroughForm(account: User, phoneNumber = '5551234567') {
   );
   const rendered = renderAuthFlow('/register');
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Full name'), 'Registrant A');
+  await user.type(await screen.findByLabelText('Full name'), 'Registrant A');
   await user.type(screen.getByLabelText('Email'), account.email);
   await user.type(screen.getByLabelText(/Phone number/), phoneNumber);
   await user.type(screen.getByLabelText('Password'), 'SaferPass123');
