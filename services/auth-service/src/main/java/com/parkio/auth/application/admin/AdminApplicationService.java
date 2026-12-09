@@ -145,6 +145,10 @@ public class AdminApplicationService {
 
     public void suspendUser(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        // A suspension may take the last active SUPER_ADMIN, so it takes the same lock as every other change of
+        // that population, before the user lock: two super admins suspending each other at once must not both
+        // pass the count below.
+        requireRoleForUpdate(RoleName.SUPER_ADMIN);
         AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
         ensureNotErasureLocked(target);
