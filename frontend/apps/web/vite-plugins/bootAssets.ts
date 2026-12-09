@@ -100,18 +100,56 @@ export function lazyModulesInBoot(
  * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused.
  */
 export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
-  /\/src\/i18n\/catalogues\//,
+  /\/src\/i18n\/catalogues\/en\.ts$/,
+  /\/src\/i18n\/catalogues\/staff\.ts$/,
   /\/src\/i18n\/locales\/en\//,
-  /\/src\/i18n\/locales\/[a-z-]+\/(admin|analytics|moderation)\.json$/,
-  /\/src\/pages\/(admin|moderation)\//,
-  /\/src\/pages\/(ModerationPage|AnalyticsPage)(\.[\w-]+)*\.tsx?$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/admin\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/analytics\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/moderation\.json$/,
+  /\/src\/pages\/admin\//,
+  /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
+  /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
   /\/src\/components\/moderation\//,
-  /\/node_modules\/(maplibre-gl|react-map-gl|@vis\.gl\/react-maplibre)\//,
+  /\/node_modules\/maplibre-gl\//,
+  /\/node_modules\/react-map-gl\//,
+  /\/node_modules\/@vis\.gl\/react-maplibre\//,
 ];
 
+/** A module id as the rules read it: forward slashes, without a `?query` suffix. */
+export function modulePath(id: string): string {
+  return id.replace(/\\/g, '/').replace(/\?.*$/, '');
+}
+
 /** The on-demand modules in the start-up files that {@link PROTECTED_ON_DEMAND} keeps out. */
-export function protectedModulesInBoot(folded: readonly string[]): string[] {
-  return folded.filter((id) => PROTECTED_ON_DEMAND.some((rule) => rule.test(id)));
+export function protectedModulesInBoot(
+  folded: readonly string[],
+  rules: readonly RegExp[] = PROTECTED_ON_DEMAND,
+): string[] {
+  return folded.filter((id) => rules.some((rule) => rule.test(modulePath(id))));
+}
+
+/**
+ * The rules that match no module of a whole build: after a rename, a protected file would
+ * otherwise drop out of the set without anyone noticing.
+ */
+export function unmatchedRules(
+  moduleIds: Iterable<string>,
+  rules: readonly RegExp[] = PROTECTED_ON_DEMAND,
+): RegExp[] {
+  const paths = [...moduleIds].map(modulePath);
+  return rules.filter((rule) => !paths.some((path) => rule.test(path)));
+}
+
+/** Each folded module with its rendered size in its start-up chunk (bytes before compression). */
+export function foldedModuleSizes(bundle: OutputBundle, folded: readonly string[]) {
+  const sizes = new Map<string, number>();
+  for (const chunk of Object.values(bundle).filter(isChunk)) {
+    for (const id of folded) {
+      const rendered = chunk.modules?.[id]?.renderedLength;
+      if (rendered !== undefined) sizes.set(id, (sizes.get(id) ?? 0) + rendered);
+    }
+  }
+  return folded.map((id) => ({ id, bytes: sizes.get(id) ?? 0 }));
 }
 
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
@@ -194,12 +232,30 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (!entry) this.error('no entry HTML was processed');
         const budget = JSON.parse(readFileSync(budgetFile, 'utf8')) as BundleBudget;
         const measured = measureBundle(bundle, entry);
+        const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
+        const foldedSizes = foldedModuleSizes(bundle, folded);
+        const foldedBytes = foldedSizes.reduce((sum, { bytes }) => sum + bytes, 0);
         logger?.info(`bundle budget: ${JSON.stringify(measured)}`);
+        // Allowed, but visible: start-up weight that grows here reaches bootJsGzip later.
+        logger?.info(
+          `on-demand modules folded into the start-up files: ${folded.length}, ` +
+            `${foldedBytes} bytes before compression` +
+            foldedSizes.map(({ id, bytes }) => `\n  ${bytes} ${id}`).join(''),
+        );
         const violations = budgetViolations(measured, budget);
         if (violations.length > 0) {
           this.error(`bundle budget exceeded (${budgetFile}): ${violations.join('; ')}`);
         }
-        const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
+        const buildModules = Object.values(bundle)
+          .filter(isChunk)
+          .flatMap((chunk) => chunk.moduleIds);
+        const stale = unmatchedRules(buildModules);
+        if (stale.length > 0) {
+          this.error(
+            `protected on-demand rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
+              'A protected file was moved or renamed: update PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts.',
+          );
+        }
         const refused = protectedModulesInBoot(folded);
         if (refused.length > 0) {
           this.error(
@@ -208,9 +264,6 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'module imports one of them statically, or names it in manualChunks; import it with ' +
               'import() from the page that needs it.',
           );
-        }
-        if (folded.length > 0) {
-          logger?.info(`small on-demand modules folded into the start-up files: ${folded.join(', ')}`);
         }
       },
     },

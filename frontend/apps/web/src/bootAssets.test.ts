@@ -7,6 +7,9 @@ import {
   lazyModulesInBoot,
   measureBundle,
   protectedModulesInBoot,
+  PROTECTED_ON_DEMAND,
+  unmatchedRules,
+  foldedModuleSizes,
   type BundleBudget,
 } from '../vite-plugins/bootAssets';
 
@@ -131,6 +134,10 @@ describe('boot assets', () => {
       `${repo}/apps/web/src/components/moderation/ReportList.tsx`,
       `${repo}/node_modules/.pnpm/maplibre-gl@6.4.1/node_modules/maplibre-gl/dist/maplibre-gl.js`,
       `${repo}/node_modules/.pnpm/react-map-gl@8.1.3/node_modules/react-map-gl/dist/maplibre.js`,
+      `${repo}/node_modules/@vis.gl/react-maplibre/dist/index.js`,
+      // Windows ids and a query suffix are read as the same paths.
+      'C:\\repo\\frontend\\apps\\web\\src\\pages\\admin\\AdminSystemPage.tsx',
+      `${repo}/apps/web/src/i18n/locales/en/common.json?import`,
     ];
     // Small shared parts of lazy pages: the start-up budget limits what folding them costs.
     const allowed = [
@@ -143,5 +150,48 @@ describe('boot assets', () => {
 
     expect(protectedModulesInBoot([...allowed, ...folded])).toEqual(folded);
     expect(protectedModulesInBoot(allowed)).toEqual([]);
+  });
+
+  it('names every protected rule that matches no module of a build', () => {
+    const repo = '/repo/frontend';
+    const build = [
+      `${repo}/apps/web/src/i18n/catalogues/en.ts`,
+      `${repo}/apps/web/src/i18n/catalogues/staff.ts`,
+      `${repo}/apps/web/src/i18n/locales/en/common.json`,
+      `${repo}/apps/web/src/i18n/locales/tr/admin.json`,
+      `${repo}/apps/web/src/i18n/locales/tr/analytics.json`,
+      `${repo}/apps/web/src/i18n/locales/tr/moderation.json`,
+      'C:\\repo\\frontend\\apps\\web\\src\\pages\\admin\\AdminShell.tsx',
+      `${repo}/apps/web/src/pages/ModerationPage.tsx?v=1`,
+      `${repo}/apps/web/src/components/moderation/DecisionBadge.tsx`,
+      `${repo}/node_modules/maplibre-gl/dist/maplibre-gl.js`,
+      `${repo}/node_modules/react-map-gl/dist/maplibre.js`,
+      `${repo}/node_modules/@vis.gl/react-maplibre/dist/index.js`,
+    ];
+
+    // AnalyticsPage was renamed: its rule matches nothing and must be named.
+    expect(unmatchedRules(build).map(String)).toEqual([String(/\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/)]);
+    expect(unmatchedRules([...build, `${repo}/apps/web/src/pages/AnalyticsPage.tsx`])).toEqual([]);
+    expect(unmatchedRules(build, [/\/src\/pages\/moderation\//]).map(String)).toEqual([String(/\/src\/pages\/moderation\//)]);
+    expect(PROTECTED_ON_DEMAND.length).toBeGreaterThan(0);
+  });
+
+  it('measures the folded modules in the start-up chunks', () => {
+    const withRendered = (fileName: string, modules: Record<string, number>) =>
+      ({
+        ...chunk(fileName),
+        modules: Object.fromEntries(Object.entries(modules).map(([id, renderedLength]) => [id, { renderedLength }])),
+      }) as unknown as Rollup.OutputChunk;
+    const measured = {
+      'assets/App-1.js': withRendered('assets/App-1.js', { '/src/App.tsx': 900, '/src/lib/fieldErrorMessage.ts': 420 }),
+      'assets/runtime-1.js': withRendered('assets/runtime-1.js', { '/src/components/product/ProductCard.tsx': 310 }),
+    } as Rollup.OutputBundle;
+
+    expect(
+      foldedModuleSizes(measured, ['/src/lib/fieldErrorMessage.ts', '/src/components/product/ProductCard.tsx']),
+    ).toEqual([
+      { id: '/src/lib/fieldErrorMessage.ts', bytes: 420 },
+      { id: '/src/components/product/ProductCard.tsx', bytes: 310 },
+    ]);
   });
 });
