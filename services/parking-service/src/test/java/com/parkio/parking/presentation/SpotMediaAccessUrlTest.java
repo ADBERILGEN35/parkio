@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -20,6 +21,7 @@ import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +36,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * HTTP-contract tests for {@code GET /api/v1/parking/spots/{spotId}/media-access-url}:
@@ -180,6 +183,29 @@ class SpotMediaAccessUrlTest {
                 .andExpect(jsonPath("$.code").value("MEDIA_NOT_READY"));
 
         verify(mediaAccess, never()).requestAccessUrl(any(UUID.class), any(UUID.class));
+    }
+
+    /** A slow media-service must not keep database connections out of the pool. */
+    @Test
+    void mediaServiceIsAskedOutsideAnyTransaction() throws Exception {
+        List<Boolean> inTransaction = new ArrayList<>();
+        doAnswer(invocation -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(mediaReadiness).ensureMediaReady(any(UUID.class), any(UUID.class));
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class))).thenAnswer(invocation -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return new MediaAccessPort.MediaAccessGrant(invocation.getArgument(0),
+                    "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
+                    Instant.parse("2026-06-09T12:05:00Z"));
+        });
+        UUID owner = UUID.randomUUID();
+        String spotId = createSpot(owner, UUID.randomUUID());
+
+        mockMvc.perform(authenticated(get("/api/v1/parking/spots/{spotId}/media-access-url", spotId), owner))
+                .andExpect(status().isOk());
+
+        assertThat(inTransaction).containsExactly(false, false);
     }
 
     @Test

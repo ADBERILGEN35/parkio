@@ -94,13 +94,16 @@ public class ParkingController {
         UUID ownerUserId = requireUserId(userId);
         String path = "/api/v1/parking/spots";
         String fingerprint = RequestFingerprint.sha256(objectMapper, createFingerprint(path, request));
+        // Before the idempotent transaction opens: no database connection waits for media-service.
+        ParkingApplicationService.CheckedSpotPhoto photo =
+                parkingService.checkSpotPhoto(ownerUserId, request.mediaId());
         IdempotentResponse<SpotResponse> response = idempotencyService.execute(
                 ownerUserId, "POST", path, idempotencyKey, fingerprint, SpotResponse.class, () -> {
                     CreateSpotCommand command = new CreateSpotCommand(ownerUserId, request.mediaId(),
                             request.latitude(), request.longitude(), request.addressText(), request.description(),
                             request.manualLocationEdited(), request.suitableVehicleTypes(), request.parkingContext(),
                             request.legalStatus(), request.violationReasons());
-                    SpotSubmission submission = parkingService.submitSpot(command);
+                    SpotSubmission submission = parkingService.submitSpot(command, photo);
                     // 200, not 201, when the photo already had a spot: the body is that spot, and
                     // the details of this request were not stored.
                     return IdempotentResponse.first(

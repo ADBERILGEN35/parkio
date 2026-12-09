@@ -184,18 +184,51 @@ public class ParkingApplicationService {
      * media-service (uploaded, scanned clean) — this is checked first and fails closed
      * (no spot is persisted if the media is not ready or media-service is unreachable).
      * Illegal/risky submissions are also rejected without persisting.
+     *
+     * <p>Both steps run in the caller's transaction. A request handler calls
+     * {@link #checkSpotPhoto} before it opens one and {@link #submitSpot} inside it.
      */
     public ParkingSpot createSpot(CreateSpotCommand command) {
-        return submitSpot(command).spot();
+        return submitSpot(command, checkSpotPhoto(command.ownerUserId(), command.mediaId())).spot();
     }
 
     /**
-     * {@link #createSpot}, plus whether this request created the spot. One photo makes one spot,
-     * whatever became of that spot: a request for a photo the owner already used returns the
-     * existing spot unchanged and writes nothing, so a retry after a lost response neither
-     * duplicates the spot nor fails, and a photo cannot be published or rewarded twice.
+     * Asks media-service whether the photo may become a spot of this owner, and fails closed.
+     * Without a transaction: media-service can take seconds to answer, and a request that waits
+     * for it must not hold one of the few pooled database connections.
      */
-    public SpotSubmission submitSpot(CreateSpotCommand command) {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CheckedSpotPhoto checkSpotPhoto(UUID ownerUserId, UUID mediaId) {
+        // The photo of a spot the owner already has was checked when that spot was made, and
+        // submitSpot answers with that spot: a retry does not depend on media-service.
+        if (spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId).isEmpty()) {
+            mediaReadiness.ensureMediaReady(mediaId, ownerUserId);
+        }
+        return new CheckedSpotPhoto(ownerUserId, mediaId);
+    }
+
+    /** Proof that {@link #checkSpotPhoto} accepted a photo for an owner; nothing else makes one. */
+    public static final class CheckedSpotPhoto {
+        private final UUID ownerUserId;
+        private final UUID mediaId;
+
+        private CheckedSpotPhoto(UUID ownerUserId, UUID mediaId) {
+            this.ownerUserId = ownerUserId;
+            this.mediaId = mediaId;
+        }
+    }
+
+    /**
+     * {@link #createSpot} after the photo check, plus whether this request created the spot. One
+     * photo makes one spot, whatever became of that spot: a request for a photo the owner already
+     * used returns the existing spot unchanged and writes nothing, so a retry after a lost
+     * response neither duplicates the spot nor fails, and a photo cannot be published or rewarded
+     * twice.
+     */
+    public SpotSubmission submitSpot(CreateSpotCommand command, CheckedSpotPhoto photo) {
+        if (!command.ownerUserId().equals(photo.ownerUserId) || !command.mediaId().equals(photo.mediaId)) {
+            throw new IllegalArgumentException("The photo check is for another owner or photo.");
+        }
         if (!ownerFence.admitWrite(command.ownerUserId())) {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot create parking spots.");
@@ -210,8 +243,6 @@ public class ParkingApplicationService {
                     existing.get().id(), existing.get().status());
             return new SpotSubmission(existing.get(), false);
         }
-        // Reject before any write: don't let a spot reference unscanned/unsafe media.
-        mediaReadiness.ensureMediaReady(command.mediaId(), command.ownerUserId());
         Instant now = clock.instant();
         ParkingSpot spot = ParkingSpot.create(
                 command.ownerUserId(), command.mediaId(), command.latitude(), command.longitude(),
@@ -251,17 +282,17 @@ public class ParkingApplicationService {
      * filled or expired spots answer {@code SPOT_NOT_FOUND} (404) so spot ids cannot be
      * probed/enumerated.
      *
-     * <p>Read-only: visibility is evaluated against the clock without persisting a
-     * lazy expiry transition, keeping the transaction free of writes while the
-     * media-service call is in flight.
+     * <p>Without a transaction: the spot is read on a connection that is back in the pool
+     * before media-service is asked, which can take seconds. Visibility is evaluated against
+     * the clock; nothing is written.
      */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId) {
         return getSpotMediaAccessUrl(spotId, requesterUserId, false);
     }
 
     /** As {@link #getSpotMediaAccessUrl(UUID, UUID)}, for a requester who may hold a moderator role. */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
