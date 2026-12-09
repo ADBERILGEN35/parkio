@@ -55,7 +55,11 @@ jest.mock('expo-file-system', () => {
     delete(): void {
       files.delete(this.key);
     }
-    copy(destination: File): void {
+    // Same shape as expo-file-system 56: copy() returns a promise, copySync() does not.
+    copy(destination: File): Promise<void> {
+      return Promise.resolve().then(() => this.copySync(destination));
+    }
+    copySync(destination: File): void {
       const content = files.get(this.key);
       if (content !== undefined) {
         files.set(destination.key, content);

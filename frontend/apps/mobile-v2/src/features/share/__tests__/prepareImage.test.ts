@@ -49,6 +49,54 @@ describe('prepareImage', () => {
     expect(new File(second.uri).exists).toBe(true);
     expect(first.uri).toContain(`${Paths.document}/parkio-store/draft-photo-`);
   });
+
+  it('resolves only after the draft copy has been written', async () => {
+    // The native copy runs on a background thread and can finish well after the call returns.
+    const realCopy = File.prototype.copy;
+    let finishCopy: (() => void) | null = null;
+    const copy = jest.spyOn(File.prototype, 'copy').mockImplementation(function (this: File, destination) {
+      return new Promise<void>((resolve, reject) => {
+        finishCopy = () => void realCopy.call(this, destination).then(resolve, reject);
+      });
+    });
+    try {
+      let settled = false;
+      const pending = prepareImage({ uri: 'file://source-a.jpg' }).then((result) => {
+        settled = true;
+        return result;
+      });
+      while (!finishCopy) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+
+      finishCopy!();
+      const prepared = await pending;
+      expect(new File(prepared.uri).textSync()).toBe('jpeg-bytes');
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
+  it('falls back to the complete prepared file when the draft copy fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const copy = jest.spyOn(File.prototype, 'copy').mockImplementation(function (this: File, destination) {
+      // A failed copy can leave a half-written destination behind.
+      destination.write('');
+      return Promise.reject(new Error('disk-full'));
+    });
+    try {
+      const prepared = await prepareImage({ uri: 'file://source-a.jpg' });
+      expect(prepared.uri).toBe('/cache/prepared-temp.jpg');
+      expect(new File(prepared.uri).textSync()).toBe('jpeg-bytes');
+      const written = (copy.mock.calls[0]![0] as File).uri;
+      expect(new File(written).exists).toBe(false);
+    } finally {
+      copy.mockRestore();
+      warn.mockRestore();
+    }
+  });
 });
 describe('prepareImage size', () => {
   beforeEach(() => new File('/cache/prepared-temp.jpg').write('jpeg-bytes'));
