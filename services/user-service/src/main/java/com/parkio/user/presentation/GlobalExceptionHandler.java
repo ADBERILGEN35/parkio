@@ -5,6 +5,7 @@ import com.parkio.user.domain.exception.UserException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
 import java.util.List;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -111,7 +112,8 @@ public class GlobalExceptionHandler {
     /** Database constraint violation (e.g. a duplicate-profile race). */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        // The database message repeats the row's key values (for places: coordinates), so only the name.
+        log.warn("Data integrity violation: constraint={}", constraintName(ex));
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
@@ -122,6 +124,15 @@ public class GlobalExceptionHandler {
         log.error("Unexpected error handling request", ex);
         ApiError body = ApiError.of("INTERNAL_ERROR", "An unexpected error occurred.", clock.instant());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+    }
+
+    private static String constraintName(Throwable failure) {
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof ConstraintViolationException violation) {
+                return violation.getConstraintName();
+            }
+        }
+        return null;
     }
 
     private static HttpStatus statusFor(UserErrorCode code) {
