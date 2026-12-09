@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD } from './fixtures/credentials';
+import { testPhotoFile } from './fixtures/photo';
 
 const PASSWORD = E2E_PASSWORD;
 const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
@@ -580,12 +581,8 @@ async function clickNavigate(page: Page, path: string) {
 async function markUploadDirty(page: Page) {
   await page.goto('/upload');
   await expect(page.locator('main h1')).toBeVisible();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'wp03-dirty.jpg',
-    mimeType: 'image/jpeg',
-    buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
-  });
-  await expect(page.getByText('wp03-dirty.jpg')).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles(testPhotoFile('wp03-dirty'));
+  await expect(page.getByText('wp03-dirty.png')).toBeVisible();
 }
 
 test.describe('WP-03 canonical routing acceptance', () => {

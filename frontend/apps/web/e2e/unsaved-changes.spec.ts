@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD } from './fixtures/credentials';
+import { testPhotoFile } from './fixtures/photo';
 
 const PASSWORD = E2E_PASSWORD;
 const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
@@ -121,12 +122,8 @@ test.describe('Upload unsaved-changes guard', () => {
     await gotoUpload(page);
 
     const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles({
-      name: 'spot.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(2048, 1),
-    });
-    await expect(page.getByText(/spot\.jpg/i)).toBeVisible();
+    await fileInput.setInputFiles(testPhotoFile('spot', 1));
+    await expect(page.getByText(/spot\.png/i)).toBeVisible();
 
     await page.getByRole('navigation', { name: /Ana menü|Primary/i }).getByRole('link', { name: /Yerlerim|My Spots/i }).click();
     const dialog = page.getByRole('dialog');
@@ -136,18 +133,14 @@ test.describe('Upload unsaved-changes guard', () => {
     await dialog.getByRole('button', { name: /Paylaşmaya devam et|Continue sharing/i }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(/\/upload$/);
-    await expect(page.getByText(/spot\.jpg/i)).toBeVisible();
+    await expect(page.getByText(/spot\.png/i)).toBeVisible();
   });
 
   test('discard navigates to the intended More-menu destination', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page);
     await gotoUpload(page);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'keep.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(1024, 2),
-    });
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('keep', 2));
 
     await page.getByRole('button', { name: /Daha fazla|More/i }).click();
     await page.locator('#mobile-nav-more a[href="/notifications"]').click();
@@ -161,11 +154,7 @@ test.describe('Upload unsaved-changes guard', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await login(page);
     await gotoUpload(page);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'desk.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(1024, 3),
-    });
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('desk', 3));
     await page.locator('header').getByRole('link', { name: /Profil|Profile/i }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: /Paylaşmaya devam et|Continue sharing/i }).click();
@@ -178,11 +167,7 @@ test.describe('Upload unsaved-changes guard', () => {
     await page.evaluate(() => localStorage.setItem('parkio.locale', 'en'));
     await gotoUpload(page);
     await page.reload();
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'en.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(1024, 4),
-    });
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('en', 4));
     await page.getByRole('navigation', { name: /Primary/i }).getByRole('link', { name: /Map/i }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading')).toHaveText('Leave parking spot sharing?');
@@ -194,11 +179,7 @@ test.describe('Upload unsaved-changes guard', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);
     await gotoUpload(page);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'tiny.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(1024, 5),
-    });
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('tiny', 5));
     await page.getByRole('navigation', { name: /Ana menü|Primary/i }).getByRole('link', { name: /Harita|Map/i }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -221,16 +202,12 @@ test.describe('Upload unsaved-changes guard', () => {
       .getByRole('link', { name: /Paylaş|Share/i })
       .click();
     await expect(page).toHaveURL(/\/upload$/);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'back.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(1024, 6),
-    });
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('back', 6));
     await page.goBack();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: /Paylaşmaya devam et|Continue sharing/i }).click();
     await expect(page).toHaveURL(/\/upload$/);
-    await expect(page.getByText(/back\.jpg/i)).toBeVisible();
+    await expect(page.getByText(/back\.png/i)).toBeVisible();
   });
 });
