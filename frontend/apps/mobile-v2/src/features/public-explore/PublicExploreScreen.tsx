@@ -22,6 +22,7 @@ import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
+import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
@@ -48,6 +49,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 /** Results count as "near you" while their origin is this close to the user's position. */
 const NEAR_USER_ORIGIN_METERS = 250;
+const LOCATION_FIX_TIMEOUT_MS = 10_000;
 
 /**
  * Anonymous public Explore — municipal facilities from public explore +
@@ -58,7 +60,7 @@ export function PublicExploreScreen() {
   const t = useT();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const location = useLocation();
+  const location = useLocation({ refreshOnResume: true, fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS });
   // Screen clock (#669): ages cached live occupancy on the markers and the sheet.
   const nowMs = useNowTick(30_000);
   const mapRef = useRef<MapSurfaceHandle>(null);
@@ -115,9 +117,10 @@ export function PublicExploreScreen() {
   }
 
   // Cached occupancy ages from the device time the snapshot arrived (#669).
+  const receivedAtMs = useAnswerReceivedAt(exploreQuery);
   const freshnessClock = useMemo(
-    () => ({ nowMs, receivedAtMs: exploreQuery.dataUpdatedAt }),
-    [nowMs, exploreQuery.dataUpdatedAt],
+    () => ({ nowMs, receivedAtMs }),
+    [nowMs, receivedAtMs],
   );
 
   const envelope = exploreQuery.data;
@@ -177,10 +180,11 @@ export function PublicExploreScreen() {
     mapRef.current?.setSelectedMunicipal(selectedId);
   }, [mapReady, mapRevision, markers, selectedId]);
 
+  const approximateLocation = Boolean(location.approximate);
   useEffect(() => {
     if (!mapReady) return;
-    mapRef.current?.setUserLocation(userLocation);
-  }, [mapReady, mapRevision, userLocation]);
+    mapRef.current?.setUserLocation(userLocation, { approximate: approximateLocation });
+  }, [mapReady, mapRevision, userLocation, approximateLocation]);
 
   useEffect(() => {
     if (!mapReady) return;
@@ -272,9 +276,9 @@ export function PublicExploreScreen() {
     setSelectedDestination(null);
     setGpsAdopted(true);
     applyDiscoveryOrigin(position);
-    mapRef.current?.setUserLocation(position);
+    mapRef.current?.setUserLocation(position, { approximate: approximateLocation });
     mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
-  }, [applyDiscoveryOrigin, location]);
+  }, [applyDiscoveryOrigin, approximateLocation, location]);
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);

@@ -71,7 +71,7 @@ const facility: PublicExploreFacility = {
   longitude: 27.12,
   capacityTotal: 80,
   availableSpaces: 5,
-  availabilityFreshness: 'STATIC',
+  availabilityFreshness: 'UNAVAILABLE',
   dataUpdatedAt: null,
   sourceLabel: 'Synthetic',
   attribution: 'Synthetic',
@@ -147,7 +147,7 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.setMunicipalFacilities).toHaveBeenCalledWith([
       expect.objectContaining({ id: facility.id }),
     ]);
-    expect(mockMap.setUserLocation).toHaveBeenCalledWith(HOME);
+    expect(mockMap.setUserLocation).toHaveBeenCalledWith(HOME, { approximate: false });
     expect(mockMap.setDestinationMarker).toHaveBeenCalledWith(
       expect.objectContaining({ lat: 38.47, lng: 27.13 }),
     );

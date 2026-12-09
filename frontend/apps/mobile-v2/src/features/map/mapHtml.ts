@@ -243,6 +243,9 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
     .pk-user { width: 16px; height: 16px; border-radius: 50%; background: var(--user-dot);
       border: 3px solid #fff; box-shadow: 0 0 0 6px var(--user-halo), 0 2px 6px rgba(0,0,0,0.25); }
+    /* Approximate location: an area without a centre dot, so it does not read as an exact place. */
+    .pk-user.pk-user-approx { width: 72px; height: 72px; background: var(--user-halo);
+      border: 2px dashed var(--user-dot); box-shadow: none; }
 
     /* Municipal = GREEN P (category); occupancy kind only adjusts secondary opacity. */
     .pk-muni {
@@ -608,7 +611,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         applySelection();
       }
 
-      function setUserLocation(loc) {
+      function setUserLocation(loc, approximate) {
         if (!loc) {
           if (userMarker) { userMarker.remove(); userMarker = null; }
           return;
@@ -620,6 +623,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         } else {
           userMarker.setLngLat([loc.lng, loc.lat]);
         }
+        userMarker.getElement().classList.toggle('pk-user-approx', Boolean(approximate));
       }
 
       setInterval(function () {
@@ -685,7 +689,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
               duration: 700,
             });
           }
-          else if (message.op === 'setUserLocation') setUserLocation(message.location);
+          else if (message.op === 'setUserLocation') setUserLocation(message.location, message.approximate);
         } catch (error) {
           fail('dispatch-failed');
         }

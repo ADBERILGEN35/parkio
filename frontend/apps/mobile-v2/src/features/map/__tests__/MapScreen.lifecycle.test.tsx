@@ -1,0 +1,370 @@
+import type { MunicipalFacility, PublicSpot } from '@parkio/types';
+import React from 'react';
+import { act, screen, waitFor } from '@testing-library/react-native';
+import { renderWithProviders } from '@/test/renderWithProviders';
+
+const mockNearbyMunicipal = jest.fn();
+const mockNearbySpots = jest.fn();
+const mockLocation = jest.fn();
+const mockPolicy = jest.fn();
+const mockMap = {
+  flyTo: jest.fn(),
+  retry: jest.fn(),
+  setUserLocation: jest.fn(),
+  setSpots: jest.fn(),
+  setSelected: jest.fn(),
+  setMunicipalFacilities: jest.fn(),
+  setSelectedMunicipal: jest.fn(),
+  setDestinationMarker: jest.fn(),
+  setParkedCarMarker: jest.fn(),
+  setRecommendedHighlights: jest.fn(),
+};
+const mockMapProps: { current: Record<string, unknown> } = { current: {} };
+const mockOverlayProps: { current: Record<string, unknown> } = { current: {} };
+// The focus effects of the screen, run by the tests to leave and re-enter the map.
+const mockFocusEffects: { current: Array<() => void | (() => void)> } = { current: [] };
+
+jest.mock('@/config/env', () => ({
+  appConfig: {
+    appEnv: 'development',
+    isProductionLike: false,
+    apiBaseUrl: 'http://localhost:8080/api/v1',
+    features: { smartReturn: true, municipalDiscovery: true, smartParkingAssistant: false },
+  },
+}));
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+  useNavigation: () => ({ setParams: jest.fn() }),
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    mockFocusEffects.current.push(effect);
+  },
+}));
+
+jest.mock('@gorhom/bottom-sheet', () => {
+  const ReactLocal = require('react');
+  const ReactNative = require('react-native');
+  return {
+    __esModule: true,
+    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
+      <ReactNative.View testID="bottom-sheet">{children}</ReactNative.View>
+    )),
+    BottomSheetView: ({ children }: { children: React.ReactNode }) => (
+      <ReactNative.View>{children}</ReactNative.View>
+    ),
+    BottomSheetScrollView: ({ children }: { children: React.ReactNode }) => (
+      <ReactNative.View>{children}</ReactNative.View>
+    ),
+  };
+});
+
+jest.mock('@/features/map/MapSurface', () => {
+  const ReactLocal = require('react');
+  const ReactNative = require('react-native');
+  return {
+    MapSurface: ReactLocal.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
+      mockMapProps.current = props;
+      ReactLocal.useImperativeHandle(ref, () => mockMap);
+      return <ReactNative.View testID="map-surface" />;
+    }),
+  };
+});
+
+jest.mock('@/features/map/MapSearchOverlay', () => ({
+  MapSearchOverlay: (props: Record<string, unknown>) => {
+    mockOverlayProps.current = props;
+    return null;
+  },
+}));
+
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => mockLocation(),
+  useAccessPolicy: () => mockPolicy(),
+  useNearbySpots: (...args: unknown[]) => mockNearbySpots(...args),
+  useNearbyMunicipalFacilities: (...args: unknown[]) => mockNearbyMunicipal(...args),
+}));
+
+jest.mock('@/features/spots/useSpotPhoto', () => ({ useSpotPhoto: () => ({ data: null }) }));
+jest.mock('@/features/spots/SpotActions', () => ({ SpotActions: () => null }));
+
+jest.mock('@/features/smart-return/useSmartReturn', () => ({
+  useSmartReturn: () => ({ data: null }),
+  useSmartReturnMutations: () => ({
+    leftByCar: { isPending: false, mutate: jest.fn() },
+    notByCar: { isPending: false, mutate: jest.fn() },
+  }),
+  todayAt: jest.fn(),
+  todayKey: () => '2026-08-06',
+}));
+
+jest.mock('@/features/smart-return/MorningPromptModal', () => ({ MorningPromptModal: () => null }));
+jest.mock('@/features/parking/ActiveParkingSessionBanner', () => ({
+  ActiveParkingSessionBanner: () => null,
+}));
+jest.mock('@/features/parking/useActiveParkingSession', () => ({
+  useActiveParkingSession: () => ({ data: null, isPending: false, isError: false, isSuccess: true }),
+}));
+jest.mock('@/features/parking/ParkHereStartControl', () => ({ ParkHereStartControl: () => null }));
+jest.mock('@/features/share/shareSheetStore', () => ({
+  useShareSheetStore: (selector: (s: { open: () => void }) => unknown) => selector({ open: jest.fn() }),
+}));
+jest.mock('@/services/jsonStore', () => ({
+  readJson: jest.fn(async () => null),
+  writeJson: jest.fn(async () => undefined),
+}));
+
+import { DEFAULT_MUNICIPAL_MAP_FILTERS } from '@/features/municipal/municipalFilterModel';
+import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
+import { useAuthStore } from '@/state/authStore';
+import MapScreen from '../../../../app/(main)/(tabs)/map';
+
+const OBSERVED_AT = '2026-11-30T10:00:00Z';
+const OBSERVED_MS = Date.parse(OBSERVED_AT);
+const HERE = { lat: 38.4237, lng: 27.1428 };
+
+const liveFacility: MunicipalFacility = {
+  id: '70db58f2-4cca-4010-9315-fa46b30fba1e',
+  displayName: 'Sentetik Otopark',
+  operatorName: null,
+  facilityType: 'OFF_STREET',
+  addressText: null,
+  latitude: 38.4239,
+  longitude: 27.1431,
+  capacityTotal: 100,
+  availableSpaces: 45,
+  occupiedSpaces: 55,
+  freshness: 'LIVE',
+  attribution: 'Synthetic',
+  sourceLabel: 'Synthetic',
+  lastUpdatedAt: OBSERVED_AT,
+  contributingSourceKeys: ['synthetic'],
+  selectedFieldProvenanceSummary: null,
+  registryConfidenceOrReviewStatus: null,
+  availabilitySource: 'synthetic',
+  availabilityFreshness: 'LIVE',
+  availabilityObservationTimestamp: OBSERVED_AT,
+  accessClassification: 'PUBLIC',
+};
+
+const spot: PublicSpot = {
+  id: '0b8f6c3a-0000-4000-8000-000000000010',
+  mediaId: '0b8f6c3a-0000-4000-8000-000000000011',
+  latitude: 38.424,
+  longitude: 27.143,
+  addressText: 'Örnek Sokak',
+  description: null,
+  manualLocationEdited: false,
+  suitableVehicleTypes: ['SEDAN'],
+  parkingContext: 'STREET_PARKING',
+  legalStatus: 'LEGAL',
+  violationReasons: [],
+  status: 'ACTIVE',
+  expiresAt: '2999-01-01T00:00:00Z',
+  createdAt: OBSERVED_AT,
+  updatedAt: OBSERVED_AT,
+};
+
+function settled<T>(data: T, extra: Record<string, unknown> = {}) {
+  return {
+    data,
+    isSuccess: true,
+    isError: false,
+    isFetching: false,
+    isPending: false,
+    isPlaceholderData: false,
+    fetchStatus: 'idle',
+    error: null,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+    ...extra,
+  };
+}
+
+function location(overrides: Record<string, unknown> = {}) {
+  return {
+    status: 'granted',
+    canAskAgain: true,
+    getCanAskAgain: () => true,
+    position: HERE,
+    accuracy: 12,
+    error: null,
+    approximate: false,
+    request: jest.fn(async () => HERE),
+    refresh: jest.fn(async () => HERE),
+    recheck: jest.fn(),
+    ...overrides,
+  };
+}
+
+const POLICY = {
+  data: { currentLevel: 1, searchRadiusMeters: 300, resultLimit: 3, dailyViewLimit: 40 },
+  isPending: false,
+  isError: false,
+};
+
+/** Runs the screen's focus effects as a navigator would: focus, then blur through the cleanups. */
+function focusScreen(): Array<() => void> {
+  const cleanups: Array<() => void> = [];
+  act(() => {
+    for (const effect of new Set(mockFocusEffects.current.splice(0))) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') cleanups.push(cleanup);
+    }
+  });
+  return cleanups;
+}
+
+function blurScreen(cleanups: Array<() => void>) {
+  act(() => {
+    for (const cleanup of cleanups) cleanup();
+  });
+}
+
+function lastActivity(mock: jest.Mock): unknown {
+  return mock.mock.calls.at(-1)?.[3];
+}
+
+describe('MapScreen while the map tab is not on screen', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    mockNearbyMunicipal.mockReturnValue(settled([liveFacility]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: { id: 'user-1', email: 'demo@parkio.test', displayName: 'Demo', roles: ['USER'] } as never,
+      sessionEpoch: 1,
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('stops polling and marker pushes on another tab, and refreshes on return', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    renderWithProviders(<MapScreen />);
+    const cleanups = focusScreen();
+    await waitFor(() => expect(mockMap.setMunicipalFacilities).toHaveBeenCalled());
+    expect(lastActivity(mockNearbySpots)).toEqual({ active: true });
+
+    blurScreen(cleanups);
+    expect(lastActivity(mockNearbySpots)).toEqual({ active: false });
+    expect(lastActivity(mockNearbyMunicipal)).toEqual({ active: false });
+    mockMap.setMunicipalFacilities.mockClear();
+    mockMap.setSpots.mockClear();
+
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60_000);
+    });
+    expect(mockMap.setMunicipalFacilities).not.toHaveBeenCalled();
+    expect(mockMap.setSpots).not.toHaveBeenCalled();
+
+    const location = mockLocation();
+    focusScreen();
+    expect(lastActivity(mockNearbySpots)).toEqual({ active: true });
+    expect(mockMap.setMunicipalFacilities).toHaveBeenCalledTimes(1);
+    expect(location.recheck).toHaveBeenCalled();
+  });
+
+  it('keeps aging municipal occupancy shown from an earlier answer while a new one is paused', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS + 60_000 });
+    mockNearbyMunicipal.mockReturnValue(settled([liveFacility], { dataUpdatedAt: OBSERVED_MS + 60_000 }));
+    const view = renderWithProviders(<MapScreen />);
+    await waitFor(() =>
+      expect(mockMap.setMunicipalFacilities.mock.calls.at(-1)?.[0][0]?.occupancyKind).toBe('live'),
+    );
+
+    // Offline: a new search centre gives a new key; the earlier facilities stay as placeholder data.
+    mockNearbyMunicipal.mockReturnValue(
+      settled([liveFacility], {
+        isPlaceholderData: true,
+        isSuccess: true,
+        fetchStatus: 'paused',
+        dataUpdatedAt: 0,
+      }),
+    );
+    view.rerender(<MapScreen />);
+    await act(async () => {
+      jest.advanceTimersByTime(16 * 60_000);
+    });
+
+    expect(mockMap.setMunicipalFacilities.mock.calls.at(-1)?.[0][0]?.occupancyKind).toBe('stale_live');
+  });
+});
+
+describe('MapScreen location quality and selection', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  it('says an approximate location is approximate and offers to search the area', async () => {
+    mockLocation.mockReturnValue(location({ approximate: true, accuracy: 1500 }));
+    renderWithProviders(<MapScreen />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'Konumunuz yalnızca yaklaşık olarak biliniyor. Yakındaki park yerleri eksik görünebilir; haritayı kaydırıp bu bölgede arayabilirsiniz.',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(mockOverlayProps.current.showSearchArea).toBe(true);
+    expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(HERE, { approximate: true });
+  });
+
+  it('waits for the level policy before searching community spots', () => {
+    mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false });
+    renderWithProviders(<MapScreen />);
+
+    expect(mockNearbySpots.mock.calls.every(([center]) => center === null)).toBe(true);
+  });
+
+  it('searches with the server defaults when the policy cannot be read', () => {
+    mockPolicy.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    renderWithProviders(<MapScreen />);
+
+    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+  });
+
+  it('closes a selection whose spot left the results and does not reopen it later', async () => {
+    const view = renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(spot.id));
+
+    // "Search this area" elsewhere: the spot is not in the new answer.
+    mockNearbySpots.mockReturnValue(settled([]));
+    act(() => (mockOverlayProps.current.onSearchArea as () => void)());
+    view.rerender(<MapScreen />);
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(null));
+
+    // Back near the spot: its sheet does not open by itself.
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    view.rerender(<MapScreen />);
+    expect(mockMap.setSelected).toHaveBeenLastCalledWith(null);
+  });
+
+  it('closes a selected spot that is gone from a settled answer for the same area', async () => {
+    const view = renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(spot.id));
+
+    mockNearbySpots.mockReturnValue(settled([]));
+    view.rerender(<MapScreen />);
+    await waitFor(() => expect(mockMap.setSelected).toHaveBeenLastCalledWith(null));
+
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    view.rerender(<MapScreen />);
+    expect(mockMap.setSelected).toHaveBeenLastCalledWith(null);
+  });
+});

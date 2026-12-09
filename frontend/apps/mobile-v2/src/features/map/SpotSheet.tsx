@@ -31,22 +31,33 @@ const PEEK_HEIGHT = 176;
  * the evidence essentials + two actions; dragging up reveals the full photo,
  * chips, description and the detail link.
  */
-export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotSheetProps) {
+export function SpotSheet(props: SpotSheetProps) {
+  // The 1 s countdown clock runs only while a spot is shown, not for the mounted, hidden map.
+  if (!props.spot) {
+    return null;
+  }
+  return <OpenSpotSheet {...props} spot={props.spot} />;
+}
+
+function OpenSpotSheet({
+  spot,
+  distanceMeters,
+  onClose,
+  onOpenDetail,
+}: SpotSheetProps & { spot: PublicSpot }) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
   const sheetRef = useRef<BottomSheet>(null);
   const now = useNowTick(1000);
-  const photo = useSpotPhoto(spot?.id);
+  const photo = useSpotPhoto(spot.id);
   const { colors } = theme;
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
 
   useEffect(() => {
-    if (spot) {
-      sheetRef.current?.snapToIndex(0);
-    }
-  }, [spot?.id, spot]);
+    sheetRef.current?.snapToIndex(0);
+  }, [spot.id, spot]);
 
   const handleChange = useCallback(
     (index: number) => {
@@ -56,10 +67,6 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
     },
     [onClose],
   );
-
-  if (!spot) {
-    return null;
-  }
 
   const live = isLiveStatus(spot.status);
   const fraction =

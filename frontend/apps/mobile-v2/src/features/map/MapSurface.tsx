@@ -61,7 +61,8 @@ export interface MapSurfaceHandle {
     padding?: { top: number; bottom: number; left: number; right: number };
     silent?: boolean;
   }) => void;
-  setUserLocation: (location: LatLng | null) => void;
+  /** `approximate`: drawn as a wide area, not as an exact dot. */
+  setUserLocation: (location: LatLng | null, options?: { approximate?: boolean }) => void;
   /** Reload the map document after a failure (the error overlay's retry; #683 list fallback). */
   retry: () => void;
 }
@@ -230,7 +231,12 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
           padding,
           silent,
         }),
-      setUserLocation: (location) => dispatch({ op: 'setUserLocation', location }),
+      setUserLocation: (location, options) =>
+        dispatch({
+          op: 'setUserLocation',
+          location,
+          approximate: Boolean(options?.approximate),
+        }),
       retry: retryMap,
     }),
     [dispatch, retryMap],

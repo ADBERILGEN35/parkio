@@ -281,6 +281,8 @@ export const tr = {
   'map.permission.openSettings': 'Ayarları aç',
   'map.location.denied': 'Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.unavailable': 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
+  'map.location.approximate':
+    'Konumunuz yalnızca yaklaşık olarak biliniyor. Yakındaki park yerleri eksik görünebilir; haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.state.offline': 'Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.',
   'map.state.rateLimited': 'Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.',
   'map.state.retry': 'Tekrar deneyin',
@@ -1391,6 +1393,8 @@ export const en: Record<TranslationKey, string> = {
   'map.permission.openSettings': 'Open settings',
   'map.location.denied': 'Location permission was not granted. Move the map and search this area.',
   'map.location.unavailable': "Couldn't get your location. Move the map and search this area.",
+  'map.location.approximate':
+    'Only your approximate location is known, so nearby spots may be missing. Move the map and search this area.',
   'map.state.offline': "You're offline. Try again when you're connected.",
   'map.state.rateLimited': 'Too many requests. Wait a moment and try again.',
   'map.state.retry': 'Try again',
