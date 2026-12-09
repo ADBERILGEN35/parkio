@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createIdempotencyKey } from '@parkio/api-client';
-import type { ModerationReason, VerificationResult } from '@parkio/types';
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
+import type { ModerationReason, ParkingSessionResponse, VerificationResult } from '@parkio/types';
 import { MODERATION_REASONS, VERIFICATION_RESULTS } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -25,6 +25,10 @@ export interface SpotActionsProps {
   variant: 'peek' | 'bar';
   /** Called after a state-changing action succeeds (close sheets, refresh). */
   onActionDone?: () => void;
+  /** Called after this user's claim of the spot succeeded. */
+  onClaimed?: () => void;
+  /** The spot's position; lets a claim whose answer was lost be recognised by its session. */
+  position?: { latitude: number; longitude: number };
 }
 
 const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconButton>['icon']> = {
@@ -46,7 +50,45 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
  * why instead of offered the two actions (#810). Until that list answers, the actions
  * show and the server's guard still applies.
  */
-export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps) {
+// A claim starts a COMMUNITY session at the spot's exact coordinates (parking-service).
+const SAME_POSITION_DEGREES = 1e-6;
+/** How long a claim whose answer was lost offline waits for the connection before it gives up. */
+const ONLINE_WAIT_MS = 30_000;
+/** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
+const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
+/** The moderation service refuses a longer report description. */
+const REPORT_NOTE_MAX_LENGTH = 1000;
+
+/** No answer, or a gateway that gave up on the service: the claim may still have been made. */
+function isLostAnswer(error: unknown): boolean {
+  return (
+    error instanceof NetworkError ||
+    error instanceof TimeoutError ||
+    (isParkioApiError(error) && (error.status === 502 || error.status === 504))
+  );
+}
+
+function waitForOnline(timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (onlineManager.isOnline()) {
+      resolve(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      unsubscribe();
+      resolve(false);
+    }, timeoutMs);
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (online) {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(true);
+      }
+    });
+  });
+}
+
+export function SpotActions({ spotId, variant, onActionDone, onClaimed, position }: SpotActionsProps) {
   const t = useT();
   const theme = useTheme();
   const toast = useToast();
@@ -58,6 +100,8 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<ModerationReason | null>(null);
   const [reportNote, setReportNote] = useState('');
+  // Mutation state changes only after a render; a second tap in the same frame must not send again.
+  const verifyInFlight = useRef(false);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
@@ -70,6 +114,9 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
   const verifyMutation = useMutation({
     mutationFn: (result: VerificationResult) =>
       parkingApi.verifySpot(spotId, { result }, createIdempotencyKey()),
+    onSettled: () => {
+      verifyInFlight.current = false;
+    },
     onSuccess: () => {
       toast.show(t('spot.verify.success'), 'success');
       invalidate();
@@ -85,11 +132,23 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
   });
 
   const claimMutation = useMutation({
-    mutationFn: () => parkingApi.claimSpot(spotId, createIdempotencyKey()),
+    mutationFn: async () => {
+      const beforeClaim = await sessionBeforeClaim();
+      try {
+        await parkingApi.claimSpot(spotId, createIdempotencyKey());
+      } catch (error) {
+        // A lost answer may hide a claim the server made: a new session at the spot is the proof.
+        if (beforeClaim !== undefined && isLostAnswer(error) && (await claimLandedAfter(beforeClaim))) {
+          return;
+        }
+        throw error;
+      }
+    },
     onSuccess: () => {
       toast.show(t('spot.claim.success'), 'success');
       invalidate();
       setClaimOpen(false);
+      onClaimed?.();
       onActionDone?.();
     },
     onError: (error) => {
@@ -98,6 +157,43 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
       invalidate();
     },
   });
+
+  /**
+   * The id of the active session before the claim (null: none), or undefined when the claim
+   * cannot be checked afterwards: no spot position, offline before sending, or unknown session.
+   */
+  async function sessionBeforeClaim(): Promise<string | null | undefined> {
+    if (!position || !onlineManager.isOnline()) return undefined;
+    const cached = queryClient.getQueryData<ParkingSessionResponse | null>(parkingKeys.activeSession());
+    if (cached !== undefined) return cached?.id ?? null;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), SESSION_READ_BEFORE_CLAIM_MS);
+    try {
+      return (await parkingApi.getActiveParkingSession(abort.signal))?.id ?? null;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function claimLandedAfter(beforeId: string | null): Promise<boolean> {
+    if (!position || !(await waitForOnline(ONLINE_WAIT_MS))) return false;
+    try {
+      const active = await parkingApi.getActiveParkingSession();
+      // The server refuses a claim while a session is active, so only a new session can be this claim.
+      return (
+        active != null &&
+        active.id !== beforeId &&
+        active.status === 'ACTIVE' &&
+        active.parkingSource === 'COMMUNITY' &&
+        Math.abs(active.latitude - position.latitude) < SAME_POSITION_DEGREES &&
+        Math.abs(active.longitude - position.longitude) < SAME_POSITION_DEGREES
+      );
+    } catch {
+      return false;
+    }
+  }
 
   const reportMutation = useMutation({
     mutationFn: (input: { reason: ModerationReason; description?: string }) =>
@@ -113,16 +209,19 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
       closeReport();
       onActionDone?.();
     },
-    onError: (error) => {
-      closeReport();
-      toast.show(describeApiError(error, t).message, 'error');
-    },
   });
 
   const closeReport = () => {
     setReportOpen(false);
     setReportReason(null);
     setReportNote('');
+    reportMutation.reset();
+  };
+
+  const selectVerification = (result: VerificationResult) => {
+    if (verifyInFlight.current) return;
+    verifyInFlight.current = true;
+    verifyMutation.mutate(result);
   };
 
   const ownSpotNote = (
@@ -188,7 +287,10 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
       {/* Verify result chooser. */}
       <OptionSheet
         visible={verifyOpen}
-        onClose={() => setVerifyOpen(false)}
+        onClose={() => {
+          // Closing would not stop a verification that is already on its way.
+          if (!verifyInFlight.current) setVerifyOpen(false);
+        }}
         title={t('spot.verifySheet.title')}
         hint={t('spot.verifySheet.hint')}
         options={VERIFICATION_RESULTS.map((result) => ({
@@ -197,7 +299,8 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
           icon: VERIFY_ICONS[result],
           tone: result === 'ILLEGAL_OR_RISKY' ? ('danger' as const) : ('default' as const),
         }))}
-        onSelect={(result) => verifyMutation.mutate(result)}
+        selected={verifyMutation.isPending ? verifyMutation.variables : null}
+        onSelect={selectVerification}
       />
 
       {/* Claim confirm. */}
@@ -237,9 +340,14 @@ export function SpotActions({ spotId, variant, onActionDone }: SpotActionsProps)
           placeholder={t('spot.report.descriptionPlaceholder')}
           value={reportNote}
           onChangeText={setReportNote}
-          maxLength={2000}
+          maxLength={REPORT_NOTE_MAX_LENGTH}
           minHeight={88}
         />
+        {reportMutation.isError ? (
+          <AppText variant="bodySm" color={theme.colors.error} accessibilityLiveRegion="polite">
+            {describeApiError(reportMutation.error, t).message}
+          </AppText>
+        ) : null}
         <Button
           label={t('spot.report.submit')}
           variant="destructive"

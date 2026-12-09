@@ -22,7 +22,7 @@ export function AdminSystemPage() {
             </div>
             <div>
               <dt className="text-label-md text-on-surface-variant">{t('system.apiBase')}</dt>
-              <dd className="m-0 mt-xs break-all font-mono text-body-sm">{frontendConfig.apiBaseUrl}</dd>
+              <dd className="m-0 mt-xs break-all font-mono text-body-md">{frontendConfig.apiBaseUrl}</dd>
             </div>
           </dl>
         </Card>
@@ -30,7 +30,7 @@ export function AdminSystemPage() {
         <Card title={t('system.observabilityTitle')}>
           <p className="m-0 text-body-md text-on-surface-variant">{t('system.observabilityBody')}</p>
           <p
-            className="mt-sm mb-0 text-body-sm text-on-surface-variant"
+            className="mt-sm mb-0 text-body-md text-on-surface-variant"
             dangerouslySetInnerHTML={{ __html: t('system.observabilityExample') }}
           />
         </Card>

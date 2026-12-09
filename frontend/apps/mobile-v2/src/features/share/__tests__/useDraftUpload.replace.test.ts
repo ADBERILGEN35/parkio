@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
-import * as api from '@/services/api';
+import * as upload from '@/features/share/uploadDraftPhoto';
 
 interface UploadOptions {
   signal: AbortSignal;
@@ -10,23 +10,21 @@ interface UploadOptions {
 
 const mockSettle: { resolve: (mediaId: string) => void; reject: () => void }[] = [];
 
-jest.mock('@/services/api', () => ({
-  mediaApi: {
-    uploadMedia: jest.fn(
-      () =>
-        new Promise((resolve, reject) => {
-          mockSettle.push({
-            resolve: (mediaId) => resolve({ mediaId, status: 'READY' }),
-            reject: () => reject(new Error('aborted')),
-          });
-        }),
-    ),
-  },
+jest.mock('@/features/share/uploadDraftPhoto', () => ({
+  uploadDraftPhoto: jest.fn(
+    () =>
+      new Promise((resolve, reject) => {
+        mockSettle.push({
+          resolve: (mediaId) => resolve({ mediaId, status: 'READY' }),
+          reject: () => reject(new Error('aborted')),
+        });
+      }),
+  ),
 }));
 
 jest.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => true }));
 
-const uploadMedia = api.mediaApi.uploadMedia as jest.Mock;
+const uploadMedia = upload.uploadDraftPhoto as jest.Mock;
 const uploadCall = (index: number) =>
   uploadMedia.mock.calls[index] as [{ uri: string }, string, UploadOptions];
 

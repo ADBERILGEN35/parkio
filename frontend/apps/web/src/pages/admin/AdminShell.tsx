@@ -25,7 +25,7 @@ export function AdminShell() {
             <p className="m-0 text-label-md font-semibold uppercase tracking-wider text-primary">
               {t('shell.title')}
             </p>
-            <p className="m-0 mt-xs truncate text-body-sm text-on-surface-variant" title={email ?? undefined}>
+            <p className="m-0 mt-xs truncate text-body-md text-on-surface-variant" title={email ?? undefined}>
               {email ?? t('shell.administratorFallback')}
             </p>
             <div className="mt-sm flex flex-wrap gap-xs">
@@ -56,12 +56,12 @@ export function AdminShell() {
               </NavLink>
             ))}
           </nav>
-          <p className="m-0 text-body-sm text-on-surface-variant">{t('shell.footerNote')}</p>
+          <p className="m-0 text-body-md text-on-surface-variant">{t('shell.footerNote')}</p>
         </div>
       </aside>
-      <main className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <Outlet />
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -26,8 +26,10 @@ import {
   discoveryLoadState,
 } from '@/features/map/discoveryQueryState';
 import { MapSurface } from '@/features/map/MapSurface';
+import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
+import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { mySpotsQueryOptions, spotDetailQueryOptions } from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
 import {
@@ -50,10 +52,15 @@ export default function SpotDetailScreen() {
   const spotId = typeof params.id === 'string' ? params.id : '';
   const now = useNowTick(1000);
   const { colors } = theme;
+  // A successful claim hides the spot from its claimer (the next GET is a 404), so the
+  // screen remembers the claim instead of reading that 404 as "taken by someone else".
+  const [claimedByMe, setClaimedByMe] = useState(false);
 
   const spotQuery = useQuery({
     ...spotDetailQueryOptions(spotId),
-    refetchInterval: 30_000,
+    // A gone or claimed spot cannot come back; stop asking (each successful read is a logged view).
+    refetchInterval: (query) =>
+      claimedByMe || discoveryFailureKind(query.state.error) === 'not_found' ? false : 30_000,
     retry: false,
   });
 
@@ -88,6 +95,22 @@ export default function SpotDetailScreen() {
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
   const loadState =
     spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : discoveryLoadState(spotQuery);
+
+  if (claimedByMe) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <EmptyState
+          title={t('spot.claimed.title')}
+          body={t('spot.claimed.body')}
+          ctaLabel={t('spot.claimed.cta')}
+          onCtaPress={backToMap}
+        />
+        <View style={styles.claimedSession}>
+          <ActiveParkingSessionBanner />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!spot) {
     if (loadState === 'loading') {
@@ -210,17 +233,13 @@ export default function SpotDetailScreen() {
       >
         {/* Photo hero */}
         <View style={[styles.hero, { backgroundColor: colors.surfaceContainer3 }]}>
-          {photo.data ? (
-            <Image
-              source={{ uri: photo.data }}
-              style={[styles.heroImage, dimmed && styles.dimmedImage]}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={styles.heroFallback}>
-              <MaterialCommunityIcons name="image-outline" size={40} color={colors.outline} />
-            </View>
-          )}
+          <SpotPhoto
+            uri={photo.data}
+            linkFailed={photo.isError}
+            onRetry={() => void photo.refetch()}
+            style={styles.heroFallback}
+            imageStyle={[styles.heroImage, dimmed && styles.dimmedImage]}
+          />
           <View style={[styles.heroTop, { top: insets.top + 8 }]}>
             <Glass radius={999}>
               <IconButton
@@ -395,7 +414,12 @@ export default function SpotDetailScreen() {
       {showActions && (
         <View style={[styles.actionBarWrap, { paddingBottom: insets.bottom + 10 }]}>
           <Glass radius={radiusTokens.sheet} contentStyle={styles.actionBarInner}>
-            <SpotActions spotId={spot.id} variant="bar" />
+            <SpotActions
+              spotId={spot.id}
+              variant="bar"
+              position={{ latitude: spot.latitude, longitude: spot.longitude }}
+              onClaimed={() => setClaimedByMe(true)}
+            />
           </Glass>
         </View>
       )}
@@ -439,6 +463,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   loading: { flex: 1 },
   loadingBody: { padding: 20, gap: 14 },
+  claimedSession: { paddingHorizontal: 20 },
   scroll: {},
   hero: { height: 300 },
   heroImage: { width: '100%', height: '100%' },

@@ -41,6 +41,7 @@ import {
   useNearbySpots,
 } from '@/features/map/hooks';
 import type { MapSpotMarker } from '@/features/map/mapHtml';
+import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   MunicipalFilterEntry,
   MunicipalFilterSheet,
@@ -87,6 +88,8 @@ import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTel
 import { useAuthStore } from '@/state/authStore';
 
 const SEARCH_AREA_THRESHOLD_M = 250;
+/** No fix by then: the map says so and offers to search the visible area instead. */
+const LOCATION_FIX_TIMEOUT_MS = 10_000;
 /**
  * The in-map morning prompt opens from this local hour, not when the day rolls over at midnight (#717):
  * the first time the map is in the foreground at or after it on each day (#737).
@@ -113,6 +116,13 @@ export default function MapScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapSurfaceHandle>(null);
+  // The camera the user last saw: a new map document (renderer restart, retry) starts at the
+  // default view, and a move still queued for the old one is not replayed.
+  const cameraRef = useRef<(LatLng & { zoom: number }) | null>(null);
+  const moveCamera = useCallback((target: LatLng & { zoom: number }) => {
+    cameraRef.current = { lat: target.lat, lng: target.lng, zoom: target.zoom };
+    mapRef.current?.flyTo({ ...target, silent: true });
+  }, []);
   const openShareSheet = useShareSheetStore((s) => s.open);
   const municipalDiscovery = appConfig.features.municipalDiscovery;
   const spaEnabled = appConfig.features.smartParkingAssistant;
@@ -156,8 +166,22 @@ export default function MapScreen() {
     [setMunicipalLayerEnabled],
   );
 
-  const location = useLocation();
+  const location = useLocation({ refreshOnResume: true, fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS });
   const policy = useAccessPolicy();
+  // The map tab stays mounted behind other tabs and pushed screens: no polling and no marker
+  // pushes then, and the position is read again on return.
+  const [focused, setFocused] = useState(true);
+  const recheckLocationRef = useRef(location.recheck);
+  useEffect(() => {
+    recheckLocationRef.current = location.recheck;
+  }, [location.recheck]);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      recheckLocationRef.current?.();
+      return () => setFocused(false);
+    }, []),
+  );
   // Screen clock (#669): a cached live answer is re-aged between refetches, and when they fail.
   const nowMs = useNowTick(30_000);
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
@@ -171,6 +195,7 @@ export default function MapScreen() {
   // Location failures are explained (#683): the notice stays until dismissed or a fix arrives.
   const [locationNoticeDismissed, setLocationNoticeDismissed] = useState(false);
   const [locateFailed, setLocateFailed] = useState(false);
+  const [approximateNoticeDismissed, setApproximateNoticeDismissed] = useState(false);
   // The map could not render (no WebGL2, load failure): results are listed instead (#683).
   const [mapFailed, setMapFailed] = useState(false);
   // Bumped on every map ready: a reloaded map document starts empty, so the marker effects
@@ -218,13 +243,12 @@ export default function MapScreen() {
       return;
     }
     trackReturnToCarStarted();
-    mapRef.current?.flyTo({
+    moveCamera({
       lat: session.latitude,
       lng: session.longitude,
       zoom: LOCATED_ZOOM,
-      silent: true,
     });
-  }, [activeParkingSession.data]);
+  }, [activeParkingSession.data, moveCamera]);
 
   // The level's result limit is for community spots; municipal results are not capped by it (#683).
   const municipalResultLimit = MUNICIPAL_NEARBY_RESULT_LIMIT;
@@ -239,19 +263,31 @@ export default function MapScreen() {
     ? ASSISTANT_RECOMMEND_RADIUS_METERS
     : policy.data?.searchRadiusMeters;
 
-  const nearby = useNearbySpots(effectiveSearchCenter, communityRadius, policy.data?.resultLimit);
+  // The level's radius and limit apply from the first search: without them the server uses its
+  // own defaults, and the pins change again once the policy arrives. A failed policy read, or one
+  // paused for a connection (offline cold start, so the search can say it is offline), falls back
+  // to those defaults.
+  const policySettled = !policy.isPending || policy.fetchStatus === 'paused';
+  const nearby = useNearbySpots(
+    policySettled || assistant.destination ? effectiveSearchCenter : null,
+    communityRadius,
+    policy.data?.resultLimit,
+    { active: focused },
+  );
   const spots = useMemo(() => nearby.data ?? [], [nearby.data]);
 
   const municipalNearby = useNearbyMunicipalFacilities(
     municipalLayerActive ? effectiveSearchCenter : null,
     assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
     municipalResultLimit,
+    { active: focused },
   );
   // Cached occupancy ages from the device time the facilities arrived, so device clock skew
   // moves a transition by at most one class width (#669).
+  const municipalReceivedAt = useAnswerReceivedAt(municipalNearby);
   const municipalFreshnessClock = useMemo(
-    () => ({ nowMs, receivedAtMs: municipalNearby.dataUpdatedAt }),
-    [nowMs, municipalNearby.dataUpdatedAt],
+    () => ({ nowMs, receivedAtMs: municipalReceivedAt }),
+    [nowMs, municipalReceivedAt],
   );
   const municipalFacilitiesRaw = useMemo(
     () => (municipalDiscovery ? (municipalNearby.data ?? []) : []),
@@ -322,11 +358,11 @@ export default function MapScreen() {
   useEffect(() => {
     if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
       located.current = true;
-      mapRef.current?.flyTo({ ...location.position, zoom: LOCATED_ZOOM, silent: true });
+      moveCamera({ ...location.position, zoom: LOCATED_ZOOM });
       setSearchCenter(location.position);
       setViewCenter(location.position);
     }
-  }, [assistant.destination, location.position, showReturnOutcome]);
+  }, [assistant.destination, location.position, showReturnOutcome, moveCamera]);
 
   const centredReturnHome = useRef<string | null>(null);
   useEffect(() => {
@@ -339,16 +375,18 @@ export default function MapScreen() {
     centredReturnHome.current = key;
     located.current = true;
     const home = { lat: homeLatitude, lng: homeLongitude };
-    mapRef.current?.flyTo({ ...home, zoom: LOCATED_ZOOM, silent: true });
+    moveCamera({ ...home, zoom: LOCATED_ZOOM });
     setSearchCenter(home);
     setViewCenter(home);
-  }, [showReturnOutcome, returnOutcome, homeLatitude, homeLongitude]);
+  }, [showReturnOutcome, returnOutcome, homeLatitude, homeLongitude, moveCamera]);
+
+  const approximateLocation = Boolean(location.approximate);
+  useEffect(() => {
+    mapRef.current?.setUserLocation(location.position, { approximate: approximateLocation });
+  }, [location.position, approximateLocation, mapRevision]);
 
   useEffect(() => {
-    mapRef.current?.setUserLocation(location.position);
-  }, [location.position, mapRevision]);
-
-  useEffect(() => {
+    if (!focused) return;
     const markers: MapSpotMarker[] = spots.map((spot) => ({
       id: spot.id,
       lat: spot.latitude,
@@ -360,10 +398,10 @@ export default function MapScreen() {
       accessibilityLabel: t('map.community.markerA11y'),
     }));
     mapRef.current?.setSpots(markers);
-  }, [spots, t, mapRevision]);
+  }, [spots, t, mapRevision, focused]);
 
   useEffect(() => {
-    if (!municipalDiscovery) {
+    if (!municipalDiscovery || !focused) {
       return;
     }
     if (!municipalFilters.layerEnabled) {
@@ -391,7 +429,24 @@ export default function MapScreen() {
     municipalFreshnessClock,
     t,
     mapRevision,
+    focused,
   ]);
+
+  // A selection whose item is not in a settled answer is closed, so it cannot reopen by itself
+  // when a later search brings the item back.
+  const spotsSettled = nearby.isSuccess && !nearby.isPlaceholderData && !nearby.isFetching;
+  if (selectedSpotId && spotsSettled && !spots.some((spot) => spot.id === selectedSpotId)) {
+    setSelectedSpotId(null);
+  }
+  const municipalSettled =
+    municipalNearby.isSuccess && !municipalNearby.isPlaceholderData && !municipalNearby.isFetching;
+  if (
+    selectedMunicipalId &&
+    municipalSettled &&
+    !municipalFacilitiesRaw.some((facility) => facility.id === selectedMunicipalId)
+  ) {
+    setSelectedMunicipalId(null);
+  }
 
   // After the markers, also on a map reload: a reloaded document starts with nothing selected (#723).
   useEffect(() => {
@@ -476,10 +531,10 @@ export default function MapScreen() {
       lat: assistant.destination.latitude,
       lng: assistant.destination.longitude,
     };
-    mapRef.current?.flyTo({ ...target, zoom: LOCATED_ZOOM, silent: true });
+    moveCamera({ ...target, zoom: LOCATED_ZOOM });
     setSearchCenter(target);
     setViewCenter(target);
-  }, [assistant.destination, spaEnabled]);
+  }, [assistant.destination, spaEnabled, moveCamera]);
 
   // `nowMs` ticks every 30 s and is read again when the app is active, so the prompt is checked on each
   // new day and at the morning hour without a long timer: a backgrounded app or a sleeping phone does
@@ -523,6 +578,8 @@ export default function MapScreen() {
   }, []);
 
   const searchHere = useCallback(() => {
+    setSelectedSpotId(null);
+    setSelectedMunicipalId(null);
     setSearchCenter(viewCenter);
   }, [viewCenter]);
 
@@ -531,7 +588,9 @@ export default function MapScreen() {
       location.status === 'granted' ? await location.refresh() : await location.request();
     if (position) {
       setLocateFailed(false);
-      mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
+      setSelectedSpotId(null);
+      setSelectedMunicipalId(null);
+      moveCamera({ ...position, zoom: LOCATED_ZOOM });
       setSearchCenter(position);
       setViewCenter(position);
     } else {
@@ -539,14 +598,16 @@ export default function MapScreen() {
       setLocateFailed(true);
       setLocationNoticeDismissed(false);
     }
-  }, [location]);
+  }, [location, moveCamera]);
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
-    mapRef.current?.flyTo({ ...target, zoom: LOCATED_ZOOM, silent: true });
+    setSelectedSpotId(null);
+    setSelectedMunicipalId(null);
+    moveCamera({ ...target, zoom: LOCATED_ZOOM });
     setSearchCenter(target);
     setViewCenter(target);
-  }, []);
+  }, [moveCamera]);
 
   const selectSpot = useCallback(
     (id: string) => {
@@ -589,11 +650,10 @@ export default function MapScreen() {
       if (candidate.channel === 'COMMUNITY_SPOT') {
         setSelectedMunicipalId(null);
         setSelectedSpotId(candidate.refId);
-        mapRef.current?.flyTo({
+        moveCamera({
           lat: candidate.latitude,
           lng: candidate.longitude,
           zoom: LOCATED_ZOOM,
-          silent: true,
         });
       } else {
         setSelectedSpotId(null);
@@ -606,15 +666,14 @@ export default function MapScreen() {
             params: { id: candidate.refId },
           });
         }
-        mapRef.current?.flyTo({
+        moveCamera({
           lat: candidate.latitude,
           lng: candidate.longitude,
           zoom: LOCATED_ZOOM,
-          silent: true,
         });
       }
     },
-    [assistant, municipalDiscovery, municipalFilters.layerEnabled, router],
+    [assistant, municipalDiscovery, municipalFilters.layerEnabled, router, moveCamera],
   );
 
   const movedAway =
@@ -679,6 +738,14 @@ export default function MapScreen() {
     (searchCenter === null || locateFailed)
       ? location.error
       : null;
+  // A rough position (approximate permission) is not a reliable search centre: say so and keep
+  // the area search at hand.
+  const showApproximateNotice =
+    approximateLocation &&
+    location.position !== null &&
+    locationNoticeReason === null &&
+    !approximateNoticeDismissed &&
+    !assistant.destination;
   const showEmptyCard =
     !showPermissionCard &&
     !viewLimited &&
@@ -716,14 +783,16 @@ export default function MapScreen() {
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
         onReady={() => {
-          // A reloaded map document starts at the default center (#683 review).
-          if (mapFailed) {
-            mapRef.current?.flyTo({ ...viewCenter, zoom: LOCATED_ZOOM, silent: true });
+          // Every new document starts at the default view: put back the camera the user had,
+          // including a move that was queued for a document that died before it booted.
+          if (cameraRef.current) {
+            mapRef.current?.jumpTo({ ...cameraRef.current, silent: true });
           }
           setMapFailed(false);
           setMapRevision((revision) => revision + 1);
-          trackProductEvent('map_ready');
         }}
+        // When the first view has loaded, as on the web: earlier pins do not change this event.
+        onLoad={() => trackProductEvent('map_ready')}
         onError={(code) => {
           setMapFailed(true);
           trackProductEvent('map_init_failed', { mapErrorCode: mapBridgeErrorToCode(code) });
@@ -731,7 +800,10 @@ export default function MapScreen() {
         onSpotTap={selectSpot}
         onMunicipalTap={municipalLayerActive ? selectMunicipal : undefined}
         onMapTap={clearSelection}
-        onMoveEnd={(event) => setViewCenter({ lat: event.lat, lng: event.lng })}
+        onMoveEnd={(event) => {
+          cameraRef.current = { lat: event.lat, lng: event.lng, zoom: event.zoom };
+          setViewCenter({ lat: event.lat, lng: event.lng });
+        }}
         style={styles.map}
       />
 
@@ -776,7 +848,9 @@ export default function MapScreen() {
         <MapSearchOverlay
           radiusChip={radiusChip}
           onRadiusChipPress={() => router.push('/(main)/impact')}
-          showSearchArea={movedAway || needsAreaSearch}
+          showSearchArea={
+            movedAway || needsAreaSearch || (approximateLocation && !assistant.destination)
+          }
           onSearchArea={searchHere}
           onLocate={locate}
           onPickPlace={pickPlace}
@@ -850,6 +924,13 @@ export default function MapScreen() {
             onDismiss={() => setLocationNoticeDismissed(true)}
           />
         ) : null}
+        {showApproximateNotice ? (
+          <LocationUnavailableCard
+            reason="approximate"
+            onOpenSettings={() => void Linking.openSettings()}
+            onDismiss={() => setApproximateNoticeDismissed(true)}
+          />
+        ) : null}
         {communityLoadFailed ? (
           <DiscoveryErrorCard
             message={t(discoveryFailureCopyKey(communityState, 'map.community.loadError'))}
@@ -915,9 +996,11 @@ export default function MapScreen() {
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
-        onOpenDetail={(spotId) =>
-          router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
-        }
+        closeOnBack={focused}
+        onOpenDetail={(spotId) => {
+          setSelectedSpotId(null);
+          router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } });
+        }}
       />
 
       {municipalDiscovery ? (
@@ -926,6 +1009,7 @@ export default function MapScreen() {
           distanceMeters={selectedMunicipalDistance}
           freshnessClock={municipalFreshnessClock}
           onClose={() => setSelectedMunicipalId(null)}
+          closeOnBack={focused}
           parkHereEnabled={
             Boolean(activeParkingSession.data?.status !== 'ACTIVE') &&
             !activeParkingSession.isPending
