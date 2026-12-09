@@ -14,10 +14,16 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link AuthException}s, validation failures and infrastructure
@@ -53,11 +59,33 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
-    /** Unreadable / malformed request body (e.g. invalid JSON). */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException ex) {
-        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request body is malformed or unreadable.", clock.instant());
+    /** Unreadable body (e.g. invalid JSON), or a parameter that is missing or not of its type (a malformed id). */
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class
+    })
+    public ResponseEntity<ApiError> handleUnreadable(Exception ex) {
+        String message = ex instanceof HttpMessageNotReadableException
+                ? "Request body is malformed or unreadable."
+                : "Request parameter is missing or malformed.";
+        ApiError body = ApiError.of("MALFORMED_REQUEST", message, clock.instant());
         return ResponseEntity.badRequest().body(body);
+    }
+
+    /**
+     * A request Spring MVC itself turns away (no such path, wrong method, a body type it cannot read) is the
+     * caller's mistake: it keeps its 4xx status and is not logged or counted as a server fault.
+     */
+    @ExceptionHandler({
+            NoResourceFoundException.class,
+            HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class
+    })
+    public ResponseEntity<ApiError> handleUnroutable(ErrorResponse refusal) {
+        HttpStatusCode status = refusal.getStatusCode();
+        ApiError body = ApiError.of(codeForStatus(status), defaultMessageFor(status), clock.instant());
+        return ResponseEntity.status(status).headers(refusal.getHeaders()).body(body);
     }
 
     /**
