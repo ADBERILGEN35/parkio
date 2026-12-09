@@ -23,4 +23,16 @@ describe('placeSecondaryLine', () => {
       'Alsancak Mahallesi, İzmir',
     );
   });
+
+  it('leaves out a repeated name that itself has a comma', () => {
+    const place = { primary: 'Konak, İzmir', secondary: 'Konak, İzmir, Türkiye' };
+    expect(placeSecondaryLine(place)).toBe('Türkiye');
+    expect(placeFullText(place)).toBe('Konak, İzmir, Türkiye');
+    expect(placeSecondaryLine({ primary: 'Konak, İzmir', secondary: 'konak, izmir' })).toBe('');
+  });
+
+  it('keeps the rest of the line as the provider sent it', () => {
+    expect(placeSecondaryLine({ primary: 'Kordon', secondary: 'Kordon,  Alsancak,İzmir' })).toBe('Alsancak,İzmir');
+    expect(placeSecondaryLine({ primary: 'Atatürk Caddesi', secondary: 'Konak,  İzmir' })).toBe('Konak,  İzmir');
+  });
 });
