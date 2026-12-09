@@ -2,6 +2,8 @@ import type { SpotRejection } from '@parkio/types';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { useAuthStore } from '@/state/authStore';
+import { act } from '@testing-library/react-native';
 
 const AI: SpotRejection = {
   code: 'CLEARLY_UNRELATED_CONTENT',
@@ -59,6 +61,32 @@ describe('DecisionCard', () => {
     expect(screen.getByTestId('decision-confidence')).toHaveTextContent(
       /destekleyici bilgidir/i,
     );
+  });
+
+  describe("the deciding moderator's id", () => {
+    function signInAs(roles: string[]) {
+      useAuthStore.getState().setSession({
+        id: '0b8f6c3a-1111-0000-0000-000000000001',
+        email: 'viewer@parkio.test',
+        roles,
+        status: 'ACTIVE',
+        emailVerified: true,
+      } as never);
+    }
+    afterEach(() => act(() => useAuthStore.getState().clearSession()));
+
+    it('is not shown to the owner of the spot', () => {
+      signInAs(['USER']);
+      renderWithProviders(<DecisionCard rejection={MODERATOR} status="REJECTED" />);
+      expect(screen.queryByText(MODERATOR.rejectedBy!)).toBeNull();
+      expect(screen.queryByText('Reddeden')).toBeNull();
+    });
+
+    it('is shown to staff', () => {
+      signInAs(['MODERATOR']);
+      renderWithProviders(<DecisionCard rejection={MODERATOR} status="REJECTED" />);
+      expect(screen.getByText(MODERATOR.rejectedBy!)).toBeTruthy();
+    });
   });
 
   it('renders moderator decision with separate note section', () => {
