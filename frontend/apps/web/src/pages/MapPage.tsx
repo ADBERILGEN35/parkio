@@ -23,7 +23,7 @@ import {
   type NearbySearchFormValues,
 } from '@parkio/validation';
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useForm, type FieldError } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
@@ -58,6 +58,7 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -211,6 +212,11 @@ function useSheetTopInset(overlay: HTMLElement | null): number {
  * `GET /parking/spots/nearby` call. Manual lat/lng (+ radius/limit),
  * click-to-set-center, and "Use my location" remain as an advanced fallback.
  */
+/** One to three digits, then a comma or a point and exactly three digits: may be thousands. */
+const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}[.,]\d{3}\s*$/;
+/** What the radius field holds for such a value: no number, so the schema refuses it. */
+const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+
 export function MapPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
   smartParkingAssistantEnabled = frontendConfig.features.smartParkingAssistant,
@@ -1284,43 +1290,30 @@ export function MapPage({
   // Busy only while a search the user started loads: the background poll must not take the
   // form away from someone typing in it.
   const searchLoading = search.isFetching && (search.isPending || search.isPlaceholderData);
-  // The sentence for a refused value, by zod's issue kind, never the schema's English text. Kept
-  // here rather than taken from lib/fieldErrorMessage: that import tied this lazy page to a
-  // start-up chunk, and the build then folded on-demand map modules into the start-up files.
-  const numberError = (
-    error: FieldError | undefined,
-    label: string,
-    max: number,
-    own: Partial<Record<string, string>>,
-    min?: number,
-  ) => {
-    if (!error) return undefined;
-    const fallback =
-      error.type === 'too_big'
-        ? 'validation:field.numberMax'
-        : error.type === 'too_small'
-          ? 'validation:field.numberMin'
-          : error.type === 'invalid_type'
-            ? 'validation:field.wholeNumber'
-            : 'validation:field.invalid';
-    return t(own[error.type] ?? fallback, { label, min, max });
-  };
   // An empty coordinate is missing; anything else zod could not read as a number gets the format hint.
   const coordinateError = (field: 'lat' | 'lng', label: string, limit: number) => {
     const empty = String(getValues(field) ?? '').trim() === '';
-    return numberError(
-      errors[field],
+    return fieldErrorMessage(t, errors[field], {
       label,
-      limit,
-      { invalid_type: empty ? 'advancedErrors.required' : 'advancedErrors.coordinate' },
-      -limit,
-    );
+      kind: 'number',
+      min: -limit,
+      max: limit,
+      issues: { invalid_type: empty ? 'advancedErrors.required' : 'advancedErrors.coordinate' },
+    });
   };
   // A Turkish keyboard types a decimal comma: one comma between digits is read as the point.
   // Anything else ("0,5,1", "1a") reaches the schema unchanged and is refused there.
   const decimalComma = {
     setValueAs: (value: unknown) =>
       typeof value === 'string' ? value.replace(/^(\s*-?\d+),(\d+\s*)$/, '$1.$2') : value,
+  };
+  // In the radius, a comma or a point before exactly three digits ("1,000", "50.000") may be a
+  // thousands separator: it is refused with its own sentence rather than read as 1 or 50 metres.
+  const radiusInput = {
+    setValueAs: (value: unknown) =>
+      typeof value === 'string' && THOUSANDS_GROUP.test(value)
+        ? AMBIGUOUS_RADIUS
+        : decimalComma.setValueAs(value),
   };
   const advancedForm = (
     <form onSubmit={onSubmit}>
@@ -1347,17 +1340,31 @@ export function MapPage({
             label={t('radius')}
             // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
             inputMode="decimal"
-            error={numberError(errors.radius, t('radius'), NEARBY_RADIUS_MAX_METERS, {
-              invalid_type: 'advancedErrors.number',
-              too_small: 'advancedErrors.radiusRange',
-              too_big: 'advancedErrors.radiusRange',
+            error={fieldErrorMessage(t, errors.radius, {
+              label: t('radius'),
+              kind: 'number',
+              max: NEARBY_RADIUS_MAX_METERS,
+              issues: {
+                invalid_type:
+                  // The field holds the marker string, whatever its declared number type says.
+                  String(getValues('radius')) === AMBIGUOUS_RADIUS
+                    ? 'advancedErrors.radiusSeparators'
+                    : 'advancedErrors.number',
+                too_small: 'advancedErrors.radiusRange',
+                too_big: 'advancedErrors.radiusRange',
+              },
             })}
-            {...register('radius', decimalComma)}
+            {...register('radius', radiusInput)}
           />
           <Input
             label={t('limit')}
             inputMode="numeric"
-            error={numberError(errors.limit, t('limit'), NEARBY_LIMIT_MAX, {}, 1)}
+            error={fieldErrorMessage(t, errors.limit, {
+              label: t('limit'),
+              kind: 'number',
+              min: 1,
+              max: NEARBY_LIMIT_MAX,
+            })}
             {...register('limit')}
           />
         </div>

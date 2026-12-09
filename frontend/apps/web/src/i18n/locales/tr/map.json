@@ -21,7 +21,8 @@
     "coordinate": "{{label}}: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.",
     "number": "{{label}}: bir sayı girin.",
     "required": "{{label}} zorunlu.",
-    "radiusRange": "{{label}}: 0'dan büyük ve en fazla {{max}} olmalı."
+    "radiusRange": "{{label}}: 0'dan büyük ve en fazla {{max}} olmalı.",
+    "radiusSeparators": "{{label}}: metre olarak, nokta ya da virgülle ayırmadan yazın; örneğin 50000."
   },
   "searchNearby": "Yakında ara",
   "searching": "Aranıyor...",
