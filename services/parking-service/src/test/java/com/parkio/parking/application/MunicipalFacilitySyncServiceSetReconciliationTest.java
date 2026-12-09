@@ -3,6 +3,7 @@ package com.parkio.parking.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -34,6 +35,7 @@ import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,9 +47,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class MunicipalFacilitySyncServiceSetReconciliationTest {
     private static final Instant NOW = Instant.parse("2026-08-05T12:00:00Z");
     private static final UUID SOURCE_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -276,7 +280,7 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
     }
 
     @Test
-    void aSmallerUntrustedFeedOfAnotherSourceIsNotAnIncompleteSnapshot() {
+    void aSmallerUntrustedFeedOfAnotherSourceIsNotAnIncompleteSnapshot(CapturedOutput output) {
         // The incomplete-snapshot streak and its alert are İZUM's (#246 delta review D1).
         MunicipalParkingSourceAdapter ispark = mock(MunicipalParkingSourceAdapter.class);
         when(ispark.sourceKey()).thenReturn(IsparkMunicipalParkingAdapter.SOURCE_KEY);
@@ -305,6 +309,26 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
         assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.PARTIAL_SUCCESS);
         assertThat(result.incompleteSnapshotSkipped()).isFalse();
         verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
+        // The log still says that this run did not remove the facilities that left the feed.
+        assertThat(output.getOut()).contains("municipal_sync_skip_reconcile_untrusted_snapshot sourceKey="
+                + IsparkMunicipalParkingAdapter.SOURCE_KEY + " previouslyActive=3 accepted=1 received=2");
+    }
+
+    @Test
+    void anEmptyFeedIsNotReportedAsAnUntrustedSnapshot(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        when(adapter.fetch()).thenReturn(payload);
+        when(adapter.validateContract(payload)).thenReturn(new SchemaFingerprint("empty", List.of()));
+        when(adapter.normalizeFacilities(eq(payload), eq(NOW))).thenReturn(List.of());
+        when(adapter.normalizeOccupancy(eq(payload), eq(NOW))).thenReturn(List.of());
+        when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of());
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(result.recordsReceived()).isZero();
+        verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
+        assertThat(output.getOut()).doesNotContain("municipal_sync_skip_reconcile_untrusted_snapshot");
     }
 
     @Test
@@ -418,6 +442,55 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
         // B is still in the feed: the run must not take it for a facility that left.
         verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
         verify(sources).markSuccessful(SOURCE_ID, NOW);
+    }
+
+    @Test
+    void recordsTheDatabaseRefusesAreNamedInTheLogUpToALimit(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        List<NormalizedMunicipalFacility> facilities = new ArrayList<>();
+        for (int i = 1; i <= 14; i++) {
+            payload.add(record("R" + i));
+            facilities.add(facility("R" + i));
+        }
+        payload.add(record("OK"));
+        facilities.add(facility("OK"));
+        stubSuccessfulFetch(payload, facilities, Set.of());
+        when(ingestWriter.persistLiveAdapterFacility(
+                        eq(SOURCE_ID), eq(RUN_ID), any(), argThat(facility -> !facility.externalId().equals("OK")),
+                        any(), eq(NOW)))
+                .thenThrow(new DataIntegrityViolationException("Failing row contains (Name R1, Operator)"));
+
+        var result = service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(result.recordsRejected()).isEqualTo(14);
+        String log = output.getOut();
+        assertThat(log.split("municipal_sync_record_refused ", -1)).hasSize(10 + 1);
+        assertThat(log).contains("municipal_sync_record_refused sourceKey=" + IzumMunicipalParkingAdapter.SOURCE_KEY
+                + " runId=" + RUN_ID + " externalId=\"R1\" reason=DataIntegrityViolationException");
+        assertThat(log).contains("externalId=\"R10\"").doesNotContain("externalId=\"R11\"");
+        assertThat(log).contains("municipal_sync_records_refused_not_logged sourceKey="
+                + IzumMunicipalParkingAdapter.SOURCE_KEY + " runId=" + RUN_ID + " refused=14 logged=10");
+        // Only the id and the kind of refusal: the database message can quote the row.
+        assertThat(log).doesNotContain("Failing row").doesNotContain("Name R1");
+    }
+
+    @Test
+    void aRefusedRecordWithAnUnprintableIdCannotForgeALogLine(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("bad\nmunicipal_sync_complete forged"));
+        stubSuccessfulFetch(
+                payload, List.of(facility("A"), facility("bad\nmunicipal_sync_complete forged")), Set.of("A"));
+        when(ingestWriter.persistLiveAdapterFacility(
+                        eq(SOURCE_ID), eq(RUN_ID), any(), argThat(facility -> !facility.externalId().equals("A")),
+                        any(), eq(NOW)))
+                .thenThrow(new DataIntegrityViolationException("value too long"));
+
+        service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(output.getOut())
+                .contains("externalId=\"bad?municipal_sync_complete forged\"")
+                .doesNotContain("\nmunicipal_sync_complete forged");
     }
 
     @Test

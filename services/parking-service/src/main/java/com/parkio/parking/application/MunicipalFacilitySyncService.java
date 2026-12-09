@@ -34,6 +34,10 @@ public class MunicipalFacilitySyncService {
     private static final Logger log = LoggerFactory.getLogger(MunicipalFacilitySyncService.class);
     /** Warn when a successful reconciliation deactivates more than half of prior active links. */
     private static final double LARGE_SHRINK_RATIO = 0.5d;
+    /** A run names at most this many refused records in the log and counts the rest. */
+    private static final int MAX_REFUSED_RECORD_LINES = 10;
+    /** The column size of an external id: one that fits is logged whole. */
+    private static final int MAX_LOGGED_ID_LENGTH = 128;
 
     private final Map<String, MunicipalParkingSourceAdapter> adapters;
     private final MunicipalDataSourceRepository sources;
@@ -108,10 +112,13 @@ public class MunicipalFacilitySyncService {
                             fetchedAt);
                 } catch (DataIntegrityViolationException refusedRecord) {
                     // One record the database cannot store must not cost the rest of the feed its readings.
+                    // The log gets its id and the kind of refusal only: the database message can quote the row.
                     refused++;
-                    log.warn("municipal_sync_record_refused sourceKey={} runId={} externalId={} reason={}",
-                            sourceKey, runId.get(), facility.externalId(),
-                            refusedRecord.getClass().getSimpleName());
+                    if (refused <= MAX_REFUSED_RECORD_LINES) {
+                        log.warn("municipal_sync_record_refused sourceKey={} runId={} externalId=\"{}\" reason={}",
+                                sourceKey, runId.get(), printable(facility.externalId()),
+                                refusedRecord.getClass().getSimpleName());
+                    }
                     continue;
                 }
                 if (persisted.inserted()) inserted++;
@@ -122,6 +129,11 @@ public class MunicipalFacilitySyncService {
                 if (!persisted.inserted() && !previouslyActive.contains(facility.externalId())) {
                     reactivated++;
                 }
+            }
+
+            if (refused > MAX_REFUSED_RECORD_LINES) {
+                log.warn("municipal_sync_records_refused_not_logged sourceKey={} runId={} refused={} logged={}",
+                        sourceKey, runId.get(), refused, MAX_REFUSED_RECORD_LINES);
             }
 
             // Authoritative missing-set reconciliation only after a fully successful, non-empty feed.
@@ -199,9 +211,10 @@ public class MunicipalFacilitySyncService {
             }
 
             // An authoritative feed that could not reconcile (invalid rows make it untrustworthy) keeps
-            // listing facilities that left it, run after run: every source says so in the log.
+            // listing facilities that left it, run after run: every source says so in the log. An empty
+            // feed has no row to distrust and is not reported.
             if (!reconciled && adapter.reconciliationMode() == ReconciliationMode.AUTHORITATIVE_FULL_SET) {
-                if (!incompleteSnapshotSkipped) {
+                if (!incompleteSnapshotSkipped && received > 0) {
                     log.warn(
                             "municipal_sync_skip_reconcile_untrusted_snapshot sourceKey={} "
                                     + "previouslyActive={} accepted={} received={} "
@@ -369,5 +382,13 @@ public class MunicipalFacilitySyncService {
     private static String truncate(String message) {
         if (message == null) return null;
         return message.length() <= 1024 ? message : message.substring(0, 1024);
+    }
+
+    /** A provider's id as one log token: its length capped, characters that could break the line replaced. */
+    private static String printable(String externalId) {
+        if (externalId == null) return "";
+        String capped = externalId.length() <= MAX_LOGGED_ID_LENGTH
+                ? externalId : externalId.substring(0, MAX_LOGGED_ID_LENGTH) + "…";
+        return capped.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", "?");
     }
 }
