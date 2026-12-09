@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -77,6 +77,10 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
 }
 
 describe('RegisterPage', () => {
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
   it('renders no signup form or submit control when registration is closed', async () => {
     server.use(
       http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
@@ -403,5 +407,104 @@ describe('RegisterPage', () => {
         'If this address still needs verification, check your inbox for a link. If you already verified, sign in instead.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('opens the Terms and the Privacy Policy in a new tab, so the typed form stays', async () => {
+    renderRegister();
+
+    for (const name of ['Terms', 'Privacy Policy']) {
+      const link = await screen.findByRole('link', { name });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    }
+  });
+
+  describe('when registration is by invitation', () => {
+    function inviteOnly(onRegister?: (body: Record<string, unknown>) => void) {
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'INVITE' })),
+        http.post(`${API_BASE}/auth/register`, async ({ request }) => {
+          onRegister?.((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json(authResponse);
+        }),
+      );
+    }
+
+    // The page takes the token out of the address at once, so a reload finds none there.
+    it('keeps the invite across a reload, and forgets it once the account exists', async () => {
+      let body: Record<string, unknown> | null = null;
+      inviteOnly((sent) => {
+        body = sent;
+      });
+      const beforeReload = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      beforeReload.unmount();
+
+      await fillAndSubmit();
+
+      await waitFor(() => expect(body).not.toBeNull());
+      expect(body!.inviteToken).toBe('test-invite-token');
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token');
+    });
+
+    /** An invited visitor opened the link and left without registering: the invite is kept for the tab. */
+    async function leaveWithInviteKept() {
+      inviteOnly();
+      const invited = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      invited.unmount();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    }
+
+    it('forgets the invite once the server says that registration is closed', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+      );
+
+      renderRegister();
+
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token'));
+    });
+
+    // "Closed" is also what the page assumes before the server answers and when the check fails.
+    it('keeps the invite when the registration mode could not be checked', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () =>
+          HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      );
+
+      renderRegister();
+
+      // The form shows until the check fails, so the closed notice means that it has.
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    });
+
+    it('explains the invitation to a visitor without one, instead of a form that can only be refused', async () => {
+      inviteOnly();
+      renderRegister();
+
+      expect(
+        await screen.findByRole('heading', { name: 'Registration is by invitation only' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Explore live Parkio' })).toHaveAttribute('href', '/explore');
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    });
   });
 });
