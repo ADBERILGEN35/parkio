@@ -119,8 +119,15 @@ public class NotificationApplicationService {
         // location-based user targeting exists. No notification is created for now.
     }
 
+    /**
+     * Announces a level up. gamification-service also publishes a drop (after a penalty) as {@code UserLevelChanged},
+     * for user-service to lower the profile level; a drop or an unchanged level is claimed and not announced.
+     */
     public void handleUserLevelChanged(UserLevelChangedEvent event) {
         if (!claimEvent(event.eventId(), "UserLevelChanged")) {
+            return;
+        }
+        if (event.newLevel() <= event.previousLevel()) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.LEVEL_UP,

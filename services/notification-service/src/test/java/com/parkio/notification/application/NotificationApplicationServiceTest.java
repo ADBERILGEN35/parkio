@@ -597,6 +597,20 @@ class NotificationApplicationServiceTest {
         });
     }
 
+    /** Only a rise is a level up; a drop after a penalty or an unchanged level is consumed without a notification. */
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0} -> {1} announces {2}")
+    @org.junit.jupiter.params.provider.CsvSource({"2, 3, true", "3, 2, false", "2, 2, false"})
+    void onlyALevelIncreaseIsAnnounced(int previousLevel, int newLevel, boolean announced) {
+        UUID user = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+
+        service.handleUserLevelChanged(new UserLevelChangedEvent(eventId, user, previousLevel, newLevel, 100, NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(announced ? 1 : 0);
+        assertThat(outbox.events).hasSize(announced ? 1 : 0);
+        assertThat(inbox.tryClaim(eventId, "UserLevelChanged", NOW)).as("the event is claimed either way").isFalse();
+    }
+
     @Test
     void duplicateEventIsSkippedViaInbox() {
         UUID user = UUID.randomUUID();
