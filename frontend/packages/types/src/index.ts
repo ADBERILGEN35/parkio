@@ -3,6 +3,7 @@ import {
   MODERATION_ACTIONS,
   UNSUPPORTED_MODERATION_ACTIONS,
   type ModerationAction,
+  type ModerationTargetType,
 } from './moderation';
 
 export * from './api-error';
@@ -54,12 +55,39 @@ export function hasSuperAdminRole(roles: string[]): boolean {
 /**
  * The actions a caller with `roles` can resolve a moderation case with: never an unsupported
  * one, and an admin-only one only for ADMIN or SUPER_ADMIN, as moderation-service decides.
+ * With `targetType`, only the actions that have an effect on that kind of case: account actions
+ * for a USER case, REJECT and MARK_RISKY for a spot or photo case, APPROVE for any.
  */
-export function moderationActionsFor(roles: string[]): ModerationAction[] {
+export function moderationActionsFor(
+  roles: string[],
+  targetType?: ModerationTargetType,
+): ModerationAction[] {
   const admin = hasAdminRole(roles);
   return MODERATION_ACTIONS.filter(
     (action) =>
       !UNSUPPORTED_MODERATION_ACTIONS.includes(action) &&
-      (admin || !ADMIN_MODERATION_ACTIONS.includes(action)),
+      (admin || !ADMIN_MODERATION_ACTIONS.includes(action)) &&
+      (targetType === undefined || moderationActionAppliesTo(action, targetType)),
   );
+}
+
+/** Mirrors `ModerationAction.appliesTo`: whether `action` has an effect on a `targetType` case. */
+export function moderationActionAppliesTo(
+  action: ModerationAction,
+  targetType: ModerationTargetType,
+): boolean {
+  switch (action) {
+    case 'APPROVE':
+      return true;
+    case 'REJECT':
+    case 'MARK_RISKY':
+      return targetType !== 'USER';
+    case 'REDUCE_TRUST':
+    case 'DEDUCT_POINTS':
+    case 'SUSPEND_USER':
+    case 'RESTORE_USER':
+      return targetType === 'USER';
+    case 'MARK_FILLED':
+      return false;
+  }
 }
