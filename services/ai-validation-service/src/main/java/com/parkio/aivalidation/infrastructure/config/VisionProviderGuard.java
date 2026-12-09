@@ -44,10 +44,13 @@ public class VisionProviderGuard {
         if (configured == null || configured.isBlank()) {
             return HEURISTIC;
         }
-        String provider = configured.trim().toLowerCase(Locale.ROOT);
+        // No trimming: the provider condition that wires the vision beans compares the raw value,
+        // so " claude" would pass here yet run the placeholder.
+        String provider = configured.toLowerCase(Locale.ROOT);
         if (!KNOWN_PROVIDERS.contains(provider)) {
-            throw new IllegalStateException("parkio.ai.vision.provider='" + configured.trim()
-                    + "' is not a known provider; use one of: " + String.join(", ", KNOWN_PROVIDERS));
+            throw new IllegalStateException("parkio.ai.vision.provider='" + configured
+                    + "' is not a known provider (check for spaces); use one of: "
+                    + String.join(", ", KNOWN_PROVIDERS));
         }
         return provider;
     }

@@ -1,6 +1,7 @@
 package com.parkio.aivalidation.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -172,6 +173,20 @@ class VisionProviderSelectionTest {
                                 .hasMessageContaining("heuristic, gemini, claude");
                     });
         }
+    }
+
+    @Test
+    void aProviderWithSurroundingSpacesFailsStartupInsteadOfRunningThePlaceholder() {
+        // The provider condition compares the raw value, so " claude" would wire no vision beans.
+        for (String provider : new String[] {" claude", "claude ", "gemini	"}) {
+            assertThatThrownBy(() -> VisionProviderGuard.activeProvider(provider))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("parkio.ai.vision.provider")
+                    .hasMessageContaining("heuristic, gemini, claude");
+        }
+        assertThat(VisionProviderGuard.activeProvider("Claude")).isEqualTo("claude");
+        assertThat(VisionProviderGuard.activeProvider(null)).isEqualTo("heuristic");
+        assertThat(VisionProviderGuard.activeProvider("")).isEqualTo("heuristic");
     }
 
     private static double activeProviderGauge(
