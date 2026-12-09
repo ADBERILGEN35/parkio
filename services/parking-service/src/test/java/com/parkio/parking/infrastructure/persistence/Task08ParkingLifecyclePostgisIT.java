@@ -41,7 +41,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -110,6 +111,9 @@ class Task08ParkingLifecyclePostgisIT {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MeterRegistry meters;
 
     @MockitoBean
     private MediaReadinessPort mediaReadiness;
@@ -224,7 +228,8 @@ class Task08ParkingLifecyclePostgisIT {
         UUID owner = UUID.randomUUID();
         UUID first = createdSpotId(owner);
         UUID second = createdSpotId(owner);
-        UUID lower = first.compareTo(second) < 0 ? first : second;
+        // PostgreSQL orders uuids by their bytes, as their text does; UUID.compareTo is signed.
+        UUID lower = first.toString().compareTo(second.toString()) < 0 ? first : second;
         UUID higher = lower.equals(first) ? second : first;
         for (UUID spot : List.of(higher, lower)) {
             jdbc.update("UPDATE parking_spots SET created_at = TIMESTAMPTZ '2026-12-09 10:00:00+00' WHERE id = ?",
@@ -245,11 +250,8 @@ class Task08ParkingLifecyclePostgisIT {
         jdbc.update("DELETE FROM outcome_evaluation_triggers");
         UUID unreadable = insertTrigger(spotId, "A_TYPE_FROM_A_NEWER_BUILD", "2026-12-09 09:00:00+00");
         UUID readable = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:01:00+00");
-        // The job is off in tests; this runs one tick in a transaction, as its scheduled method does.
-        OutcomeValidationTriggerJob job = new OutcomeValidationTriggerJob(
-                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), 100);
-        Runnable tick = () -> new TransactionTemplate(transactionManager)
-                .executeWithoutResult(status -> job.processPendingTriggers());
+        double unreadableDeadLetteredBefore = deadLettered("UNREADABLE_TRIGGER");
+        Runnable tick = triggerJobTick();
 
         tick.run();
 
@@ -271,6 +273,77 @@ class Task08ParkingLifecyclePostgisIT {
         assertThat(jdbc.queryForObject(
                 "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
                 Boolean.class, unreadable)).isFalse();
+        assertThat(deadLettered("UNREADABLE_TRIGGER")).isEqualTo(unreadableDeadLetteredBefore + 1);
+    }
+
+    /**
+     * A database error while one trigger is handled (here: its "processed" update is refused) used
+     * to roll back the whole batch, its failure count with it, so the same batch came back every
+     * run. The other rows must go through, the failing one must count up to the dead-letter limit
+     * (3 in tests), and after that nothing holds the queue.
+     */
+    @Test
+    void aDatabaseErrorOnOneTriggerFailsOnlyThatTriggerUntilItIsDeadLettered() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        jdbc.update("DELETE FROM outcome_evaluation_triggers");
+        UUID failing = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:00:00+00");
+        UUID first = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:01:00+00");
+        UUID second = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:02:00+00");
+        jdbc.execute("""
+                CREATE FUNCTION task08_refuse_processed() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.processed AND NEW.evaluation_id = '%s' THEN
+                        RAISE EXCEPTION 'refused by the test';
+                    END IF;
+                    RETURN NEW;
+                END $$""".formatted(failing));
+        jdbc.execute("""
+                CREATE TRIGGER task08_refuse_processed BEFORE UPDATE ON outcome_evaluation_triggers
+                FOR EACH ROW EXECUTE FUNCTION task08_refuse_processed()""");
+        double persistenceDeadLetteredBefore = deadLettered("PERSISTENCE_FAILURE");
+        try {
+            Runnable tick = triggerJobTick();
+            for (int run = 1; run <= 3; run++) {
+                tick.run();
+                assertThat(processed(first)).as("run %d", run).isTrue();
+                assertThat(processed(second)).as("run %d", run).isTrue();
+                assertThat(jdbc.queryForObject(
+                        "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                        Integer.class, failing)).as("run %d", run).isEqualTo(run);
+            }
+            assertThat(jdbc.queryForObject(
+                    "SELECT dead_lettered FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                    Boolean.class, failing)).isTrue();
+            assertThat(deadLettered("PERSISTENCE_FAILURE")).isEqualTo(persistenceDeadLetteredBefore + 1);
+
+            UUID later = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:03:00+00");
+            tick.run();
+            assertThat(processed(later)).isTrue();
+            assertThat(jdbc.queryForObject(
+                    "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                    Integer.class, failing)).isEqualTo(3);
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS task08_refuse_processed ON outcome_evaluation_triggers");
+            jdbc.execute("DROP FUNCTION IF EXISTS task08_refuse_processed()");
+        }
+    }
+
+    private boolean processed(UUID evaluationId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, evaluationId));
+    }
+
+    /** The job is off in tests; this is one run of it. */
+    private Runnable triggerJobTick() {
+        OutcomeValidationTriggerJob job = new OutcomeValidationTriggerJob(
+                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), transactionManager, 100);
+        return job::processPendingTriggers;
+    }
+
+    private double deadLettered(String stage) {
+        Counter counter = meters.find("parkio.parking.outcome.trigger.dead_lettered").tag("stage", stage).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private UUID insertTrigger(UUID spotId, String type, String createdAt) {

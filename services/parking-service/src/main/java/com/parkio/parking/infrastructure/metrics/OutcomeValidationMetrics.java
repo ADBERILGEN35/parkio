@@ -24,6 +24,7 @@ public class OutcomeValidationMetrics implements OutcomeOperationalizationObserv
     private static final String POLICY_VERSION = OutcomePolicyConfig.POLICY_VERSION.value();
     private static final String SNAPSHOT_SCHEMA_VERSION = "outcome-snapshot-v1";
 
+    private final MeterRegistry registry;
     private final Counter triggerReceived;
     private final Counter historyAppendSuccess;
     private final Counter historyAppendDuplicate;
@@ -47,6 +48,7 @@ public class OutcomeValidationMetrics implements OutcomeOperationalizationObserv
     private final Counter schedulerCompleted;
 
     public OutcomeValidationMetrics(MeterRegistry registry) {
+        this.registry = registry;
         Objects.requireNonNull(registry, "registry");
         this.triggerReceived = Counter.builder("parkio.parking.outcome.trigger.received")
                 .description("Outcome trigger rows received")
@@ -201,6 +203,15 @@ public class OutcomeValidationMetrics implements OutcomeOperationalizationObserv
     @Override
     public void recordSchedulerFailed() {
         schedulerFailed.increment();
+    }
+
+    @Override
+    public void recordTriggerDeadLettered(String stage) {
+        Counter.builder("parkio.parking.outcome.trigger.dead_lettered")
+                .description("Outcome triggers dead-lettered after their failure limit, by last failure stage")
+                .tag("stage", stage)
+                .register(registry)
+                .increment();
     }
 
     @Override

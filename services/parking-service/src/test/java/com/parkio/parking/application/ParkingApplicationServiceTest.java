@@ -2308,15 +2308,22 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
-        public List<OutcomeEvaluationTriggerRequest> claimPendingBatch(int limit) {
+        public List<UUID> findPendingTriggerIds(int limit) {
             return List.of();
         }
 
         @Override
-        public void markProcessed(OutcomeEvaluationTriggerRequest trigger, Instant processedAt) {}
+        public Optional<LockedTrigger> lockPending(UUID triggerId) {
+            return Optional.empty();
+        }
 
         @Override
-        public void recordFailure(OutcomeEvaluationTriggerRequest trigger, String failureStage, Instant failedAt) {}
+        public void markProcessed(UUID triggerId, Instant processedAt) {}
+
+        @Override
+        public boolean recordFailure(UUID triggerId, String failureStage, Instant failedAt) {
+            return false;
+        }
     }
 
     /** Test clock whose instant can be advanced. */
