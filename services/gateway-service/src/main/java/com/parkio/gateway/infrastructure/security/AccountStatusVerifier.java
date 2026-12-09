@@ -6,6 +6,7 @@ import com.parkio.gateway.infrastructure.client.UserStatusUnavailableException;
 import com.parkio.gateway.infrastructure.web.GatewayErrorResponseWriter;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -15,14 +16,15 @@ import reactor.core.publisher.Mono;
  * The live account-status decision, shared by {@link AccountStatusGlobalFilter} (routed
  * traffic) and {@link WaitlistAdminSecurityWebFilter} (local waitlist admin controllers)
  * so both enforce one contract: only {@code ACTIVE} passes, any other status is rejected with
- * {@code 403}, and an account without a profile yet or an undeterminable status is refused with
- * {@code 503}. Resolved statuses are briefly cached ({@link UserStatusCache}). {@code onActive}
- * is only subscribed for an active account.
+ * {@code 403}, and an account without a profile (not created yet, or erased) or an
+ * undeterminable status is refused with {@code 503}. Resolved statuses are briefly cached
+ * ({@link UserStatusCache}). {@code onActive} is only subscribed for an active account.
  */
 @Component
 public class AccountStatusVerifier {
 
     private static final String ACTIVE = "ACTIVE";
+    private static final String SETUP_RETRY_AFTER_SECONDS = "2";
 
     private final UserStatusClient statusClient;
     private final UserStatusCache statusCache;
@@ -57,7 +59,10 @@ public class AccountStatusVerifier {
                     // No profile yet: user-service creates it from the registration event, a moment
                     // after the account can sign in. Refused all the same, but as a temporary state
                     // the apps retry, not as a suspension, and not cached, so the next request sees
-                    // the profile as soon as it exists.
+                    // the profile as soon as it exists. An erased account has no profile either, so
+                    // its remaining tokens get the same answer until the session-epoch check
+                    // refuses them.
+                    exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER, SETUP_RETRY_AFTER_SECONDS);
                     return errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "ACCOUNT_SETUP_PENDING",
                             "Your account is being prepared. Please try again in a few seconds.");
                 })
@@ -71,8 +76,8 @@ public class AccountStatusVerifier {
     }
 
     private Mono<Void> reject(ServerWebExchange exchange) {
-        // A single code for every status but ACTIVE (suspended, banned, deleted, unrecognised)
-        // avoids leaking the account's exact moderation state.
+        // A single code for every status but ACTIVE (suspended, banned, or one this gateway does
+        // not know) avoids leaking the account's exact moderation state.
         return errorWriter.write(exchange, HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVE",
                 "Your account is not active.");
     }

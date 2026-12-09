@@ -314,6 +314,7 @@ class AuthenticatedDownstreamFailureHttpIT {
 
         get("/api/v1/gamification/profile", token(userId, 0, RoleName.USER))
                 .expectStatus().isEqualTo(503)
+                .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "2")
                 .expectBody().jsonPath("$.code").isEqualTo("ACCOUNT_SETUP_PENDING");
 
         assertThat(downstreamCalls).hasValue(0);
