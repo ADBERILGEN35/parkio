@@ -18,6 +18,8 @@ class OutcomePolicyConfigTest {
 
     @Test
     void policyVersionIsStable() {
-        assertThat(OutcomePolicyConfig.POLICY_VERSION.value()).isEqualTo("outcome-validation-v1");
+        assertThat(OutcomePolicyConfig.POLICY_VERSION.value()).isEqualTo("outcome-validation-v2");
+        // Stored on every outcome written before v2.
+        assertThat(OutcomePolicyConfig.FIRST_POLICY_VERSION.value()).isEqualTo("outcome-validation-v1");
     }
 }

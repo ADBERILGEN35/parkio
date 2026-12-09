@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.parking.outcome.OutcomeClassification;
 import com.parkio.parking.outcome.OutcomeEvaluation;
+import com.parkio.parking.outcome.OutcomeReason;
 import com.parkio.parking.outcome.OutcomeSnapshot;
+import com.parkio.parking.outcome.confidence.OutcomeConfidence;
 import com.parkio.parking.outcome.evaluation.OutcomeEvaluationContext;
 import com.parkio.parking.outcome.engine.OutcomeValidationEngine;
 import com.parkio.parking.outcome.evidence.OutcomeEvidence;
@@ -21,6 +23,7 @@ import com.parkio.parking.domain.ParkingSpotStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -38,11 +41,41 @@ class OutcomeReplayerTest {
         assertThat(comparison.replayed().classification()).isEqualTo(OutcomeClassification.CONFIRMED_CORRECT);
     }
 
+    /**
+     * The first version called a moderator-rejected spot with two available verifications
+     * confirmed correct. Such a row is replayed to what it says, not relabelled.
+     */
+    @Test
+    void outcomeWrittenWithTheFirstVersionReplaysToWhatItSays() {
+        Instant rejectedAt = BASE.plus(Duration.ofMinutes(5));
+        ParkingSpotOutcomeContext context = new ParkingSpotOutcomeContext(
+                SPOT_ID, ParkingSpotStatus.REJECTED, BASE, BASE, BASE.plus(WINDOW), rejectedAt, 2, 0, 1.0);
+        OutcomeTimeline timeline = OutcomeTimeline.of(BASE, BASE.plus(WINDOW), List.of(
+                new OutcomeSignal(OutcomeSignalType.PUBLISHED, OutcomeSignalSource.SYSTEM, BASE),
+                new OutcomeSignal(OutcomeSignalType.VERIFICATION_AVAILABLE, OutcomeSignalSource.COMMUNITY,
+                        BASE.plus(Duration.ofMinutes(2))),
+                new OutcomeSignal(OutcomeSignalType.VERIFICATION_AVAILABLE, OutcomeSignalSource.COMMUNITY,
+                        BASE.plus(Duration.ofMinutes(3))),
+                new OutcomeSignal(OutcomeSignalType.MODERATOR_REJECTED, OutcomeSignalSource.MODERATOR, rejectedAt)));
+        OutcomeEvaluationContext written = new OutcomeEvaluationContext(
+                rejectedAt, OutcomePolicyConfig.FIRST_POLICY_VERSION, WINDOW);
+        OutcomeEvaluation stored = new OutcomeEvaluation(
+                SPOT_ID, OutcomeClassification.CONFIRMED_CORRECT, OutcomeConfidence.of(90),
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, Set.of(OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS),
+                timeline, Duration.ofMinutes(5), true, OutcomePolicyConfig.FIRST_POLICY_VERSION, rejectedAt);
+
+        OutcomeReplayComparison comparison = OutcomeReplayer.replayAndCompare(
+                new OutcomeSnapshot(OutcomeEvidenceFactory.fromContext(context, timeline), written, stored));
+
+        assertThat(comparison.matches()).isTrue();
+        assertThat(comparison.replayed().policyVersion()).isEqualTo(OutcomePolicyConfig.FIRST_POLICY_VERSION);
+    }
+
     @Test
     void unknownPolicyVersionFailsExplicitly() {
-        assertThatThrownBy(() -> OutcomeReplayer.forPolicyVersion(OutcomePolicyVersion.of("outcome-validation-v2")))
+        assertThatThrownBy(() -> OutcomeReplayer.forPolicyVersion(OutcomePolicyVersion.of("outcome-validation-v0")))
                 .isInstanceOf(UnsupportedOutcomePolicyVersionException.class)
-                .hasMessageContaining("outcome-validation-v2");
+                .hasMessageContaining("outcome-validation-v0");
     }
 
     private OutcomeSnapshot captureSnapshot(Instant evaluatedAt) {
