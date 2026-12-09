@@ -363,7 +363,7 @@ describe('AdminUserDetailPage action errors', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('button', { name: 'Yeniden etkinleştir' })).toBeInTheDocument();
     expect(getUser).toHaveBeenCalledTimes(2);
-    const alert = screen.getAllByRole('alert').find((node) => node.textContent?.includes('İşlem reddedildi'));
+    const alert = screen.getByText(/İşlem reddedildi/).parentElement;
     expect(alert).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
     expect(alert).toHaveTextContent('INVALID_ADMIN_ACTION');
     expect(alert).not.toHaveTextContent('User is already suspended.');

@@ -191,7 +191,7 @@ export function AdminUserDetailPage() {
       </p>
       <div className="flex flex-col gap-lg">
         {mutate.isError && pending == null ? (
-          <div role="alert" className="flex flex-col gap-xs">
+          <div className="flex flex-col gap-xs">
             <FriendlyApiErrorMessage error={mutate.error} />
             <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
           </div>
