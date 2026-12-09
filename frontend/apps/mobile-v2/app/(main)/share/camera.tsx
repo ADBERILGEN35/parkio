@@ -164,19 +164,17 @@ export default function ShareCameraScreen() {
         <View style={styles.topRow}>
           <IconButton
             icon="close"
-            variant="glassless"
+            variant="overlay"
             accessibilityLabel={t('common.close')}
             onPress={() => router.back()}
             disabled={busy}
-            style={styles.darkButton}
           />
           {!captured && (
             <IconButton
               icon={torch ? 'flash' : 'flash-off'}
-              variant="glassless"
-              accessibilityLabel="flash"
+              variant="overlay"
+              accessibilityLabel={torch ? t('share.camera.flashOff') : t('share.camera.flashOn')}
               onPress={() => setTorch((value) => !value)}
-              style={styles.darkButton}
             />
           )}
         </View>
@@ -222,10 +220,9 @@ export default function ShareCameraScreen() {
               <IconButton
                 icon="image-multiple-outline"
                 size={46}
-                variant="glassless"
+                variant="overlay"
                 accessibilityLabel={t('share.source.gallery')}
                 onPress={pickFromGallery}
-                style={styles.darkButton}
               />
               <PressableScale
                 scaleTo={0.9}
@@ -255,7 +252,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 6,
   },
-  darkButton: { backgroundColor: 'rgba(11,22,38,0.55)' },
   frameGuide: {
     position: 'absolute',
     top: '18%',
