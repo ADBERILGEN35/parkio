@@ -694,6 +694,8 @@ export const tr = {
   'notifications.markAllRead': 'Tümünü okundu işaretle',
   'notifications.empty': 'Bildirim yok — her şey sakin.',
   'notifications.emptyUnread': 'Okunmamış bildiriminiz yok.',
+  'notifications.olderUnread':
+    'Okunmamış {count} bildiriminiz bu listedeki son 50 bildirimden daha eski. Hepsini “Tümünü okundu işaretle” ile kapatabilirsiniz.',
   'notifications.unreadCount': '{count} okunmamış bildirim',
   'notifications.loadError': 'Bildirimleriniz yüklenemedi.',
   'notifications.markAllReadError': 'Bildirimleriniz okundu olarak işaretlenemedi.',
@@ -706,7 +708,8 @@ export const tr = {
   'reports.sent.loadError': 'Gönderdiğiniz raporlar yüklenemedi.',
   'reports.sent.caseOpened': 'Vaka açıldı',
   'reports.sent.noCase': 'Kayıt alındı',
-  'reports.penalties.empty': 'Cezanız yok — böyle devam!',
+  'reports.penalties.empty':
+    'Hesabınız hakkında verilmiş bir karar yok. Paylaştığınız yerlerle ilgili kararlar Yerlerim’de, o yerin sayfasında görünür.',
   'reports.penalties.title': 'Moderasyon kararları',
   'reports.decisions.error': 'Hakkınızdaki kararlar yüklenemedi.',
   'reports.decision.APPROVE': 'Kapatıldı, ihlal bulunmadı',
@@ -1803,6 +1806,8 @@ export const en: Record<TranslationKey, string> = {
   'notifications.markAllRead': 'Mark all read',
   'notifications.empty': 'No notifications — all quiet.',
   'notifications.emptyUnread': 'No unread notifications.',
+  'notifications.olderUnread':
+    'Your {count} unread notifications are older than the latest 50 shown here. You can clear them with “Mark all read”.',
   'notifications.unreadCount': 'Unread notifications: {count}',
   'notifications.loadError': 'Your notifications could not be loaded.',
   'notifications.markAllReadError': 'Your notifications could not be marked as read.',
@@ -1814,7 +1819,8 @@ export const en: Record<TranslationKey, string> = {
   'reports.sent.loadError': 'The reports you sent could not be loaded.',
   'reports.sent.caseOpened': 'Case opened',
   'reports.sent.noCase': 'Recorded',
-  'reports.penalties.empty': 'No penalties — keep it up!',
+  'reports.penalties.empty':
+    'There is no decision about your account. Decisions about spots you shared are shown on that spot’s page in My spots.',
   'reports.penalties.title': 'Moderation decisions',
   'reports.decisions.error': 'Could not load the decisions about you.',
   'reports.decision.APPROVE': 'Closed, no violation found',
