@@ -18,7 +18,8 @@ import { useToast } from '@/providers/ToastProvider';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
 import { formatDistance } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MunicipalFacilitySheetProps {
   facility: MunicipalFacility | null;
@@ -72,6 +73,7 @@ export function MunicipalFacilitySheet({
   const parkHere = useParkHereAtTarget();
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '48%'], []);
+  useCloseOnBack(facility != null, onClose);
 
   useEffect(() => {
     if (facility) {

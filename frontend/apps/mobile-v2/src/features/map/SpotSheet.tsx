@@ -15,7 +15,8 @@ import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface SpotSheetProps {
   spot: PublicSpot | null;
@@ -54,6 +55,7 @@ function OpenSpotSheet({
   const { colors } = theme;
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
+  useCloseOnBack(true, onClose);
 
   useEffect(() => {
     sheetRef.current?.snapToIndex(0);
