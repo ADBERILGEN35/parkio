@@ -52,6 +52,11 @@ function readAuthDestination(authStore: AuthStore): '/map' | '/login' {
 
 /** Whether an automatic reload may happen now; if so, it is recorded as this tab's last one. */
 function claimChunkReload(): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // A reload cannot fetch the missing file now: it would swap the app for the browser's offline
+    // page. The fallback shows, and the reload is kept for when the connection is back.
+    return false;
+  }
   try {
     const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY));
     if (Math.abs(Date.now() - lastReloadAt) < CHUNK_RELOAD_INTERVAL_MS) {
