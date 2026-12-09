@@ -142,7 +142,7 @@ export function SpotDetailPage() {
           <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
             <div className="flex flex-col gap-lg lg:sticky lg:top-20">
               <TrustStatusPanel spot={spotQuery.data} now={now} />
-              <PremiumActionCard spot={spotQuery.data} now={now} />
+              <PremiumActionCard spot={spotQuery.data} />
             </div>
           </aside>
         </div>
@@ -154,20 +154,17 @@ export function SpotDetailPage() {
 /** How often the remaining time is redrawn; the server state itself is polled by the query. */
 const REMAINING_TICK_MS = 15_000;
 
-/** True once a live spot's lifetime has run out, before the server sweep or the next poll says so. */
-function hasRunOut(spot: PublicSpot, now: number): boolean {
-  if (!spot.expiresAt || isPendingModeration(spot.status)) return false;
-  const expiresAt = Date.parse(spot.expiresAt);
-  return Number.isFinite(expiresAt) && expiresAt <= now;
-}
-
-/** Remaining lifetime text: nothing counts down on a spot that is over, and the last minute is not "expired". */
+/**
+ * Remaining lifetime text: nothing counts down on a spot that is over. The device clock only
+ * redraws this text; whether the spot is over comes from the server (its status, a 404 on the
+ * next poll or a refused action), because a phone clock that runs fast would end it too early.
+ * So a live spot whose time is up on this clock reads "less than a minute left", not "expired".
+ */
 function lifetimeText(spot: PublicSpot, now: number, t: (key: string) => string): string {
   if (spot.status === 'REVIEW_FAILED') return t('spotDetail.notPublished');
   if (isPendingModeration(spot.status) || !spot.expiresAt) return t('spotDetail.lifetimeNotStarted');
   if (TERMINAL_STATUSES.includes(spot.status)) return t('spotDetail.lifetimeEnded');
   const remainingMs = Date.parse(spot.expiresAt) - now;
-  if (remainingMs <= 0) return t('common:relative.expired');
   if (remainingMs < 60_000) return t('spotDetail.lessThanMinuteLeft');
   return formatRemaining(spot.expiresAt, undefined, new Date(now));
 }
@@ -347,6 +344,14 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
   // The image host refused the link (expired or missing): show the placeholder, not a broken image.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = mediaQuery.data !== undefined && failedUrl === mediaQuery.data.accessUrl;
+  // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
+  const autoRefreshedRef = useRef(false);
+  const onImageError = (url: string) => {
+    setFailedUrl(url);
+    if (autoRefreshedRef.current) return;
+    autoRefreshedRef.current = true;
+    void mediaQuery.refetch();
+  };
 
   return (
     <section className="overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/10">
@@ -375,7 +380,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
         <>
           <img
             src={mediaQuery.data.accessUrl}
-            onError={() => setFailedUrl(mediaQuery.data.accessUrl)}
+            onError={() => onImageError(mediaQuery.data.accessUrl)}
             alt={t("spotDetail.photoAlt")}
             className="aspect-[4/3] w-full bg-surface-container object-cover md:aspect-[16/9]"
           />
@@ -571,7 +576,7 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
  * their own (`/parking/my-spots`, as mobile does) and is told why instead of offered verify and
  * claim (#810). Until that list answers, the actions show and the backend guard still applies.
  */
-function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
+function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
@@ -613,7 +618,7 @@ function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
 
   const pending =
     verifyMutation.isPending || claimMutation.isPending || reportMutation.isPending;
-  const terminal = TERMINAL_STATUSES.includes(spot.status) || hasRunOut(spot, now);
+  const terminal = TERMINAL_STATUSES.includes(spot.status);
   const disabled = pending || terminal;
 
   const onVerify = handleVerifySubmit((values) => {
@@ -680,11 +685,7 @@ function PremiumActionCard({ spot, now }: { spot: PublicSpot; now: number }) {
       {terminal ? (
         <p className="m-0 mt-md rounded-2xl bg-surface-container-low px-md py-sm text-body-md text-on-surface-variant">
           {t('spotDetail.terminalStatus', {
-            status: spotDisplayStatusLabel(
-              TERMINAL_STATUSES.includes(spot.status) ? spot.status : 'EXPIRED',
-              spot.rejection,
-              t,
-            ),
+            status: spotDisplayStatusLabel(spot.status, spot.rejection, t),
           })}
         </p>
       ) : null}

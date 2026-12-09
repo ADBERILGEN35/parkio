@@ -292,12 +292,52 @@ describe('SpotDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Test Street 1' })).toBeInTheDocument();
   });
 
-  it('counts down while open and closes the actions when the lifetime runs out', async () => {
+  it('counts down while open and closes the actions when the server says the spot is gone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     useMySpots();
-    const almostOver = { ...spot, expiresAt: new Date(Date.now() + 20_000).toISOString() };
+    const almostOver = { ...spot, expiresAt: new Date(Date.now() + 90_000).toISOString() };
+    let reads = 0;
     server.use(
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(almostOver)),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+        reads += 1;
+        return reads <= 2
+          ? HttpResponse.json(almostOver)
+          : HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 });
+      }),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findAllByText(/1m left/)).not.toHaveLength(0);
+    await act(async () => {
+      vi.advanceTimersByTime(31_000);
+    });
+    expect(await screen.findAllByText(/Less than a minute left/)).not.toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeEnabled();
+
+    // The next poll: the spot expired on the server.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+    expect(reads).toBe(3);
+
+    // A spot that is gone is not polled again.
+    await act(async () => {
+      vi.advanceTimersByTime(65_000);
+    });
+    expect(reads).toBe(3);
+  });
+
+  it('keeps the actions open when a fast device clock is past the server expiry', async () => {
+    useMySpots();
+    // The phone clock runs three minutes ahead: by its clock the spot ended a minute ago.
+    const live = { ...spot, expiresAt: new Date(Date.now() - 60_000).toISOString() };
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(live)),
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
         HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 }),
       ),
@@ -306,15 +346,9 @@ describe('SpotDetailPage', () => {
     renderSpotDetail();
 
     expect(await screen.findAllByText(/Less than a minute left/)).not.toHaveLength(0);
+    expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Submit verification' })).toBeEnabled();
-
-    await act(async () => {
-      vi.advanceTimersByTime(30_000);
-    });
-
-    expect(screen.getAllByText(/Expired/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'I parked here' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeEnabled();
   });
 
   it('does not show a filled spot as counting down', async () => {
@@ -420,14 +454,37 @@ describe('SpotDetailPage', () => {
     expect(document.body).not.toHaveTextContent(moderatorId);
   });
 
-  it('shows the photo placeholder instead of a broken image when the photo fails to load', async () => {
-    useSpotHandlers();
+  it('asks once for a fresh photo link when the image fails, then shows the placeholder', async () => {
+    useMySpots();
+    let linkCalls = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {
+        linkCalls += 1;
+        return HttpResponse.json({
+          spotId: SPOT_ID,
+          mediaId: spot.mediaId,
+          accessUrl: `https://signed.example/photo.jpg?sig=${linkCalls}`,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        });
+      }),
+    );
 
     renderSpotDetail();
 
+    // An expired link: the page fetches a new one by itself and shows the photo again.
     fireEvent.error(await screen.findByRole('img', { name: 'Parking spot' }));
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Parking spot' })).toHaveAttribute(
+        'src',
+        'https://signed.example/photo.jpg?sig=2',
+      ),
+    );
 
+    // It fails again: no loop, the placeholder with its retry button.
+    fireEvent.error(screen.getByRole('img', { name: 'Parking spot' }));
     expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
+    expect(linkCalls).toBe(2);
   });
 
   it('limits a report description to what the server stores and shows the count', async () => {

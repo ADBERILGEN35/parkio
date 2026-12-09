@@ -8,7 +8,7 @@ import {
   nearbyMunicipalFacilitiesQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
-  spotMediaAccessUrlQueryOptions,
+  spotMediaUrlStaleTime,
 } from './parking';
 import { myReportsQueryOptions } from './reports';
 
@@ -78,14 +78,17 @@ describe('me and parking query options', () => {
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
   });
 
-  it('keeps an open spot page and the own-spots list current, but not the signed photo link', () => {
-    const sdk = createSdkMock();
-    expect(spotDetailQueryOptions(sdk, 'spot-1').refetchInterval).toBe(30_000);
-    expect(mySpotsQueryOptions(sdk).refetchInterval).toBe(30_000);
-    const photo = spotMediaAccessUrlQueryOptions(sdk, 'spot-1');
-    // A new signature changes the image URL and downloads the photo again.
-    expect(photo.refetchOnWindowFocus).toBe(false);
-    expect(photo.staleTime).toBeGreaterThanOrEqual(60_000);
+  it('polls the own-spots list', () => {
+    expect(mySpotsQueryOptions(createSdkMock()).refetchInterval).toBe(30_000);
+  });
+
+  it('reuses a signed photo link until shortly before it expires', () => {
+    const now = Date.parse('2026-12-09T10:00:00Z');
+    // media-service signs links for 5 minutes.
+    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(270_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:00:10Z', now)).toBe(0);
+    expect(spotMediaUrlStaleTime(undefined, now)).toBe(240_000);
+    expect(spotMediaUrlStaleTime('not a date', now)).toBe(240_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {
