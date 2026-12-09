@@ -2841,6 +2841,36 @@ describe('MapPage keeps discovery results current (#669)', () => {
     await advance(2 * 60_000);
     expect(facilityRequests).toBe(requestsWhenHidden);
   });
+
+  it('asks for no roadside parking while the municipal layer that shows it is hidden', async () => {
+    const roadsideLatitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+        HttpResponse.json([makeMunicipalFacility({ id: 'fac-layer', displayName: 'Layer Lot' })]),
+      ),
+      http.get(`${API_BASE}/parking/roadside/nearby`, ({ request }) => {
+        roadsideLatitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json([]);
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Layer Lot', '1');
+    expect(roadsideLatitudes).toContain('41.5');
+
+    await user.click(screen.getByTestId('map-layer-municipal'));
+    await openSearchOptions(user);
+    const latitude = screen.getByLabelText('Latitude');
+    await user.clear(latitude);
+    await user.type(latitude, '41.6');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await advance(2 * 60_000);
+
+    expect(roadsideLatitudes).not.toContain('41.6');
+  });
 });
 
 describe('MapPage searches where the user points the map', () => {

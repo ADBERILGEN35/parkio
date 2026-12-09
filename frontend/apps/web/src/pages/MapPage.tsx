@@ -394,8 +394,9 @@ export function MapPage({
       limit: 50,
     };
   }, [municipalRadiusMeters, params]);
+  // Roadside rows are shown in the municipal layer: no request while it is hidden.
   const roadsideSearch = useNearbyRoadsideSegmentsQuery(roadsideParams, {
-    enabled: municipalDiscoveryEnabled,
+    enabled: municipalDiscoveryEnabled && municipalLayerVisible,
   });
 
   const handleMunicipalRadiusMetersChange = useCallback((next: number) => {
