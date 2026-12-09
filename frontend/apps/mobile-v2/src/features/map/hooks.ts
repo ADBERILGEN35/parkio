@@ -13,6 +13,7 @@ import {
 } from '@/data/query-options/parking';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { RECENT_SEARCHES_KEY } from './recentSearchesStorage';
+import { placeSearchStaleTime } from '@/features/places/placeSearchStaleTime';
 
 export type LocationError = 'denied' | 'unavailable';
 
@@ -306,6 +307,7 @@ export function usePlaceSearch(query: string) {
     ...placeSearchQueryOptions(trimmed),
     enabled: trimmed.length >= 3,
     retry: false,
+    staleTime: placeSearchStaleTime,
   });
 }
 
