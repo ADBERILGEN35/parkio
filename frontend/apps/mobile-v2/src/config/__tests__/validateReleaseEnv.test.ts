@@ -1,0 +1,75 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const script = path.join(__dirname, '../../../scripts/validate-release-env.mjs');
+const envSource = path.join(__dirname, '../env.ts');
+
+const RELEASE_VALUES: Record<string, string> = {
+  EXPO_PUBLIC_APP_ENV: 'hosted-beta',
+  EXPO_PUBLIC_API_BASE_URL: 'https://api.example.test/api/v1',
+  EXPO_PUBLIC_SMART_RETURN_ENABLED: 'true',
+  EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED: 'true',
+  EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED: 'false',
+  EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: 'true',
+};
+
+/**
+ * Every value is given, so neither a local `.env.<profile>` nor eas.json fills one in, and the
+ * test runner's own EXPO_PUBLIC_* values are left out.
+ */
+function validate(profile: string, overrides: Record<string, string> = {}) {
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('EXPO_PUBLIC_')),
+  );
+  return spawnSync(process.execPath, [script, profile], {
+    encoding: 'utf8',
+    env: { ...inherited, ...RELEASE_VALUES, ...overrides },
+  });
+}
+
+/** The release check applies env.ts's rules before a build inlines the values. */
+describe('validate-release-env', () => {
+  it('accepts a release whose values fit the profile', () => {
+    expect(validate('hosted-beta').status).toBe(0);
+    expect(validate('preview').status).toBe(0);
+    expect(validate('production', { EXPO_PUBLIC_APP_ENV: 'production' }).status).toBe(0);
+  });
+
+  it('refuses a flag value that the app would read as unset', () => {
+    for (const value of ['yes', 'True', '1']) {
+      const result = validate('hosted-beta', { EXPO_PUBLIC_SMART_RETURN_ENABLED: value });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('EXPO_PUBLIC_SMART_RETURN_ENABLED');
+    }
+    expect(validate('hosted-beta', { EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED: 'on' }).status).toBe(1);
+  });
+
+  it('refuses an app environment left over from another profile', () => {
+    const result = validate('hosted-beta', { EXPO_PUBLIC_APP_ENV: 'development' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('profile "hosted-beta" builds "hosted-beta"');
+    expect(validate('production', { EXPO_PUBLIC_APP_ENV: 'hosted-beta' }).status).toBe(1);
+  });
+
+  it('refuses a cleartext API outside development', () => {
+    const result = validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:8080/api/v1' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('https');
+    expect(
+      validate('development', {
+        EXPO_PUBLIC_APP_ENV: 'development',
+        EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:8080/api/v1',
+      }).status,
+    ).toBe(0);
+  });
+
+  it('refuses a profile it does not know', () => {
+    expect(validate('staging-typo').status).toBe(1);
+  });
+
+  it('checks the same variables that env.ts reads', () => {
+    const names = (text: string) => new Set(text.match(/EXPO_PUBLIC_[A-Z_]+/g));
+    expect(names(fs.readFileSync(script, 'utf8'))).toEqual(names(fs.readFileSync(envSource, 'utf8')));
+  });
+});

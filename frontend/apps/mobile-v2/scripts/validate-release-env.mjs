@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
- * Fails fast when required EXPO_PUBLIC_* release vars are missing.
- * Must run before Gradle/Expo JS bundle embedding so release APKs cannot
- * ship without an API base URL (avoids the env.ts startup crash).
+ * Fails fast when the EXPO_PUBLIC_* values a build will inline do not fit its profile.
+ * Must run before Gradle/Expo JS bundle embedding so a release cannot ship without an API base
+ * URL (the env.ts startup crash), with another profile's app environment or a cleartext API left in
+ * the shell, or with a feature flag that src/config/env.ts would silently read as unset.
+ * It only checks: it never changes the values a build uses. The names follow env.ts's schema
+ * (src/config/__tests__/validateReleaseEnv.test.ts keeps the two lists equal).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +15,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
 
 const REQUIRED = ['EXPO_PUBLIC_APP_ENV', 'EXPO_PUBLIC_API_BASE_URL'];
+const FLAGS = [
+  'EXPO_PUBLIC_SMART_RETURN_ENABLED',
+  'EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED',
+  'EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED',
+  'EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED',
+];
 const ALLOWED_ENVS = new Set(['development', 'hosted-beta', 'production']);
 
 function fail(message) {
@@ -69,9 +78,13 @@ function applyEnv(envMap) {
 
 const profile = process.argv[2] ?? 'hosted-beta';
 
+const easEnv = loadEasProfile(profile);
+// The app environment the profile is committed with (eas.json), or the profile's own name.
+const expectedAppEnv = easEnv?.EXPO_PUBLIC_APP_ENV ?? (ALLOWED_ENVS.has(profile) ? profile : null);
+
 // Precedence: existing process env > .env.<profile> > eas.json profile env
 loadDotEnvFile(path.join(appRoot, `.env.${profile}`));
-applyEnv(loadEasProfile(profile));
+applyEnv(easEnv);
 
 for (const key of REQUIRED) {
   const value = process.env[key]?.trim();
@@ -88,13 +101,40 @@ if (!ALLOWED_ENVS.has(process.env.EXPO_PUBLIC_APP_ENV)) {
   );
 }
 
+if (!expectedAppEnv) {
+  fail(`Unknown build profile "${profile}": it is not in eas.json and is not an app environment.`);
+}
+
+// A value left in the shell wins over the profile, so a "hosted-beta" build could carry development.
+if (process.env.EXPO_PUBLIC_APP_ENV !== expectedAppEnv) {
+  fail(
+    `EXPO_PUBLIC_APP_ENV is "${process.env.EXPO_PUBLIC_APP_ENV}" but profile "${profile}" builds "${expectedAppEnv}". Unset the override or build the matching profile.`,
+  );
+}
+
+let apiUrl;
 try {
-  // eslint-disable-next-line no-new
-  new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
+  apiUrl = new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
 } catch {
   fail(
     `EXPO_PUBLIC_API_BASE_URL must be a valid URL; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
   );
+}
+
+// Release builds allow no cleartext traffic: an http API would fail every request.
+if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'https:') {
+  fail(
+    `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+  );
+}
+
+// env.ts reads anything but exactly "true" / "false" as unset, so a typo would switch a feature
+// to its default without a word: a release names each flag it sets exactly.
+for (const key of FLAGS) {
+  const value = process.env[key];
+  if (value !== undefined && value !== '' && value !== 'true' && value !== 'false') {
+    fail(`${key} must be "true" or "false" (or unset); got "${value}".`);
+  }
 }
 
 // Export applied env for parent scripts (print non-secret values only).
