@@ -84,6 +84,17 @@ class PreferredLocaleChangedPostgresIT {
         assertThat(users.findById(user).orElseThrow().preferredLocale()).isEqualTo(EmailLocale.EN);
     }
 
+    /** Kafka keeps one user's records in order on the authUserId key: of two changes at the same time, the later one wins. */
+    @Test
+    void ofTwoChangesWithTheSameTimeTheLaterArrivalWins() {
+        UUID user = seed();
+        auth.handlePreferredLocaleChanged(event(user, "en", T0));
+
+        auth.handlePreferredLocaleChanged(event(user, "tr", T0));
+
+        assertThat(users.findById(user).orElseThrow().preferredLocale()).isEqualTo(EmailLocale.TR);
+    }
+
     @Test
     void theSameEventTwiceIsAppliedOnce() {
         UUID user = seed();

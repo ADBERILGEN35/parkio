@@ -53,7 +53,8 @@ public interface AuthUserRepository {
     long countByRoleAndStatus(RoleName roleName, AuthUserStatus status);
 
     /**
-     * Sets the account's e-mail language when this change is newer than the last one applied, and the
+     * Sets the account's e-mail language when this change is not older than the last one applied (on a tie
+     * the later arrival wins; the inbox keeps a redelivery out), and the
      * account exists and is not being erased or erased. Bumps the row version, so a writer that read the
      * account before cannot write the old language back. Returns whether a row changed.
      */
