@@ -26,22 +26,23 @@ export async function prepareImage(input: {
   width?: number;
   height?: number;
 }): Promise<Omit<DraftPhoto, 'revision'>> {
-  const context = ImageManipulator.manipulate(input.uri);
-  if (input.width && input.height) {
-    // Limit the longer side, so a portrait photo is not kept 1600 wide and far taller.
-    if (Math.max(input.width, input.height) > MAX_EDGE) {
-      context.resize(input.height > input.width ? { height: MAX_EDGE } : { width: MAX_EDGE });
-    }
-  } else if (!input.width || input.width > MAX_EDGE) {
-    context.resize({ width: MAX_EDGE });
-  }
-  const rendered = await context.renderAsync();
+  // The size the camera or picker reports can be missing or taken before orientation, so the
+  // decoded image is measured: only its longer side is limited, and a small photo is never enlarged.
+  const decoded = await ImageManipulator.manipulate(input.uri).renderAsync();
+  let resized: typeof decoded | null = null;
   try {
-    const saved = await rendered.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
+    if (Math.max(decoded.width, decoded.height) > MAX_EDGE) {
+      resized = await ImageManipulator.manipulate(decoded)
+        .resize(decoded.height > decoded.width ? { height: MAX_EDGE } : { width: MAX_EDGE })
+        .renderAsync();
+    }
+    const output = resized ?? decoded;
+    const saved = await output.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
     const durable = persistDraftCopy(saved.uri);
     return { uri: durable ?? saved.uri, width: saved.width, height: saved.height };
   } finally {
-    rendered.release();
+    resized?.release();
+    decoded.release();
   }
 }
 
