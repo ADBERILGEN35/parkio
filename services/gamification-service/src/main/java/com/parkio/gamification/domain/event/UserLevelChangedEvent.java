@@ -4,8 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Emitted when a user's level goes up; a decrease is {@link UserLevelDecreasedEvent}, because
- * consumers announce this type as a level-up. {@code aggregateVersion} is the
+ * Emitted when a user's level changes (up or down). {@code aggregateVersion} is the
  * {@code user_level_progress} row version after this change, the same as on the points event of
  * the same change. It grows with every change to the user's points, so a projection keeps the
  * highest one it has seen instead of whichever event arrived last (U12).

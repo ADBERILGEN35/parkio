@@ -34,7 +34,6 @@ import com.parkio.gamification.domain.event.PointsDeductedEvent;
 import com.parkio.gamification.domain.event.PointsEarnedEvent;
 import com.parkio.gamification.domain.event.TrustScoreUpdatedEvent;
 import com.parkio.gamification.domain.event.UserLevelChangedEvent;
-import com.parkio.gamification.domain.event.UserLevelDecreasedEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -396,7 +395,7 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void penaltyBelowAReachedThresholdIsNotPublishedAsALevelChange() {
+    void penaltyBelowAReachedThresholdPublishesTheDecreaseAsALevelChange() {
         UUID owner = UUID.randomUUID();
         for (int i = 0; i < 4; i++) {
             service.handleParkingSpotClaimed(
@@ -409,10 +408,10 @@ class GamificationApplicationServiceTest {
                 "ILLEGAL_OR_RISKY", NOW)); // 120 - 25 = 95, below the level-2 threshold
 
         assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(1);
-        assertThat(outbox.eventsOfType("UserLevelChanged")).isEmpty();
-        List<GamificationEvent> decreases = outbox.eventsOfType("UserLevelDecreased");
-        assertThat(decreases).hasSize(1);
-        UserLevelDecreasedEvent decrease = (UserLevelDecreasedEvent) decreases.get(0);
+        // Projections (user-service profile) follow the level down; consumers tell the direction apart.
+        List<GamificationEvent> changes = outbox.eventsOfType("UserLevelChanged");
+        assertThat(changes).hasSize(1);
+        UserLevelChangedEvent decrease = (UserLevelChangedEvent) changes.get(0);
         assertThat(decrease.previousLevel()).isEqualTo(2);
         assertThat(decrease.newLevel()).isEqualTo(1);
         assertThat(decrease.totalPoints()).isEqualTo(95);

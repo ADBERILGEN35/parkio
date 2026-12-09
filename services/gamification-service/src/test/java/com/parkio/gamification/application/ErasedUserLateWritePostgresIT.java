@@ -73,7 +73,7 @@ class ErasedUserLateWritePostgresIT {
                 .isZero();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type IN "
-                        + "('PointsEarned','PointsDeducted','UserLevelChanged','UserLevelDecreased','TrustScoreUpdated',"
+                        + "('PointsEarned','PointsDeducted','UserLevelChanged','TrustScoreUpdated',"
                         + "'ContributionScoreUpdated')",
                 Long.class,
                 erased)).isZero();

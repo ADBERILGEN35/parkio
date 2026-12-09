@@ -35,7 +35,6 @@ import com.parkio.gamification.domain.event.PointsDeductedEvent;
 import com.parkio.gamification.domain.event.PointsEarnedEvent;
 import com.parkio.gamification.domain.event.TrustScoreUpdatedEvent;
 import com.parkio.gamification.domain.event.UserLevelChangedEvent;
-import com.parkio.gamification.domain.event.UserLevelDecreasedEvent;
 import com.parkio.gamification.domain.exception.GamificationErrorCode;
 import com.parkio.gamification.domain.exception.GamificationException;
 import java.time.Clock;
@@ -292,11 +291,8 @@ public class GamificationApplicationService {
                     relatedEventId, now, version));
         }
 
-        if (saved.currentLevel() > previousLevel) {
+        if (saved.currentLevel() != previousLevel) {
             outbox.append(UserLevelChangedEvent.of(userId, previousLevel, saved.currentLevel(),
-                    saved.totalPoints(), now, version));
-        } else if (saved.currentLevel() < previousLevel) {
-            outbox.append(UserLevelDecreasedEvent.of(userId, previousLevel, saved.currentLevel(),
                     saved.totalPoints(), now, version));
         }
 
