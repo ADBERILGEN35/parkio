@@ -197,12 +197,12 @@ class ModerationControllerTest {
                         .content("{\"accepted\":true,\"note\":\"ok\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean());
+        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean());
     }
 
     @Test
     void adminCanResolveAppeal() throws Exception {
-        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean()))
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean()))
                 .thenReturn(mock(Appeal.class));
 
         mockMvc.perform(post("/api/v1/moderation/appeals/" + UUID.randomUUID() + "/resolve")
@@ -400,7 +400,7 @@ class ModerationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         verify(service, never()).resolveCase(any());
-        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean());
+        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean());
         verify(service, never()).createAppeal(any(), any(), any());
         verify(service, never()).createReport(any());
     }
@@ -450,6 +450,55 @@ class ModerationControllerTest {
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void aDecisionAboutOnesOwnAccountIsForbiddenWithItsOwnCode() throws Exception {
+        when(service.assignCase(any(), any(), anyBoolean())).thenThrow(new ModerationException(
+                ModerationErrorCode.OWN_CASE_DECISION, "A moderator cannot handle a case about their own account."));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/assign")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+    }
+
+    @Test
+    void onlyTheSuperAdminRoleIsPassedOnAsSuperAdmin() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID superAdmin = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase assigned = new ModerationCase(caseId, ModerationTargetType.USER, superAdmin, null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.IN_REVIEW, superAdmin, 1,
+                null, null, now, now, null, 1L);
+        when(service.assignCase(any(), any(), anyBoolean())).thenReturn(assigned);
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", superAdmin.toString())
+                        .header("X-User-Roles", "SUPER_ADMIN"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", admin.toString())
+                        .header("X-User-Roles", "ADMIN,MODERATOR"))
+                .andExpect(status().isOk());
+
+        verify(service).assignCase(caseId, superAdmin, true);
+        verify(service).assignCase(caseId, admin, false);
+    }
+
+    @Test
+    void aPageTooFarToReachIsABadRequest() throws Exception {
+        for (String path : List.of("/api/v1/moderation/cases", "/api/v1/moderation/appeals")) {
+            mockMvc.perform(get(path).param("page", "10001")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", "MODERATOR"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        verify(service, never()).listCases(any(), any(), any());
+        verify(service, never()).listAppeals(any(), any());
     }
 
     @Test

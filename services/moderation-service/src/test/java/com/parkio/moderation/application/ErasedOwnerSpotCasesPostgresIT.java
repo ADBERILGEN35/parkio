@@ -983,7 +983,7 @@ class ErasedOwnerSpotCasesPostgresIT {
         }
     }
 
-    /** The owner known from ParkingSpotCreated cannot report the spot; one reporter counts once on its case. */
+    /** The owner known from ParkingSpotCreated cannot report or take the spot; one reporter counts once on its case. */
     @Test
     void theSpotsOwnerCannotReportItAndAReporterFeedsItsCaseOnce() {
         UUID owner = UUID.randomUUID();
@@ -1006,6 +1006,11 @@ class ErasedOwnerSpotCasesPostgresIT {
                 .extracting(e -> ((ModerationException) e).errorCode())
                 .isEqualTo(ModerationErrorCode.DUPLICATE_REPORT);
         assertThat(count("SELECT report_count FROM moderation_cases WHERE id = ?", caseId)).isEqualTo(1);
+        // The owner row answers before parking-service is asked.
+        assertThatThrownBy(() -> service.assignCase(caseId, owner))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.OWN_SPOT_DECISION);
     }
 
     private void inTransaction(Runnable work) {

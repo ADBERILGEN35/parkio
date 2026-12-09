@@ -62,7 +62,8 @@ public class GlobalExceptionHandler {
     }
 
     /** A path or query value of the wrong type (e.g. an unknown status, an id that is not a UUID). */
-    @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
+            InvalidRequestParameterException.class})
     public ResponseEntity<ApiError> handleBadParameter(Exception ex) {
         ApiError body = ApiError.of("MALFORMED_REQUEST", "Request is malformed or missing parameters.", clock.instant());
         return ResponseEntity.badRequest().body(body);
@@ -107,7 +108,7 @@ public class GlobalExceptionHandler {
     private static HttpStatus statusFor(ModerationErrorCode code) {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
-            case FORBIDDEN, OWN_SPOT_DECISION -> HttpStatus.FORBIDDEN;
+            case FORBIDDEN, OWN_SPOT_DECISION, OWN_CASE_DECISION -> HttpStatus.FORBIDDEN;
             case PARKING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case CASE_NOT_FOUND, APPEAL_NOT_FOUND, SPOT_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_REPORT, DUPLICATE_APPEAL, CASE_NOT_RESOLVED, CASE_NOT_APPEALABLE,

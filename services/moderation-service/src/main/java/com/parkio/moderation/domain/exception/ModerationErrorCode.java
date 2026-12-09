@@ -15,6 +15,8 @@ public enum ModerationErrorCode {
     INVALID_APPEAL_STATE,
     /** A moderator tried to decide on a spot they submitted (#808); the decision is refused. */
     OWN_SPOT_DECISION,
+    /** A moderator or admin tried to take or decide a case, or an appeal, about their own account. */
+    OWN_CASE_DECISION,
     /**
      * parking-service could not say whether the moderator submitted the spot, so the decision is
      * refused rather than recorded without that check; the moderator can try again.
