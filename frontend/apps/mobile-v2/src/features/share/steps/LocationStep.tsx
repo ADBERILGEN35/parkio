@@ -63,6 +63,8 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const [searchQuery, setSearchQuery] = useState('');
   const places = usePlaceSearch(searchQuery);
   const seededRef = useRef(false);
+  // The step asks for the permission by itself once; a denial changes the status and must not ask again.
+  const askedRef = useRef(false);
   // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
   // by hand. A draft saved before the source was stored falls back to that flag.
   const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
@@ -81,6 +83,10 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       seededRef.current = true;
       mapRef.current?.jumpTo({ lat: location.latitude, lng: location.longitude, zoom: LOCATED_ZOOM, silent: true });
       return;
+    }
+    if (device.status !== 'granted') {
+      if (askedRef.current) return;
+      askedRef.current = true;
     }
     void (async () => {
       const position = device.status === 'granted' ? await device.refresh() : await device.request();

@@ -1,4 +1,5 @@
 import { act, screen } from '@testing-library/react-native';
+import * as Location from 'expo-location';
 import { AppState, type AppStateStatus } from 'react-native';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -54,5 +55,37 @@ describe('LocationStep and a permission granted in Settings', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('LocationStep asking for the location', () => {
+  beforeEach(() => {
+    useShareDraftStore.getState().reset();
+    jest.mocked(Location.requestForegroundPermissionsAsync).mockClear();
+    jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('asks once: a denial does not bring the dialog back', async () => {
+    mockPermission.current = { granted: false, canAskAgain: true, status: 'undetermined' };
+    // The user answers the system dialog a moment later, with "Don't allow".
+    jest.mocked(Location.requestForegroundPermissionsAsync).mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ granted: false, canAskAgain: true, status: 'denied' } as never), 20),
+        ),
+    );
+    renderWithProviders(<LocationStep />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(tr['map.permission.openSettings'])).toBeOnTheScreen();
   });
 });
