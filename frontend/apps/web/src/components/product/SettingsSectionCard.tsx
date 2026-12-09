@@ -3,6 +3,8 @@ import { Icon, Surface, cn } from '@parkio/ui';
 
 export interface SettingsSectionCardProps {
   title: string;
+  /** Lets a page move focus to the heading after its content changed under the user. */
+  headingId?: string;
   description?: string;
   icon?: string;
   action?: ReactNode;
@@ -12,6 +14,7 @@ export interface SettingsSectionCardProps {
 
 export function SettingsSectionCard({
   title,
+  headingId,
   description,
   icon,
   action,
@@ -22,7 +25,7 @@ export function SettingsSectionCard({
     <Surface level="card" className={cn('p-lg', className)}>
       <div className="mb-md flex flex-wrap items-start justify-between gap-sm border-b border-outline-variant/20 pb-md">
         <div className="min-w-0">
-          <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
+          <h2 id={headingId} className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
             {icon ? <Icon name={icon} className="text-[20px] leading-none text-primary" /> : null}
             {title}
           </h2>
