@@ -126,6 +126,46 @@ describe('SpotActions', () => {
       await waitFor(() => expect(onClaimed).toHaveBeenCalledTimes(1));
     });
 
+    it('sends the claim without a check when the session cannot be read first', async () => {
+      getActive.mockRejectedValueOnce(new NetworkError()).mockResolvedValue(session());
+      claimSpot.mockRejectedValue(new TimeoutError('slow'));
+      const onClaimed = jest.fn();
+      await confirmClaim(onClaimed);
+      await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      expect(getActive).toHaveBeenCalledTimes(1);
+      expect(onClaimed).not.toHaveBeenCalled();
+    });
+
+    it('does not wait long for the session before sending the claim', async () => {
+      jest.useFakeTimers();
+      try {
+        getActive.mockImplementation(
+          (signal?: AbortSignal) =>
+            new Promise((_resolve, reject) =>
+              signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+            ),
+        );
+        claimSpot.mockResolvedValue({});
+        const onClaimed = jest.fn();
+        await confirmClaim(onClaimed);
+        await act(async () => {
+          jest.advanceTimersByTime(4_000);
+        });
+        expect(claimSpot).not.toHaveBeenCalled();
+        await act(async () => {
+          jest.advanceTimersByTime(1_500);
+        });
+        expect(claimSpot).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          jest.runOnlyPendingTimers();
+        });
+        expect(onClaimed).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('does not look for a new session after a refusal', async () => {
       claimSpot.mockRejectedValue(new ServerError(503, apiBody('SERVICE_UNAVAILABLE')));
       getActive.mockResolvedValue(null);

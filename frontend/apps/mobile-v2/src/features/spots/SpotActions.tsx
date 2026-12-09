@@ -54,6 +54,8 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
 const SAME_POSITION_DEGREES = 1e-6;
 /** How long a claim whose answer was lost offline waits for the connection before it gives up. */
 const ONLINE_WAIT_MS = 30_000;
+/** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
+const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
 
 /** No answer, or a gateway that gave up on the service: the claim may still have been made. */
 function isLostAnswer(error: unknown): boolean {
@@ -162,10 +164,14 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
     if (!position || !onlineManager.isOnline()) return undefined;
     const cached = queryClient.getQueryData<ParkingSessionResponse | null>(parkingKeys.activeSession());
     if (cached !== undefined) return cached?.id ?? null;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), SESSION_READ_BEFORE_CLAIM_MS);
     try {
-      return (await parkingApi.getActiveParkingSession())?.id ?? null;
+      return (await parkingApi.getActiveParkingSession(abort.signal))?.id ?? null;
     } catch {
       return undefined;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
