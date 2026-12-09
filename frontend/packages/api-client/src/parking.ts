@@ -36,6 +36,7 @@ import { mediaVariantParams, type MediaAccessUrlOptions } from './media';
 import { withUuidPathId } from './pathId';
 import type { ObservabilityPorts } from './observability';
 import { parseResponse, parseResponseDetailed } from './response-contract';
+import { ValidationError } from './sdk-errors';
 import type { RequestOptions } from './request-options';
 import type { AxiosInstance } from 'axios';
 
@@ -51,6 +52,18 @@ function toDefinedParams(
     query.cursor = params.cursor;
   }
   return Object.keys(query).length > 0 ? query : undefined;
+}
+
+/** Mirrors parking-service's largest my-spots `limit`. */
+export const MY_SPOTS_MAX_LIMIT = 200;
+
+export type MySpotsOptions = RequestOptions & {
+  /** Only the newest this many spots (1 to {@link MY_SPOTS_MAX_LIMIT}); left out, all of them. */
+  limit?: number;
+};
+
+function isMySpotsLimit(limit: number): boolean {
+  return Number.isInteger(limit) && limit >= 1 && limit <= MY_SPOTS_MAX_LIMIT;
 }
 
 export function createParkingApi(client: AxiosInstance, observability?: ObservabilityPorts) {
@@ -237,9 +250,29 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
       );
     },
 
-    getMySpots(options?: RequestOptions): Promise<Spot[]> {
+    /**
+     * The caller's spots, newest first: all of them, or only the newest `limit` (1 to
+     * {@link MY_SPOTS_MAX_LIMIT}). A parking-service older than the parameter ignores it and
+     * answers all of them.
+     */
+    getMySpots(options?: MySpotsOptions): Promise<Spot[]> {
+      const limit = options?.limit;
+      if (limit !== undefined && !isMySpotsLimit(limit)) {
+        return Promise.reject(
+          new ValidationError(400, {
+            code: 'INVALID_LIMIT',
+            message: `limit must be a whole number from 1 to ${MY_SPOTS_MAX_LIMIT}.`,
+            traceId: '',
+            timestamp: new Date().toISOString(),
+            fieldErrors: [{ field: 'limit', message: `must be between 1 and ${MY_SPOTS_MAX_LIMIT}` }],
+          }),
+        );
+      }
       return client
-        .get<Spot[]>('/parking/my-spots', { signal: options?.signal })
+        .get<Spot[]>('/parking/my-spots', {
+          signal: options?.signal,
+          ...(limit === undefined ? {} : { params: { limit } }),
+        })
         .then((r) => r.data);
     },
 
