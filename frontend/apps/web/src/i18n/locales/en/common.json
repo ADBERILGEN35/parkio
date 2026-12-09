@@ -124,7 +124,8 @@
     "title": "Access denied",
     "forbidden": "Forbidden",
     "adminRequired": "This area requires an admin role.",
-    "privilegedRequired": "This area requires a moderator or admin role."
+    "privilegedRequired": "This area requires a moderator or admin role.",
+    "goToMap": "Go to map"
   },
   "spotStatus": {
     "PENDING_VALIDATION": "Validating",
