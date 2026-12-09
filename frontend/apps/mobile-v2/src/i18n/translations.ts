@@ -336,7 +336,7 @@ export const tr = {
   'map.municipal.spacesAvailable': '{available} boş · {capacity} kapasite',
   'map.municipal.availableOnly': '{available} boş yer',
   'map.municipal.type.onStreet': 'Cadde üzeri',
-  'map.municipal.type.offStreet': 'Kapalı / alan',
+  'map.municipal.type.offStreet': 'Cadde dışı',
   'map.municipal.openInMaps': "Google Maps'te aç",
   'map.municipal.openInMapsHint': "Google Maps'te yol tarifi açar",
   'map.municipal.openInMapsFailed': 'Google Maps açılamadı.',
