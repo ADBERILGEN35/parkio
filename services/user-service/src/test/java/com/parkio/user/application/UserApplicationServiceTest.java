@@ -144,9 +144,44 @@ class UserApplicationServiceTest {
 
         assertThat(profiles.byId).hasSize(1);
         UserProfile profile = profiles.findByAuthUserId(authUserId).orElseThrow();
-        assertThat(profile.displayName()).isEqualTo("john.doe");
+        assertThat(profile.displayName()).doesNotContainIgnoringCase("john").doesNotContainIgnoringCase("doe");
         assertThat(profile.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(inbox.claimed).contains(event.eventId());
+    }
+
+    @Test
+    void theDefaultNameOfANewAccountIsNeutralAndNotTakenFromTheEmail() {
+        UUID authUserId = UUID.fromString("a1b2c3d4-0000-4000-8000-000000000001");
+
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), authUserId, "ayse.yilmaz@example.com", NOW));
+
+        UserProfile profile = profiles.findByAuthUserId(authUserId).orElseThrow();
+        assertThat(profile.displayName()).isEqualTo("Sürücü A1B2");
+        assertThat(profile.email()).isEqualTo("ayse.yilmaz@example.com");
+    }
+
+    @Test
+    void anEnglishRegistrationGetsEnglishPreferencesAndAnEnglishDefaultName() {
+        UUID authUserId = UUID.fromString("0f9e8d7c-0000-4000-8000-000000000002");
+
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "rider@example.com", NOW, "en"));
+
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Driver 0F9E");
+    }
+
+    @Test
+    void aRegistrationWithoutAKnownLocaleKeepsTheDefault() {
+        UUID withoutLocale = UUID.randomUUID();
+        UUID unknownLocale = UUID.randomUUID();
+
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), withoutLocale, "a@example.com", NOW));
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), unknownLocale, "b@example.com", NOW, "de"));
+
+        assertThat(service.getMyPreferences(withoutLocale).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        assertThat(service.getMyPreferences(unknownLocale).preferredLocale()).isEqualTo(PreferredLocale.TR);
     }
 
     @Test

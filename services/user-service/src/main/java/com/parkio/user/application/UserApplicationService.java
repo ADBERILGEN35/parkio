@@ -28,6 +28,7 @@ import com.parkio.user.application.result.PublicProfileView;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
 import com.parkio.user.domain.PendingUserStatusEvent;
+import com.parkio.user.domain.PreferredLocale;
 import com.parkio.user.domain.SmartReturnTodayStatus;
 import com.parkio.user.domain.TrustBand;
 import com.parkio.user.domain.UserPreference;
@@ -46,6 +47,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -142,6 +144,10 @@ public class UserApplicationService {
      * provisioned after a suspension starts {@code SUSPENDED}, not {@code ACTIVE}.
      */
     public UserProfile createProfile(CreateProfileCommand command) {
+        return createProfile(command, PreferredLocale.DEFAULT);
+    }
+
+    private UserProfile createProfile(CreateProfileCommand command, PreferredLocale locale) {
         if (!admitWrite(command.authUserId())) {
             throw new UserException(UserErrorCode.PROFILE_NOT_FOUND);
         }
@@ -156,7 +162,7 @@ public class UserApplicationService {
         applyLatestPendingStatusEvent(profile);
         profile = profiles.save(profile);
 
-        preferences.save(UserPreference.createDefault(profile.id()));
+        preferences.save(UserPreference.createDefault(profile.id(), locale));
         UserTrustProfile trust = trustProfiles.save(UserTrustProfile.createDefault(profile.id()));
         trustHistory.save(UserTrustScoreHistory.record(
                 profile.id(), null, trust.trustScore(), UserTrustScoreHistory.REASON_INITIAL, now));
@@ -172,6 +178,10 @@ public class UserApplicationService {
      * existsByAuthUserId} guard additionally tolerates a missing/duplicate inbox row.
      * Runs in the surrounding transaction so the profile and the inbox record commit
      * together. Invoked by the Kafka consumer in {@code infrastructure.messaging}.
+     *
+     * <p>The name typed at registration is not in the event (the clients send it afterwards), so the
+     * profile starts with a neutral name in the registration language: never one taken from the e-mail
+     * address, which other signed-in users can read on the public profile.
      */
     public void handleUserRegistered(UserRegisteredEvent event) {
         if (!claimEvent(event.eventId(), UserRegisteredEvent.TYPE)) {
@@ -181,8 +191,9 @@ public class UserApplicationService {
             return;
         }
         if (!profiles.existsByAuthUserId(event.userId())) {
-            String displayName = deriveDisplayName(event.email());
-            createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null));
+            PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
+            String displayName = defaultDisplayName(event.userId(), locale);
+            createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
         }
     }
 
@@ -604,15 +615,9 @@ public class UserApplicationService {
         return preference;
     }
 
-    private static String deriveDisplayName(String email) {
-        String base = email == null ? null : email.trim();
-        int at = base == null ? -1 : base.indexOf('@');
-        String local = at > 0 ? base.substring(0, at) : base;
-        if (local == null || local.length() < UserProfile.DISPLAY_NAME_MIN) {
-            return "user";
-        }
-        return local.length() > UserProfile.DISPLAY_NAME_MAX
-                ? local.substring(0, UserProfile.DISPLAY_NAME_MAX)
-                : local;
+    /** "Sürücü" or "Driver" and the first 4 id characters, as the apps' anonymous leaderboard labels a user. */
+    static String defaultDisplayName(UUID authUserId, PreferredLocale locale) {
+        String shortId = authUserId.toString().replace("-", "").substring(0, 4).toUpperCase(Locale.ROOT);
+        return (locale == PreferredLocale.EN ? "Driver " : "Sürücü ") + shortId;
     }
 }

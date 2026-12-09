@@ -95,8 +95,13 @@ public final class UserPreference {
 
     /** Creates the default preferences for a newly-created profile. */
     public static UserPreference createDefault(UUID userProfileId) {
+        return createDefault(userProfileId, PreferredLocale.DEFAULT);
+    }
+
+    /** Default preferences in the language chosen at registration ({@code null}: the product default). */
+    public static UserPreference createDefault(UUID userProfileId, PreferredLocale preferredLocale) {
         return new UserPreference(UUID.randomUUID(), userProfileId, DEFAULT_RADIUS_METERS, true,
-                PreferredLocale.DEFAULT, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
+                preferredLocale, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
                 null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null, null);
     }
 

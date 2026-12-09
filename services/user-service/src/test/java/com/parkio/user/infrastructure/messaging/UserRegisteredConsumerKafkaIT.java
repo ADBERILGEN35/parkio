@@ -114,7 +114,7 @@ class UserRegisteredConsumerKafkaIT {
 
         assertThat(profiles.byId).hasSize(1); // inbox idempotency: provisioned once
         UserProfile profile = profiles.findByAuthUserId(userId).orElseThrow();
-        assertThat(profile.displayName()).isEqualTo("rider");
+        assertThat(profile.displayName()).startsWith("Sürücü ").doesNotContain("rider");
         assertThat(acks.get()).isEqualTo(2); // both deliveries acknowledged
     }
 
