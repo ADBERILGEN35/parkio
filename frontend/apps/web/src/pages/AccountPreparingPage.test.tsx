@@ -382,6 +382,36 @@ describe('AccountPreparingPage', () => {
     expect(patchBody).toEqual({ displayName: 'Registered Name' });
   });
 
+  it('reads the profile again while user-service is still creating it', async () => {
+    setPendingProfile({ displayName: 'Registered Name' }, meUser.id);
+    let reads = 0;
+    let patchBody: Record<string, unknown> | null = null;
+    const ready = profileAnswer({ displayName: 'Driver 6F96' });
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
+      http.get(`${API_BASE}/users/me`, (info) => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json(apiErrorBody('PROFILE_NOT_FOUND', 'Profile not found', 'trace-profile-2'), {
+            status: 404,
+          });
+        }
+        return ready.resolver(info);
+      }),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        patchBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({});
+      }),
+    );
+
+    renderPreparing();
+
+    expect(await screen.findByText('Map page stub', {}, { timeout: 4_000 })).toBeInTheDocument();
+    expect(reads).toBe(2);
+    expect(patchBody).toEqual({ displayName: 'Registered Name' });
+    expect(screen.queryByText(/could not save some profile details/i)).not.toBeInTheDocument();
+  });
+
   it('shows the preparing state and never marks suspended while provisioning', async () => {
     server.use(http.get(`${API_BASE}/auth/me`, () => notActive()));
 

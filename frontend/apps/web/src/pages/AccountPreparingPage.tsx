@@ -67,7 +67,7 @@ export function AccountPreparingPage() {
   const isCurrentRun = (runId: number) => activeRef.current && runIdRef.current === runId;
 
   const finishWithProfile = useCallback(
-    async (runId: number, user: User, sessionEpoch: number) => {
+    async (runId: number, user: User, sessionEpoch: number, deadline: number) => {
       const sessionUnchanged = () => {
         const state = authStore.getState();
         return state.sessionEpoch === sessionEpoch && state.user?.id === user.id;
@@ -92,15 +92,24 @@ export function AccountPreparingPage() {
       setPhase('saving-profile');
       // The record may be older than changes made since on another device: only fields the user
       // has not set yet are filled in. The record is already gone, so this is the one attempt.
-      let profile: Profile;
-      try {
-        profile = await usersApi.getMyProfile();
-      } catch {
+      // The profile is created from the registration event and can still be missing right after
+      // sign-in: read it again once per second until the readiness window ends.
+      let profile: Profile | undefined;
+      while (profile === undefined) {
+        try {
+          profile = await usersApi.getMyProfile();
+        } catch {
+          if (!isCurrentRun(runId) || !sessionUnchanged()) return;
+          if (Date.now() >= deadline) {
+            setProfileWarning(true);
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            timerRef.current = setTimeout(resolve, RETRY_INTERVAL_MS);
+          });
+        }
         if (!isCurrentRun(runId) || !sessionUnchanged()) return;
-        setProfileWarning(true);
-        return;
       }
-      if (!isCurrentRun(runId) || !sessionUnchanged()) return;
       if (profile.authUserId !== user.id) {
         endProvisioning();
         return;
@@ -175,7 +184,7 @@ export function AccountPreparingPage() {
           return;
         }
         setUser(user);
-        await finishWithProfile(runId, user, authStore.getState().sessionEpoch);
+        await finishWithProfile(runId, user, authStore.getState().sessionEpoch, deadline);
       } catch (error) {
         if (!isCurrentRun(runId)) return;
         // A session that ended leaves this page through the route policy. One that is kept while
