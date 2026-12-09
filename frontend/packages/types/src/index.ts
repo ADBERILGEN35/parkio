@@ -56,7 +56,8 @@ export function hasSuperAdminRole(roles: string[]): boolean {
  * The actions a caller with `roles` can resolve a moderation case with: never an unsupported
  * one, and an admin-only one only for ADMIN or SUPER_ADMIN, as moderation-service decides.
  * With `targetType`, only the actions that have an effect on that kind of case: account actions
- * for a USER case, REJECT and MARK_RISKY for a spot or photo case, APPROVE for any.
+ * for a USER case, REJECT and MARK_RISKY for a PARKING_SPOT case, APPROVE for any (a photo case
+ * can only be dismissed).
  */
 export function moderationActionsFor(
   roles: string[],
@@ -81,7 +82,7 @@ export function moderationActionAppliesTo(
       return true;
     case 'REJECT':
     case 'MARK_RISKY':
-      return targetType !== 'USER';
+      return targetType === 'PARKING_SPOT';
     case 'REDUCE_TRUST':
     case 'DEDUCT_POINTS':
     case 'SUSPEND_USER':

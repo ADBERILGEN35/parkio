@@ -29,11 +29,18 @@ describe('moderationActionsFor', () => {
     expect(moderationActionsFor(moderator, 'USER')).toEqual(['APPROVE']);
   });
 
-  it('offers spot decisions only for a case about a spot or photo', () => {
-    for (const targetType of ['PARKING_SPOT', 'MEDIA'] as const) {
-      expect(moderationActionsFor(admin, targetType)).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
-      expect(moderationActionsFor(moderator, targetType)).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
-    }
+  it('offers spot decisions only for a case about a spot', () => {
+    expect(moderationActionsFor(admin, 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
+    expect(moderationActionsFor(moderator, 'PARKING_SPOT')).toEqual([
+      'APPROVE',
+      'REJECT',
+      'MARK_RISKY',
+    ]);
+  });
+
+  it('only dismisses a case about a photo', () => {
+    expect(moderationActionsFor(admin, 'MEDIA')).toEqual(['APPROVE']);
+    expect(moderationActionsFor(moderator, 'MEDIA')).toEqual(['APPROVE']);
   });
 
   it('never offers MARK_FILLED', () => {
