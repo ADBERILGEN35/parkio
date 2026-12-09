@@ -808,7 +808,7 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: /Enable Smart Return/ }));
     await user.type(await screen.findByLabelText('Home area'), 'Konak');
-    await user.click(await screen.findByRole('button', { name: /Konak/ }));
+    await user.click(await screen.findByRole('option', { name: /Konak/ }));
     await user.click(screen.getByRole('button', { name: 'Turn on Smart Return' }));
 
     expect(await screen.findByRole('button', { name: 'Yes, driving' })).toBeEnabled();
@@ -961,7 +961,7 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
     await user.click(await screen.findByRole('button', { name: /Enable Smart Return/ }));
     await user.type(await screen.findByLabelText('Home area'), 'Konak');
-    const options = await screen.findAllByRole('button', { name: /Konak/ });
+    const options = await screen.findAllByRole('option', { name: /Konak/ });
     await user.click(options[0]);
 
     // No raw coordinates are ever shown — only a friendly saved-area chip.

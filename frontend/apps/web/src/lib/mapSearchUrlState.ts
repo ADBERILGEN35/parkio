@@ -51,12 +51,18 @@ function isParkingStatus(value: string): value is ParkingStatus {
   return (PARKING_STATUSES as readonly string[]).includes(value);
 }
 
+/** The zero-width non-joiner and joiner: Persian or Indic words and emoji sequences need them. */
+const JOINERS = new Set([String.fromCharCode(0x200c), String.fromCharCode(0x200d)]);
+
 /**
  * The label is shown as it stands in the URL, which anyone can write. Control and format
- * characters, the bidirectional overrides among them, could reorder the text around it.
+ * characters, the bidirectional overrides among them, could reorder the text around it;
+ * only the two joiners, which cannot, are kept.
  */
 function cleanLabel(value: string): string {
-  const visible = value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+  const visible = value
+    .replace(/[\p{Cc}\p{Cf}]/gu, (character) => (JOINERS.has(character) ? character : ''))
+    .trim();
   return [...visible].slice(0, MAX_LABEL_LENGTH).join('').trimEnd();
 }
 

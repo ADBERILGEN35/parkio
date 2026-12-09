@@ -15,6 +15,7 @@ import { mapTopInset, type MapTopOverlayRef } from './mapTopInset';
 import { ParkedCarFocus } from './ParkedCarFocus';
 import { ParkedCarMarker } from './ParkedCarMarker';
 import { isUsableParkedCoordinate, type ParkedCarFocusRequest } from './parkedCarCoords';
+import { useMapLibreLocale } from './useMapLibreLocale';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { DEFAULT_MAP_ZOOM, getMapStyle, type LatLng } from './mapConfig';
 import { Recenter } from './Recenter';
@@ -287,6 +288,7 @@ export function NearbySpotsMap({
   onViewCenterChange,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
+  const mapLibreLocale = useMapLibreLocale();
   const styleReadyRef = useRef(false);
   const styleFailureReportedRef = useRef(false);
   const mapInitFailedReportedRef = useRef(false);
@@ -448,6 +450,7 @@ export function NearbySpotsMap({
         key={mapReloadKey}
         initialViewState={{ longitude: center.lng, latitude: center.lat, zoom }}
         mapStyle={getMapStyle()}
+        locale={mapLibreLocale}
         // Only a map with an attribution target turns its own control off. An explicit
         // `attributionControl={undefined}` would also remove MapLibre's default control (#258 B1).
         {...(attributionTarget === undefined ? {} : { attributionControl: false as const })}

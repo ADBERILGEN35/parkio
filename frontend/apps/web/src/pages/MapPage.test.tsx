@@ -329,6 +329,22 @@ describe('MapPage', () => {
     expect(screen.getByText('Search for nearby spots')).toBeInTheDocument();
   });
 
+  it.each([
+    ['desktop', true],
+    ['phone', false],
+  ])('names the page with one level-one heading on a %s', async (_, isDesktop) => {
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      renderWithProviders(<MapPage />);
+      await screen.findByTestId('map-center');
+
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1, name: 'Find parking' })).toBeInTheDocument();
+    } finally {
+      desktop.restore();
+    }
+  });
+
   it('keeps its municipal markers where they are: fan-out is for Public Explore only', async () => {
     fanOutRequests.length = 0;
     renderWithProviders(<MapPage />);
@@ -713,7 +729,7 @@ describe('MapPage', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
 
     const cardLink = await screen.findByRole('link', { name: 'Stub Address 7' });
     expect(cardLink).toHaveAttribute('href', `/spots/${spot.id}`);
@@ -823,6 +839,153 @@ describe('MapPage', () => {
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
     expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+  });
+
+  it('explains refused advanced coordinates in the interface language', async () => {
+    await withLocale('tr');
+    try {
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+      await user.type(screen.getByLabelText('Enlem'), '38,4,2');
+      await user.type(screen.getByLabelText('Boylam'), '190');
+      await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
+      await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
+
+      expect(
+        await screen.findByText('Enlem: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Boylam: en fazla 180 olabilir.')).toBeInTheDocument();
+      expect(
+        screen.getByText("Yarıçap (m, varsayılan 1000): 0'dan büyük ve en fazla 50000 olmalı."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Latitude|Longitude|Radius/)).not.toBeInTheDocument();
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  it('says an empty coordinate is required, and a coordinate that is not a number how to write it', async () => {
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Longitude'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    expect(await screen.findByText('Latitude is required.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Longitude: enter a number with a decimal point, for example 38.42.'),
+    ).toBeInTheDocument();
+  });
+
+  it('takes one decimal comma in the coordinates and the radius, as a Turkish keyboard types it', async () => {
+    let nearbyUrl: URL | undefined;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        nearbyUrl = new URL(request.url);
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '38,4192');
+    await user.type(screen.getByLabelText('Longitude'), '27,1287');
+    await user.type(screen.getByLabelText('Radius (m, default 1000)'), '0,5');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    await waitFor(() => expect(nearbyUrl?.searchParams.get('radius')).toBe('0.5'));
+    expect(nearbyUrl?.searchParams.get('lat')).toBe('38.4192');
+    expect(nearbyUrl?.searchParams.get('lng')).toBe('27.1287');
+  });
+
+  it.each([
+    ['0,5,1', 'Radius (m, default 1000): enter a number.'],
+    ['abc', 'Radius (m, default 1000): enter a number.'],
+    ['0,0', 'Radius (m, default 1000): more than 0 and at most 50000.'],
+  ])('refuses the radius %s', async (typed, sentence) => {
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['0', 'refuses', null],
+    ['0.5', 'sends', '0.5'],
+    ['50000', 'sends', '50000'],
+    ['50001', 'refuses', null],
+  ])('takes the radius the server takes: %s m %s', async (typed, _, sent) => {
+    const radii: (string | null)[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        radii.push(new URL(request.url).searchParams.get('radius'));
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    expect(radius).toHaveAttribute('inputmode', 'decimal');
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.type(radius, typed);
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+    if (sent) {
+      await waitFor(() => expect(radii).toContain(sent));
+    } else {
+      expect(
+        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+      ).toBeInTheDocument();
+      expect(radii.filter((value) => value === typed)).toEqual([]);
+    }
+  });
+
+  it('keeps the advanced form usable while the results refresh in the background', async () => {
+    let answerRefresh: () => void = () => undefined;
+    let requests = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, async () => {
+        requests += 1;
+        if (requests > 1) await new Promise<void>((resolve) => (answerRefresh = resolve));
+        return HttpResponse.json([spot]);
+      }),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+
+    await openSearchOptions(user);
+    await user.type(screen.getByLabelText('Latitude'), '41.0');
+    await user.type(screen.getByLabelText('Longitude'), '29.0');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await screen.findByRole('link', { name: 'Stub Address 7' });
+    // The search closes the options; the user opens them again to change the radius.
+    await openSearchOptions(user);
+
+    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    await user.click(radius);
+    // What the 30 s poll does.
+    void runtime.queryClient.refetchQueries({ queryKey: parkingKeys.nearbyRoot() });
+    await waitFor(() => expect(requests).toBe(2));
+
+    expect(radius).toBeEnabled();
+    expect(radius).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Search nearby' })).toBeEnabled();
+    await act(async () => {
+      answerRefresh();
+    });
   });
 
   it('fills coordinates when "Use my location" is clicked', async () => {
@@ -2767,6 +2930,36 @@ describe('MapPage keeps discovery results current (#669)', () => {
     await advance(2 * 60_000);
     expect(facilityRequests).toBe(requestsWhenHidden);
   });
+
+  it('asks for no roadside parking while the municipal layer that shows it is hidden', async () => {
+    const roadsideLatitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+        HttpResponse.json([makeMunicipalFacility({ id: 'fac-layer', displayName: 'Layer Lot' })]),
+      ),
+      http.get(`${API_BASE}/parking/roadside/nearby`, ({ request }) => {
+        roadsideLatitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json([]);
+      }),
+    );
+
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await searchAt(user);
+    await expectMunicipalFacilityLoaded('Layer Lot', '1');
+    expect(roadsideLatitudes).toContain('41.5');
+
+    await user.click(screen.getByTestId('map-layer-municipal'));
+    await openSearchOptions(user);
+    const latitude = screen.getByLabelText('Latitude');
+    await user.clear(latitude);
+    await user.type(latitude, '41.6');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await advance(2 * 60_000);
+
+    expect(roadsideLatitudes).not.toContain('41.6');
+  });
 });
 
 describe('MapPage searches where the user points the map', () => {
@@ -2805,7 +2998,7 @@ describe('MapPage searches where the user points the map', () => {
 
   async function searchPlaceInKarsiyaka(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1'));
   }
 

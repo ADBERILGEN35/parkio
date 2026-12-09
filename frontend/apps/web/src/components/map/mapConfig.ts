@@ -44,6 +44,9 @@ function maptilerStyleUrl(style: string): string {
 /** OpenStreetMap attribution (overridable). Always shown for the raster fallback. */
 export const OSM_ATTRIBUTION = frontendConfig.map.rasterAttribution;
 
+/** The key-free raster style, built once. */
+let rasterStyle: StyleSpecification | undefined;
+
 /**
  * Resolve the MapLibre `mapStyle` for the current environment.
  *
@@ -56,9 +59,12 @@ export const OSM_ATTRIBUTION = frontendConfig.map.rasterAttribution;
  */
 export function getMapStyle(style: string = MAPTILER_STYLE): string | StyleSpecification {
   if (hasMapTilerKey) return maptilerStyleUrl(style);
+  // One object for the page's life: the map compares the style by reference and would rebuild a
+  // new one on every render.
   // The geo raster style is structurally a MapLibre StyleSpecification.
-  return buildRasterStyle({
+  rasterStyle ??= buildRasterStyle({
     tileUrl: frontendConfig.map.rasterTileUrl,
     attribution: OSM_ATTRIBUTION,
   }) as unknown as StyleSpecification;
+  return rasterStyle;
 }

@@ -89,6 +89,72 @@ export function lazyModulesInBoot(
   return bootChunks(bundle, entry).flatMap((chunk) => chunk.moduleIds.filter((id) => !reached.has(id)));
 }
 
+/**
+ * The on-demand code that must never load at start-up, by path: the English catalogue (Turkish is
+ * the default language), the staff catalogues, staff pages and their parts (most people are not
+ * staff), and the map library (no start-up screen shows a map).
+ *
+ * Other on-demand modules may end up in a start-up file: Rollup folds small chunks (under
+ * `experimentalMinChunkSize`) into a neighbour, a start-up chunk included, when a lazy page shares
+ * a small helper with code that is loaded anyway. That costs a few hundred bytes of start-up
+ * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused.
+ *
+ * `components/moderation/` is not in the list: it is the shared display of moderation decisions,
+ * which a user's own spot shows too (`components/product/SpotRejectionPanel.tsx`). The staff pages
+ * that use it are protected by their own rules.
+ */
+export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
+  /\/src\/i18n\/catalogues\/en\.ts$/,
+  /\/src\/i18n\/catalogues\/staff\.ts$/,
+  /\/src\/i18n\/locales\/en\//,
+  /\/src\/i18n\/locales\/[a-z-]+\/admin\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/analytics\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/moderation\.json$/,
+  /\/src\/pages\/admin\//,
+  /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
+  /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
+  /\/node_modules\/maplibre-gl\//,
+  /\/node_modules\/react-map-gl\//,
+  /\/node_modules\/@vis\.gl\/react-maplibre\//,
+];
+
+/** A module id as the rules read it: forward slashes, without a `?query` suffix. */
+export function modulePath(id: string): string {
+  return id.replace(/\\/g, '/').replace(/\?.*$/, '');
+}
+
+/** The on-demand modules in the start-up files that {@link PROTECTED_ON_DEMAND} keeps out. */
+export function protectedModulesInBoot(
+  folded: readonly string[],
+  rules: readonly RegExp[] = PROTECTED_ON_DEMAND,
+): string[] {
+  return folded.filter((id) => rules.some((rule) => rule.test(modulePath(id))));
+}
+
+/**
+ * The rules that match no module of a whole build: after a rename, a protected file would
+ * otherwise drop out of the set without anyone noticing.
+ */
+export function unmatchedRules(
+  moduleIds: Iterable<string>,
+  rules: readonly RegExp[] = PROTECTED_ON_DEMAND,
+): RegExp[] {
+  const paths = [...moduleIds].map(modulePath);
+  return rules.filter((rule) => !paths.some((path) => rule.test(path)));
+}
+
+/** Each folded module with its rendered size in its start-up chunk (bytes before compression). */
+export function foldedModuleSizes(bundle: OutputBundle, folded: readonly string[]) {
+  const sizes = new Map<string, number>();
+  for (const chunk of Object.values(bundle).filter(isChunk)) {
+    for (const id of folded) {
+      const rendered = chunk.modules?.[id]?.renderedLength;
+      if (rendered !== undefined) sizes.set(id, (sizes.get(id) ?? 0) + rendered);
+    }
+  }
+  return folded.map((id) => ({ id, bytes: sizes.get(id) ?? 0 }));
+}
+
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
 
 export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
@@ -169,14 +235,38 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (!entry) this.error('no entry HTML was processed');
         const budget = JSON.parse(readFileSync(budgetFile, 'utf8')) as BundleBudget;
         const measured = measureBundle(bundle, entry);
+        const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
+        const foldedSizes = foldedModuleSizes(bundle, folded);
+        const foldedBytes = foldedSizes.reduce((sum, { bytes }) => sum + bytes, 0);
         logger?.info(`bundle budget: ${JSON.stringify(measured)}`);
+        // Allowed, but visible: start-up weight that grows here reaches bootJsGzip later.
+        logger?.info(
+          `on-demand modules folded into the start-up files: ${folded.length}, ` +
+            `${foldedBytes} bytes before compression` +
+            foldedSizes.map(({ id, bytes }) => `\n  ${bytes} ${id}`).join(''),
+        );
         const violations = budgetViolations(measured, budget);
         if (violations.length > 0) {
           this.error(`bundle budget exceeded (${budgetFile}): ${violations.join('; ')}`);
         }
-        const folded = lazyModulesInBoot(bundle, entry, (id) => this.getModuleInfo(id));
-        if (folded.length > 0) {
-          this.error(`on-demand modules in the start-up files: ${folded.join(', ')}`);
+        const buildModules = Object.values(bundle)
+          .filter(isChunk)
+          .flatMap((chunk) => chunk.moduleIds);
+        const stale = unmatchedRules(buildModules);
+        if (stale.length > 0) {
+          this.error(
+            `protected on-demand rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
+              'A protected file was moved or renamed: update PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts.',
+          );
+        }
+        const refused = protectedModulesInBoot(folded);
+        if (refused.length > 0) {
+          this.error(
+            `on-demand modules in the start-up files: ${refused.join(', ')}. These must load only ` +
+              'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
+              'module imports one of them statically, or names it in manualChunks; import it with ' +
+              'import() from the page that needs it.',
+          );
         }
       },
     },
