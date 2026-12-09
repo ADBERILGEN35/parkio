@@ -1,12 +1,16 @@
 package com.parkio.notification.infrastructure.smartreturn;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -15,13 +19,20 @@ public class SmartReturnUserClient {
 
     private final RestClient restClient;
 
+    @Autowired
     public SmartReturnUserClient(
             RestClient.Builder builder,
+            ObjectProvider<HttpClientSettings> httpClientSettings,
             @Value("${parkio.smart-return.user-service.base-url:http://localhost:8082}") String baseUrl,
-            @Value("${parkio.gateway.internal-secret}") String gatewaySecret) {
-        this.restClient = builder.baseUrl(baseUrl)
-                .defaultHeader("X-Gateway-Auth", gatewaySecret)
-                .build();
+            @Value("${parkio.gateway.internal-secret}") String gatewaySecret,
+            @Value("${" + SmartReturnRestClients.CONNECT_TIMEOUT_PROPERTY + ":2s}") Duration connectTimeout,
+            @Value("${" + SmartReturnRestClients.READ_TIMEOUT_PROPERTY + ":10s}") Duration readTimeout) {
+        this(SmartReturnRestClients.build(builder, httpClientSettings.getIfAvailable(HttpClientSettings::defaults),
+                baseUrl, gatewaySecret, connectTimeout, readTimeout));
+    }
+
+    SmartReturnUserClient(RestClient restClient) {
+        this.restClient = restClient;
     }
 
     public List<PromptCandidate> claimDuePrompts(LocalDate promptDate, int limit) {
