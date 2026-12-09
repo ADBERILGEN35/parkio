@@ -8,6 +8,7 @@ import {
   nearbyMunicipalFacilitiesQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
+  spotMediaAccessUrlQueryOptions,
   spotMediaUrlStaleTime,
 } from './parking';
 import { myReportsQueryOptions } from './reports';
@@ -22,6 +23,7 @@ function createSdkMock(): ParkioSdk {
       getMySpots: vi.fn(async () => []),
       getNearbySpots: vi.fn(async () => []),
       getSpot: vi.fn(async () => ({ id: 's1' })),
+      getSpotMediaAccessUrl: vi.fn(async () => ({ accessUrl: 'https://img.test/a' })),
     },
     moderationApi: {
       getMyReports: vi.fn(async () => []),
@@ -44,7 +46,7 @@ describe('me and parking query options', () => {
 
     const mySpots = mySpotsQueryOptions(sdk);
     await mySpots.queryFn!({ signal } as never);
-    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal });
+    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
 
     const reports = myReportsQueryOptions(sdk);
     await reports.queryFn!({ signal } as never);
@@ -82,13 +84,41 @@ describe('me and parking query options', () => {
     expect(mySpotsQueryOptions(createSdkMock()).refetchInterval).toBe(30_000);
   });
 
+  it('asks for a bounded own-spots list', async () => {
+    const sdk = createSdkMock();
+    const signal = new AbortController().signal;
+    await mySpotsQueryOptions(sdk).queryFn!({ signal } as never);
+    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
+  });
+
+  it('keeps the small photo copy and the original under different keys', async () => {
+    const sdk = createSdkMock();
+    const original = spotMediaAccessUrlQueryOptions(sdk, 'spot-1');
+    const small = spotMediaAccessUrlQueryOptions(sdk, 'spot-1', 'small');
+    expect(original.queryKey).not.toEqual(small.queryKey);
+    const signal = new AbortController().signal;
+    await original.queryFn!({ signal } as never);
+    expect(sdk.parkingApi.getSpotMediaAccessUrl).toHaveBeenLastCalledWith('spot-1', { signal });
+    await small.queryFn!({ signal } as never);
+    expect(sdk.parkingApi.getSpotMediaAccessUrl).toHaveBeenLastCalledWith('spot-1', {
+      signal,
+      variant: 'small',
+    });
+  });
+
   it('reuses a signed photo link until shortly before it expires', () => {
     const now = Date.parse('2026-12-09T10:00:00Z');
-    // media-service signs links for 5 minutes.
-    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(270_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:03:00Z', now)).toBe(150_000);
     expect(spotMediaUrlStaleTime('2026-12-09T10:00:10Z', now)).toBe(0);
     expect(spotMediaUrlStaleTime(undefined, now)).toBe(240_000);
     expect(spotMediaUrlStaleTime('not a date', now)).toBe(240_000);
+  });
+
+  it('never reuses a photo link longer than the fallback, whatever the device clock says', () => {
+    const now = Date.parse('2026-12-09T10:00:00Z');
+    // A five-minute link read on a clock that runs ten minutes slow.
+    expect(spotMediaUrlStaleTime('2026-12-09T10:15:00Z', now)).toBe(240_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(240_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

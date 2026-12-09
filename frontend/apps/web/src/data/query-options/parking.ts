@@ -5,7 +5,7 @@ import type {
   ParkingSessionHistoryResponse,
   RoadsideSegmentNearbyParams,
 } from '@parkio/types';
-import { isParkioApiError } from '@parkio/api-client';
+import { MY_SPOTS_MAX_LIMIT, isParkioApiError } from '@parkio/api-client';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, type NearbyParkingFilters } from '../keys';
 
@@ -19,11 +19,14 @@ export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
  */
 export const DISCOVERY_REFETCH_INTERVAL_MS = 30_000;
 
-/** Polled while visible: a spot in review is decided, published and expires within minutes. */
+/**
+ * Polled while visible: a spot in review is decided, published and expires within minutes.
+ * The list is bounded at the most the server allows (newest first); an older server ignores it.
+ */
 export function mySpotsQueryOptions(sdk: ParkioSdk) {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
-    queryFn: ({ signal }) => sdk.parkingApi.getMySpots({ signal }),
+    queryFn: ({ signal }) => sdk.parkingApi.getMySpots({ signal, limit: MY_SPOTS_MAX_LIMIT }),
     refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
@@ -141,22 +144,35 @@ const SPOT_MEDIA_URL_EXPIRY_MARGIN_MS = 30_000;
 /** Used when the answer carries no usable `expiresAt`; media-service signs links for 5 minutes. */
 export const SPOT_MEDIA_URL_FALLBACK_STALE_MS = 4 * 60_000;
 
-/** How long a signed photo link may be reused: until shortly before it expires. */
+/**
+ * How long a signed photo link may be reused: until shortly before it expires, and never longer
+ * than the fallback. `expiresAt` is compared with the device clock, so a clock that runs slow
+ * would otherwise keep an expired link in use.
+ */
 export function spotMediaUrlStaleTime(expiresAt: string | undefined, now: number = Date.now()): number {
   const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.NaN;
   if (!Number.isFinite(expiresAtMs)) return SPOT_MEDIA_URL_FALLBACK_STALE_MS;
-  return Math.max(0, expiresAtMs - SPOT_MEDIA_URL_EXPIRY_MARGIN_MS - now);
+  return Math.min(
+    SPOT_MEDIA_URL_FALLBACK_STALE_MS,
+    Math.max(0, expiresAtMs - SPOT_MEDIA_URL_EXPIRY_MARGIN_MS - now),
+  );
 }
 
 /**
  * A new signed link changes the image URL and downloads the photo again, so the link is reused
  * while it is valid (a tab switch does not fetch one) and replaced shortly before it expires.
- * The page also asks for a new one once when the image fails to load.
+ * The page also asks for a new one once when the image fails to load. Lists and thumbnails ask
+ * for the `small` copy; the spot page shows the original, so the copy is part of the key.
  */
-export function spotMediaAccessUrlQueryOptions(sdk: ParkioSdk, spotId: string) {
+export function spotMediaAccessUrlQueryOptions(
+  sdk: ParkioSdk,
+  spotId: string,
+  variant?: 'small',
+) {
   return queryOptions({
-    queryKey: parkingKeys.spotMediaAccessUrl(spotId),
-    queryFn: ({ signal }) => sdk.parkingApi.getSpotMediaAccessUrl(spotId, { signal }),
+    queryKey: parkingKeys.spotMediaAccessUrl(spotId, variant),
+    queryFn: ({ signal }) =>
+      sdk.parkingApi.getSpotMediaAccessUrl(spotId, variant ? { signal, variant } : { signal }),
     staleTime: (query) => spotMediaUrlStaleTime(query.state.data?.expiresAt),
     gcTime: SPOT_MEDIA_URL_FALLBACK_STALE_MS,
   });

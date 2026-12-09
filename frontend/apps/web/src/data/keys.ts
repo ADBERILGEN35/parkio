@@ -74,8 +74,9 @@ export const parkingKeys = {
   spot: (spotId: string) => [...parkingKeys.all, 'spot', spotId] as const,
   /** Prefix covering spot detail + nested media-access-url. */
   spotRoot: () => [...parkingKeys.all, 'spot'] as const,
-  spotMediaAccessUrl: (spotId: string) =>
-    [...parkingKeys.spot(spotId), 'media-access-url'] as const,
+  /** The copy (original or `small`) is part of the key: a list's small link must not serve the spot page. */
+  spotMediaAccessUrl: (spotId: string, variant: 'original' | 'small' = 'original') =>
+    [...parkingKeys.spot(spotId), 'media-access-url', variant] as const,
   /** User-scoped ParkingSession hierarchy (precise coordinates — cleared on logout). */
   sessionsRoot: () => [...parkingKeys.all, 'sessions'] as const,
   activeSession: () => [...parkingKeys.sessionsRoot(), 'active'] as const,
