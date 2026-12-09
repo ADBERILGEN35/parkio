@@ -4,7 +4,7 @@ import static com.parkio.parking.infrastructure.izum.IzumRejectedRecordObserver.
 import static com.parkio.parking.infrastructure.izum.IzumRejectedRecordObserver.METRIC;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.parkio.parking.infrastructure.izum.IzumRejectedRecordObserver.Rejection;
+import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver.Rejection;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -75,6 +75,14 @@ class IzumRejectedRecordObserverTest {
         assertThat(output.getOut())
                 .contains("ufid=\"bad?municipal_sync_complete forged" + "x".repeat(6) + "…\" reasons=ufid_too_long")
                 .doesNotContain("\nmunicipal_sync_complete forged");
+    }
+
+    @Test
+    void aQuoteOrBackslashInTheUfidCannotEndItsQuotedToken(CapturedOutput output) {
+        observer.observe(List.of(new Rejection("A\" reasons=none forged=\"\\", List.of("name_missing"))));
+
+        assertThat(output.getOut())
+                .contains("ufid=\"A\\\" reasons=none forged=\\\"\\\\\" reasons=name_missing");
     }
 
     @Test
