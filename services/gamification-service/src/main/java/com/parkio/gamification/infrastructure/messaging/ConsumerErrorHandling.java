@@ -11,15 +11,16 @@ import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * Retry policy before a record goes to {@code parkio.dlt.gamification}. A database that is briefly unreachable
- * (restart, fail-over) or a lock conflict gets about a minute of retries with a growing pause,
- * so the events in flight are applied once it is back instead of all being dead-lettered. Every
+ * (restart, fail-over, a short maintenance window) or a lock conflict gets about five minutes of
+ * retries with a growing pause of at most 30 s, well inside the consumer's poll interval, so the
+ * events in flight are applied once it is back instead of all being dead-lettered. Every
  * other failure, a poison record included, keeps the short budget of three attempts.
  */
 final class ConsumerErrorHandling {
 
     static final long TRANSIENT_INITIAL_INTERVAL_MS = 1_000L;
-    static final long TRANSIENT_MAX_INTERVAL_MS = 15_000L;
-    static final long TRANSIENT_MAX_ELAPSED_MS = 60_000L;
+    static final long TRANSIENT_MAX_INTERVAL_MS = 30_000L;
+    static final long TRANSIENT_MAX_ELAPSED_MS = 300_000L;
 
     private static final BackOff DEFAULT_BACK_OFF = new FixedBackOff(500L, 2L);
     private static final BackOff TRANSIENT_BACK_OFF = transientBackOff();

@@ -17,15 +17,16 @@ import org.springframework.util.backoff.BackOffExecution;
 class ConsumerErrorHandlingTest {
 
     @Test
-    void anUnreachableDatabaseIsRetriedForAboutAMinuteBeforeTheDeadLetterTopic() {
+    void anUnreachableDatabaseIsRetriedForAboutFiveMinutesBeforeTheDeadLetterTopic() {
         BackOff backOff = ConsumerErrorHandling.backOffFor(new ListenerExecutionFailedException("listener failed",
                 new CannotCreateTransactionException("Could not open JPA EntityManager for transaction")));
 
         List<Long> pauses = pauses(backOff);
 
-        assertThat(pauses).hasSizeGreaterThanOrEqualTo(5);
-        assertThat(pauses.stream().mapToLong(Long::longValue).sum()).isBetween(45_000L, 75_000L);
-        assertThat(pauses).allSatisfy(pause -> assertThat(pause).isLessThanOrEqualTo(15_000L));
+        assertThat(pauses).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(pauses.stream().mapToLong(Long::longValue).sum()).isBetween(270_000L, 330_000L);
+        // Each pause stays far below max.poll.interval.ms (300 s), so the consumer keeps its partitions.
+        assertThat(pauses).allSatisfy(pause -> assertThat(pause).isLessThanOrEqualTo(30_000L));
     }
 
     @Test
