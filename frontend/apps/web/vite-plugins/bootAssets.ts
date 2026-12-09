@@ -98,6 +98,10 @@ export function lazyModulesInBoot(
  * `experimentalMinChunkSize`) into a neighbour, a start-up chunk included, when a lazy page shares
  * a small helper with code that is loaded anyway. That costs a few hundred bytes of start-up
  * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused.
+ *
+ * `components/moderation/` is not in the list: it is the shared display of moderation decisions,
+ * which a user's own spot shows too (`components/product/SpotRejectionPanel.tsx`). The staff pages
+ * that use it are protected by their own rules.
  */
 export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
   /\/src\/i18n\/catalogues\/en\.ts$/,
@@ -109,7 +113,6 @@ export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
   /\/src\/pages\/admin\//,
   /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
   /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
-  /\/src\/components\/moderation\//,
   /\/node_modules\/maplibre-gl\//,
   /\/node_modules\/react-map-gl\//,
   /\/node_modules\/@vis\.gl\/react-maplibre\//,

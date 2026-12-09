@@ -131,7 +131,6 @@ describe('boot assets', () => {
       `${repo}/apps/web/src/pages/admin/AdminShell.tsx`,
       `${repo}/apps/web/src/pages/ModerationPage.reports.tsx`,
       `${repo}/apps/web/src/pages/AnalyticsPage.tsx`,
-      `${repo}/apps/web/src/components/moderation/ReportList.tsx`,
       `${repo}/node_modules/.pnpm/maplibre-gl@6.4.1/node_modules/maplibre-gl/dist/maplibre-gl.js`,
       `${repo}/node_modules/.pnpm/react-map-gl@8.1.3/node_modules/react-map-gl/dist/maplibre.js`,
       `${repo}/node_modules/@vis.gl/react-maplibre/dist/index.js`,
@@ -146,6 +145,8 @@ describe('boot assets', () => {
       `${repo}/apps/web/src/lib/municipalDiscoveryRadius.ts`,
       `${repo}/packages/geo/src/distance.ts`,
       `${repo}/apps/web/src/i18n/locales/tr/map.json`,
+      // Shared display of moderation decisions: a user's own spot shows it too.
+      `${repo}/apps/web/src/components/moderation/ModerationDecisionCard.tsx`,
     ];
 
     expect(protectedModulesInBoot([...allowed, ...folded])).toEqual(folded);
