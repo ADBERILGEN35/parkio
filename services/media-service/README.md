@@ -131,9 +131,12 @@ internal endpoint. See the parking-service README for the full flow.
   window of a fifth of the TTL (one minute by default), so every request for the
   same copy in that window gets the same URL, which still has at least four fifths
   of the TTL left; no URL lives longer than the TTL from its signing time, and
-  `expiresAt` is its real end. Stored objects carry
-  `Cache-Control: private, max-age=31536000, immutable` (a key never changes its
-  bytes), so a browser reuses what it downloaded for that URL. A client that keys
+  `expiresAt` is its real end. Each stored object carries
+  `Cache-Control: private, max-age=<TTL in seconds>` (300 by default), written
+  when it is stored and served with it by the object store (the access-url answer
+  itself is not cached). A browser reuses what it downloaded for that URL, but
+  keeps a deleted or erased photo no longer than a link would live. Changing the
+  TTL does not rewrite the header of objects already stored. A client that keys
   its own image cache by media id and variant instead of by URL reuses the bytes
   across windows too.
 - The response carries no bucket/object-key fields; metadata responses contain no

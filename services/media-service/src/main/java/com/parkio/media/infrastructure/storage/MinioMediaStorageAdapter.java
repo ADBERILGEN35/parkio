@@ -47,10 +47,14 @@ import org.springframework.stereotype.Component;
 public class MinioMediaStorageAdapter implements MediaStoragePort {
 
     /**
-     * Stored objects never change (every upload gets a new key), so a browser may keep one as long
-     * as it likes; {@code private} keeps shared caches out, since the URL is a bearer link.
+     * {@code Cache-Control} written on each stored object and served with it by the object store.
+     * A browser may keep the photo only as long as an access link lives
+     * ({@code parkio.media.access-url-ttl}), so a deleted or erased photo does not stay readable
+     * from its disk cache. {@code private} keeps shared caches out, since the link is a bearer link.
      */
-    static final String OBJECT_CACHE_CONTROL = "private, max-age=31536000, immutable";
+    static String objectCacheControl(Duration accessUrlTtl) {
+        return "private, max-age=" + Math.max(1L, accessUrlTtl.toSeconds());
+    }
 
     /** Bound on listings in one {@link #delete}; a key has one version unless the bucket is versioned. */
     private static final int MAX_DELETE_LISTINGS = 10;
@@ -64,6 +68,7 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
     private final int listingPageSize;
     private final String accessKey;
     private final String secretKey;
+    private final String objectCacheControl;
 
     public MinioMediaStorageAdapter(
             @Qualifier("internalMinioClient") MinioClient internalClient,
@@ -84,6 +89,7 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
         this.listingPageSize = listingPageSize;
         this.accessKey = properties.getStorage().getAccessKey();
         this.secretKey = properties.getStorage().getSecretKey();
+        this.objectCacheControl = objectCacheControl(properties.getAccessUrlTtl());
     }
 
     /**
@@ -101,7 +107,7 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
                     .stream(new ByteArrayInputStream(content), content.length,
                             Math.max(content.length, ObjectWriteArgs.MIN_MULTIPART_SIZE))
                     .contentType(contentType)
-                    .headers(Map.of("Cache-Control", OBJECT_CACHE_CONTROL))
+                    .headers(Map.of("Cache-Control", objectCacheControl))
                     .build());
         } catch (Exception e) {
             if (definitelyNotApplied(e)) {

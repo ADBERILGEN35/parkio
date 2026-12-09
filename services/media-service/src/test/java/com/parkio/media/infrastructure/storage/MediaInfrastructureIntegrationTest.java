@@ -181,7 +181,7 @@ class MediaInfrastructureIntegrationTest {
     }
 
     /**
-     * Stored objects carry a cache header, and a URL depends only on its key, signing time and
+     * Stored objects carry a cache header bounded by the link lifetime, and a URL depends only on its key, signing time and
      * lifetime, so requests within one signing window get the same URL and a browser cache can hit.
      * URLs are compared without printing them.
      */
@@ -200,7 +200,8 @@ class MediaInfrastructureIntegrationTest {
         HttpResponse<byte[]> response = get(url);
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo(PNG);
-        assertThat(response.headers().firstValue("Cache-Control")).contains("private, max-age=31536000, immutable");
+        // Kept no longer than a link lives (the default 5 min), so a deleted photo leaves browser caches.
+        assertThat(response.headers().firstValue("Cache-Control")).contains("private, max-age=300");
         // Signed so long ago that its lifetime has passed: the store refuses it.
         assertThat(get(storage.generatePresignedGetUrl(objectKey, Instant.now().minusSeconds(600), ttl)).statusCode())
                 .isEqualTo(403);
