@@ -17,6 +17,8 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /**
  * Vision-only image rendition: EXIF orientation, longest-edge downscale, JPEG encode.
@@ -92,11 +94,10 @@ public final class VisionImageRendition {
 
     private static Decoded decode(byte[] content, String contentType,
                                   long maxDecodedPixels, int maxSourceEdge, int targetLongestEdge) {
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
-            if (input == null) {
-                throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
-                        "unable to open image stream");
-            }
+        // In-memory stream: ImageIO's default cache is a file in java.io.tmpdir (a small tmpfs in
+        // the container), and a full /tmp must not fail a readable photo. The bytes are already in
+        // memory, so every failure below is about the photo itself.
+        try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
             Iterator<ImageReader> readers = contentType == null || contentType.isBlank()
                     ? ImageIO.getImageReaders(input)
                     : ImageIO.getImageReadersByMIMEType(contentType);
@@ -292,7 +293,7 @@ public final class VisionImageRendition {
         }
         ImageWriter writer = writers.next();
         try (ByteArrayOutputStream out = new ByteArrayOutputStream();
-             ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {
+             ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
             writer.setOutput(ios);
             ImageWriteParam param = writer.getDefaultWriteParam();
             if (param.canWriteCompressed()) {
