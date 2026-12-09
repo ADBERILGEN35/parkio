@@ -1111,7 +1111,7 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#nrbudgetgateexhausted"
 
   # ===================================================================== #
-  # GAMIFICATION — rejection penalty waiting for parking-service (#937).   #
+  # GAMIFICATION — rejection penalty waiting for parking-service (#896).   #
   # ===================================================================== #
   - name: parkio-gamification
     rules:
@@ -1127,7 +1127,8 @@ groups:
         #    (parkio_gamification_rejection_applied_moderator_total, registered at 0 when the
         #    service starts, so increase() sees the first one).
         # Clears once a moderator applied event is handled again. A quiet night (no decisions)
-        # does not fire; a few rows parking-service ignored stay counted but do not rise.
+        # does not fire. Rows whose decision parking-service ignored stay counted and keep the gauge
+        # up; each adds to the sum once, when it passes waiting-alert-after.
         expr: |
           sum by (job, service) (
             sum_over_time(
