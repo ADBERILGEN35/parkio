@@ -342,20 +342,22 @@ describe('AdminUserDetailPage action errors', () => {
     expect(toast.showError).not.toHaveBeenCalledWith(backendText);
   });
 
+  function apiError(status: number, code: string) {
+    return toParkioError(status, {
+      code,
+      message: 'Backend text that is never shown.',
+      traceId: 'trace-39',
+      timestamp: '2026-12-09T10:00:00Z',
+    });
+  }
+
   // E2E-WD-39: another tab suspended the account first.
-  it('closes the dialog after a refusal and shows the account as it is now, with the reason', async () => {
+  it('closes the dialog after a conflict and shows the account as it is now, with the reason', async () => {
     getUser.mockReset().mockResolvedValueOnce(lastSuperAdmin).mockResolvedValue({
       ...lastSuperAdmin,
       user: { ...lastSuperAdmin.user, status: 'SUSPENDED' },
     });
-    suspendUser.mockRejectedValue(
-      toParkioError(400, {
-        code: 'INVALID_ADMIN_ACTION',
-        message: 'User is already suspended.',
-        traceId: 'trace-39',
-        timestamp: '2026-12-09T10:00:00Z',
-      }),
-    );
+    suspendUser.mockRejectedValue(apiError(409, 'INVALID_ADMIN_ACTION'));
     renderPage(['SUPER_ADMIN']);
 
     await suspendWithReason();
@@ -363,10 +365,33 @@ describe('AdminUserDetailPage action errors', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('button', { name: 'Yeniden etkinleştir' })).toBeInTheDocument();
     expect(getUser).toHaveBeenCalledTimes(2);
-    const alert = screen.getByText(/İşlem reddedildi/).parentElement;
-    expect(alert).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
-    expect(alert).toHaveTextContent('INVALID_ADMIN_ACTION');
-    expect(alert).not.toHaveTextContent('User is already suspended.');
+    const block = screen.getByText(/İşlem reddedildi/).parentElement;
+    expect(block).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
+    expect(block).toHaveTextContent('INVALID_ADMIN_ACTION');
+    expect(block).not.toHaveTextContent('Backend text that is never shown.');
+
+    // A later dialog starts clean, and cancelling it does not bring the old refusal back.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Yeniden etkinleştir' }));
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'İptal' }));
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [422, 'VALIDATION_ERROR'],
+    [429, 'RATE_LIMITED'],
+  ])('keeps the dialog and the typed reason after a %i, with the error inside it', async (status, code) => {
+    suspendUser.mockRejectedValue(apiError(status, code));
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(new RegExp(code))).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    expect(getUser).toHaveBeenCalledTimes(1);
   });
 
   it('toasts the generic failure for an error without an API response', async () => {
