@@ -47,7 +47,10 @@ describe('parkingApi.getMySpots limit', () => {
 
   it.each([0, 201, -5, 2.5, Number.NaN])('refuses limit %s before sending', async (limit) => {
     answerMySpots();
-    await expect(api.getMySpots({ limit })).rejects.toBeInstanceOf(ValidationError);
+    const refusal = api.getMySpots({ limit });
+    await expect(refusal).rejects.toBeInstanceOf(ValidationError);
+    // A catalogue code, so the apps show its text instead of the fallback.
+    await expect(refusal).rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
     expect(queries).toEqual([]);
   });
 });

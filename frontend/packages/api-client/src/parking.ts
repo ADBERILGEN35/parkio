@@ -260,7 +260,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
       if (limit !== undefined && !isMySpotsLimit(limit)) {
         return Promise.reject(
           new ValidationError(400, {
-            code: 'INVALID_LIMIT',
+            code: 'INVALID_REQUEST',
             message: `limit must be a whole number from 1 to ${MY_SPOTS_MAX_LIMIT}.`,
             traceId: '',
             timestamp: new Date().toISOString(),

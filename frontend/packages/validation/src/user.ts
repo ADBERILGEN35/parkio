@@ -40,8 +40,13 @@ export const PLATE_MAX_LENGTH = 16;
  * device language is, and "ß" becomes "SS". Use it to show the saved value after a save.
  */
 export function normalizePlate(plate: string): string {
+  // Java String#trim removes only U+0000 to U+0020, so a no-break space stays, as on the server.
   // String#toUpperCase is locale-independent by specification, unlike toLocaleUpperCase.
-  return plate.trim().toUpperCase();
+  let start = 0;
+  let end = plate.length;
+  while (start < end && plate.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && plate.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return plate.slice(start, end).toUpperCase();
 }
 
 /** Vehicle upsert form. Empty vehicle type / plate clear the stored value (PUT replaces). */

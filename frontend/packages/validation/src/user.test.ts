@@ -113,6 +113,14 @@ describe('normalizePlate', () => {
     expect(normalizePlate('  straße 1 ')).toBe('STRASSE 1');
   });
 
+  it('keeps a leading or trailing no-break space, as Java trim does, and counts it', () => {
+    const nbsp = String.fromCharCode(0xa0);
+    expect(normalizePlate(`${nbsp}34 ab 12 `)).toBe(`${nbsp}34 AB 12`);
+    expect(normalizePlate(` 34 ab 12${nbsp}`)).toBe(`34 AB 12${nbsp}`);
+    expect(normalizePlate(`${nbsp}${'P'.repeat(16)}`)).toHaveLength(17);
+    expect(normalizePlate('\t 34 ab 12 \n')).toBe('34 AB 12');
+  });
+
   it('keeps an empty plate empty', () => {
     expect(normalizePlate('   ')).toBe('');
   });
