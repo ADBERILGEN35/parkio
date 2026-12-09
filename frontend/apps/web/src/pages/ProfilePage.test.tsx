@@ -460,6 +460,24 @@ describe('ProfilePage', () => {
     expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555');
   });
 
+  it('keeps a shown field error through a background refresh', async () => {
+    useProfileHandlers();
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Phone number'), '1'.repeat(33));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByText('Phone number must be 32 characters or fewer')).toBeInTheDocument();
+
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
+    );
+    await runtime.queryClient.refetchQueries({ queryKey: ['me'] });
+
+    await waitFor(() => expect(screen.getByDisplayValue('Ankara')).toBeInTheDocument());
+    expect(screen.getByText('Phone number must be 32 characters or fewer')).toBeInTheDocument();
+  });
+
   it('does not send a saved field back after another device changed it', async () => {
     useProfileHandlers();
     let stored: Profile = { ...profile };
