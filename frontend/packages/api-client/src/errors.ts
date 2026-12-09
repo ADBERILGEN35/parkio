@@ -54,7 +54,20 @@ export function getAxiosParkioError(error: unknown) {
     });
   }
 
-  return toParkioError(axiosError.response.status, axiosError.response.data, {
+  return toParkioError(axiosError.response.status, errorBodyOf(axiosError.response.data), {
     cause: axiosError,
   });
+}
+
+/**
+ * A request that asks for text (such as a CSV export) also receives its JSON error envelope as
+ * text, so a string body is read as JSON when it is one.
+ */
+function errorBodyOf(data: unknown): unknown {
+  if (typeof data !== 'string') return data;
+  try {
+    return JSON.parse(data) as unknown;
+  } catch {
+    return data;
+  }
 }
