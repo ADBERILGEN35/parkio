@@ -1,5 +1,5 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
-import type { MediaApi, ParkingApi } from '@parkio/api-client';
+import { ParkioApiError, type MediaApi, type ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -408,10 +408,10 @@ describe('UploadPage', () => {
   });
 
   it('explains a photo the account already uploaded and leads back to the photo step', async () => {
-    server.use(
-      http.post(`${API_BASE}/media/upload`, () =>
-        HttpResponse.json(apiErrorBody('DUPLICATE_MEDIA', 'Duplicate media'), { status: 409 }),
-      ),
+    // Stubbed like the other upload tests: on Node 22 a jsdom XHR whose FormData carries a File
+    // never completes through MSW, so a real multipart request hangs on the CI runner.
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(409, apiErrorBody('DUPLICATE_MEDIA', 'Duplicate media')),
     );
     renderUpload();
     const user = userEvent.setup();

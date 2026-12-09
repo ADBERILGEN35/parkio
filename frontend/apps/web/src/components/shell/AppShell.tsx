@@ -1,4 +1,7 @@
+import type { MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router-dom';
+import { focusPageContent } from '@/components/routeFocus';
 import { DesktopNav } from './DesktopNav';
 import { MobileNav } from './MobileNav';
 
@@ -8,15 +11,35 @@ import { MobileNav } from './MobileNav';
  * DESIGN_SYSTEM §2.7 app shell.
  */
 export function AppShell() {
+  const { t } = useTranslation('navigation');
+  // Focus moves without a URL hash, which would add a history entry for the same page.
+  const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    focusPageContent();
+  };
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-on-background">
+      <a
+        href="#main-content"
+        onClick={skipToContent}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-md focus:top-md focus:z-[2100] focus:rounded-full focus:bg-primary focus:px-md focus:py-sm focus:text-label-md focus:text-on-primary focus:no-underline focus:shadow-deep"
+      >
+        {t('skipToContent')}
+      </a>
       <DesktopNav />
       {/*
         Desktop fixed header is md+ only. Mobile must NOT reserve pt-16 for it —
         that caused the large blank strip above content pages in production.
         Bottom padding clears the fixed MobileNav (+ safe-area).
+        The main region is the scroll container, so it takes focus: keyboard users can scroll pages
+        that hold no focusable content.
       */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-desktop-nav pb-mobile-nav">
+      <main
+        id="main-content"
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-desktop-nav pb-mobile-nav focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      >
         <Outlet />
       </main>
       <MobileNav />

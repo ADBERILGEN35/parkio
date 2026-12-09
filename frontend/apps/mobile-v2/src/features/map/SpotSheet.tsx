@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,12 +16,15 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface SpotSheetProps {
   spot: PublicSpot | null;
   distanceMeters: number | null;
   onClose: () => void;
   onOpenDetail: (spotId: string) => void;
+  /** Android Back closes the sheet; false while the map screen is not on screen. */
+  closeOnBack?: boolean;
 }
 
 const PEEK_HEIGHT = 176;
@@ -31,22 +34,32 @@ const PEEK_HEIGHT = 176;
  * the evidence essentials + two actions; dragging up reveals the full photo,
  * chips, description and the detail link.
  */
-export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotSheetProps) {
+export function SpotSheet(props: SpotSheetProps) {
+  // The 1 s countdown clock runs only while a spot is shown, not for the mounted, hidden map.
+  if (!props.spot) {
+    return null;
+  }
+  return <OpenSpotSheet {...props} spot={props.spot} />;
+}
+
+function OpenSpotSheet({
+  spot,
+  distanceMeters,
+  onClose,
+  onOpenDetail,
+  closeOnBack = true,
+}: SpotSheetProps & { spot: PublicSpot }) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const sheetRef = useRef<BottomSheet>(null);
   const now = useNowTick(1000);
-  const photo = useSpotPhoto(spot?.id);
+  const photo = useSpotPhoto(spot.id);
   const { colors } = theme;
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
-
-  useEffect(() => {
-    if (spot) {
-      sheetRef.current?.snapToIndex(0);
-    }
-  }, [spot?.id, spot]);
+  // The owner mounts a new sheet for each opening (it starts at the peek); a refreshed spot keeps
+  // the position the user dragged it to.
+  useCloseOnBack(closeOnBack, onClose);
 
   const handleChange = useCallback(
     (index: number) => {
@@ -57,10 +70,6 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
     [onClose],
   );
 
-  if (!spot) {
-    return null;
-  }
-
   const live = isLiveStatus(spot.status);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
@@ -70,7 +79,6 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
 
   return (
     <BottomSheet
-      ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}

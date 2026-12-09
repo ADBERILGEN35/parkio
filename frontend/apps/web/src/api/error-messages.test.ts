@@ -4,6 +4,7 @@ import {
   NetworkError,
   RateLimitError,
   ServerError,
+  TimeoutError,
   UnauthorizedError,
   UserStatusUnavailableError,
   toParkioError,
@@ -110,8 +111,28 @@ describe('describeAuthError', () => {
     expect(described).toEqual({ message: 'Fallback.', traceId: 'trace-test' });
   });
 
-  it('returns the caller fallback for an error without an API response', () => {
+  it('says that the connection failed when a request never reached the server', () => {
     expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
+      message: 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.',
+    });
+  });
+
+  // The server may have done the work, so a timeout never blames the connection.
+  it('says that the answer did not come in time, with the caller advice when there is one', () => {
+    const t = i18n.getFixedT('tr');
+    expect(describeAuthError(new TimeoutError(), 'Fallback.', t)).toEqual({
+      message: 'Sunucudan zamanında yanıt gelmedi. Lütfen yeniden deneyin.',
+    });
+    expect(
+      describeAuthError(new TimeoutError(), 'Fallback.', t, { timeoutMessage: t('errors:auth.timedOutMailMaySend') }),
+    ).toEqual({
+      message:
+        'Sunucudan zamanında yanıt gelmedi. İşlem tamamlanmış olabilir: e-postanızı kontrol edin veya biraz sonra yeniden deneyin.',
+    });
+  });
+
+  it('returns the caller fallback for an error that is not an API error', () => {
+    expect(describeAuthError(new Error('boom'), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
       message: 'Fallback.',
     });
   });

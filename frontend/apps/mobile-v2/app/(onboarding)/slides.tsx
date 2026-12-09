@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
-import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { BackHandler, FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -32,6 +32,19 @@ export default function SlidesScreen() {
   const listRef = useRef<FlatList<Slide>>(null);
   const [index, setIndex] = useState(0);
   const { colors } = theme;
+
+  // System Back goes one slide back, like a swipe; from the first slide it leaves the screen.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (index === 0) return false;
+        listRef.current?.scrollToIndex({ index: index - 1, animated: true });
+        setIndex(index - 1);
+        return true;
+      });
+      return () => sub.remove();
+    }, [index]),
+  );
 
   const next = () => {
     if (index < SLIDES.length - 1) {

@@ -81,6 +81,26 @@ function installBackend(options: {
       state.validTokens[`Bearer ${state.cookie.token}`] = state.cookie.user;
       return HttpResponse.json(authResponse(state.cookie.user, state.cookie.token));
     }),
+    // The profile read before the PATCH is not what these cases are about: it answers for the
+    // account a token was issued to, even after the token expired.
+    http.get(`${API_BASE}/users/me`, ({ request }) => {
+      const auth = request.headers.get('authorization') ?? '';
+      const user = auth.startsWith('Bearer token-A')
+        ? ACCOUNT_A
+        : auth.startsWith('Bearer token-B') ? ACCOUNT_B : undefined;
+      return user
+        ? HttpResponse.json({
+          id: `profile-${user.id}`,
+          authUserId: user.id,
+          email: user.email,
+          displayName: user.email.split('@')[0],
+          phoneNumber: null,
+          city: null,
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T10:00:00Z',
+        })
+        : HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired', 'trace-g'), { status: 401 });
+    }),
     http.patch(`${API_BASE}/users/me`, async ({ request }) => {
       const attempt: Attempt = {
         authorization: request.headers.get('authorization'),

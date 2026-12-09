@@ -8,7 +8,7 @@ import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
@@ -166,5 +166,20 @@ describe('GamificationPage', () => {
 
     // The roadmap marks the caller's current level (3) with a "You" badge.
     expect(await screen.findByText('You')).toBeInTheDocument();
+  });
+
+  it("calls no level locked while the caller's own level is not known", async () => {
+    useGamificationHandlers();
+    const roadmap: LevelRule[] = [1, 2, 3].map((n) => ({ ...levels[0]!, level: n, minPoints: n * 100 }));
+    server.use(
+      http.get(`${API_BASE}/gamification/levels`, () => HttpResponse.json(roadmap)),
+      http.get(`${API_BASE}/gamification/me/level`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      ),
+    );
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    expect(await screen.findByText('Level 3')).toBeInTheDocument();
+    expect(screen.queryByText('Locked')).not.toBeInTheDocument();
   });
 });

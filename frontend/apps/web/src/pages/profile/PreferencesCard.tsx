@@ -8,7 +8,7 @@ import {
   type PreferencesUpdateFormValues,
 } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -23,6 +23,7 @@ import {
   getProductAnalyticsConsent,
   setProductAnalyticsConsent,
 } from '@/services/productAnalytics';
+import { useFollowServerValues } from './useFollowServerValues';
 
 export function PreferencesCard() {
   const { t } = useTranslation('settings');
@@ -36,7 +37,7 @@ export function PreferencesCard() {
     >
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <PreferencesForm preferences={query.data} />
@@ -68,21 +69,38 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     },
     onError: () => showError(t('preferences.saveError')),
   });
+  // The language applies at once and is saved on its own, so it must not report the rest of the
+  // form as saved.
+  const localeMutation = useMutation({
+    mutationFn: usersApi.updateMyPreferences,
+    onSuccess: (next) => queryClient.setQueryData(meKeys.preferences(), next),
+    onError: () => showError(t('preferences.saveError')),
+  });
+
+  const serverValues = useMemo<PreferencesUpdateFormValues>(
+    () => ({
+      preferredLocale: preferences.preferredLocale ?? locale,
+      preferredRadiusMeters: preferences.preferredRadiusMeters,
+      notificationsEnabled: preferences.notificationsEnabled,
+    }),
+    [preferences.preferredLocale, preferences.preferredRadiusMeters, preferences.notificationsEnabled, locale],
+  );
 
   const {
     register,
     handleSubmit,
     watch,
     setValue,
-    formState: { errors },
+    reset,
+    getValues,
+    formState: { errors, isDirty },
   } = useForm<PreferencesUpdateFormValues>({
     resolver: zodResolver(preferencesUpdateSchema),
-    defaultValues: {
-      preferredLocale: preferences.preferredLocale ?? locale,
-      preferredRadiusMeters: preferences.preferredRadiusMeters,
-      notificationsEnabled: preferences.notificationsEnabled,
-    },
+    defaultValues: serverValues,
   });
+
+  // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
+  useFollowServerValues({ getValues, reset, setValue }, serverValues);
 
   const preferredLocale = watch('preferredLocale') ?? locale;
   const [analyticsOptIn, setAnalyticsOptIn] = useState(
@@ -93,7 +111,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     setValue('preferredLocale', next, { shouldDirty: true, shouldValidate: true });
     setLocale(next);
     if (isAuthenticated) {
-      mutation.mutate({ preferredLocale: next });
+      localeMutation.mutate({ preferredLocale: next });
     }
   };
 
@@ -208,12 +226,10 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
             onChange={(event) => onAnalyticsConsentChange(event.target.checked)}
             data-testid="product-analytics-consent"
           />
-          {locale === 'tr'
-            ? 'Anonim ürün analitikleri (isteğe bağlı)'
-            : 'Anonymous product analytics (optional)'}
+          {t('preferences.analyticsConsent')}
         </label>
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
-        {mutation.isSuccess ? (
+        {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
             {t('actions.saved', { ns: 'common' })}
