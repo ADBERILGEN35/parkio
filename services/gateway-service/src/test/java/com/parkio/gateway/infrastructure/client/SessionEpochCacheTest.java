@@ -78,6 +78,21 @@ class SessionEpochCacheTest {
         assertThat(cache.get(USER_ID, 5L).isEmpty()).isTrue();
     }
 
+    /**
+     * A late answer that was read for a token newer than the entry (after a database recovery):
+     * the entry keeps its epoch, and that token stays refused from the cache.
+     */
+    @Test
+    void lateAnswerWithAnOlderEpochStillSettlesTheNewerTokenItWasReadFor() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
+        SessionEpochCache cache = new SessionEpochCache(clock, properties(Duration.ofSeconds(30)));
+        cache.put(USER_ID, 5L, 5L);
+
+        assertThat(cache.put(USER_ID, 4L, 6L)).isEqualTo(5L);
+
+        assertThat(cache.get(USER_ID, 6L).getAsLong()).isEqualTo(5L);
+    }
+
     @Test
     void keepsATokenEpochAlreadyRefusedWhenTheSameEpochIsReadAgain() {
         MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
