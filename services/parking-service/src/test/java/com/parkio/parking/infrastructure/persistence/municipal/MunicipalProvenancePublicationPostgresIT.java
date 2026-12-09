@@ -231,6 +231,21 @@ class MunicipalProvenancePublicationPostgresIT {
         assertThat(response.registryConfidenceOrReviewStatus()).isNull();
     }
 
+    @Test
+    void aListIsEnrichedLikeEachOfItsFacilities() {
+        UUID unknown = UUID.fromString("00000000-0000-0000-0000-000000009198");
+
+        Map<UUID, RegistryPublicationService.Enrichment> enrichments =
+                publication.forFacilities(List.of(IZUM, OSM, unknown));
+
+        assertThat(enrichments).containsOnlyKeys(IZUM, OSM, unknown);
+        assertThat(enrichments.get(IZUM)).isEqualTo(publication.forFacility(IZUM));
+        assertThat(enrichments.get(IZUM).selectedFieldProvenanceSummary()).containsOnlyKeys(
+                "NAME", "COORDINATES", "ADDRESS");
+        assertThat(enrichments.get(OSM)).isEqualTo(publication.forFacility(OSM));
+        assertThat(enrichments.get(unknown)).isEqualTo(publication.forFacility(unknown));
+    }
+
     private void insertIzumOccupancy() {
         UUID syncRunId = UUID.fromString("00000000-0000-0000-0000-000000009180");
         jdbc.sql("DELETE FROM municipal_occupancy_snapshots").update();
