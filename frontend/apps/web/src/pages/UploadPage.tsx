@@ -496,7 +496,10 @@ export function UploadPage() {
         return;
       }
       setSubmitError(error);
-      showError(t('upload.createErrorRetry'));
+      // The page already names this failure and its wait: a generic toast would contradict it.
+      const explained =
+        isStalledUpload(error) || (isParkioApiError(error) && mapUploadError(error) !== null);
+      if (!explained) showError(t('upload.createErrorRetry'));
     } finally {
       setPhase('idle');
     }

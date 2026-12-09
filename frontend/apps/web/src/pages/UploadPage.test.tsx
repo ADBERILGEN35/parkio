@@ -14,10 +14,16 @@ import {
   signInAs,
   withLocale,
 } from '@/test/utils';
+import { showError } from '@/lib/toast';
 import { UploadPage } from './UploadPage';
 import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
 
 // jsdom cannot decode images: by default the "reduced" photo is the chosen file itself.
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
+  showError: vi.fn(),
+}));
+
 vi.mock('./UploadPagePhoto', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./UploadPagePhoto')>()),
   prepareSpotPhoto: vi.fn(async (file: File) => ({ file, width: 1200, height: 900 })),
@@ -168,6 +174,7 @@ async function advanceToReview(user: User) {
 
 describe('UploadPage', () => {
   beforeEach(() => {
+    vi.mocked(showError).mockClear();
     runtime = createTestAppRuntime();
     mediaApi = runtime.sdk.mediaApi;
     parkingApi = runtime.sdk.parkingApi;
@@ -443,6 +450,8 @@ describe('UploadPage', () => {
     ).toBeInTheDocument();
     // The draft is kept and nothing points to another photo: the same one goes up later.
     expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();
+    // One sentence, one wait: no toast telling the user to review the details and retry.
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('explains a multi-scan photo that is too large to check and leads back to the photo step', async () => {
@@ -470,6 +479,7 @@ describe('UploadPage', () => {
 
     expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload & create spot' })).toBeEnabled();
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
@@ -486,6 +496,7 @@ describe('UploadPage', () => {
     // First attempt: upload succeeds, create fails — media is kept for retry.
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
     expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
 
     // Second attempt: create succeeds, photo is reused (no second upload).
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
