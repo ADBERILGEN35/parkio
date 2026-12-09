@@ -153,20 +153,22 @@ function accountPreparingNavigationViolations(): string[] {
 }
 
 /** `GET /users/me` with the profile user-service created at registration, unless overridden. */
+function profileBody(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'profile-1',
+    authUserId: meUser.id,
+    email: meUser.email,
+    displayName: 'tester',
+    phoneNumber: null,
+    city: null,
+    status: 'ACTIVE',
+    createdAt: '2026-12-01T10:00:00Z',
+    ...overrides,
+  };
+}
+
 function profileAnswer(overrides: Record<string, unknown> = {}) {
-  return http.get(`${API_BASE}/users/me`, () =>
-    HttpResponse.json({
-      id: 'profile-1',
-      authUserId: meUser.id,
-      email: meUser.email,
-      displayName: 'tester',
-      phoneNumber: null,
-      city: null,
-      status: 'ACTIVE',
-      createdAt: '2026-12-01T10:00:00Z',
-      ...overrides,
-    }),
-  );
+  return http.get(`${API_BASE}/users/me`, () => HttpResponse.json(profileBody(overrides)));
 }
 
 function notActive() {
@@ -386,17 +388,16 @@ describe('AccountPreparingPage', () => {
     setPendingProfile({ displayName: 'Registered Name' }, meUser.id);
     let reads = 0;
     let patchBody: Record<string, unknown> | null = null;
-    const ready = profileAnswer({ displayName: 'Driver 6F96' });
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
-      http.get(`${API_BASE}/users/me`, (info) => {
+      http.get(`${API_BASE}/users/me`, () => {
         reads += 1;
         if (reads === 1) {
           return HttpResponse.json(apiErrorBody('PROFILE_NOT_FOUND', 'Profile not found', 'trace-profile-2'), {
             status: 404,
           });
         }
-        return ready.resolver(info);
+        return HttpResponse.json(profileBody({ displayName: 'Driver 6F96' }));
       }),
       http.patch(`${API_BASE}/users/me`, async ({ request }) => {
         patchBody = (await request.json()) as Record<string, unknown>;
