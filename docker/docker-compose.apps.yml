@@ -290,6 +290,13 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
+      # Saved places, favourites and recents behind the web assistant (/api/v1/places/**). Off by
+      # default, as in application.yml; while off, user-service answers 404 *_DISABLED and
+      # parking-service ranks without the favourite weight.
+      PARKIO_SPA_SAVED_PLACES_ENABLED: ${PARKIO_SPA_SAVED_PLACES_ENABLED:-false}
+      PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED: ${PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED:-false}
+      PARKIO_SPA_FAVOURITES_ENABLED: ${PARKIO_SPA_FAVOURITES_ENABLED:-false}
+      PARKIO_SPA_RECENTS_ENABLED: ${PARKIO_SPA_RECENTS_ENABLED:-false}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health/readiness"]
