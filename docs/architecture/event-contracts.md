@@ -106,8 +106,8 @@ configured so the contracts above hold and evolve safely:
 ## UserRegisteredEvent
 
 - **Producer:** `auth-service`
-- **Expected consumers:** `user-service` (provision a default profile — wired as a
-  direct handler today); `notification-service` (welcome message, planned).
+- **Consumers:** `user-service` (`UserRegisteredKafkaConsumer`, topic `parkio.auth.user`, group
+  `parkio.user`; provisions a default profile). Planned: `notification-service` (welcome message).
 - **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId`, `eventType=UserRegistered`.
 
 ### Payload schema
@@ -118,7 +118,7 @@ configured so the contracts above hold and evolve safely:
 | `userId` | UUID (string) | yes | The new account's authUserId (platform-wide user id). |
 | `email` | string | yes | The registered email (PII — consumers minimise/retain per ai-context/07). |
 | `occurredAt` | timestamp (UTC) | yes | When registration committed. |
-| `locale` | string | no | Language chosen at registration, `tr` or `en` (lower case). Appended later: events written before it do not carry it; a consumer treats a missing or unknown value as the product default. |
+| `locale` | string | no | UI language chosen at registration, `tr` or `en` (lower case). Appended later: events written before it do not carry it; a consumer keeps the product default (`tr`) when it is missing or another value. user-service stores it as the profile's preferred locale and uses it for the default display name. |
 
 ```json
 {
@@ -200,10 +200,12 @@ configured so the contracts above hold and evolve safely:
   `preferredLocale` (`PATCH /api/v1/users/me/preferences`, which both apps call when the user picks a
   language), and only when the value changes. The relay is `UserOutboxRelay` → `parkio.user.profile`.
   Languages stored before this event existed are not re-sent.
-- **Consumers:** none yet. Planned: `auth-service`, so that `auth_users.preferred_locale` (the language of
-  the verification e-mail and its resend) follows the app language. A consumer dedupes by `eventId`,
-  keeps the latest `occurredAt`, and does nothing for an unknown or erased account. notification-service
-  already reads `parkio.user.profile` and ignores this type.
+- **Consumers:** `auth-service` (`UserProfileKafkaConsumer`, group `parkio.auth`), so that
+  `auth_users.preferred_locale` (the language of the verification e-mail and its resend) follows the app
+  language. It dedupes by `eventId` through the inbox and keeps the latest `occurredAt`
+  (`preferred_locale_changed_at`); it does nothing for an unknown or erased account (status
+  `ERASURE_IN_PROGRESS` or `ERASED`), for a language it does not support, or for a payload without
+  `authUserId` or `occurredAt`. notification-service also reads `parkio.user.profile` and ignores this type.
 - **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key),
   `eventType=PreferredLocaleChanged`.
 - **Ordering:** partition order per user is best effort only. `UserOutboxRelay` sends a batch at once
@@ -212,7 +214,7 @@ configured so the contracts above hold and evolve safely:
   record it received.
 - **Shared fixture:** `docs/architecture/event-fixtures/PreferredLocaleChanged.json`. The producer test
   (`PreferredLocaleEventContractTest`, user-service) checks the outbox payload against its field names
-  and JSON types; a consumer test should read the same file.
+  and JSON types, and the consumer test (`UserProfileKafkaConsumerTest`, auth-service) reads it.
 
 ### Payload schema
 
@@ -606,7 +608,11 @@ how `notification-service` consumes it.
   carrying the failure recorded in the spot's status history, with a fixed `eventId` per spot
   (a name-based UUID), so a repeat run appends nothing new and consumers dedupe it. A
   moderation job closes, as a safety net, any case of a spot with a recorded failure that is
-  still open.
+  still open. `notification-service` (`ParkingEventsKafkaConsumer`, group `parkio.notification`,
+  inbox dedupe) creates one in-app `SYSTEM` notification for `ownerUserId` (`messageKey`
+  `spotReviewFailed`, deeplink `/my-spots`) saying the spot could not be reviewed in time and can be
+  shared again. It skips reason `OWNER_ERASED` and the #814 re-emission (its fixed `eventId`), so
+  neither an erased owner nor an old failure is notified.
 - **Reason `OWNER_ERASED` (#841): the erased owners' spots.** Never emitted live: account erasure
   ends an erased owner's open spots without an event (#816). The same runner, in its own mode
   (`ERASED_OWNER_SPOTS`, opt-in, run once by an operator), emits one event per spot the erasure
@@ -622,15 +628,16 @@ how `notification-service` consumes it.
   (`SpotOwners`): the spot is recorded as ended with `OWNER_ERASED` (a failure already recorded
   is kept), its open cases and the open cases of the photos linked to it (`media_spot_links`)
   close as `EXPIRED` at their own last change, later decisions get `409 CASE_EXPIRED`; nothing it
-  writes takes the clock. Notification, analytics, gamification and ai-validation ignore the
-  event type, so nobody is notified, penalised or rewarded, the sentinel included.
+  writes takes the clock. notification-service skips this reason, and analytics, gamification and
+  ai-validation ignore the event type, so nobody is notified, penalised or rewarded, the sentinel
+  included.
 - **Envelope:** `eventType=ParkingSpotReviewFailed`.
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The failed spot (partition key). |
-| `ownerUserId` | UUID (string) | yes | Spot owner (the erasure sentinel for reason `OWNER_ERASED`). moderation-service does not use it. |
+| `ownerUserId` | UUID (string) | yes | Spot owner (the erasure sentinel for reason `OWNER_ERASED`). moderation-service does not use it; notification-service notifies it (not for `OWNER_ERASED`). |
 | `mediaId` | UUID (string) | no | The spot's photo (media-service). Absent for reason `OWNER_ERASED`. |
 | `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`); for reason `OWNER_ERASED`, before the status-history row that ended the spot. |
 | `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records); `OWNER_ERASED` only from the #841 re-emission. |
@@ -655,9 +662,14 @@ how `notification-service` consumes it.
 - **Purpose:** made for the owner to read. It says what kind of decider rejected, never who, and
   gives the reason as a code. It carries no moderator id, no moderator note and no free text,
   and none may be added: a consumer may show every field to the owner.
-- **Expected consumers:** `notification-service`, to tell the owner. Nothing is penalised from
-  it: gamification, moderation, analytics and ai-validation ignore the type. It is a type of its
-  own rather than the legacy `ParkingSpotRejected`, from which moderation-service opens a case.
+- **Consumers:** `notification-service` (`ParkingEventsKafkaConsumer`, group `parkio.notification`),
+  to tell the owner; see the section above. `gamification-service` (`ParkingEventsKafkaConsumer`,
+  group `parkio.gamification`) and `analytics-service` (`ParkingEventsKafkaConsumer`, group
+  `parkio.analytics`) join it with `ParkingSpotRejectedByModerator` for the owner penalty and the
+  rejection count; see "Rejection penalty and rejection count" below. Nobody is penalised from the
+  event alone: who is penalised still comes from the moderator decision. moderation-service and
+  ai-validation ignore the type. It is a type of its own rather than the legacy
+  `ParkingSpotRejected`, from which moderation-service opens a case.
 - **Transport:** topic `parkio.parking.spot`, key `parkingSpotId`;
   `eventType=ParkingSpotRejectionApplied`, `aggregateType=ParkingSpot`,
   `aggregateId=parkingSpotId`.
@@ -831,8 +843,14 @@ not an implemented restore guard.
 ## UserLevelChangedEvent
 
 - **Producer:** `gamification-service`
-- **Expected consumers:** `notification-service` (congratulate / notify), `user-service`
-  (project `currentLevel`), `analytics-service`. Planned.
+- **Consumers:** all on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
+  `notification-service` (group `parkio.notification`; announces a level up only when
+  `newLevel > previousLevel`; a drop or unchanged level is consumed silently), `user-service`
+  (group `parkio.user`; projects `currentLevel`, see Ordering), `analytics-service` (group
+  `parkio.analytics`; counts `LEVEL_UP` only when `newLevel > previousLevel`).
+- **Semantics:** one event type for both directions. gamification-service emits it whenever a
+  points change moves the level, up or down (a penalty can lower it); there is no separate
+  decrease event.
 - **Envelope:** `eventType=UserLevelChanged`.
 
 | Field | Type | Required | Meaning |
@@ -1006,7 +1024,7 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 `ParkingSpotRejectedByModerator` is published when the moderator decides, before
 parking-service applies the decision; parking-service ignores some decisions (spot already
 closed, review failed, stale decision) and publishes `ParkingSpotRejectionApplied`
-(topic `parkio.parking.spot`, sources `AI` and `MODERATOR`, #927) only for a rejection that
+(topic `parkio.parking.spot`, sources `AI` and `MODERATOR`, #917) only for a rejection that
 ended the spot. The two consumers below join both events per `parkingSpotId`.
 
 - **Producer milestone.** Each service keeps the earliest `occurredAt` of a
@@ -1061,10 +1079,15 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
   revokes the user's active refresh tokens; restoration re-enables login without
-  resurrecting old tokens), `notification-service` (inform the user).
+  resurrecting old tokens), `notification-service` (inform the user; a suspension also
+  deactivates the user's active device tokens registered no later than its `occurredAt`),
+  `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
+  suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
+  restore, without touching points or level; skips an erased user).
 - **Ordering:** consumers apply a status event only when
   `occurredAt >= ` the last applied status event's `occurredAt`
-  (`user_profiles.last_status_event_at` / `auth_users.status_changed_at`), so a stale
+  (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
+  `leaderboard_exclusions.changed_at`), so a stale
   out-of-order restore never overrides a newer suspension (and vice versa).
 
 ### Payload schema (both events)
