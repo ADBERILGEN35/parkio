@@ -90,6 +90,21 @@ export function lazyModulesInBoot(
 }
 
 /**
+ * The staff-only code: the staff catalogue and namespaces, and the staff pages with their parts.
+ * Part of {@link PROTECTED_ON_DEMAND}; the build also keeps it out of small-chunk folding
+ * (vite-plugins/staffOnDemand.ts).
+ */
+export const STAFF_ONLY: readonly RegExp[] = [
+  /\/src\/i18n\/catalogues\/staff\.ts$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/admin\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/analytics\.json$/,
+  /\/src\/i18n\/locales\/[a-z-]+\/moderation\.json$/,
+  /\/src\/pages\/admin\//,
+  /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
+  /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
+];
+
+/**
  * The on-demand code that must never load at start-up, by path: the English catalogue (Turkish is
  * the default language), the staff catalogues, staff pages and their parts (most people are not
  * staff), and the map library (no start-up screen shows a map).
@@ -105,14 +120,8 @@ export function lazyModulesInBoot(
  */
 export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
   /\/src\/i18n\/catalogues\/en\.ts$/,
-  /\/src\/i18n\/catalogues\/staff\.ts$/,
   /\/src\/i18n\/locales\/en\//,
-  /\/src\/i18n\/locales\/[a-z-]+\/admin\.json$/,
-  /\/src\/i18n\/locales\/[a-z-]+\/analytics\.json$/,
-  /\/src\/i18n\/locales\/[a-z-]+\/moderation\.json$/,
-  /\/src\/pages\/admin\//,
-  /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
-  /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
+  ...STAFF_ONLY,
   /\/node_modules\/maplibre-gl\//,
   /\/node_modules\/react-map-gl\//,
   /\/node_modules\/@vis\.gl\/react-maplibre\//,
