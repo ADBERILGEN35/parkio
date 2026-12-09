@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -37,6 +37,7 @@ function renderShell(initialEntry = '/map') {
       <Route element={<AppShell />}>
         <Route path="/map" element={<div>Map page stub</div>} />
         <Route path="/upload" element={<div>Upload page stub</div>} />
+        <Route path="/notifications" element={<div>Notifications page stub</div>} />
         <Route path="/moderation" element={<div>Moderation dashboard stub</div>} />
       </Route>
     </Routes>,
@@ -122,11 +123,81 @@ describe('AppShell navigation', () => {
     // The count alone: the shell no longer fetches the notifications list for its badge.
     expect(requests).toEqual({ unreadCount: 1, list: 0 });
 
-    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('button', { name: 'More (unread notifications)' }));
     const morePanel = document.getElementById('mobile-nav-more');
     expect(morePanel).not.toBeNull();
     expect(await within(morePanel!).findByText('99+')).toBeInTheDocument();
     expect(within(morePanel!).getByText('120')).toHaveClass('sr-only');
+  });
+
+  it('puts "More" after its trigger, moves focus into it, and closes it on Escape with focus back on the trigger', async () => {
+    useNavHandlers();
+    renderShell();
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'More' });
+
+    await user.click(trigger);
+
+    const morePanel = document.getElementById('mobile-nav-more');
+    expect(morePanel).not.toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('navigation', { name: 'More' })).toContainElement(morePanel);
+    const [firstItem] = within(morePanel!).getAllByRole('link');
+    await waitFor(() => expect(firstItem).toHaveFocus());
+    // Reading and keyboard order: the trigger, then the menu.
+    await user.tab({ shift: true });
+    expect(trigger).toHaveFocus();
+    await user.tab();
+    expect(firstItem).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.getElementById('mobile-nav-more')).toBeNull());
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('closes "More" on browser Back without leaving the page under it', async () => {
+    useNavHandlers();
+    const { router } = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(document.getElementById('mobile-nav-more')).not.toBeNull();
+
+    await act(() => router.navigate(-1));
+
+    await waitFor(() => expect(document.getElementById('mobile-nav-more')).toBeNull());
+    expect(router.state.location.pathname).toBe('/map');
+    expect(screen.getByText('Map page stub')).toBeInTheDocument();
+  });
+
+  it('closes "More" when an item is chosen, and Back from that page does not reopen it', async () => {
+    useNavHandlers();
+    const { router } = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(
+      within(document.getElementById('mobile-nav-more')!).getByRole('link', { name: 'Notifications' }),
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'));
+    expect(document.getElementById('mobile-nav-more')).toBeNull();
+
+    await act(() => router.navigate(-1));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    expect(document.getElementById('mobile-nav-more')).toBeNull();
+  });
+
+  it('marks "More" when the notifications inside it are unread, from the same count request', async () => {
+    const requests = useNavHandlers(3);
+    renderShell();
+
+    const trigger = await screen.findByRole('button', { name: 'More (unread notifications)' });
+    expect(within(trigger).getByTestId('more-unread-dot')).toHaveAttribute('aria-hidden', 'true');
+    expect(requests).toEqual({ unreadCount: 1, list: 0 });
   });
 
   it('shows privileged links in the mobile overflow menu for moderators', async () => {
