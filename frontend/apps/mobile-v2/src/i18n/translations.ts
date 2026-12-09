@@ -694,6 +694,8 @@ export const tr = {
   'notifications.markAllRead': 'Tümünü okundu işaretle',
   'notifications.empty': 'Bildirim yok — her şey sakin.',
   'notifications.emptyUnread': 'Okunmamış bildiriminiz yok.',
+  'notifications.olderUnreadOne':
+    'Okunmamış bir bildiriminiz bu listedeki son 50 bildirimden daha eski. Onu “Tümünü okundu işaretle” ile kapatabilirsiniz.',
   'notifications.olderUnread':
     'Okunmamış {count} bildiriminiz bu listedeki son 50 bildirimden daha eski. Hepsini “Tümünü okundu işaretle” ile kapatabilirsiniz.',
   'notifications.unreadCount': '{count} okunmamış bildirim',
@@ -1808,6 +1810,8 @@ export const en: Record<TranslationKey, string> = {
   'notifications.markAllRead': 'Mark all read',
   'notifications.empty': 'No notifications — all quiet.',
   'notifications.emptyUnread': 'No unread notifications.',
+  'notifications.olderUnreadOne':
+    'Your unread notification is older than the latest 50 shown here. You can clear it with “Mark all read”.',
   'notifications.olderUnread':
     'Your {count} unread notifications are older than the latest 50 shown here. You can clear them with “Mark all read”.',
   'notifications.unreadCount': 'Unread notifications: {count}',

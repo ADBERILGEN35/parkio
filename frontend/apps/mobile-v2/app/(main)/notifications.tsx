@@ -229,7 +229,9 @@ export default function NotificationsScreen() {
               ? t('notifications.empty')
               : (unreadCount ?? 0) > 0
                 ? // Unread ones older than the list's 50: the count says so, the list cannot show them.
-                  t('notifications.olderUnread', { count: unreadCount ?? 0 })
+                  unreadCount === 1
+                  ? t('notifications.olderUnreadOne')
+                  : t('notifications.olderUnread', { count: unreadCount ?? 0 })
                 : t('notifications.emptyUnread')
           }
         />
