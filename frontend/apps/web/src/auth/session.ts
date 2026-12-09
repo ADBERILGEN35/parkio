@@ -653,6 +653,9 @@ export function createAuthSession({
             authStore.getState().setSession(result.accessToken, result.user);
             // A sign-in starts a session, even over one this tab already had (#777).
             generation += 1;
+            // No token appears over a session this tab still held, so it is recorded here too: the
+            // server may have refused another tab's refresh since.
+            writeSessionHint('session');
           }
           return result;
         },

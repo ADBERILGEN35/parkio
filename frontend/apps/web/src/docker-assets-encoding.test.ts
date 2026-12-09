@@ -30,6 +30,6 @@ describe('docker build assets', () => {
 
   it('nginx.conf declares the SPA fallback', () => {
     const text = readFileSync(resolve(__dirname, '../nginx.conf'), 'utf8');
-    expect(text).toContain('try_files $uri $uri/ /index.html;');
+    expect(text).toContain('try_files $uri /index.html;');
   });
 });

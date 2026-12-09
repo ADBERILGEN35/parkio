@@ -526,6 +526,52 @@ describe('RegisterPage', () => {
       expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token');
     });
 
+    /** An invited visitor opened the link and left without registering: the invite is kept for the tab. */
+    async function leaveWithInviteKept() {
+      inviteOnly();
+      const invited = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      invited.unmount();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    }
+
+    it('forgets the invite once the server says that registration is closed', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+      );
+
+      renderRegister();
+
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token'));
+    });
+
+    // Only the server's answer says "closed"; a failed check, even a repeated one, says nothing.
+    it('keeps the invite when the registration mode could not be checked', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () =>
+          HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      );
+
+      renderRegister();
+
+      expect(
+        await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+      ).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      expect(
+        await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+      ).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    });
+
     it('explains the invitation to a visitor without one, instead of a form that can only be refused', async () => {
       inviteOnly();
       renderRegister();

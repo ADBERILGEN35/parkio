@@ -8,25 +8,31 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
  */
 export type RegistrationModeStatus = RegistrationMode | 'CHECKING' | 'UNAVAILABLE';
 
-export interface RegistrationModeCheck {
-  mode: RegistrationModeStatus;
+export interface RegistrationModeState {
+  readonly mode: RegistrationModeStatus;
+  /** Whether the server gave `mode`. An answer this build does not know shows as `CLOSED`, unconfirmed. */
+  readonly confirmed: boolean;
   /** Asks the server again, for example after `UNAVAILABLE`. */
-  retry: () => void;
+  readonly retry: () => void;
 }
 
-export function useRegistrationModeCheck(): RegistrationModeCheck {
+export function useRegistrationModeState(): RegistrationModeState {
   const { authApi } = useParkioSdk();
   const [mode, setMode] = useState<RegistrationModeStatus>('CHECKING');
+  const [confirmed, setConfirmed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setMode('CHECKING');
+    setConfirmed(false);
     authApi.getRegistrationMode(controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
+        const known = REGISTRATION_MODES.includes(response.mode);
         // A mode this build does not know keeps the fail-safe: no form the server would refuse.
-        setMode(REGISTRATION_MODES.includes(response.mode) ? response.mode : 'CLOSED');
+        setMode(known ? response.mode : 'CLOSED');
+        setConfirmed(known);
       })
       .catch(() => {
         // A request this effect cancelled (unmount, StrictMode) is not a failed check.
@@ -36,9 +42,9 @@ export function useRegistrationModeCheck(): RegistrationModeCheck {
   }, [authApi, attempt]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  return { mode, retry };
+  return { mode, confirmed, retry };
 }
 
 export function useRegistrationMode(): RegistrationModeStatus {
-  return useRegistrationModeCheck().mode;
+  return useRegistrationModeState().mode;
 }

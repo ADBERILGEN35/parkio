@@ -20,7 +20,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
-import { useRegistrationModeCheck } from '@/auth/useRegistrationMode';
+import { useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 function registrationLocale(linkLocale: ParkioLocale | null, language: string): ParkioLocale {
@@ -76,7 +76,11 @@ export function RegisterPage() {
   const [linkLocale, setLinkLocale] = useState<ParkioLocale | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
-  const { mode: registrationMode, retry: retryRegistrationMode } = useRegistrationModeCheck();
+  const {
+    mode: registrationMode,
+    confirmed: registrationModeConfirmed,
+    retry: retryRegistrationMode,
+  } = useRegistrationModeState();
 
   const schema = useMemo(() => createRegisterProfileSchema(t), [t]);
   const requirements = useMemo(() => getPasswordRequirements(t), [t]);
@@ -125,6 +129,14 @@ export function RegisterPage() {
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams, setLocale]);
+
+  // Only on the server's word: "closed" is also the guess before its answer and after a failed
+  // check, and dropping the invite then would lose it on a reload.
+  useEffect(() => {
+    if (registrationModeConfirmed && registrationMode === 'CLOSED') {
+      storeInvite(null);
+    }
+  }, [registrationMode, registrationModeConfirmed]);
 
   const onSubmit = handleSubmit(async (values) => {
     const phone = values.phoneNumber?.trim();
