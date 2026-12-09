@@ -103,12 +103,10 @@ public class DecisionAuthorityApplicationService {
 
     /**
      * Whether a validation result for the photo {@code mediaId} judged the photo of this spot.
-     * A spot that is not found counts as a match: applying the result then reports it as before.
+     * A result that did not is counted where verdict outcomes are.
      */
     public boolean isAboutPhotoOf(UUID parkingSpotId, UUID mediaId) {
-        return spots.findById(parkingSpotId)
-                .map(spot -> mediaId != null && mediaId.equals(spot.mediaId()))
-                .orElse(true);
+        return parking.aiResultJudgedPhotoOf(parkingSpotId, mediaId);
     }
 
     public ControlledAuthorityApplyResult applyAiValidation(

@@ -117,6 +117,12 @@ public class ParkingApplicationService {
     static final String OUTCOME_OWN_SPOT = "OWN_SPOT";
 
     /**
+     * Processing-duration outcome for an AI result that judged a photo the spot does not show: it
+     * says nothing about the spot and is ignored.
+     */
+    static final String OUTCOME_OTHER_PHOTO = "OTHER_PHOTO";
+
+    /**
      * Most spots one review-queue read returns. Only spots younger than
      * {@code max-publishable-age} are listed, so the queue stays far below this.
      */
@@ -622,6 +628,23 @@ public class ParkingApplicationService {
         }
         String trimmed = note.trim();
         return trimmed.length() > 512 ? trimmed.substring(0, 512) : trimmed;
+    }
+
+    /**
+     * Whether an AI result for the photo {@code mediaId} judged the photo of this spot. One that
+     * did not is counted as {@link #OUTCOME_OTHER_PHOTO}. A spot that is not found counts as a
+     * match: applying the result then reports it as before.
+     */
+    @Transactional(readOnly = true)
+    public boolean aiResultJudgedPhotoOf(UUID parkingSpotId, UUID mediaId) {
+        long startedNanos = System.nanoTime();
+        boolean judgedThePhoto = spots.findById(parkingSpotId)
+                .map(spot -> mediaId != null && mediaId.equals(spot.mediaId()))
+                .orElse(true);
+        if (!judgedThePhoto) {
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_OTHER_PHOTO);
+        }
+        return judgedThePhoto;
     }
 
     /**

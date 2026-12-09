@@ -77,6 +77,7 @@ class DecisionAuthorityApplicationServiceTest {
     private FakeSpots spots;
     private FakeOutbox outbox;
     private ParkingApplicationService parking;
+    private ModerationMetricsPort moderationMetrics;
     private RecordingAudit audit;
 
     @BeforeEach
@@ -85,6 +86,7 @@ class DecisionAuthorityApplicationServiceTest {
         outbox = new FakeOutbox();
         audit = new RecordingAudit();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        moderationMetrics = mock(ModerationMetricsPort.class);
         parking = new ParkingApplicationService(
                 spots,
                 mock(ParkingSpotVerificationRepository.class),
@@ -97,7 +99,7 @@ class DecisionAuthorityApplicationServiceTest {
                 new ParkingSearchSettings(1000, 10, 50000, 50),
                 mock(ParkingSessionService.class),
                 POLICY,
-                mock(ModerationMetricsPort.class),
+                moderationMetrics,
                 OutcomeEvaluationTriggerPort.noop(),
                 new ExposureShadowOrchestrator(
                         new ExposureShadowSettings(false, 0, 25),
@@ -248,6 +250,7 @@ class DecisionAuthorityApplicationServiceTest {
         assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
         verify(jdbc, never()).update(any(String.class), any(), any(), any());
         verify(ack).acknowledge();
+        verify(moderationMetrics).recordProcessingDuration(any(), eq("OTHER_PHOTO"));
 
         consumer.onMessage(aiPassed(json, spot.id(), spot.mediaId()), "AiValidationCompleted", null, ack);
 
