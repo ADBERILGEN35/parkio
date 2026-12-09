@@ -13,7 +13,7 @@ import { moderationKeys } from '@/data/keys';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { formatRelative } from '@/lib/time';
-import { apiClient } from '@/services/api';
+import { moderationApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
@@ -26,26 +26,23 @@ export type StaffReport = Omit<ModerationReport, 'reporterUserId'> & { reporterU
 export const STAFF_REPORTS_PAGE_SIZE = 50;
 
 /**
- * The staff report reads of moderation-service (`GET /moderation/cases/{caseId}/reports`,
- * `GET /moderation/reports?withoutCase=true`), newest first, paged from 0. Requested here until
- * @parkio/api-client has them; the paths and answers are the same as the web's.
+ * The staff report reads (`GET /moderation/cases/{caseId}/reports`,
+ * `GET /moderation/reports?withoutCase=true`), newest first, paged from 0, as the web asks.
+ * The api-client types `reporterUserId` as always set; staff reads leave it out when withheld.
  */
-export const staffReportsApi = {
+const staffReportsApi = {
   getCaseReports(caseId: string, page: number, signal?: AbortSignal): Promise<StaffReport[]> {
-    return apiClient
-      .get<StaffReport[]>(`/moderation/cases/${encodeURIComponent(caseId)}/reports`, {
-        params: { page, size: STAFF_REPORTS_PAGE_SIZE },
-        signal,
-      })
-      .then((response) => response.data);
+    return moderationApi.getCaseReports(
+      caseId,
+      { page, size: STAFF_REPORTS_PAGE_SIZE },
+      { signal },
+    ) as Promise<StaffReport[]>;
   },
   getReportsWithoutCase(page: number, signal?: AbortSignal): Promise<StaffReport[]> {
-    return apiClient
-      .get<StaffReport[]>('/moderation/reports', {
-        params: { withoutCase: true, page, size: STAFF_REPORTS_PAGE_SIZE },
-        signal,
-      })
-      .then((response) => response.data);
+    return moderationApi.getReportsWithoutCase(
+      { page, size: STAFF_REPORTS_PAGE_SIZE },
+      { signal },
+    ) as Promise<StaffReport[]>;
   },
 };
 
