@@ -55,7 +55,7 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
 
 | Method & path                                | Purpose                                              |
 |----------------------------------------------|------------------------------------------------------|
-| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 RATE_LIMITED`. |
+| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); a JPEG stored in several scans over the decoder limits → `422 PROGRESSIVE_IMAGE_TOO_LARGE`; no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 MEDIA_QUOTA_EXCEEDED` with `Retry-After`. |
 | `GET /api/v1/media/{mediaId}`                | Metadata — **owner or MODERATOR/ADMIN only**.        |
 | `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. |
 | `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. |
@@ -153,10 +153,16 @@ internal endpoint. See the parking-service README for the full flow.
   is at most 2048 px. A larger photo is scaled down while it is decoded, so the memory
   one upload takes does not grow with the photo's pixel count (see Upload capacity).
 - A JPEG stored in several scans (a progressive one) makes the decoder hold all of its
-  coefficients outside the Java heap, about three bytes a pixel, and redraw the image
-  once per scan. Such a JPEG is refused (`422 INVALID_IMAGE`) when that would take more
-  than 36 MiB (above about 12.5 megapixels with halved chroma) or when it has 32 scans or
-  more. Photos from phone cameras are stored in one scan and are not affected.
+  coefficients outside the Java heap, three bytes a pixel with halved chroma and six with
+  full chroma, and redraw the image once per scan. Such a JPEG is refused with
+  `422 PROGRESSIVE_IMAGE_TOO_LARGE` when that would take more than 36 MiB (above about
+  12.5 megapixels with halved chroma, 6.3 with full chroma) or when it has 32 scans or
+  more. The message of that code asks for a smaller photo or a new export, and
+  `parkio.media.rejected.progressive.count` counts these refusals. Phone cameras store
+  one scan, and a client that re-encodes the photo before the upload, as the mobile app
+  does, never meets this refusal. The upload is decoded from memory: the decoder
+  searches the bytes after the last scan it draws for the end of the image one at a
+  time, which took seconds per megabyte through ImageIO's temporary file.
 - Transparent PNG input is flattened onto a white background. ICC profiles are not
   preserved; stored bytes contain only the normalized image pixels.
 - Stored `contentType`, object-key extension, response `contentType`, and signed URL
@@ -187,19 +193,38 @@ transaction starts, and gives it back when the request ends. A request that gets
 within `max-wait` answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 5`: nothing was
 read or stored, and the clients offer a retry. `parkio.media.busy.count` counts these.
 
-The number of slots is the smallest of `max-concurrent`, half the JVM heap divided by
-the worst case of one upload (84 MiB with the 10 MB file limit: 64 MiB to decode, draw
-and encode, plus two copies of the file), and half of the connection pool after one
-connection is left for other requests (an upload holds one connection and briefly needs
-a second). It is never below one and is logged at startup (`Upload slots: ...`): 2 with
-the hosted-beta container (768 MB, 65 % heap, pool of 8), 1 with a 224 MB heap. Outside
-the heap one upload takes at most 36 MiB more, and only for a progressive JPEG.
+The number of slots is the smallest of:
 
-One account may store `daily-limit` uploads in any 24 hours; the next new photo answers
-`429 RATE_LIMITED` and stores nothing. Deleted uploads count. An upload that returned a
-photo the owner already had does not count and is answered at the limit too: the limit
-is checked where a new file would be stored. Refused uploads store nothing and do not
-count; the gateway's rate limit bounds those.
+- `max-concurrent`;
+- half the JVM heap divided by the heap one upload takes at most (84 MiB with the 10 MB
+  file limit: 64 MiB to decode, draw and encode, plus two copies of the file);
+- the memory left outside the heap divided by what one upload takes there at most
+  (44 MiB: the 36 MiB of coefficients of a progressive JPEG and the decoder's other
+  buffers; a JPEG stored in one scan takes about 9 MiB). What is left is the container's
+  memory limit, as the JVM reports it, less the largest heap and 256 MiB for the JVM
+  itself (class metadata, compiled code, thread stacks, the collector's and the
+  allocator's data). Where the JVM cannot read a limit this term is skipped and the
+  startup log says so;
+- half of the connection pool after one connection is left for other requests (an upload
+  holds one connection and briefly needs a second).
+
+It is never below one and is logged at startup with these figures (`Upload slots: ...`).
+The hosted-beta container (768 MB, 65 % heap, pool of 8) gets one slot: its 500 MiB heap
+would carry two uploads, but 12 MiB are left outside the heap, less than one upload's
+worst case, and the service logs a warning about it at startup. With 1024 MB, or with a
+heap share of 44 to 55 % on 768 MB, it gets two. A 224 MB heap carries one. The figures
+outside the heap were measured by hand (42 MiB for a progressive JPEG at the limit,
+241 MiB for a running JVM with a 224 MB heap); no test asserts them.
+
+One account may store `daily-limit` new files in any 24 hours; the next new photo
+answers `429 MEDIA_QUOTA_EXCEEDED` and stores nothing. Its `Retry-After` gives the
+seconds until a place comes free: when the oldest counted upload is 24 hours old, or,
+with more uploads in the window than the limit, when enough of them are. The code is
+not the gateway's `RATE_LIMITED`, which passes within seconds. Deleted uploads count. An
+upload that returned a photo the owner already had does not count and is answered at
+the limit too: the limit is checked where a new file would be stored. New uploads of
+one account are checked one at a time, so two at once cannot both take the last place.
+Refused uploads store nothing and do not count; the gateway's rate limit bounds those.
 
 | Property | Env | Default |
 |----------|-----|---------|
