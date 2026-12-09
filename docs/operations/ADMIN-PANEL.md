@@ -17,7 +17,7 @@ Database-per-service is preserved. Auth never queries parking/media DBs; admin U
 
 ### Suspend / reactivate sync
 
-Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event or audit row is written. The client then gets the shared optimistic-lock response, `401 INVALID_REFRESH_TOKEN`, not `409`.
+Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event or audit row is written. The client then gets `409 CONFLICT`; only the refresh endpoint answers its own lost race as `401 INVALID_REFRESH_TOKEN`.
 
 ### Accounts being deleted or deleted
 
@@ -38,7 +38,9 @@ An account in `ERASURE_IN_PROGRESS` or `ERASED` refuses suspend, reactivate, res
 
 - ADMIN cannot modify SUPER_ADMIN accounts
 - ADMIN cannot grant ADMIN/SUPER_ADMIN
-- Cannot remove or demote the final SUPER_ADMIN
+- Cannot remove or demote the final SUPER_ADMIN, nor the last one who can still sign in (suspended holders do not count)
+- Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`)
+- A moderation `UserSuspended` for a SUPER_ADMIN account applies only when the deciding moderator is an active SUPER_ADMIN; auth-service ignores it otherwise (user-service and gamification still apply it, so moderation should refuse such a decision up front). A moderation event never changes a `BANNED` account
 - Cannot suspend, reactivate, resend verification to or grant a role to an account being deleted or deleted
 - Role changes and state mutations write immutable `admin_audit_events` rows
 
@@ -70,6 +72,22 @@ The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway
 | `/admin/moderation` | existing moderation page (MODERATOR+) |
 
 Legacy `/analytics` and `/moderation` redirect into `/admin/*`.
+
+### Re-sending suspensions (one-off, operator-run)
+
+A service that consumes `UserSuspended` but was deployed after an account was suspended (gamification, which keeps suspended accounts off its leaderboards) never saw that suspension. auth-service can send `UserSuspended` once more for every account that is `SUSPENDED` now. `UserSuspendedReemissionRunner` is off by default, a dry run unless told otherwise, and never runs on a routine deploy.
+
+What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case and moderator id the admin API uses, `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
+
+1. **Dry run.** On the host, in the deployment directory, with the production file set:
+   ```bash
+   docker compose <the production -f files> run --rm --no-deps      -e PARKIO_AUTH_SUSPENSION_REEMISSION_ENABLED=true      -e PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=true      auth-service 2>&1 | tee -ia suspension-reemission.log
+   ```
+   Wait for the line `UserSuspended re-emission DRY_RUN batches=… scanned=… emitted=… alreadyEmitted=… complete=… failed=…`, then stop the container (Ctrl+C). `scanned` should equal `SELECT count(*) FROM auth_users WHERE status = 'SUSPENDED'`. The line holds counts only, no account ids.
+2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). `complete=false` or `failed=true`: run it again; what was sent is skipped (`alreadyEmitted`).
+3. **Check.** The outbox relay of the running auth-service publishes the events; `SELECT count(*) FROM outbox_events WHERE event_type = 'UserSuspended' AND published = false` drops to 0. In gamification, the suspended accounts leave the leaderboards.
+
+Run it after the consumer that needs it is deployed. Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.
 
 ## Environment variables
 
