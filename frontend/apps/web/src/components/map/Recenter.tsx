@@ -12,7 +12,8 @@ import { useMap } from 'react-map-gl/maplibre';
  *   that arrived at once).
  * - A new `requestKey` is an explicit "take me there" (locate, a chosen place): the map goes
  *   back to the centre even when it is the point it was given before, and zooms in to `zoom`
- *   when it shows a wider area.
+ *   when it shows a wider area. It never zooms out a user who is closer already, also when
+ *   the request brings a new `zoom`.
  */
 export function Recenter({
   lat,
@@ -34,8 +35,9 @@ export function Recenter({
     appliedRef.current = { zoom, requestKey };
     let nextZoom = map.getZoom();
     if (zoom !== undefined) {
-      if (applied === null || zoom !== applied.zoom) nextZoom = zoom;
+      if (applied === null) nextZoom = zoom;
       else if (requestKey !== applied.requestKey) nextZoom = Math.max(nextZoom, zoom);
+      else if (zoom !== applied.zoom) nextZoom = zoom;
     }
     map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600 });
   }, [lat, lng, zoom, requestKey, map]);

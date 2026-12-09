@@ -56,4 +56,17 @@ describe('Recenter', () => {
 
     expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 17 }));
   });
+
+  it('does not zoom out a user who zoomed in before the first locate or place pick', () => {
+    // Location was refused, so the page still asks for the city view. The user zooms in to 18
+    // and picks a place: the request brings the located zoom for the first time.
+    const { rerender } = render(<Recenter lat={38.42} lng={27.13} zoom={12} requestKey={0} />);
+    map.state.zoom = 18;
+
+    rerender(<Recenter lat={38.46} lng={27.1} zoom={15} requestKey={1} />);
+
+    expect(map.easeTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ center: [27.1, 38.46], zoom: 18 }),
+    );
+  });
 });
