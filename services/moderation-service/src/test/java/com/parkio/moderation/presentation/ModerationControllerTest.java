@@ -74,12 +74,32 @@ class ModerationControllerTest {
 
     @Test
     void moderatorEndpointWithModeratorRoleIsAllowed() throws Exception {
-        when(service.listCases(null)).thenReturn(List.of());
+        when(service.listCases(null, null, null)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/moderation/cases")
                         .header("X-User-Id", UUID.randomUUID().toString())
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void staffListsTakeOptionalPagingAndStayPlainArrays() throws Exception {
+        when(service.listCases(ModerationStatus.RESOLVED, 1, 50)).thenReturn(List.of());
+        when(service.listAppeals(2, 10)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/moderation/cases").param("status", "RESOLVED").param("page", "1")
+                        .param("size", "50")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("page", "2").param("size", "10")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        verify(service).listCases(ModerationStatus.RESOLVED, 1, 50);
+        verify(service).listAppeals(2, 10);
     }
 
     // --- #667: the decisions about the caller are user-facing ---
@@ -177,12 +197,12 @@ class ModerationControllerTest {
                         .content("{\"accepted\":true,\"note\":\"ok\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean());
+        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean());
     }
 
     @Test
     void adminCanResolveAppeal() throws Exception {
-        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean()))
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean()))
                 .thenReturn(mock(Appeal.class));
 
         mockMvc.perform(post("/api/v1/moderation/appeals/" + UUID.randomUUID() + "/resolve")
@@ -344,5 +364,222 @@ class ModerationControllerTest {
                         .content("{\"decision\":\"REJECT\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PARKING_UNAVAILABLE"));
+    }
+
+    // --- Text limits match the stored columns (1000 characters) ---
+
+    @Test
+    void textLongerThanItsColumnIsRefusedBeforeTheServiceIsCalled() throws Exception {
+        String tooLong = "x".repeat(1001);
+        UUID user = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", user.toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"REJECT\",\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/appeals/" + UUID.randomUUID() + "/resolve")
+                        .header("X-User-Id", user.toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accepted\":true,\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/appeals")
+                        .header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + UUID.randomUUID() + "\",\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"PARKING_SPOT\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"OLD_PHOTO\",\"description\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(service, never()).resolveCase(any());
+        verify(service, never()).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean());
+        verify(service, never()).createAppeal(any(), any(), any());
+        verify(service, never()).createReport(any());
+    }
+
+    @Test
+    void aNoteAtTheColumnLimitIsAccepted() throws Exception {
+        Instant now = CLOCK.instant();
+        ModerationCase resolved = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID(), null, ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.CRITICAL,
+                ModerationStatus.RESOLVED, null, 1, ModerationAction.REJECT, "x".repeat(1000), now, now, now, 1L);
+        when(service.resolveCase(any())).thenReturn(resolved);
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + resolved.id() + "/resolve")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"REJECT\",\"note\":\"" + "x".repeat(1000) + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    // --- A malformed request is the client's error, not a server error ---
+
+    @Test
+    void anUnknownStatusOrAMalformedIdIsABadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/moderation/cases").param("status", "FOO")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mockMvc.perform(get("/api/v1/moderation/cases/not-a-uuid")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void anUnreadableBodyOrAnUnknownPathIsAClientError() throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mockMvc.perform(get("/api/v1/moderation/no-such-path")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void aDecisionAboutOnesOwnAccountIsForbiddenWithItsOwnCode() throws Exception {
+        when(service.assignCase(any(), any(), anyBoolean())).thenThrow(new ModerationException(
+                ModerationErrorCode.OWN_CASE_DECISION, "A moderator cannot handle a case about their own account."));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/assign")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+    }
+
+    @Test
+    void onlyTheSuperAdminRoleIsPassedOnAsSuperAdmin() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID superAdmin = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase assigned = new ModerationCase(caseId, ModerationTargetType.USER, superAdmin, null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.IN_REVIEW, superAdmin, 1,
+                null, null, now, now, null, 1L);
+        when(service.assignCase(any(), any(), anyBoolean())).thenReturn(assigned);
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", superAdmin.toString())
+                        .header("X-User-Roles", "SUPER_ADMIN"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", admin.toString())
+                        .header("X-User-Roles", "ADMIN,MODERATOR"))
+                .andExpect(status().isOk());
+
+        verify(service).assignCase(caseId, superAdmin, true);
+        verify(service).assignCase(caseId, admin, false);
+    }
+
+    @Test
+    void aSuperAdminReachesTheDecisionAndTheAppealAboutTheirOwnAccountAndAnAdminDoesNot() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID appealId = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase decided = new ModerationCase(caseId, ModerationTargetType.USER, UUID.randomUUID(), null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.REJECTED, null, 1,
+                ModerationAction.APPROVE, null, now, now, now, 1L);
+        Appeal appeal = Appeal.create(UUID.randomUUID(), caseId, "reconsider", now);
+        appeal.resolve(false, UUID.randomUUID(), null, now);
+        ModerationException ownCase = new ModerationException(ModerationErrorCode.OWN_CASE_DECISION,
+                "A moderator cannot handle a case about their own account.");
+        // The service refuses a caller about their own account unless the controller says SUPER_ADMIN.
+        when(service.resolveCase(org.mockito.ArgumentMatchers.argThat(c -> c != null && c.callerIsSuperAdmin())))
+                .thenReturn(decided);
+        when(service.resolveCase(org.mockito.ArgumentMatchers.argThat(c -> c != null && !c.callerIsSuperAdmin())))
+                .thenThrow(ownCase);
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(true))).thenReturn(appeal);
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(false))).thenThrow(ownCase);
+
+        for (String roles : List.of("SUPER_ADMIN", " super_Admin , moderator ")) {
+            mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"action\":\"APPROVE\"}"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/moderation/appeals/" + appealId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"accepted\":false}"))
+                    .andExpect(status().isOk());
+        }
+        for (String roles : List.of("ADMIN", " Admin , moderator ")) {
+            mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"action\":\"APPROVE\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+            mockMvc.perform(post("/api/v1/moderation/appeals/" + appealId + "/resolve")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", roles)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"accepted\":false}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("OWN_CASE_DECISION"));
+        }
+        verify(service, org.mockito.Mockito.times(2)).resolveCase(
+                org.mockito.ArgumentMatchers.argThat(c -> c != null && c.callerIsSuperAdmin()));
+        verify(service, org.mockito.Mockito.times(2)).resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(true));
+    }
+
+    @Test
+    void aPageTooFarToReachIsABadRequest() throws Exception {
+        for (String path : List.of("/api/v1/moderation/cases", "/api/v1/moderation/appeals")) {
+            mockMvc.perform(get(path).param("page", "10001")
+                            .header("X-User-Id", UUID.randomUUID().toString())
+                            .header("X-User-Roles", "MODERATOR"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        verify(service, never()).listCases(any(), any(), any());
+        verify(service, never()).listAppeals(any(), any());
+    }
+
+    @Test
+    void aReviewDecisionOnAnUnknownSpotIsNotFound() throws Exception {
+        when(service.decideSpotReview(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.SPOT_NOT_FOUND, "parking-service does not know this spot."));
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SPOT_NOT_FOUND"));
+    }
+
+    @Test
+    void anUnsupportedMethodIsMethodNotAllowed() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/moderation/cases")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
 }

@@ -11,10 +11,10 @@ describe('app SEO assets', () => {
     const indexHtml = readFileSync(resolve(appDir, 'index.html'), 'utf8');
 
     expect(indexHtml).toContain('<title>Parkio</title>');
-    expect(indexHtml).toContain('lang="en"');
+    expect(indexHtml).toContain('<html lang="tr">');
     expect(indexHtml).toContain('content="noindex,follow"');
     expect(indexHtml).toContain('https://app.parkio.dev/explore');
-    expect(indexHtml).toContain('Explore is available at /explore without an account');
+    expect(indexHtml).toContain('Keşfet sayfası hesap gerektirmez');
     expect(indexHtml).not.toMatch(/read-only|salt okunur/i);
     expect(indexHtml).not.toContain('Sign in to access authenticated parking tools.');
     expect(indexHtml).toContain('og:image');
