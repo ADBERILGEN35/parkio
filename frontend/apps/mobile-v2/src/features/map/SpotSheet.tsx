@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { CountdownText } from '@/components/spots/CountdownText';
+import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
@@ -16,12 +17,15 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface SpotSheetProps {
   spot: PublicSpot | null;
   distanceMeters: number | null;
   onClose: () => void;
   onOpenDetail: (spotId: string) => void;
+  /** Android Back closes the sheet; false while the map screen is not on screen. */
+  closeOnBack?: boolean;
 }
 
 const PEEK_HEIGHT = 176;
@@ -31,22 +35,35 @@ const PEEK_HEIGHT = 176;
  * the evidence essentials + two actions; dragging up reveals the full photo,
  * chips, description and the detail link.
  */
-export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotSheetProps) {
+export function SpotSheet(props: SpotSheetProps) {
+  // The 1 s countdown clock runs only while a spot is shown, not for the mounted, hidden map.
+  if (!props.spot) {
+    return null;
+  }
+  return <OpenSpotSheet {...props} spot={props.spot} />;
+}
+
+function OpenSpotSheet({
+  spot,
+  distanceMeters,
+  onClose,
+  onOpenDetail,
+  closeOnBack = true,
+}: SpotSheetProps & { spot: PublicSpot }) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const sheetRef = useRef<BottomSheet>(null);
   const now = useNowTick(1000);
-  const photo = useSpotPhoto(spot?.id);
+  const photo = useSpotPhoto(spot.id);
   const { colors } = theme;
+  // The small peek image shows only an icon when it fails; the large one below says so and retries.
+  const [thumbFailedUri, setThumbFailedUri] = useState<string | null>(null);
+  const thumbFailed = photo.isError || (photo.data != null && thumbFailedUri === photo.data);
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
-
-  useEffect(() => {
-    if (spot) {
-      sheetRef.current?.snapToIndex(0);
-    }
-  }, [spot?.id, spot]);
+  // The owner mounts a new sheet for each opening (it starts at the peek); a refreshed spot keeps
+  // the position the user dragged it to.
+  useCloseOnBack(closeOnBack, onClose);
 
   const handleChange = useCallback(
     (index: number) => {
@@ -57,10 +74,6 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
     [onClose],
   );
 
-  if (!spot) {
-    return null;
-  }
-
   const live = isLiveStatus(spot.status);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
@@ -70,7 +83,6 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
 
   return (
     <BottomSheet
-      ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}
@@ -81,10 +93,19 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
         {/* Peek block */}
         <View style={styles.peekRow}>
           <View style={[styles.thumbWrap, { backgroundColor: colors.surfaceContainer2 }]}>
-            {photo.data ? (
-              <Image source={{ uri: photo.data }} style={styles.thumb} resizeMode="cover" />
+            {photo.data && !thumbFailed ? (
+              <Image
+                source={{ uri: photo.data }}
+                style={styles.thumb}
+                resizeMode="cover"
+                onError={() => setThumbFailedUri(photo.data ?? null)}
+              />
             ) : (
-              <MaterialCommunityIcons name="image-outline" size={22} color={colors.outline} />
+              <MaterialCommunityIcons
+                name={thumbFailed ? 'image-broken-variant' : 'image-outline'}
+                size={22}
+                color={colors.outline}
+              />
             )}
           </View>
           <View style={styles.peekLabels}>
@@ -113,15 +134,16 @@ export function SpotSheet({ spot, distanceMeters, onClose, onOpenDetail }: SpotS
 
         {/* Expanded content */}
         <View style={styles.expanded}>
-          <View style={[styles.photoCard, { backgroundColor: colors.surfaceContainer2 }]}>
-            {photo.data ? (
-              <Image source={{ uri: photo.data }} style={styles.photo} resizeMode="cover" />
-            ) : (
-              <View style={styles.photoFallback}>
-                <MaterialCommunityIcons name="image-outline" size={30} color={colors.outline} />
-              </View>
-            )}
-          </View>
+          <SpotPhoto
+            uri={photo.data}
+            linkFailed={photo.isError}
+            onRetry={() => {
+              setThumbFailedUri(null);
+              void photo.refetch();
+            }}
+            iconSize={30}
+            style={[styles.photoCard, { backgroundColor: colors.surfaceContainer2 }]}
+          />
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {formatSharedAgo(spot.createdAt, now, locale, t)}
           </AppText>
@@ -163,7 +185,5 @@ const styles = StyleSheet.create({
   // Enough top padding that the photo card stays below the fold at peek height.
   expanded: { gap: 10, paddingTop: 16 },
   photoCard: { height: 170, borderRadius: 16, overflow: 'hidden' },
-  photo: { width: '100%', height: '100%' },
-  photoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

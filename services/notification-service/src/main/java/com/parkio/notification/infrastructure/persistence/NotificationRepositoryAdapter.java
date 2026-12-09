@@ -2,10 +2,12 @@ package com.parkio.notification.infrastructure.persistence;
 
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.domain.Notification;
+import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.infrastructure.persistence.jpa.NotificationJpaRepository;
 import com.parkio.notification.infrastructure.persistence.mapper.NotificationPersistenceMapper;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -46,5 +48,12 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     @Override
     public int markAllReadByUserId(UUID userId, Instant readAt) {
         return jpa.markAllReadByUserId(userId, readAt);
+    }
+
+    @Override
+    public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
+                                  Map<String, String> metadata) {
+        return jpa.rewriteContent(id, userId, type, title, body,
+                NotificationPersistenceMapper.writeMetadata(metadata)) > 0;
     }
 }

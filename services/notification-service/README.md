@@ -94,7 +94,12 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
 - `UserLevelChanged` → `LEVEL_UP` in-app notification
 - `PointsEarned` → `POINT_EARNED` in-app notification
 - `PointsDeducted` → `WARNING` in-app notification
-- `ParkingSpotRejected` → `WARNING` notification for the spot owner
+- `ParkingSpotRejectionApplied` (parking-service) → `SYSTEM` notification `spotRejected`
+  for the spot owner, with `source`, `reasonCode` (unknown → `OTHER`) and a link to
+  `/my-spots`. The legacy `ParkingSpotRejected` (`WARNING`) and moderation's
+  `ParkingSpotRejectedByModerator` (`WARNING`, owner known) tell the owner about the same
+  rejection; a per-spot inbox key lets only the first of the three create a notification,
+  and `ParkingSpotRejectionApplied` rewrites an earlier moderator or legacy notice in place
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
 - `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
   preference (see "The notifications switch" below); `UserProfileCreated` on the same
@@ -320,6 +325,11 @@ Push metrics: `parkio.notification.push.{sent,failed,invalid_token,provider_unav
 `provider_unavailable` counts only retryable failures (no connection, or an HTTP rejection
 other than 401/403); `outcome_unknown` counts terminal `PROVIDER_OUTCOME_UNKNOWN` results;
 HTTP 401/403 counts under `failed`, like the ticket-level credential errors.
+The backlog gauges `parkio.notification.delivery.{pending,sent,failed,skipped}.count`: pending is
+counted on every scrape (partial index); sent, failed and skipped share one grouped count of the
+attempts table, refreshed at most once per `parkio.notification.delivery.metrics.terminal-refresh`
+(default `PT1M`). An attempt whose notification or device token no longer exists fails at once
+(`NOTIFICATION_NOT_FOUND`, `MISSING_DEVICE_TOKEN`) instead of being retried.
 
 Expo send accepts either a single ticket or a one-element ticket array. `SENT`
 means **Expo ticket accepted**, not delivery to FCM/APNs or a device; the real ticket

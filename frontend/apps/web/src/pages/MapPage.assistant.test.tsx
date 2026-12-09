@@ -40,7 +40,7 @@ vi.mock('@/app/AppRuntimeContext', () => ({
       }),
     },
     geocodingApi: {
-      searchPlaces: vi.fn().mockResolvedValue([]),
+      searchPlacesResponse: vi.fn().mockResolvedValue({ results: [] }),
     },
   }),
 }));

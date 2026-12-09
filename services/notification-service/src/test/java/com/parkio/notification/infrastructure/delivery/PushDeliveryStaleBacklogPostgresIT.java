@@ -103,5 +103,10 @@ class PushDeliveryStaleBacklogPostgresIT {
         });
         assertThat(meterRegistry.counter("parkio.notification.delivery.worker.expired.count").count()
                 - expiredBefore).isEqualTo(BACKLOG);
+        // The sent and skipped gauges read these rows through their one grouped count on PostgreSQL.
+        assertThat(meterRegistry.get("parkio.notification.delivery.skipped.count").gauge().value())
+                .isGreaterThanOrEqualTo(BACKLOG);
+        assertThat(meterRegistry.get("parkio.notification.delivery.sent.count").gauge().value())
+                .isGreaterThanOrEqualTo(1);
     }
 }

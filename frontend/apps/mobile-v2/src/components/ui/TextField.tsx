@@ -12,6 +12,7 @@ import { AppText } from './AppText';
 import { fonts, radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useT } from '@/i18n/LocaleProvider';
+import { useAnnounceOnIos } from './announce';
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   label?: string;
@@ -38,6 +39,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
   const { colors } = theme;
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(password));
+  useAnnounceOnIos(error);
 
   const borderColor = error ? colors.error : focused ? colors.primary : colors.outlineVariant;
 
@@ -85,6 +87,8 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
             },
           ]}
           accessibilityLabel={label ?? rest.placeholder}
+          // Read with the field, so that focusing it says what is wrong.
+          accessibilityHint={error || rest.accessibilityHint}
         />
         {password && (
           <MaterialCommunityIcons
@@ -99,7 +103,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
         )}
       </View>
       {error ? (
-        <View style={styles.helperRow}>
+        <View style={styles.helperRow} accessibilityLiveRegion="polite" accessibilityRole="alert">
           <AppText variant="bodySm" color={colors.error}>
             {error}
           </AppText>

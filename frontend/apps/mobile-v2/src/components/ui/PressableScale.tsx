@@ -1,5 +1,5 @@
 import { forwardRef, useCallback } from 'react';
-import { Pressable, type PressableProps, type View } from 'react-native';
+import { Pressable, StyleSheet, type PressableProps, type View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -24,10 +24,15 @@ export const PressableScale = forwardRef<View, PressableScaleProps>(function Pre
 ) {
   const pressed = useSharedValue(0);
   const reducedMotion = useReducedMotion();
+  // An animated style wins over the static one, so the press dims from the caller's own opacity
+  // (a disabled button's 0.45) instead of replacing it with full opacity.
+  const staticStyle = typeof style === 'function' ? undefined : style;
+  const flatOpacity = StyleSheet.flatten(staticStyle)?.opacity;
+  const restingOpacity = typeof flatOpacity === 'number' ? flatOpacity : 1;
 
   const animatedStyle = useAnimatedStyle(() => {
     if (reducedMotion) {
-      return { opacity: pressed.value ? 0.85 : 1 };
+      return { opacity: restingOpacity * (pressed.value ? 0.85 : 1) };
     }
     return {
       transform: [{ scale: 1 - pressed.value * (1 - scaleTo) }],
@@ -57,7 +62,7 @@ export const PressableScale = forwardRef<View, PressableScaleProps>(function Pre
       disabled={disabled}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={[animatedStyle, typeof style === 'function' ? undefined : style]}
+      style={[animatedStyle, staticStyle]}
     />
   );
 });

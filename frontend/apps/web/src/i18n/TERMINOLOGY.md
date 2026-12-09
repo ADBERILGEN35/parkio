@@ -55,9 +55,9 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Community (eyebrow) | Topluluk | Community | |
 | Notifications | Bildirimler | Notifications | No other area is named with "Bildirim". |
 | My reports (nav, menu item, page title) | Raporlarım | My reports | Not "Bildirimlerim", which reads like "Bildirimler". |
-| Profile | Profil | Profile | |
+| Profile (nav, page title) | Profil | Profile | The /profile heading matches the menu item that opens it. |
 | Settings (eyebrow) | Ayarlar | Settings | |
-| Account & preferences | Hesap ve tercihler | Account & preferences | |
+| Account & preferences | Hesap ve tercihler | Account & preferences | No longer a page title. |
 | Smart Return | Akıllı Dönüş | Smart Return | Feature name, always capitalised. A suffix takes an apostrophe, as on any name: "Akıllı Dönüş'ü", "Parkio'ya". |
 | Parking history | Park geçmişi | Parking history | |
 | Saved places | Kayıtlı yerler | Saved places | |

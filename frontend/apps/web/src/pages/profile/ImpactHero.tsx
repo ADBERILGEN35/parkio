@@ -10,7 +10,7 @@ import { accountStatusTone, trustBandTone } from './accountVisuals';
  * Impact-first hero for `/profile`: identity plus the four read-only stat metrics.
  */
 export function ImpactHero() {
-  const { t } = useTranslation(['settings', 'common']);
+  const { t, i18n } = useTranslation(['settings', 'common']);
   const profile = useMyProfileQuery();
   const stats = useMyStatsQuery();
 
@@ -22,7 +22,9 @@ export function ImpactHero() {
   const email = profile.data?.email ?? sessionUser?.email ?? null;
   const heading = displayName ?? email ?? t('profile.yourProfile');
   const city = profile.data?.city?.trim() || null;
-  const initial = (displayName ?? email ?? '?').charAt(0).toUpperCase();
+  // The first code point, not UTF-16 unit, so an emoji stays whole; Turkish upper-cases "i" to "İ".
+  const [first = '?'] = Array.from(displayName ?? email ?? '?');
+  const initial = first.toLocaleUpperCase(i18n.language);
 
   return (
     <section className="flex min-w-0 flex-col gap-lg rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-md shadow-soft sm:p-lg">
@@ -57,7 +59,7 @@ export function ImpactHero() {
 
       {stats.isPending ? (
         <LoadingState label={t('impact.loading')} />
-      ) : stats.isError ? (
+      ) : stats.data === undefined ? (
         <FriendlyApiErrorMessage error={stats.error} />
       ) : (
         <div className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4">

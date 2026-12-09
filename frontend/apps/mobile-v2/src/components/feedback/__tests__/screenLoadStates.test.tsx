@@ -154,7 +154,7 @@ describe('error branch of each screen (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -255,7 +255,7 @@ describe('offline start (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
-    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
   });
 
   it('my spots show offline instead of "no spots yet"', async () => {

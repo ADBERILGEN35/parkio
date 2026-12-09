@@ -674,6 +674,17 @@ describe('consumed backend response coverage', () => {
   });
 });
 
+describe('geocoding search contract', () => {
+  it('keeps the degraded flag and accepts an answer without it', () => {
+    expect(geocodeSearchResponseSchema.parse({ results: [], degraded: true })).toEqual({
+      results: [],
+      degraded: true,
+    });
+    expect(geocodeSearchResponseSchema.parse({ results: [] })).toEqual({ results: [] });
+    expect(geocodeSearchResponseSchema.safeParse({ results: [], degraded: 'yes' }).success).toBe(false);
+  });
+});
+
 describe('strict request coverage', () => {
   it.each(strictRequests)('rejects unknown properties for $name', ({ schema, payload }) => {
     expect(schema.safeParse(payload).success).toBe(true);

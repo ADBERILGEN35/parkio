@@ -12,5 +12,9 @@ export function describeResolutionError(error: unknown, t: Translator, needsAdmi
   if (isParkioApiError(error) && error.status === 403 && error.code === 'FORBIDDEN') {
     return needsAdmin ? t('mod.action.adminOnly') : t('mod.action.staffOnly');
   }
+  // Kept local so the refusal reads right whether or not the shared catalogue holds the code yet.
+  if (isParkioApiError(error) && error.code === 'OWN_CASE_DECISION') {
+    return t('mod.action.ownCase');
+  }
   return describeApiError(error, t).message;
 }
