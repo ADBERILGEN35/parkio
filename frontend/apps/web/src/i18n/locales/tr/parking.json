@@ -207,6 +207,7 @@
     "caseId": "Vaka kimliği",
     "noteLabel": "Bu karar neden yeniden değerlendirilmeli? (isteğe bağlı)",
     "noteCounter": "{{count}}/{{max}} karakter",
+    "noteName": "İtiraz notu",
     "submitting": "Gönderiliyor…",
     "submitAppeal": "İtiraz gönder",
     "appealSubmittedPrefix": "İtiraz gönderildi —",

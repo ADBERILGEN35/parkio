@@ -17,6 +17,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -25,6 +26,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { reportsKeys } from '@/data/keys';
 import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { enumLabel, formatRelativeAgo } from '@/lib/format';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 
 const TEXTAREA_CLASS =
@@ -32,6 +34,10 @@ const TEXTAREA_CLASS =
 
 // moderation-service stores at most 1000 characters of an appeal note; a longer one is refused.
 const APPEAL_NOTE_MAX_CHARS = 1000;
+// The shared schema allows 2000; the form refuses what the server would, so its message names the real limit.
+const appealFormSchema = createAppealSchema.extend({
+  note: z.string().trim().max(APPEAL_NOTE_MAX_CHARS),
+});
 
 const APPEAL_STATUS_TONE: Record<AppealStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -305,13 +311,14 @@ function AppealForm({
   const queryClient = useQueryClient();
 
   const noteCounterId = useId();
+  const noteErrorId = useId();
   const {
     register,
     handleSubmit,
     watch,
     formState: { errors },
   } = useForm<CreateAppealFormValues>({
-    resolver: zodResolver(createAppealSchema),
+    resolver: zodResolver(appealFormSchema),
     defaultValues: { caseId, note: '' },
   });
 
@@ -352,7 +359,7 @@ function AppealForm({
             label={t('reports.caseId')}
             readOnly
             className="font-mono"
-            error={errors.caseId?.message}
+            error={fieldErrorMessage(t, errors.caseId, { label: t('reports.caseId') })}
             {...register('caseId')}
           />
 
@@ -361,7 +368,8 @@ function AppealForm({
             <textarea
               rows={3}
               maxLength={APPEAL_NOTE_MAX_CHARS}
-              aria-describedby={noteCounterId}
+              aria-describedby={errors.note ? `${noteCounterId} ${noteErrorId}` : noteCounterId}
+              aria-invalid={errors.note ? true : undefined}
               className={TEXTAREA_CLASS}
               {...register('note')}
             />
@@ -370,7 +378,12 @@ function AppealForm({
             {t('reports.noteCounter', { count: noteLength, max: APPEAL_NOTE_MAX_CHARS })}
           </p>
           {errors.note ? (
-            <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
+            <p id={noteErrorId} role="alert" className="m-0 text-label-sm text-error">
+              {fieldErrorMessage(t, errors.note, {
+                label: t('reports.noteName'),
+                max: APPEAL_NOTE_MAX_CHARS,
+              })}
+            </p>
           ) : null}
 
           <Button type="submit" disabled={appealMutation.isPending} className="self-start">

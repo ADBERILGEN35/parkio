@@ -18,6 +18,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { useLocaleStore } from '@/i18n/localeStore';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 import {
   getProductAnalyticsConsent,
@@ -135,7 +136,8 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     : '—';
 
   return (
-    <form onSubmit={onSubmit}>
+    // The schema explains a refused radius in the app language; the browser would use its own.
+    <form onSubmit={onSubmit} noValidate>
       <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
         <div className="flex flex-col gap-xs">
           <span className="text-label-md font-semibold text-on-surface">{t('language.label')}</span>
@@ -200,7 +202,12 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
             inputMode="numeric"
             min={PREFERRED_RADIUS_MIN_METERS}
             max={PREFERRED_RADIUS_MAX_METERS}
-            error={errors.preferredRadiusMeters?.message}
+            error={fieldErrorMessage(t, errors.preferredRadiusMeters, {
+              label: t('preferences.radiusMeters'),
+              kind: 'number',
+              min: PREFERRED_RADIUS_MIN_METERS,
+              max: PREFERRED_RADIUS_MAX_METERS,
+            })}
             {...register('preferredRadiusMeters')}
           />
           <p className="m-0 text-label-sm text-on-surface-variant">

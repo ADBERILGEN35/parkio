@@ -209,6 +209,20 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
       closeReport();
       onActionDone?.();
     },
+    onError: (error) => {
+      // A spot that is gone, or a report the server will not take from this user, gets the same
+      // answer on every try: say why and close instead of keeping a submit that cannot succeed.
+      if (!isParkioApiError(error) || (error.status !== 403 && error.status !== 404)) return;
+      // The catalogue's 403 sentence is about permissions in general; say it about this report.
+      toast.show(
+        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message,
+        'error',
+      );
+      closeReport();
+      if (error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
+      }
+    },
   });
 
   const closeReport = () => {
@@ -235,15 +249,8 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
       {isOwnSpot && variant === 'peek' ? (
         ownSpotNote
       ) : isOwnSpot ? (
-        <View style={styles.barRow}>
-          {ownSpotNote}
-          <IconButton
-            icon="flag-outline"
-            variant="destructiveGhost"
-            accessibilityLabel={t('spot.report')}
-            onPress={() => setReportOpen(true)}
-          />
-        </View>
+        // The server refuses a report of one's own spot.
+        <View style={styles.barRow}>{ownSpotNote}</View>
       ) : variant === 'peek' ? (
         <View style={styles.peekRow}>
           <Button
