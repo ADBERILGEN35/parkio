@@ -16,6 +16,12 @@ export type AuthStatus =
   | 'anonymous'
   | 'suspended';
 
+/**
+ * Why a session ended without the user signing out: the server refused it (expired, revoked, or a
+ * refresh that could not be kept). The sign-in screen says so once.
+ */
+export type SessionEndReason = 'expired';
+
 export const STAFF_ROLES = ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as const;
 export const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'] as const;
 
@@ -44,23 +50,38 @@ interface AuthState {
    * unless the user is another account than the one signed in.
    */
   setRefreshedSession: (user: User) => void;
-  clearSession: () => void;
+  /** Ends the session. `reason` only when it ended without the user signing out. */
+  clearSession: (reason?: SessionEndReason) => void;
+  /** Set by {@link clearSession} with a reason for a session that was open or being restored. */
+  sessionEndReason: SessionEndReason | null;
+  /** Returns the reason once and forgets it. */
+  consumeSessionEndReason: () => SessionEndReason | null;
+  /**
+   * The user's own sign-out is running (push clean-up, server revoke, local clear). A request
+   * refused in that window ends nothing the user did not ask to end, so {@link clearSession}
+   * records no reason. Returns the release; releases are idempotent.
+   */
+  beginUserSignOut: () => () => void;
+  userSignOutsInProgress: number;
   markSuspended: () => void;
   /** Cold start only: the restore failed transiently, but the stored session may be valid. */
   markRestorePending: () => void;
   finishBootstrap: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   status: 'bootstrapping',
   user: null,
   sessionEpoch: 0,
   sessionGeneration: 0,
+  sessionEndReason: null,
+  userSignOutsInProgress: 0,
   setSession: (user) =>
     set((state) => ({
       user,
       status: 'authenticated',
       sessionGeneration: state.sessionGeneration + 1,
+      sessionEndReason: null,
     })),
   setRefreshedSession: (user) =>
     set((state) => ({
@@ -71,7 +92,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           ? state.sessionGeneration + 1
           : state.sessionGeneration,
     })),
-  clearSession: () =>
+  clearSession: (reason) =>
     set((state) => ({
       user: null,
       status: 'anonymous',
@@ -79,7 +100,30 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Already signed out: no session ends here.
       sessionGeneration:
         state.status === 'anonymous' ? state.sessionGeneration : state.sessionGeneration + 1,
+      // A cold start that finds its stored session refused has nothing on screen to explain.
+      sessionEndReason:
+        reason &&
+        state.userSignOutsInProgress === 0 &&
+        (state.status === 'authenticated' || state.status === 'restorePending')
+          ? reason
+          : state.status === 'anonymous'
+            ? state.sessionEndReason
+            : null,
     })),
+  consumeSessionEndReason: () => {
+    const reason = get().sessionEndReason;
+    if (reason !== null) set({ sessionEndReason: null });
+    return reason;
+  },
+  beginUserSignOut: () => {
+    set((state) => ({ userSignOutsInProgress: state.userSignOutsInProgress + 1 }));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      set((state) => ({ userSignOutsInProgress: Math.max(0, state.userSignOutsInProgress - 1) }));
+    };
+  },
   markSuspended: () => set({ status: 'suspended' }),
   markRestorePending: () =>
     set((state) => (state.status === 'bootstrapping' ? { status: 'restorePending' } : {})),
