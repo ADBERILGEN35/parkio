@@ -1,10 +1,13 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Bounded municipal occupancy retention: delete raw snapshots older than the
@@ -12,6 +15,8 @@ import java.util.Objects;
  * {@code (facility_id, source_id)}.
  */
 public class MunicipalOccupancyRetentionService {
+
+    private static final Logger log = LoggerFactory.getLogger(MunicipalOccupancyRetentionService.class);
 
     public record Preview(Instant cutoff, long totalRows, long eligibleRows) {}
 
@@ -36,6 +41,9 @@ public class MunicipalOccupancyRetentionService {
         void recordFailure();
 
         void recordSkipped(String reason);
+
+        /** A batch was cut off by the statement timeout; the run ends as a failure. */
+        default void recordBatchTimeout() {}
     }
 
     private final MunicipalOccupancySnapshotRepository snapshots;
@@ -99,6 +107,12 @@ public class MunicipalOccupancyRetentionService {
             long durationMs = Math.max(0, Duration.between(started, clock.instant()).toMillis());
             metrics.recordSuccess(deleted, durationMs, clock.instant());
             return new Result(true, false, null, cutoff, eligible, deleted, batches, durationMs);
+        } catch (RetentionStatementTimedOutException ex) {
+            log.warn("municipal_occupancy_retention_batch_timed_out batch={} deletedBefore={} cutoff={}",
+                    batches + 1, deleted, cutoff);
+            metrics.recordBatchTimeout();
+            metrics.recordFailure();
+            throw ex;
         } catch (RuntimeException ex) {
             metrics.recordFailure();
             throw ex;

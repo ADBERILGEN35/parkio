@@ -433,6 +433,9 @@ parkio:
       retention: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION:P7D}
       batch-size: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BATCH_SIZE:1000}
       max-batches-per-run: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_BATCHES:500}
+      # PostgreSQL statement_timeout of each retention statement, set per batch transaction. A batch
+      # cut off by it rolls back and ends the run as a failure (batch_timeouts and failures counters).
+      statement-timeout: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_STATEMENT_TIMEOUT:PT30S}
       require-backup-gate: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_REQUIRE_BACKUP_GATE:true}
       backup-stamp-dir: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BACKUP_STAMP_DIR:/var/backups/parkio}
       backup-max-age: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BACKUP_MAX_AGE:PT36H}

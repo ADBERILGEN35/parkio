@@ -1,6 +1,7 @@
 package com.parkio.parking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -11,16 +12,57 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class MunicipalOccupancyRetentionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-09-18T12:00:00Z");
+
+    @Test
+    void aBatchCutOffByTheStatementTimeoutEndsTheRunAsALoggedAndCountedFailure(CapturedOutput output) {
+        MunicipalOccupancySnapshotRepository snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        Instant cutoff = NOW.minus(Duration.ofDays(7));
+        when(snapshots.deleteExpiredExcludingLatest(eq(cutoff), eq(1000)))
+                .thenReturn(1000)
+                .thenThrow(new RetentionStatementTimedOutException("timed out", null));
+        AtomicInteger failures = new AtomicInteger();
+        AtomicInteger timeouts = new AtomicInteger();
+        MunicipalOccupancyRetentionService service = new MunicipalOccupancyRetentionService(
+                snapshots, Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofDays(7), 1000, 10, false, () -> null,
+                new MunicipalOccupancyRetentionService.Metrics() {
+                    @Override
+                    public void recordSuccess(int deletedRows, long durationMs, Instant successAt) {}
+
+                    @Override
+                    public void recordFailure() {
+                        failures.incrementAndGet();
+                    }
+
+                    @Override
+                    public void recordSkipped(String reason) {}
+
+                    @Override
+                    public void recordBatchTimeout() {
+                        timeouts.incrementAndGet();
+                    }
+                });
+
+        assertThatThrownBy(service::cleanup).isInstanceOf(RetentionStatementTimedOutException.class);
+
+        assertThat(timeouts.get()).isEqualTo(1);
+        assertThat(failures.get()).isEqualTo(1);
+        assertThat(output).contains("municipal_occupancy_retention_batch_timed_out batch=2 deletedBefore=1000");
+    }
 
     @Test
     void backupGateBlocksDeletion() {

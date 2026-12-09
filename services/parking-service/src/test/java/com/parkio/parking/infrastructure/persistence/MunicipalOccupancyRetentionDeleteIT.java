@@ -1,9 +1,14 @@
 package com.parkio.parking.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -49,6 +55,7 @@ class MunicipalOccupancyRetentionDeleteIT {
     @Autowired MunicipalOccupancySnapshotRepositoryAdapter snapshots;
     @Autowired JdbcClient jdbc;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired DataSource dataSource;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -57,6 +64,7 @@ class MunicipalOccupancyRetentionDeleteIT {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("parkio.lifecycle.municipal-occupancy-retention.statement-timeout", () -> "PT2S");
         registry.add("spring.flyway.enabled", () -> "true");
         registry.add("parkio.kafka.provision-topics", () -> "false");
         registry.add("parkio.kafka.relay.enabled", () -> "false");
@@ -94,13 +102,46 @@ class MunicipalOccupancyRetentionDeleteIT {
         assertThat(batch.deleted()).isEqualTo(BATCH);
         assertThat(count()).isEqualTo(rows - BATCH);
         // Each deleted row: one entry of the source index and one of the composite index for the newest
-        // snapshot of its facility and source. A ranking of the table, or a probe that filters the facility
-        // or the source, reads far more.
+        // snapshot of its facility and source; each kept old row the batch passes (ANPARK's, one per
+        // facility) the same. A ranking of the table, or a probe that filters the facility or the source,
+        // reads far more.
         assertThat(batch.snapshotRowsRead())
                 .as("snapshot rows read to delete %d of %d", BATCH, rows)
-                .isLessThanOrEqualTo(4L * BATCH);
+                .isLessThanOrEqualTo(4L * BATCH + 3L * FACILITIES);
+        System.out.println("snapshot rows read by one batch: " + batch.snapshotRowsRead());
         assertThat(plan).contains(
                 "using idx_municipal_occupancy_snapshots_source_facility_fetched on municipal_occupancy_snapshots n");
+    }
+
+    /**
+     * Whatever makes a batch slow (a bad plan, a lock), PostgreSQL cancels its statement after the
+     * retention's statement timeout: the batch rolls back and the caller learns why.
+     */
+    @Test
+    void aBatchThatRunsPastTheStatementTimeoutIsCancelledAndRolledBack() throws Exception {
+        seedSeveralSources();
+        long rows = count();
+        UUID oldestIspark = jdbc.sql("""
+                SELECT o.id FROM municipal_occupancy_snapshots o
+                JOIN municipal_data_sources s ON s.id = o.source_id
+                WHERE s.source_key = :key ORDER BY o.fetched_at LIMIT 1
+                """).param("key", MunicipalSourceIdentity.ISPARK).query(UUID.class).single();
+
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement(
+                    "SELECT id FROM municipal_occupancy_snapshots WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, oldestIspark);
+                lock.executeQuery().close();
+            }
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () ->
+                    assertThatThrownBy(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH))
+                            .isInstanceOf(RetentionStatementTimedOutException.class)
+                            .hasMessageContaining("PT2S"));
+            holder.rollback();
+        }
+
+        assertThat(count()).as("the cancelled batch deleted nothing").isEqualTo(rows);
     }
 
     @Test

@@ -2,22 +2,59 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
+import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOccupancySnapshotRepository {
-    private final JdbcClient jdbc;
+    /** PostgreSQL's SQLSTATE for a statement cancelled by {@code statement_timeout}. */
+    private static final String QUERY_CANCELED = "57014";
 
-    public MunicipalOccupancySnapshotRepositoryAdapter(JdbcClient jdbc) { this.jdbc = jdbc; }
+    private final JdbcClient jdbc;
+    private final TransactionTemplate retentionTransaction;
+    private final Duration retentionStatementTimeout;
+
+    /** Without a transaction manager or timeout: the retention statements run unguarded (H2 tests). */
+    public MunicipalOccupancySnapshotRepositoryAdapter(JdbcClient jdbc) {
+        this(jdbc, null, Duration.ZERO);
+    }
+
+    /**
+     * @param retentionStatementTimeout the PostgreSQL {@code statement_timeout} of each retention statement,
+     *     set with {@code SET LOCAL} semantics in a transaction of its own per batch; zero for none
+     */
+    @Autowired
+    public MunicipalOccupancySnapshotRepositoryAdapter(
+            JdbcClient jdbc,
+            PlatformTransactionManager transactionManager,
+            @Value("${parkio.lifecycle.municipal-occupancy-retention.statement-timeout:PT30S}")
+                    Duration retentionStatementTimeout) {
+        this.jdbc = jdbc;
+        if (transactionManager == null) {
+            this.retentionTransaction = null;
+        } else {
+            this.retentionTransaction = new TransactionTemplate(transactionManager);
+            this.retentionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        }
+        this.retentionStatementTimeout = retentionStatementTimeout == null ? Duration.ZERO : retentionStatementTimeout;
+    }
 
     @Override
     public boolean insertIfAbsent(UUID facilityId, UUID sourceId, UUID sourceLinkId,
@@ -238,28 +275,69 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
 
     @Override
     public long countExpiredExcludingLatest(Instant cutoff) {
-        Long count = jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots o WHERE " + REPLACED_BEFORE_CUTOFF)
-                .param("cutoff", Timestamp.from(cutoff)).query(Long.class).optional().orElse(0L);
-        return count == null ? 0L : count;
+        return guarded("count", () -> {
+            Long count = jdbc.sql("SELECT count(*) FROM municipal_occupancy_snapshots o WHERE " + REPLACED_BEFORE_CUTOFF)
+                    .param("cutoff", Timestamp.from(cutoff)).query(Long.class).optional().orElse(0L);
+            return count == null ? 0L : count;
+        });
     }
 
-    /** Deletes up to {@code batchSize} replaced snapshots, one source after the other. */
+    /** Deletes up to {@code batchSize} replaced snapshots, one source after the other, in one transaction. */
     @Override
     public int deleteExpiredExcludingLatest(Instant cutoff, int batchSize) {
-        int deleted = 0;
-        for (UUID sourceId : jdbc.sql("SELECT id FROM municipal_data_sources ORDER BY id").query(UUID.class).list()) {
-            if (deleted >= batchSize) {
-                break;
+        return guarded("delete batch", () -> {
+            int deleted = 0;
+            for (UUID sourceId : jdbc.sql("SELECT id FROM municipal_data_sources ORDER BY id").query(UUID.class).list()) {
+                if (deleted >= batchSize) {
+                    break;
+                }
+                // ARRAY(...) runs the selection once, before the delete, which then finds each row by its
+                // primary key; "id IN (...)" may be planned as a join over a scan of the whole table.
+                deleted += jdbc.sql("DELETE FROM municipal_occupancy_snapshots WHERE id = ANY(ARRAY("
+                                + REPLACED_OF_SOURCE_SQL + "))")
+                        .param("sourceId", sourceId)
+                        .param("cutoff", Timestamp.from(cutoff))
+                        .param("batchSize", batchSize - deleted)
+                        .update();
             }
-            // ARRAY(...) runs the selection once, before the delete, which then finds each row by its
-            // primary key; "id IN (...)" may be planned as a join over a scan of the whole table.
-            deleted += jdbc.sql("DELETE FROM municipal_occupancy_snapshots WHERE id = ANY(ARRAY("
-                            + REPLACED_OF_SOURCE_SQL + "))")
-                    .param("sourceId", sourceId)
-                    .param("cutoff", Timestamp.from(cutoff))
-                    .param("batchSize", batchSize - deleted)
-                    .update();
+            return deleted;
+        });
+    }
+
+    /**
+     * Runs a retention step in a transaction whose statements PostgreSQL cancels after
+     * {@link #retentionStatementTimeout}, whatever plan they get; a cancelled step rolls back and throws
+     * {@link RetentionStatementTimedOutException}.
+     */
+    private <T> T guarded(String step, Supplier<T> work) {
+        if (retentionTransaction == null) {
+            return work.get();
         }
-        return deleted;
+        try {
+            return retentionTransaction.execute(status -> {
+                if (!retentionStatementTimeout.isZero()) {
+                    jdbc.sql("SELECT set_config('statement_timeout', :timeout, true)")
+                            .param("timeout", retentionStatementTimeout.toMillis() + "ms")
+                            .query(String.class).single();
+                }
+                return work.get();
+            });
+        } catch (DataAccessException ex) {
+            if (cancelledByTimeout(ex)) {
+                throw new RetentionStatementTimedOutException(
+                        "municipal occupancy retention " + step + " exceeded the statement timeout of "
+                                + retentionStatementTimeout, ex);
+            }
+            throw ex;
+        }
+    }
+
+    private static boolean cancelledByTimeout(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && QUERY_CANCELED.equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

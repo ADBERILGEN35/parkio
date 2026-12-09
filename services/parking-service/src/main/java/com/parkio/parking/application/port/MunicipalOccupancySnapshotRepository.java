@@ -65,6 +65,16 @@ public interface MunicipalOccupancySnapshotRepository {
     /**
      * Delete up to {@code batchSize} expired non-latest snapshots. Latest row per
      * facility/source is never deleted. Returns number of rows deleted in this batch.
+     *
+     * @throws RetentionStatementTimedOutException when a statement of the batch ran past the retention's
+     *     statement timeout; the batch's deletes are rolled back
      */
     int deleteExpiredExcludingLatest(Instant cutoff, int batchSize);
+
+    /** A retention statement was cancelled by its statement timeout. */
+    final class RetentionStatementTimedOutException extends RuntimeException {
+        public RetentionStatementTimedOutException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 }
