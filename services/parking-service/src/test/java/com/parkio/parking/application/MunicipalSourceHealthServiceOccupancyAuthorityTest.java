@@ -33,13 +33,14 @@ class MunicipalSourceHealthServiceOccupancyAuthorityTest {
     private MunicipalSourceSyncRunRepository runs;
     private MunicipalOccupancySnapshotRepository occupancy;
     private MunicipalSourceHealthService service;
+    private MunicipalSourceProperties properties;
 
     @BeforeEach
     void setUp() {
         sources = mock(MunicipalDataSourceRepository.class);
         runs = mock(MunicipalSourceSyncRunRepository.class);
         occupancy = mock(MunicipalOccupancySnapshotRepository.class);
-        MunicipalSourceProperties properties = new MunicipalSourceProperties();
+        properties = new MunicipalSourceProperties();
         properties.setEnabled(true);
         properties.getOps().setSourceModeSlaEnabled(true);
         properties.getOsm().setOperatingMode(MunicipalSourceOperatingMode.OPERATOR_IMPORTED);
@@ -129,6 +130,16 @@ class MunicipalSourceHealthServiceOccupancyAuthorityTest {
         assertThat(snapshot.operationalState()).isIn(
                 MunicipalSourceOperationalState.HEALTHY, MunicipalSourceOperationalState.RECOVERING);
         assertThat(snapshot.occupancyFreshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
+    }
+
+    @Test
+    void failuresAreCountedOverTheConfiguredWindow() {
+        properties.getSla().setFailureWindowSeconds(3600);
+        when(sources.findBySourceKey(MunicipalSourceIdentity.IZUM)).thenReturn(Optional.of(
+                source(IZUM_ID, MunicipalSourceIdentity.IZUM, 300, 900, NOW.minusSeconds(60))));
+        when(runs.countFailuresSince(IZUM_ID, NOW.minusSeconds(3600))).thenReturn(4);
+
+        assertThat(service.izumSnapshot().evaluation().failuresInWindow()).isEqualTo(4);
     }
 
     private static MunicipalDataSourceRepository.Source source(

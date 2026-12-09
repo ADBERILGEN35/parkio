@@ -3,8 +3,10 @@ package com.parkio.user.infrastructure.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.user.application.AccountErasureHandler;
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.event.PointsEarnedEvent;
+import com.parkio.user.application.event.UserErasureRequestedEvent;
 import com.parkio.user.application.event.UserRegisteredEvent;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -93,6 +95,7 @@ class GamificationProjectionOrderingPostgresIT {
     }
 
     @Autowired private UserApplicationService users;
+    @Autowired private AccountErasureHandler erasure;
     @Autowired private KafkaListenerEndpointRegistry listeners;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper objectMapper;
@@ -210,6 +213,43 @@ class GamificationProjectionOrderingPostgresIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** gamification publishes a penalty that crosses a threshold as UserLevelChanged with a lower newLevel. */
+    @Test
+    void aLevelDecreaseLowersTheProjectedLevel() throws Exception {
+        UUID user = provisionedUser();
+        consume(level(user, 1, 2, 110, 2L), level(user, 2, 1, 90, 3L));
+        Map<String, Object> row = projection(user);
+        assertThat(row.get("current_level")).isEqualTo(1);
+        assertThat(row.get("total_points")).isEqualTo(90L);
+    }
+
+    @Test
+    void aLateDecreaseDoesNotUndoANewerLevel() throws Exception {
+        UUID user = provisionedUser();
+        // Version 3 took the user down to level 1; version 4 brought them back to level 2. Version 3 arrives last.
+        consume(level(user, 1, 2, 110, 2L), level(user, 1, 2, 105, 4L), level(user, 2, 1, 95, 3L));
+        Map<String, Object> row = projection(user);
+        assertThat(row.get("current_level")).isEqualTo(2);
+        assertThat(row.get("total_points")).isEqualTo(105L);
+    }
+
+    @Test
+    void aDecreaseForAnUnknownOrErasedUserChangesNothing() throws Exception {
+        UUID unknown = UUID.randomUUID();
+        UUID erased = provisionedUser();
+        erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), erased, Instant.now()));
+
+        consume(level(unknown, 2, 1, 90, 3L), level(erased, 2, 1, 90, 3L));
+
+        Integer profiles = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profiles WHERE auth_user_id IN (?, ?)", Integer.class, unknown, erased);
+        assertThat(profiles).isZero();
+        Integer trustRows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_trust_profiles t JOIN user_profiles p ON p.id = t.user_profile_id"
+                        + " WHERE p.auth_user_id IN (?, ?)", Integer.class, unknown, erased);
+        assertThat(trustRows).isZero();
     }
 
     // --- helpers -----------------------------------------------------------------------------

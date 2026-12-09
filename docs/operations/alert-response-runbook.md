@@ -366,6 +366,45 @@ SELECT status, count(*) FROM parking_spots WHERE media_id IS NULL GROUP BY statu
 
 Expect rows only in closed statuses (`REVIEW_FAILED`, `EXPIRED`, `FILLED`, `REJECTED`): those are spots of erased accounts. A count in `PENDING_VALIDATION`, `PENDING_REVIEW`, `ACTIVE`, `VERIFIED` or `SUSPICIOUS` is an open spot parking-service cannot load. Report the counts only in public issues; never spot ids.
 
+## ParkioTrustOutcomesSetAside
+
+`parkio_parking_trust_outcome_set_aside_current` stayed above 0 for an hour. parking-service's trust shadow job failed on these outcomes five runs in a row and now leaves each one out for a day, then tries it once more. Trust is a shadow computation; nothing a user sees depends on it. The outcomes are not lost: a build that can read them, or a fixed cause, lets the next daily run take them without a redrive. Read the cause before changing anything:
+
+```sql
+SELECT last_failure, count(*), min(updated_at), max(updated_at)
+FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
+```
+
+- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. After rolling forward, each such outcome goes through at its next daily run.
+- Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
+
+An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
+
+## ParkioOutcomeTriggerDeadLettered
+
+`parkio_parking_outcome_trigger_dead_lettered_total` rose in the last hour. parking-service's outcome trigger job failed on a trigger `max-processing-attempts` runs (10 by default) and dead-lettered it. Each trigger is handled in its own transaction, so the rest of the queue goes on, but a dead-lettered trigger is never retried on its own: its outcome is not evaluated until it is redriven. The alert's `stage` label is the last failure:
+
+- `UNREADABLE_TRIGGER`: the row holds a `trigger_type` this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. Roll forward first.
+- `PERSISTENCE_FAILURE`: a database error while the trigger was handled; the parking-service log has a WARN with the trigger id and the exception class at each failed run.
+- Another stage: the outcome evaluation failed at that stage; read `last_failure_stage` and the evaluation's logs around `last_failed_at`.
+
+Find the rows (read-only):
+
+```sql
+SELECT id, last_failure_stage, failure_count, last_failed_at
+FROM outcome_evaluation_triggers WHERE dead_lettered = true ORDER BY last_failed_at;
+```
+
+Redrive one row after the cause is fixed, never before (it would only fail the same way and be dead-lettered again after another 10 runs):
+
+```sql
+UPDATE outcome_evaluation_triggers
+SET dead_lettered = false, failure_count = 0
+WHERE id = '<trigger id>' AND dead_lettered = true AND processed = false;
+```
+
+The next run of the job (every minute by default) processes the row: `processed` becomes `true`, and the counter stops rising. If it fails again, `failure_count` and `last_failure_stage` show it, one count per run, and after 10 more runs it is dead-lettered again with a WARN naming the trigger id and stage. The alert clears an hour after the last dead letter. Do not set `processed = true` by hand: the outcome would never be evaluated. Never put spot or user ids in a public issue.
+
 ## ParkioSpotReviewExpired
 
 The moderation timeout job moved at least one spot to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION` in the last hour (#807): the spot got no review and no AI verdict before `max-publishable-age`, so it was never published. A spot that needs a human review waits in the spot review queue on Admin › Moderation (#808); this alert tells you that one waited there until it could no longer be published. It clears an hour after the last such failure.
@@ -382,4 +421,23 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'reason=STALE_BEFORE
 
 ```promql
 increase(parkio_parking_moderation_failed_count_total{service="parking-service"}[1h])
+```
+
+## GamificationRejectionPenaltiesWaiting
+
+Means: parking-service has stopped sending `ParkingSpotRejectionApplied` for moderator rejections, so their owners are not penalised (#937). It fires when, over the last 6 hours, both hold:
+
+- owner-naming moderator decisions (`ParkingSpotRejectedByModerator`) kept piling up past `parkio.gamification.rejection-penalty.waiting-alert-after` (1h): the rises of `parkio_gamification_rejection_penalty_waiting_count` add up to more than 2. Only rises count, so the hourly retention delete that lowers the gauge neither fires the alert nor clears it;
+- gamification-service handled no moderator `ParkingSpotRejectionApplied` (`parkio_gamification_rejection_applied_moderator_total`, 0 from service start).
+
+It clears as soon as a moderator applied event is handled again. A quiet period without moderator rejections does not fire. Decisions parking-service ignored (spot already closed, review failed, stale) stay in the gauge until the retention deletes their row (inbox retention 30 days plus 15) but do not keep it rising, and cost the owner nothing. gamification-service also logs `N rejection penalties have waited longer than PT1H` once an hour.
+
+Check first:
+
+1. Which parking-service image runs, against the release pins. An image older than #927 applies rejections without publishing the event: roll it forward. Decisions it applied while rolled back are never penalised (no applied event is re-emitted). Do not edit `spot_rejection_penalties` or the ledger by hand.
+2. Otherwise the event is late, not missing: the parking-service consumer lag on `parkio.moderation.action` and the `parkio.gamification` consumer lag on `parkio.parking.spot` ([KafkaConsumerLagSustained](#kafkaconsumerlagsustained)). The alert clears when the applied events are handled.
+
+```promql
+parkio_gamification_rejection_penalty_waiting_count{service="gamification-service"}
+increase(parkio_gamification_rejection_applied_moderator_total{service="gamification-service"}[6h])
 ```

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.MunicipalSourceHealthService;
 import com.parkio.parking.application.MunicipalSourceSlaPolicy;
+import com.parkio.parking.application.MunicipalSyncRunRecoveryService;
 import com.parkio.parking.externalsource.MunicipalFeedChange;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceOperatingMode;
@@ -17,10 +18,14 @@ import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
+import com.parkio.parking.infrastructure.lifecycle.MunicipalSyncStaleRunWatchdogJob;
 import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -195,6 +200,81 @@ class MunicipalSourceMetricsTest {
                 .isNull();
     }
 
+    @Test
+    void theAgeOfTheLastSuccessKeepsGrowingWhileNoRunEnds() {
+        MockClock clock = new MockClock();
+        SimpleMeterRegistry registry = new SimpleMeterRegistry(SimpleConfig.DEFAULT, clock);
+        MunicipalSourceSlaPolicy.Evaluation neverSucceeded = new MunicipalSourceSlaPolicy.Evaluation(
+                0, null, null, null, -1, null, 0, 0, MunicipalSourceOperationalState.NEVER_RUN, false);
+        registered(registry, healthyFeeds(neverSucceeded));
+        String ispark = "istanbul-ispark-parks";
+        assertThat(gauge(registry, "parkio.municipal.source.seconds_since_success", ispark)).isEqualTo(10.0);
+
+        // The job is gone or hangs: no run ends and nothing refreshes the gauges for 40 minutes.
+        clock.add(40, TimeUnit.MINUTES);
+
+        assertThat(gauge(registry, "parkio.municipal.source.seconds_since_success", ispark)).isEqualTo(2410.0);
+        // A source that never succeeded has no age to grow.
+        assertThat(gauge(registry, "parkio.municipal.source.seconds_since_success", "osm-geofabrik-turkey"))
+                .isEqualTo(-1.0);
+    }
+
+    @Test
+    void theWatchdogPassRefreshesTheGaugesOfASourceWhoseRunHangs() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MunicipalSourceHealthService healthService =
+                healthyFeeds(evaluation(0, false, MunicipalSourceOperationalState.HEALTHY));
+        MunicipalSourceMetrics metrics = registered(registry, healthService);
+        String ispark = "istanbul-ispark-parks";
+        // The run history now holds a run that is RUNNING for too long, and no run ends to report it.
+        when(healthService.snapshot(eq(ispark), anyBoolean(), anyBoolean())).thenReturn(snapshot(ispark,
+                new MunicipalSourceSlaPolicy.Evaluation(0, "SUCCESS", null, null, 700, null, 0, 1,
+                        MunicipalSourceOperationalState.STALE_OPERATION, false)));
+
+        new MunicipalSyncStaleRunWatchdogJob(
+                        mock(MunicipalSyncRunRecoveryService.class), new MunicipalSourceProperties(), metrics)
+                .recover();
+
+        assertThat(gauge(registry, "parkio.municipal.source.stale_running_operations", ispark)).isEqualTo(1.0);
+    }
+
+    @Test
+    void aFailedOrSkippedRunKeepsTheActiveLinkCount() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MunicipalSourceMetrics metrics = registered(
+                registry, healthyFeeds(evaluation(0, false, MunicipalSourceOperationalState.HEALTHY)));
+        String izum = IzumMunicipalParkingAdapter.SOURCE_KEY;
+
+        metrics.record(izum, new MunicipalSyncResult(MunicipalSyncRunStatus.SUCCESS, 3, 3, 0, 0, 0, 3, 3, 0, 0, 3,
+                null, null, false), Duration.ZERO);
+        metrics.record(izum, new MunicipalSyncResult(MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0,
+                "upstream_5xx", null), Duration.ZERO);
+        metrics.record(izum, new MunicipalSyncResult(MunicipalSyncRunStatus.SKIPPED, 0, 0, 0, 0, 0, 0, 0,
+                "concurrent_run", null), Duration.ZERO);
+
+        assertThat(gauge(registry, "parkio.municipal.sync.active_links", izum)).isEqualTo(3.0);
+    }
+
+    /** A run history in which the two feeds last succeeded 10 s ago and the OSM import is in the given state. */
+    private static MunicipalSourceHealthService healthyFeeds(MunicipalSourceSlaPolicy.Evaluation osm) {
+        MunicipalSourceHealthService healthService = mock(MunicipalSourceHealthService.class);
+        MunicipalSourceSlaPolicy.Evaluation healthy = evaluation(0, false, MunicipalSourceOperationalState.HEALTHY);
+        when(healthService.izumSnapshot()).thenReturn(snapshot(IzumMunicipalParkingAdapter.SOURCE_KEY, healthy));
+        when(healthService.snapshot(eq("istanbul-ispark-parks"), anyBoolean(), anyBoolean()))
+                .thenReturn(snapshot("istanbul-ispark-parks", healthy));
+        when(healthService.snapshot(eq("osm-geofabrik-turkey"), anyBoolean(), anyBoolean()))
+                .thenReturn(snapshot("osm-geofabrik-turkey", osm));
+        return healthService;
+    }
+
+    private static MunicipalSourceMetrics registered(
+            SimpleMeterRegistry registry, MunicipalSourceHealthService healthService) {
+        MunicipalSourceMetrics metrics =
+                new MunicipalSourceMetrics(registry, healthService, new MunicipalSourceProperties());
+        metrics.registerGauges();
+        return metrics;
+    }
+
     private static MunicipalSyncResult withFeedChange(MunicipalFeedChange change) {
         return new MunicipalSyncResult(MunicipalSyncRunStatus.SUCCESS, 2, 2, 0, 0, 0, 2, 2, 0, 0, 2,
                 null, null, false, change);
@@ -213,7 +293,7 @@ class MunicipalSourceMetricsTest {
 
     @Test
     void failedSyncDoesNotAdvanceIsparkLastSuccessGauge() {
-        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SimpleMeterRegistry registry = new SimpleMeterRegistry(SimpleConfig.DEFAULT, new MockClock());
         MunicipalSourceHealthService healthService = mock(MunicipalSourceHealthService.class);
         MunicipalSourceProperties properties = new MunicipalSourceProperties();
         properties.getIspark().setEnabled(true);

@@ -43,6 +43,29 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenEnt
 
     long countByReusedDetectedTrue();
 
+    // Native: the column is read-only for the entity. The version is left alone on purpose, so a second
+    // replay that read the parent earlier can still record the reuse on it.
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE refresh_tokens
+               SET grace_replayed_at = :now
+             WHERE id = :parentId
+               AND grace_replayed_at IS NULL
+               AND revoked = TRUE
+               AND revoked_reason = 'ROTATED'
+               AND revoked_at >= :rotatedNoEarlierThan
+               AND EXISTS (SELECT 1 FROM refresh_tokens successor
+                            WHERE successor.id = :successorId
+                              AND successor.parent_token_id = :parentId
+                              AND successor.revoked = FALSE
+                              AND successor.expires_at > :now)
+            """)
+    int claimSuccessorReplay(
+            @Param("parentId") UUID parentId,
+            @Param("successorId") UUID successorId,
+            @Param("rotatedNoEarlierThan") Instant rotatedNoEarlierThan,
+            @Param("now") Instant now);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update RefreshTokenEntity token

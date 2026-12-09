@@ -149,8 +149,9 @@ class PublicEmailDeliveryEnumerationHttpTest {
         assertUniformForgot(unknown);
     }
 
+    /** The account is stored before the e-mail goes out; the link can be requested again. */
     @Test
-    void registerStillSurfacesDeliveryFailureAsServiceUnavailable() throws Exception {
+    void registerAnswersCreatedWhenTheVerificationEmailCannotBeDelivered() throws Exception {
         doThrow(new EmailDeliveryException("provider 401 (auth)", null))
                 .when(emailVerificationSender)
                 .sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
@@ -161,9 +162,7 @@ class PublicEmailDeliveryEnumerationHttpTest {
                         .content("""
                                 {"email":"register-fail-%s@example.com","password":"%s","locale":"en"}
                                 """.formatted(UUID.randomUUID(), PASSWORD)))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                        .jsonPath("$.code").value("EMAIL_DELIVERY_UNAVAILABLE"));
+                .andExpect(status().isCreated());
     }
 
     private void assertUniformResend(String email) throws Exception {

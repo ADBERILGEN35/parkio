@@ -242,6 +242,10 @@ YAML_PINNED = {
         "SPRING_DATA_REDIS_TIMEOUT",
         "PARKIO_RESEND_CONNECT_TIMEOUT",
         "PARKIO_RESEND_READ_TIMEOUT",
+        # AUTHAPI-05/AUTHAPI-14: refresh-token reuse grace window and refresh-token retention cleanup.
+        "PARKIO_JWT_REFRESH_REUSE_GRACE",
+        "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
+        "PARKIO_REFRESH_TOKEN_RETENTION",
     ),
     # media-service's image safety limits.
     "media-service": (

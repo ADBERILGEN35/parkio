@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +17,7 @@ import com.parkio.parking.infrastructure.config.RegistryProperties;
 import com.parkio.parking.infrastructure.metrics.ProvenancePublicationMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -128,9 +130,55 @@ class RegistryPublicationServiceTest {
                 .isNotNull();
     }
 
+    @Test
+    void aListOfFacilitiesIsReadWithOneQueryAndProjectedPerFacility() {
+        properties.setProvenancePublicationEnabled(true);
+        UUID other = UUID.fromString("00000000-0000-0000-0000-000000009002");
+        UUID withoutRows = UUID.fromString("00000000-0000-0000-0000-000000009003");
+        JdbcClient jdbc = mockJdbcReturning(List.of(
+                Map.entry(FACILITY, new PublicProvenancePublicationPolicy.FieldSource(
+                        "NAME", MunicipalSourceIdentity.IZUM)),
+                Map.entry(FACILITY, new PublicProvenancePublicationPolicy.FieldSource(
+                        "TARIFF_ASSIGNMENT", "izelman-open-parking-facilities")),
+                Map.entry(other, new PublicProvenancePublicationPolicy.FieldSource(
+                        "NAME", MunicipalSourceIdentity.OSM))));
+        RegistryPublicationService service =
+                new RegistryPublicationService(properties, jdbc, municipal, izelman, metrics);
+
+        Map<UUID, RegistryPublicationService.Enrichment> enrichments =
+                service.forFacilities(List.of(FACILITY, other, withoutRows));
+
+        assertThat(enrichments).containsOnlyKeys(FACILITY, other, withoutRows);
+        assertThat(enrichments.get(FACILITY).selectedFieldProvenanceSummary())
+                .containsOnly(Map.entry("NAME", MunicipalSourceIdentity.IZUM));
+        assertThat(enrichments.get(other).contributingSourceKeys()).containsExactly(MunicipalSourceIdentity.OSM);
+        assertThat(enrichments.get(withoutRows).contributingSourceKeys()).isEmpty();
+        assertThat(enrichments.get(withoutRows).selectedFieldProvenanceSummary()).isEmpty();
+        verify(jdbc, times(1)).sql(anyString());
+        assertThat(publications("enriched")).isEqualTo(2.0);
+        assertThat(publications("empty")).isEqualTo(1.0);
+    }
+
+    @Test
+    void flagOffHidesAListWithoutQuerying() {
+        properties.setProvenancePublicationEnabled(false);
+        JdbcClient jdbc = mock(JdbcClient.class);
+        RegistryPublicationService service =
+                new RegistryPublicationService(properties, jdbc, municipal, izelman, metrics);
+
+        assertThat(service.forFacilities(List.of(FACILITY)))
+                .containsOnly(Map.entry(FACILITY, RegistryPublicationService.Enrichment.hidden()));
+        verify(jdbc, never()).sql(anyString());
+        assertThat(publications("hidden")).isEqualTo(1.0);
+    }
+
+    private double publications(String outcome) {
+        return meterRegistry.find("parkio.municipal.registry.provenance.publication")
+                .tag("outcome", outcome).counters().stream().mapToDouble(c -> c.count()).sum();
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static JdbcClient mockJdbcReturning(
-            List<PublicProvenancePublicationPolicy.FieldSource> rows) {
+    private static JdbcClient mockJdbcReturning(List<?> rows) {
         JdbcClient jdbc = mock(JdbcClient.class);
         JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
         JdbcClient.MappedQuerySpec mapped = mock(JdbcClient.MappedQuerySpec.class);

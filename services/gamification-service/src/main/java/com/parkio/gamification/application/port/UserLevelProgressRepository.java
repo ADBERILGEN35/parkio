@@ -12,6 +12,6 @@ public interface UserLevelProgressRepository {
 
     Optional<UserLevelProgress> findByUserId(UUID userId);
 
-    /** Top users by total points, descending — the leaderboard. */
+    /** The leaderboard: top users by total points, suspended accounts left out, ties in a stable order. */
     List<UserLevelProgress> findTopByPoints(int limit);
 }

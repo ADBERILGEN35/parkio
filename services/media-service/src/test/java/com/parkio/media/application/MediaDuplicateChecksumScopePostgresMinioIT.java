@@ -2,18 +2,32 @@ package com.parkio.media.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 
 import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.result.MediaUploadResult;
 import com.parkio.media.domain.MediaStatus;
 import com.parkio.media.domain.exception.MediaErrorCode;
 import com.parkio.media.domain.exception.MediaException;
+import com.parkio.media.infrastructure.storage.MinioMediaStorageAdapter;
 import com.parkio.media.testsupport.TestImages;
 import io.minio.BucketExistsArgs;
+import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
+import io.minio.Result;
+import io.minio.messages.Item;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,6 +37,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -33,9 +48,9 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * CL-F38c (owner decision B10e): duplicate detection is per owner and ignores deleted files. On
  * real PostgreSQL (Flyway) and MinIO, with synthetic images: another owner's identical file and
- * the owner's own deleted file do not block an upload; the owner's live duplicate is still
- * refused with DUPLICATE_MEDIA (409), and the database keeps at most one live file per owner and
- * checksum for uploads that pass the check concurrently.
+ * the owner's own deleted file do not block an upload; the owner's repeated upload of a live file
+ * returns that file, also when both uploads run at once, and the database keeps at most one live
+ * file per owner and checksum.
  */
 @Tag("integration")
 @SpringBootTest
@@ -45,6 +60,8 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     private static final String ACCESS_KEY = "parkio-test";
     private static final String SECRET_KEY = "parkio-test-secret";
     private static final String BUCKET = "parkio-media-duplicate-scope-it";
+    /** {@code parkio.media.upload.daily-limit}, at its default. */
+    private static final int DAILY_LIMIT = 50;
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -86,6 +103,7 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     @Autowired private MediaApplicationService media;
     @Autowired private MinioClient minio;
     @Autowired private JdbcTemplate jdbc;
+    @MockitoSpyBean private MinioMediaStorageAdapter storage;
 
     @BeforeEach
     void ensureBucketExists() throws Exception {
@@ -123,17 +141,17 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     }
 
     @Test
-    void anOwnersLiveDuplicateIsStillRefusedAndTheDatabaseKeepsOneLiveCopy() {
+    void anOwnersRepeatedUploadReturnsTheSameMediaAndTheDatabaseKeepsOneLiveCopy() throws Exception {
         byte[] image = TestImages.jpeg(32, 32, 0x5E6F70);
         UUID owner = UUID.randomUUID();
-        media.upload(new UploadMediaCommand(owner, "image/jpeg", image));
+        MediaUploadResult first = media.upload(new UploadMediaCommand(owner, "image/jpeg", image));
 
-        assertThatThrownBy(() -> media.upload(new UploadMediaCommand(owner, "image/jpeg", image)))
-                .isInstanceOf(MediaException.class)
-                .extracting(ex -> ((MediaException) ex).errorCode())
-                .isEqualTo(MediaErrorCode.DUPLICATE_MEDIA);
-        // Two uploads that both pass the check before either commits: the database refuses the
-        // second live row for this owner and checksum.
+        MediaUploadResult again = media.upload(new UploadMediaCommand(owner, "image/jpeg", image));
+
+        assertThat(again.mediaId()).isEqualTo(first.mediaId());
+        assertThat(again.created()).isFalse();
+        assertThat(objectsOf(owner)).hasSize(1);
+        // The database itself refuses a second live row for this owner and checksum.
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, content_type, file_size,
                                          checksum, status)
@@ -143,6 +161,104 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
                 .isOne();
+    }
+
+    /**
+     * The second upload starts while the first has stored its object but not committed: it waits
+     * for the first and gets the same media instead of failing on the unique index.
+     */
+    @Test
+    void twoUploadsOfTheSamePhotoAtOnceGetTheSameMedia() throws Exception {
+        byte[] image = TestImages.jpeg(32, 32, 0x7A8B9C);
+        UUID owner = UUID.randomUUID();
+        CountDownLatch firstStored = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (firstStored.getCount() == 1) {
+                firstStored.countDown();
+                release.await(60, TimeUnit.SECONDS);
+            }
+            return stored;
+        }).when(storage).store(anyString(), any(), anyString());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<MediaUploadResult> first = pool.submit(
+                    () -> media.upload(new UploadMediaCommand(owner, "image/jpeg", image)));
+            assertThat(firstStored.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<MediaUploadResult> second = pool.submit(
+                    () -> media.upload(new UploadMediaCommand(owner, "image/jpeg", image)));
+            assertThatThrownBy(() -> second.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+
+            assertThat(first.get(30, TimeUnit.SECONDS).created()).isTrue();
+            assertThat(second.get(30, TimeUnit.SECONDS).created()).isFalse();
+            assertThat(second.get().mediaId()).isEqualTo(first.get().mediaId());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
+                .isOne();
+        assertThat(objectsOf(owner)).hasSize(1);
+    }
+
+    /**
+     * One place is left under the daily limit and two different photos arrive at once. The second
+     * starts while the first has stored its object but not committed: it waits for the first and
+     * is then refused, instead of both taking the last place.
+     */
+    @Test
+    void twoNewPhotosAtOnceCannotBothTakeTheLastPlaceUnderTheDailyLimit() throws Exception {
+        UUID owner = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, content_type, file_size,
+                                         checksum, status)
+                SELECT gen_random_uuid(), ?, ?, ? || n, 'image/jpeg', 1, 'earlier-upload-' || n, 'DELETED'
+                FROM generate_series(1, ?) AS n
+                """, owner, BUCKET, "media/" + owner + "/earlier-", DAILY_LIMIT - 1);
+        CountDownLatch firstStored = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (firstStored.getCount() == 1) {
+                firstStored.countDown();
+                release.await(60, TimeUnit.SECONDS);
+            }
+            return stored;
+        }).when(storage).store(anyString(), any(), anyString());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<MediaUploadResult> first = pool.submit(() -> media.upload(
+                    new UploadMediaCommand(owner, "image/jpeg", TestImages.jpeg(32, 32, 0x2D4E6F))));
+            assertThat(firstStored.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<MediaUploadResult> second = pool.submit(() -> media.upload(
+                    new UploadMediaCommand(owner, "image/jpeg", TestImages.jpeg(32, 32, 0x6F4E2D))));
+            assertThatThrownBy(() -> second.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+
+            assertThat(first.get(30, TimeUnit.SECONDS).created()).isTrue();
+            assertThatThrownBy(() -> second.get(30, TimeUnit.SECONDS))
+                    .cause()
+                    .isInstanceOf(MediaException.class)
+                    .extracting(refusal -> ((MediaException) refusal).errorCode())
+                    .isEqualTo(MediaErrorCode.MEDIA_QUOTA_EXCEEDED);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
+                .isEqualTo(DAILY_LIMIT);
+        assertThat(objectsOf(owner)).hasSize(1);
+    }
+
+    private List<String> objectsOf(UUID owner) throws Exception {
+        List<String> objects = new ArrayList<>();
+        for (Result<Item> object : minio.listObjects(ListObjectsArgs.builder().bucket(BUCKET)
+                .prefix(MediaApplicationService.objectKeyPrefix(owner)).recursive(true).build())) {
+            objects.add(object.get().objectName());
+        }
+        return objects;
     }
 
     private List<String> checksumsOf(UUID owner) {

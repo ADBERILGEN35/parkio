@@ -161,6 +161,15 @@
               uri: ${PARKIO_MEDIA_SERVICE_URI:http://localhost:8084}
               predicates:
                 - Path=/api/v1/media/**
+              metadata:
+                # The response timeout also covers sending the request body, and the apps give
+                # a photo upload 120 s on a slow uplink. On this route, not on a second one for
+                # the upload: the rate limiter's Redis key holds the route id next to the client
+                # key, so a second route would give uploads a bucket of their own. Written like
+                # the global timeout above (RouteResponseTimeoutMetadata), which takes the
+                # default below when the variable is set but empty. Keep both 120s values equal.
+                response-timeout: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:120s}
+                response-timeout-default: 120s
               filters:
                 - name: RequestRateLimiter
                   args:
@@ -323,10 +332,25 @@ parkio:
     # unaffected. NEVER include public ranges. Behind the hosted-beta Caddy proxy set
     # PARKIO_TRUSTED_PROXIES to the Docker/proxy ranges (see docker/.env.hosted-beta.example).
     trusted-proxies: ${PARKIO_TRUSTED_PROXIES:}
+    request-body:
+      # Largest request body per kind of route, enforced before a service sees any of it
+      # (RequestBodyLimitWebFilter). Every route but the photo upload carries small JSON:
+      # the largest request either app sends is a 2,000-character report or appeal note,
+      # at most 12 KB encoded, so 64 KB leaves room without letting a few oversized bodies
+      # fill a service's heap.
+      max-size: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:64KB}
+      # POST /api/v1/media/upload only. media-service refuses a multipart request over 15 MB
+      # itself (spring.servlet.multipart.max-request-size), so a larger body is not worth
+      # carrying to it. Raise the two together.
+      upload-max-size: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:15MB}
     cors:
       # Lock down to the real web/app origins in each environment. Empty by
       # default â†’ no cross-origin browser access is permitted (safe default).
       allowed-origins: ${PARKIO_CORS_ALLOWED_ORIGINS:}
+      # The marketing site's origin goes here, not above: it may post the public waitlist
+      # form without credentials and gets nothing else, so a script on that site cannot
+      # use a signed-in visitor's refresh cookie. Wins over an entry in the list above.
+      public-origins: ${PARKIO_CORS_PUBLIC_ORIGINS:}
       allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
       allowed-headers: "*"
       # Default ON because the SPA's only supported mode is credentialed CORS: it sends

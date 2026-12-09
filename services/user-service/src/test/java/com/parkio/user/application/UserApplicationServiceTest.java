@@ -34,6 +34,7 @@ import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.VehicleType;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
+import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -144,9 +145,44 @@ class UserApplicationServiceTest {
 
         assertThat(profiles.byId).hasSize(1);
         UserProfile profile = profiles.findByAuthUserId(authUserId).orElseThrow();
-        assertThat(profile.displayName()).isEqualTo("john.doe");
+        assertThat(profile.displayName()).doesNotContainIgnoringCase("john").doesNotContainIgnoringCase("doe");
         assertThat(profile.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(inbox.claimed).contains(event.eventId());
+    }
+
+    @Test
+    void theDefaultNameOfANewAccountIsNeutralAndNotTakenFromTheEmail() {
+        UUID authUserId = UUID.fromString("a1b2c3d4-0000-4000-8000-000000000001");
+
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), authUserId, "ayse.yilmaz@example.com", NOW));
+
+        UserProfile profile = profiles.findByAuthUserId(authUserId).orElseThrow();
+        assertThat(profile.displayName()).isEqualTo("Sürücü A1B2");
+        assertThat(profile.email()).isEqualTo("ayse.yilmaz@example.com");
+    }
+
+    @Test
+    void anEnglishRegistrationGetsEnglishPreferencesAndAnEnglishDefaultName() {
+        UUID authUserId = UUID.fromString("0f9e8d7c-0000-4000-8000-000000000002");
+
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "rider@example.com", NOW, "en"));
+
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Driver 0F9E");
+    }
+
+    @Test
+    void aRegistrationWithoutAKnownLocaleKeepsTheDefault() {
+        UUID withoutLocale = UUID.randomUUID();
+        UUID unknownLocale = UUID.randomUUID();
+
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), withoutLocale, "a@example.com", NOW));
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), unknownLocale, "b@example.com", NOW, "de"));
+
+        assertThat(service.getMyPreferences(withoutLocale).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        assertThat(service.getMyPreferences(unknownLocale).preferredLocale()).isEqualTo(PreferredLocale.TR);
     }
 
     @Test
@@ -384,6 +420,26 @@ class UserApplicationServiceTest {
         });
     }
 
+    /** The account language outside this service follows the app language: one event per change, none otherwise. */
+    @Test
+    void eachLanguageChangeIsQueuedForTheAccount() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.TR));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(2500, false, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.TR));
+
+        assertThat(outbox.localeEvents).extracting(PreferredLocaleChangedEvent::preferredLocale)
+                .containsExactly("en", "tr");
+        assertThat(outbox.localeEvents).allSatisfy(event -> {
+            assertThat(event.authUserId()).isEqualTo(authUserId);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+        });
+    }
+
     @Test
     void updateMyPreferencesRejectsRadiusOutOfRange() {
         UUID authUserId = UUID.randomUUID();
@@ -403,6 +459,93 @@ class UserApplicationServiceTest {
                 new UpdateSmartReturnSettingsCommand(true, null, null, null, LocalTime.of(18, 30), 15)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Home location");
+    }
+
+    @Test
+    void clearHomeRemovesTheStoredHomeAndKeepsTheOtherSettings() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        UserPreference cleared = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+
+        assertThat(cleared.smartReturnEnabled()).isFalse();
+        assertThat(cleared.homeLatitude()).isNull();
+        assertThat(cleared.homeLongitude()).isNull();
+        assertThat(cleared.homeLabel()).isNull();
+        assertThat(cleared.reminderLeadMinutes()).isEqualTo(30);
+        assertThat(cleared.defaultReturnTime()).isEqualTo(LocalTime.of(18, 30));
+        assertThat(service.getMySmartReturn(authUserId).hasHomeLocation()).isFalse();
+    }
+
+    @Test
+    void clearHomeEndsTodaysPlanSoACheckInFlightRecordsNothingAndNoCheckFollows() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        Instant claimedAt = service.claimDueSmartReturnChecks(NOW, 10).get(0).claimedAt();
+
+        UserPreference cleared = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+        service.completeSmartReturnCheck(authUserId, claimedAt, true, NOW.plusSeconds(5));
+
+        assertThat(cleared.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(cleared.todayExpectedReturnAt()).isNull();
+        UserPreference after = service.getMySmartReturn(authUserId);
+        assertThat(after.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(after.todayNotificationSentAt()).isNull();
+        assertThat(after.todayReturnCheckCompletedAt()).isNull();
+        assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
+    }
+
+    @Test
+    void turningSmartReturnOffStillKeepsTheHome() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        UserPreference off = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null));
+
+        assertThat(off.smartReturnEnabled()).isFalse();
+        assertThat(off.homeLatitude()).isEqualTo(38.4237);
+        assertThat(off.homeLabel()).isEqualTo("Konak");
+    }
+
+    @Test
+    void clearHomeCannotBeCombinedWithEnablingOrANewHome() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        assertThatThrownBy(() -> service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, null, null, null, null, null, true)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, 38.5, 27.2, null, null, null, true)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.getMySmartReturn(authUserId).homeLatitude()).isEqualTo(38.4237);
+    }
+
+    @Test
+    void clearHomeAlsoRemovesTheMirroredSavedHome() {
+        SavedPlaceApplicationService savedPlaces = org.mockito.Mockito.mock(SavedPlaceApplicationService.class);
+        UserApplicationService withSavedPlaces = new UserApplicationService(profiles, preferences, vehicles,
+                trustProfiles, trustHistory, outbox, inbox, pendingStatusEvents, Clock.fixed(NOW, ZoneOffset.UTC),
+                new SmartReturnMetrics(meterRegistry), savedPlaces, null, null, "Europe/Istanbul");
+        UUID authUserId = UUID.randomUUID();
+        UUID profileId = withSavedPlaces.createProfile(command(authUserId)).id();
+
+        withSavedPlaces.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+
+        org.mockito.Mockito.verify(savedPlaces).deleteHomeOf(profileId);
     }
 
     @Test
@@ -610,6 +753,15 @@ class UserApplicationServiceTest {
         assertThat(completed.todayReturnCheckCompletedAt()).isEqualTo(NOW.plusSeconds(5));
         assertThat(completed.todayNotificationSentAt()).isEqualTo(NOW.plusSeconds(5));
         assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
+    }
+
+    @Test
+    void aCompletionForAProfileThatIsGoneIsIgnoredSoTheRestOfTheBatchGoesOn() {
+        UUID erasedUser = UUID.randomUUID();
+
+        service.completeSmartReturnCheck(erasedUser, NOW, true, NOW.plusSeconds(5));
+
+        assertThat(profiles.byId).isEmpty();
     }
 
     @Test
@@ -1175,6 +1327,7 @@ class UserApplicationServiceTest {
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserProfileCreatedEvent> events = new ArrayList<>();
         private final List<NotificationsSwitchChangedEvent> switchEvents = new ArrayList<>();
+        private final List<PreferredLocaleChangedEvent> localeEvents = new ArrayList<>();
 
         @Override
         public void append(UserProfileCreatedEvent event) {
@@ -1184,6 +1337,11 @@ class UserApplicationServiceTest {
         @Override
         public void append(NotificationsSwitchChangedEvent event) {
             switchEvents.add(event);
+        }
+
+        @Override
+        public void append(PreferredLocaleChangedEvent event) {
+            localeEvents.add(event);
         }
     }
 

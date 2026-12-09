@@ -19,6 +19,10 @@
     "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
     "en": "Please verify your email before signing in."
   },
+  "ACCOUNT_SETUP_PENDING": {
+    "tr": "Hesabınız hazırlanıyor. Lütfen birkaç saniye sonra yeniden deneyin.",
+    "en": "Your account is being prepared. Please try again in a few seconds."
+  },
   "ACTIVE_PARKING_SESSION_EXISTS": {
     "tr": "Zaten etkin bir park oturumunuz var.",
     "en": "You already have an active parking session."
@@ -63,6 +67,10 @@
     "tr": "Güvenlik doğrulaması başarısız oldu. Sayfayı yenileyip yeniden deneyin.",
     "en": "The security check failed. Refresh the page and try again."
   },
+  "CURRENT_PASSWORD_INCORRECT": {
+    "tr": "Mevcut şifre hatalı.",
+    "en": "Current password is incorrect."
+  },
   "DEVICE_TOKEN_NOT_FOUND": {
     "tr": "Bu cihaz bildirimler için kayıtlı değil.",
     "en": "This device is not registered for notifications."
@@ -76,8 +84,8 @@
     "en": "This photo was already uploaded."
   },
   "DUPLICATE_REPORT": {
-    "tr": "Bu yeri aynı nedenle zaten bildirdiniz.",
-    "en": "You already reported this spot for the same reason."
+    "tr": "Bunu zaten bildirdiniz. Aynı nedenle ya da incelemesi sürerken yeniden bildiremezsiniz.",
+    "en": "You already reported this. You cannot report it again for the same reason or while its review is open."
   },
   "DURABLE_RECORDING_UNAVAILABLE": {
     "tr": "İsteğiniz şu anda güvenle kaydedilemiyor. Lütfen daha sonra yeniden deneyin.",
@@ -247,6 +255,10 @@
     "tr": "Fotoğraf şu anda kullanılamıyor. Lütfen yeniden deneyin.",
     "en": "The photo is not available right now. Please try again."
   },
+  "MEDIA_ALREADY_USED": {
+    "tr": "Bu fotoğraf başka bir paylaşımda kullanıldı. Yeni bir paylaşım için yeni bir fotoğraf çekin.",
+    "en": "This photo was already used in another listing. Take a new photo for a new listing."
+  },
   "MEDIA_INFECTED": {
     "tr": "Bu dosya güvenlik taramasından geçemedi ve yüklenmedi.",
     "en": "This file failed the security scan and was not uploaded."
@@ -258,6 +270,10 @@
   "MEDIA_NOT_READY": {
     "tr": "Fotoğraf hâlâ güvenlik taramasında. Lütfen birkaç saniye sonra yeniden deneyin.",
     "en": "The photo is still in the security scan. Please try again in a few seconds."
+  },
+  "MEDIA_QUOTA_EXCEEDED": {
+    "tr": "Günlük fotoğraf yükleme sınırına ulaştınız. En geç 24 saat içinde yeniden yükleyebilirsiniz.",
+    "en": "You have reached the daily photo upload limit. You can upload again within 24 hours."
   },
   "MEDIA_SCAN_UNAVAILABLE": {
     "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
@@ -319,6 +335,10 @@
     "tr": "Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.",
     "en": "Password must be at most 72 bytes; letters such as ş, ğ or ü count as two."
   },
+  "PASSWORD_UNCHANGED": {
+    "tr": "Yeni şifre mevcut şifrenizle aynı olamaz.",
+    "en": "The new password must be different from your current password."
+  },
   "PRIVILEGE_ESCALATION": {
     "tr": "Bu rol değişikliğine izin verilmiyor.",
     "en": "This role change is not permitted."
@@ -334,6 +354,10 @@
   "PROFILE_NOT_FOUND": {
     "tr": "Profiliniz bulunamadı.",
     "en": "Your profile was not found."
+  },
+  "PROGRESSIVE_IMAGE_TOO_LARGE": {
+    "tr": "Fotoğraf bu biçimde çok büyük. Lütfen fotoğrafı küçültün veya yeniden dışa aktarın.",
+    "en": "The photo is too large in this format. Please make it smaller or export it again."
   },
   "PUSH_FOLLOWS_NOTIFICATIONS_SWITCH": {
     "tr": "Anlık bildirimler, tercihlerinizdeki bildirim ayarına bağlıdır. Bildirimleri oradan açıp kapatın.",

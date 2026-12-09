@@ -59,6 +59,7 @@ class AiValidationEventsKafkaConsumerTest {
         UUID spotId = UUID.randomUUID();
         when(jdbc.update(any(String.class), eq(eventId), eq("AiValidationCompleted"), any()))
                 .thenReturn(1);
+        when(authority.isAboutPhotoOf(any(), any())).thenReturn(true);
         when(authority.applyAiValidation(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(ControlledAuthorityApplyResult.legacy(
                         new AiValidationApplyOutcome(

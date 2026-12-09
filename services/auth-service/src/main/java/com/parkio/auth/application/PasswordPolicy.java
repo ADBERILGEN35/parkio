@@ -24,8 +24,9 @@ public class PasswordPolicy {
      */
     public static final int MAX_BYTES = 72;
 
-    private static final Pattern LOWERCASE = Pattern.compile("[a-z]");
-    private static final Pattern UPPERCASE = Pattern.compile("[A-Z]");
+    // Any letter of the case counts, not only A-Z, so Turkish letters satisfy the rule as well.
+    private static final Pattern LOWERCASE = Pattern.compile("\\p{Ll}");
+    private static final Pattern UPPERCASE = Pattern.compile("\\p{Lu}");
     private static final Pattern DIGIT = Pattern.compile("\\d");
     private static final Set<String> DENY_LIST = Set.of(
             "password",

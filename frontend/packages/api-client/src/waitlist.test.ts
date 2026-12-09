@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient } from './client';
+import { AccountNotActiveError, UserStatusUnavailableError } from './sdk-errors';
 import { MemoryTokenStorage } from './token-storage';
 import { WAITLIST_SOURCE, createWaitlistApi, isWaitlistRole } from './waitlist';
 
@@ -138,5 +139,70 @@ describe('waitlist api', () => {
     });
     expect(query).toBe('?confirmedFrom=2026-09-01T00%3A00%3A00.000Z&confirmedTo=2026-10-01T00%3A00%3A00.000Z');
     expect(result).toMatchObject({ truncated: true, matchingRows: 61234, rowLimit: 50000 });
+  });
+
+  describe('a refused export keeps the server error', () => {
+    const errorBody = (code: string) => ({
+      code,
+      message: 'refused',
+      traceId: 'trace-1',
+      timestamp: '2026-12-09T10:00:00Z',
+    });
+
+    it('recognises a suspended account and reports it', async () => {
+      server.use(
+        http.get(`${BASE}/waitlist/export`, () =>
+          HttpResponse.json(errorBody('ACCOUNT_NOT_ACTIVE'), { status: 403 }),
+        ),
+      );
+      let notActive = 0;
+      const api = createWaitlistApi(
+        createApiClient({
+          baseURL: BASE,
+          tokenStorage: new MemoryTokenStorage(),
+          onAccountNotActive: () => {
+            notActive += 1;
+          },
+        }),
+      );
+
+      const error = await api.exportConfirmedCsv().catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(AccountNotActiveError);
+      expect(error).toMatchObject({ status: 403, code: 'ACCOUNT_NOT_ACTIVE', traceId: 'trace-1' });
+      expect(notActive).toBe(1);
+    });
+
+    it('keeps the code of a forbidden or temporarily unavailable answer', async () => {
+      server.use(
+        http.get(`${BASE}/waitlist/export`, () =>
+          HttpResponse.json(errorBody('FORBIDDEN'), { status: 403 }),
+        ),
+      );
+      const api = createWaitlistApi(
+        createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }),
+      );
+      await expect(api.exportConfirmedCsv()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      server.use(
+        http.get(`${BASE}/waitlist/export`, () =>
+          HttpResponse.json(errorBody('USER_STATUS_UNAVAILABLE'), { status: 503 }),
+        ),
+      );
+      await expect(api.exportConfirmedCsv()).rejects.toBeInstanceOf(UserStatusUnavailableError);
+    });
+
+    it('falls back to the generic error for a body that is not an error envelope', async () => {
+      server.use(
+        http.get(`${BASE}/waitlist/export`, () => HttpResponse.text('upstream failed', { status: 502 })),
+      );
+      const api = createWaitlistApi(
+        createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }),
+      );
+      await expect(api.exportConfirmedCsv()).rejects.toMatchObject({
+        status: 502,
+        code: 'UNKNOWN_ERROR',
+      });
+    });
   });
 });

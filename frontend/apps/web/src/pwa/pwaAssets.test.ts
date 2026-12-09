@@ -36,7 +36,6 @@ describe('PWA assets', () => {
   it('ships browser and social preview assets as crawler-friendly PNGs', () => {
     for (const asset of [
       'logo.svg',
-      'brand/parkio-logo.png',
       'brand/parkio-logo-mark.png',
       'icons/favicon-32.png',
       'icons/apple-touch-icon.png',

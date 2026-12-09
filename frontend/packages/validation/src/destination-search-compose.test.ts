@@ -158,6 +158,28 @@ describe('destination search composition', () => {
     expect(result.items).toHaveLength(2);
   });
 
+  it('matches regardless of dotted or dotless I and Turkish letters', () => {
+    const pairs: Array<[string, string]> = [
+      ['ikea', 'IKEA'],
+      ['IKEA', 'ikea'],
+      ['cesme', 'Çeşme'],
+      ['sisli', 'Şişli'],
+      ['ılıca', 'Ilıca'],
+      ['ilica', 'Ilıca'],
+      ['Izmir', 'İzmir Otogar'],
+      ['göztepe', 'GOZTEPE'],
+    ];
+    for (const [query, label] of pairs) {
+      const result = composeDestinationSearch({
+        query,
+        favouriteDestinations: [
+          { id: 'f1', label, latitude: 38.41, longitude: 27.12, source: 'GEOCODING' },
+        ],
+      });
+      expect(result.items, `${query} vs ${label}`).toHaveLength(1);
+    }
+  });
+
   it('matches Turkish casing deterministically', () => {
     expect(normalizeSearchText('İZMİR')).toBe(normalizeSearchText('izmir'));
     const result = composeDestinationSearch({

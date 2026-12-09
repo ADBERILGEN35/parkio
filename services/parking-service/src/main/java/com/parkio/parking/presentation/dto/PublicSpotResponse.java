@@ -53,9 +53,12 @@ public record PublicSpotResponse(
     }
 
     public static PublicSpotResponse from(ParkingSpot s) {
-        SpotRejectionResponse rejection = s.rejection() == null
-                ? null
-                : SpotRejectionResponse.from(s.rejection());
+        return from(s, false);
+    }
+
+    /** {@code forModerator}: the viewer may moderate this spot and is told who rejected it. */
+    public static PublicSpotResponse from(ParkingSpot s, boolean forModerator) {
+        SpotRejectionResponse rejection = SpotRejectionResponse.from(s.rejection(), forModerator);
         return new PublicSpotResponse(
                 s.id(), s.mediaId(), s.latitude(), s.longitude(), s.addressText(), s.description(),
                 s.manualLocationEdited(), s.suitableVehicleTypes().stream().map(Enum::name).toList(),

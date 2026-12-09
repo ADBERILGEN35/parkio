@@ -60,6 +60,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -1107,9 +1108,10 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.randomUUID(), ParkingSpotStatus.ACTIVE, clock.instant().minusSeconds(1));
         String claimKey = UUID.randomUUID().toString();
         CountDownLatch expirySaveEntered = new CountDownLatch(1);
-        CountDownLatch claimSaveEntered = new CountDownLatch(1);
         CountDownLatch releaseExpirySave = new CountDownLatch(1);
         AtomicBoolean firstExpiredSave = new AtomicBoolean(true);
+        // The refused claim must not write an expiry of its own: its rollback would discard it.
+        AtomicInteger otherExpiredSaves = new AtomicInteger();
         doAnswer(invocation -> {
             ParkingSpot candidate = invocation.getArgument(0);
             if (candidate.id().equals(spot.id()) && candidate.status() == ParkingSpotStatus.EXPIRED) {
@@ -1119,7 +1121,7 @@ class ParkingSessionPostgisIntegrationTest {
                         throw new IllegalStateException("Timed out waiting to release expiry-job persistence");
                     }
                 } else {
-                    claimSaveEntered.countDown();
+                    otherExpiredSaves.incrementAndGet();
                 }
             }
             return invocation.callRealMethod();
@@ -1135,13 +1137,15 @@ class ParkingSessionPostgisIntegrationTest {
 
             Future<MvcResult> claim = executor.submit(() ->
                     claimApi(userId, spot.id(), claimKey).andReturn());
-            assertThat(claimSaveEntered.await(10, TimeUnit.SECONDS)).isTrue();
+            // The claim is answered while the expiry job still holds its uncommitted write.
             MvcResult claimResult = claim.get(30, TimeUnit.SECONDS);
+            assertThat(expiry.isDone()).isFalse();
             assertThat(claimResult.getResponse().getStatus()).isEqualTo(409);
             assertThat((String) JsonPath.read(
                     claimResult.getResponse().getContentAsString(), "$.code"))
                     .isEqualTo("SPOT_EXPIRED");
             assertRolledBackCommunityClaim(spot.id(), userId, claimKey, 0);
+            assertThat(otherExpiredSaves).hasValue(0);
 
             releaseExpirySave.countDown();
             expiry.get(30, TimeUnit.SECONDS);

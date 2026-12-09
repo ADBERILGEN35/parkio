@@ -47,7 +47,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * change-password (H-06) and the password reset (where it becomes a known client), keyed by IPv6 /64; without the
  * header the shared unknown client is used.
  */
-@SpringBootTest
+// Replays here pin the rule without the grace window (RefreshReuseGracePostgresIT covers the window).
+@SpringBootTest(properties = "parkio.security.jwt.refresh-reuse-grace=PT0S")
 @AutoConfigureMockMvc
 class LoginThrottleClientKeyHttpTest {
 
@@ -202,12 +203,12 @@ class LoginThrottleClientKeyHttpTest {
         MockHttpServletResponse throttled = postAuthorized("/api/v1/auth/change-password", accessToken,
                 "198.51.100.24", Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD));
 
-        assertThat(wrong.getStatus()).isEqualTo(401);
-        assertThat(throttled.getStatus()).isEqualTo(401);
+        assertThat(wrong.getStatus()).isEqualTo(400);
+        assertThat(throttled.getStatus()).isEqualTo(400);
         assertThat(wrong.getHeader("Retry-After")).isNull();
         assertThat(throttled.getHeader("Retry-After")).isNull();
         JsonNode wrongBody = errorWithoutRequestFields(wrong);
-        assertThat(wrongBody.path("code").asText()).isEqualTo("INVALID_CREDENTIALS");
+        assertThat(wrongBody.path("code").asText()).isEqualTo("CURRENT_PASSWORD_INCORRECT");
         assertThat(errorWithoutRequestFields(throttled)).isEqualTo(wrongBody);
         verify(loginFailureTracker).recordFailure(eq(email), eq("198.51.100.23"), any(Instant.class));
         verify(loginFailureTracker, never()).recordFailure(eq(email), eq("198.51.100.24"), any(Instant.class));

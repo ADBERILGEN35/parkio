@@ -34,7 +34,7 @@ public class UserLevelProgressRepositoryAdapter implements UserLevelProgressRepo
 
     @Override
     public List<UserLevelProgress> findTopByPoints(int limit) {
-        return jpa.findByOrderByTotalPointsDesc(PageRequest.of(0, limit)).stream()
+        return jpa.findRanking(PageRequest.of(0, limit)).stream()
                 .map(GamificationPersistenceMapper::toDomain)
                 .toList();
     }

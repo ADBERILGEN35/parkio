@@ -39,6 +39,32 @@ class PasswordPolicyTest {
                 .isEqualTo(AuthErrorCode.WEAK_PASSWORD);
     }
 
+    /** A letter counts in its case whatever its alphabet: Turkish İ and Ş are upper-case letters like A. */
+    @Test
+    void acceptsATurkishLetterAsTheOnlyUpperCaseLetter() {
+        assertThatCode(() -> policy.validate("İzmir35parkio")).doesNotThrowAnyException();
+        assertThatCode(() -> policy.validate("Şifre1234567")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsATurkishLetterAsTheOnlyLowerCaseLetter() {
+        assertThatCode(() -> policy.validate("PARKIO35IZMIRş")).doesNotThrowAnyException();
+        assertThatCode(() -> policy.validate("PARKIO35IZMIRı")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void stillRequiresBothCasesWhenTheLettersAreTurkish() {
+        assertWeak("şifre1234567ığ");
+        assertWeak("ŞİFRE1234567ĞÜ");
+    }
+
+    private void assertWeak(String password) {
+        assertThatThrownBy(() -> policy.validate(password))
+                .isInstanceOf(AuthException.class)
+                .extracting(ex -> ((AuthException) ex).errorCode())
+                .isEqualTo(AuthErrorCode.WEAK_PASSWORD);
+    }
+
     private void assertTooLong(String password) {
         assertThatThrownBy(() -> policy.validate(password))
                 .isInstanceOf(AuthException.class)

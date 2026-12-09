@@ -5,6 +5,14 @@ public interface ImageNormalizer {
 
     NormalizedImage normalize(byte[] content, String detectedContentType);
 
-    record NormalizedImage(byte[] content, String contentType) {
+    /**
+     * The bytes to store and, in the same content type, a small copy for lists and previews;
+     * {@code small} is null when the stored image is no larger than that copy would be.
+     */
+    record NormalizedImage(byte[] content, String contentType, byte[] small) {
+
+        public NormalizedImage(byte[] content, String contentType) {
+            this(content, contentType, null);
+        }
     }
 }

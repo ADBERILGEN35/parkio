@@ -49,6 +49,16 @@ public final class ValidatedTrustEvidenceFactory {
                 ATTRIBUTION_MAPPING_VERSION);
     }
 
+    /**
+     * Whether an outcome with this classification and primary reason becomes reporter trust
+     * evidence. Every other outcome is skipped and so never gets a ledger row, which is the only
+     * mark of a processed outcome: the claim must not hand those out again and again.
+     */
+    public static boolean isReporterEvidence(OutcomeClassification classification, OutcomeReason primaryReason) {
+        return eligibility(classification, primaryReason, attributionQuality(classification, primaryReason))
+                == TrustEvidence.Eligibility.ELIGIBLE;
+    }
+
     private static TrustEvidence.AttributionQuality attributionQuality(
             OutcomeClassification classification,
             OutcomeReason primaryReason) {

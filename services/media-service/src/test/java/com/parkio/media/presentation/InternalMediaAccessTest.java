@@ -3,6 +3,8 @@ package com.parkio.media.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,6 +18,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.testsupport.TestImages;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +67,7 @@ class InternalMediaAccessTest {
         when(storage.store(anyString(), any(byte[].class), anyString()))
                 .thenAnswer(invocation -> new MediaStoragePort.StoredObject(
                         "test-bucket", invocation.getArgument(0)));
-        when(storage.generatePresignedGetUrl(anyString(), any(Duration.class)))
+        when(storage.generatePresignedGetUrl(anyString(), any(Instant.class), any(Duration.class)))
                 .thenAnswer(invocation ->
                         "http://minio.local/presigned/" + UUID.randomUUID() + "?X-Amz-Signature=test");
     }
@@ -99,6 +102,22 @@ class InternalMediaAccessTest {
 
         String body = result.getResponse().getContentAsString();
         assertThat(body).doesNotContain("bucket", "objectKey", "object_key", "checksum");
+    }
+
+    @Test
+    void internalAccessUrlServesTheSmallCopyWhenAskedFor() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner, TestImages.photoJpeg(900, 600));
+
+        mockMvc.perform(post("/internal/media/" + mediaId + "/access-url?variant=small")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("small"));
+        verify(storage).generatePresignedGetUrl(endsWith("-small.jpg"), any(Instant.class), any(Duration.class));
+        mockMvc.perform(post("/internal/media/" + mediaId + "/access-url?variant=large")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
     @Test
@@ -240,7 +259,11 @@ class InternalMediaAccessTest {
     }
 
     private String upload(UUID owner) throws Exception {
-        MockMultipartFile file = new MockMultipartFile("file", "spot.jpg", "image/jpeg", JPEG);
+        return upload(owner, JPEG);
+    }
+
+    private String upload(UUID owner, byte[] photo) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "spot.jpg", "image/jpeg", photo);
         MvcResult result = mockMvc.perform(multipart("/api/v1/media/upload")
                         .file(file)
                         .header("X-Gateway-Auth", GATEWAY_SECRET)

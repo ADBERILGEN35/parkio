@@ -57,8 +57,29 @@ export const updateSmartReturnSettingsRequestSchema = z
     homeLabel: z.string().max(160).nullable().optional(),
     defaultReturnTime: localTimeSchema.nullable().optional(),
     reminderLeadMinutes: integerSchema.min(5).max(120).nullable().optional(),
+    clearHome: z.boolean().nullable().optional(),
   })
-  .strict() satisfies z.ZodType<UpdateSmartReturnSettingsRequest>;
+  .strict()
+  .superRefine((request, ctx) => {
+    if (request.clearHome !== true) return;
+    // user-service refuses both combinations with 400.
+    if (request.enabled === true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['clearHome'],
+        message: 'clearHome cannot be combined with enabled=true',
+      });
+    }
+    for (const field of ['homeLatitude', 'homeLongitude', 'homeLabel'] as const) {
+      if (request[field] != null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: 'clearHome cannot be combined with home values',
+        });
+      }
+    }
+  }) satisfies z.ZodType<UpdateSmartReturnSettingsRequest>;
 
 export const smartReturnTodayRequestSchema = z
   .object({ expectedReturnAt: instantSchema })

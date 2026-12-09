@@ -25,7 +25,7 @@ public final class MediaPersistenceMapper {
                     e.getClaimedRegionHeight());
         }
         return new MediaFile(e.getId(), e.getOwnerUserId(), e.getBucketName(), e.getObjectKey(),
-                e.getContentType(), e.getFileSize(), e.getChecksum(),
+                e.getSmallObjectKey(), e.getContentType(), e.getFileSize(), e.getChecksum(),
                 e.getPerceptualHash(), region, e.getStatus(), e.getCreatedAt(), e.getUpdatedAt(),
                 e.getDeletedAt(), e.getVersion());
     }
@@ -33,7 +33,7 @@ public final class MediaPersistenceMapper {
     public static MediaFileEntity toEntity(MediaFile m) {
         ClaimedRegion region = m.claimedRegion();
         return new MediaFileEntity(m.id(), m.ownerUserId(), m.bucketName(), m.objectKey(),
-                m.contentType(), m.fileSize(), m.checksum(), m.perceptualHash(),
+                m.smallObjectKey(), m.contentType(), m.fileSize(), m.checksum(), m.perceptualHash(),
                 region == null ? null : region.x(),
                 region == null ? null : region.y(),
                 region == null ? null : region.width(),
