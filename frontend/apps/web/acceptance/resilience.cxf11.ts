@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { PASSWORD, PHOTO_BYTES, SPOT_ID, escapeRegExp, installMockApi, member, snap, spaGoto, t, waitForApp } from './support';
+import { testPhotoFile } from '../e2e/fixtures/photo';
+import { PASSWORD, SPOT_ID, escapeRegExp, installMockApi, member, snap, spaGoto, t, waitForApp } from './support';
 
 /**
  * CX-F11 scenario E: offline, retry and duplicate submit. A dropped connection must leave the user
@@ -68,11 +69,7 @@ test('a double submit of a new spot uploads once and creates one spot (en)', asy
   await page.goto('/map');
   await waitForApp(page);
   await spaGoto(page, '/upload');
-  await page.getByLabel('Spot photo', { exact: true }).setInputFiles({
-    name: 'spot.jpg',
-    mimeType: 'image/jpeg',
-    buffer: PHOTO_BYTES,
-  });
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles(testPhotoFile('spot'));
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Advanced coordinates').click();
   await page.getByLabel('Latitude').fill('41.01');
