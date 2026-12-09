@@ -149,10 +149,14 @@ class IsparkProxyTest {
 
     @Test
     void aStoppedProxyFailsTheFetchWithoutADirectConnection() throws Exception {
-        proxy.close();
+        // Bound but never listening: the port refuses every connection and nothing else can take it,
+        // which the port of a listener that was just closed does not guarantee.
+        try (Socket reserved = new Socket()) {
+            reserved.bind(new InetSocketAddress("127.0.0.1", 0));
 
-        assertFails(client("localhost", "127.0.0.1", proxy.port()),
-                MunicipalSourceFailureCategory.CONNECTION_REFUSED);
+            assertFails(client("localhost", "127.0.0.1", reserved.getLocalPort()),
+                    MunicipalSourceFailureCategory.CONNECTION_REFUSED);
+        }
     }
 
     @Test
