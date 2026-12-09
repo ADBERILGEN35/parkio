@@ -8,22 +8,19 @@ import {
   ligatureNames,
   readWoff,
   readWoff2,
+  subsetIconFont,
+  writeWoff2,
 } from '../../../scripts/icon-font/subset';
 import committedNames from './icon-names.json';
 
 const appRoot = path.resolve(__dirname, '../../..');
 const require = createRequire(path.join(appRoot, 'package.json'));
-const fullFontNames = new Set(
-  ligatureNames(
-    readWoff(
-      readFileSync(
-        require.resolve(
-          '@fontsource/material-symbols-outlined/files/material-symbols-outlined-latin-400-normal.woff',
-        ),
-      ),
-    ),
-  ).keys(),
+const fullFont = readWoff(
+  readFileSync(
+    require.resolve('@fontsource/material-symbols-outlined/files/material-symbols-outlined-latin-400-normal.woff'),
+  ),
 );
+const fullFontNames = new Set(ligatureNames(fullFont).keys());
 const sourceRoots = [path.join(appRoot, 'src'), path.join(appRoot, '../../packages/ui/src')];
 const REBUILD = 'run `node scripts/icon-font/build-icon-font.ts` in frontend/apps/web';
 
@@ -35,6 +32,12 @@ function sourceFiles(root: string): string[] {
 }
 
 describe('icon font subset', () => {
+  it('is what the build script makes from icon-names.json and the installed package', () => {
+    const rebuilt = writeWoff2(subsetIconFont(fullFont, committedNames));
+    const committed = readFileSync(path.join(__dirname, 'material-symbols-subset.woff2'));
+    expect(rebuilt.equals(committed), REBUILD).toBe(true);
+  });
+
   it('draws exactly the names in icon-names.json', () => {
     const font = readWoff2(readFileSync(path.join(__dirname, 'material-symbols-subset.woff2')));
     expect([...ligatureNames(font).keys()].sort()).toEqual(committedNames);
