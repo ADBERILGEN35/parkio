@@ -680,6 +680,19 @@ class NotificationApplicationServiceTest {
         assertThat(preferences.byUser).containsKey(user);
     }
 
+    /** A return check handed out again after a failed completion does not notify twice for the same return. */
+    @Test
+    void smartReturnAvailabilityIsCreatedOncePerExpectedReturn() {
+        UUID user = UUID.randomUUID();
+        Instant expectedReturn = NOW.plusSeconds(900);
+
+        assertThat(service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn)).isNotNull();
+        assertThat(service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn)).isNull();
+        service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn.plusSeconds(86_400));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(2);
+    }
+
     @Test
     void createsSmartReturnPromptNotification() {
         UUID user = UUID.randomUUID();

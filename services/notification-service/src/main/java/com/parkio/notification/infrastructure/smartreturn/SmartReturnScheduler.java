@@ -282,21 +282,29 @@ public class SmartReturnScheduler {
             int claimRetryCount = 0;
             int noSpotCount = 0;
             int notificationCount = 0;
+            int failed = 0;
             for (SmartReturnUserClient.ReturnCheckCandidate candidate : due) {
                 checksStarted.increment();
                 if (candidate.claimRetried()) {
                     claimRetryCount++;
                     claimsRetried.increment();
                 }
-                ReturnCheckResult result = handleReturnCheck(candidate, now);
-                if (result == ReturnCheckResult.NO_SPOTS) {
-                    noSpotCount++;
-                } else {
-                    notificationCount++;
+                // Each candidate is claimed already: one failure must not leave the rest of the batch to the claim TTL.
+                try {
+                    ReturnCheckResult result = handleReturnCheck(candidate, now);
+                    if (result == ReturnCheckResult.NO_SPOTS) {
+                        noSpotCount++;
+                    } else {
+                        notificationCount++;
+                    }
+                } catch (RuntimeException ex) {
+                    failed++;
+                    failures.increment();
+                    log.warn("Smart Return return check failed for {}", candidate.userId(), ex);
                 }
             }
             SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
-                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, notificationCount, 0);
+                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, notificationCount, failed);
             log.info("Smart Return return-check tick completed: {}", summary);
             return summary;
         } catch (RuntimeException ex) {
@@ -332,7 +340,7 @@ public class SmartReturnScheduler {
             return ReturnCheckResult.NO_SPOTS;
         }
         String label = spots.get(0).addressText();
-        notifications.createSmartReturnParkingAvailable(candidate.userId(), label);
+        notifications.createSmartReturnParkingAvailable(candidate.userId(), label, candidate.expectedReturnAt());
         userClient.completeReturnCheck(candidate.userId(), candidate.claimedAt(), true, now);
         notificationsSent.increment();
         return ReturnCheckResult.NOTIFICATION_CREATED;

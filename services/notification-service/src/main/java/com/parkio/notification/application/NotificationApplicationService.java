@@ -35,6 +35,7 @@ import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.domain.event.NotificationCreatedEvent;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -386,6 +387,19 @@ public class NotificationApplicationService {
         return createInAppNotification(userId, NotificationType.SMART_RETURN_PROMPT,
                 Map.of("messageKey", "smartReturnPrompt"),
                 Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return"));
+    }
+
+    /**
+     * Creates the "spots near home" notification once per expected return: a return check that user-service hands
+     * out again, because its completion failed, finds it already sent. Without an expected return there is no key.
+     */
+    public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel, Instant expectedReturnAt) {
+        if (expectedReturnAt != null && !claimEvent(UUID.nameUUIDFromBytes(
+                ("SmartReturnAvailable|" + userId + "|" + expectedReturnAt).getBytes(StandardCharsets.UTF_8)),
+                "SmartReturnAvailable")) {
+            return null;
+        }
+        return createSmartReturnParkingAvailable(userId, areaLabel);
     }
 
     public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel) {
