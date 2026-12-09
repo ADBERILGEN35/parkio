@@ -2320,6 +2320,33 @@ describe('what a page load knows about the browser session', () => {
     expect(authApi.refresh).toHaveBeenCalledTimes(1);
   });
 
+  // No token appears then, so the sign-in itself has to record the session.
+  it('restores after a sign-in over a session this tab still held', async () => {
+    installLocks();
+    authStore.getState().setSession('access', user);
+    // The server refuses another tab's refresh; that tab's sign-out does not reach this one.
+    const otherTab = createAuthSession({
+      authApi: {
+        csrf: vi.fn(async () => 'csrf-test-value'),
+        logout: vi.fn(),
+        refresh: vi.fn(async () => {
+          throw new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN'));
+        }),
+      },
+      authStore: createAuthStore(),
+      crossTabSync: new FakeCrossTabSync(),
+    });
+    await otherTab.refreshThroughSdk();
+    otherTab.dispose();
+    expect(authStore.getState().accessToken).toBe('access');
+
+    await authSession.signIn(async () => authResponse('new-sign-in'));
+    nextPageLoad();
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
+    expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('does not fetch the CSRF token again for a refresh later in the same page', async () => {
     installLocks();
     await authSession.bootstrap('protected');
