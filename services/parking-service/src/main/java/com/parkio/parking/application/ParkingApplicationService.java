@@ -284,8 +284,10 @@ public class ParkingApplicationService {
     public ParkingSpot getSpotForViewer(UUID spotId, UUID viewerUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        expireIfElapsed(spot, now);
-        if (!spot.isOwnedBy(viewerUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
+        if (spot.isOwnedBy(viewerUserId) || canModerate) {
+            expireIfElapsed(spot, now);
+        } else if (!spot.isVisibleForSearch(now)) {
+            // An elapsed spot is not visible, and this refusal would roll its expiry back.
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
         if (viewerUserId != null && ownerFence.admitWrite(viewerUserId)) {
@@ -395,7 +397,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (expireIfElapsed(spot, now)) {
+        if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
         if (spot.isOwnedBy(verifierUserId)) {
@@ -433,7 +435,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (expireIfElapsed(spot, now)) {
+        if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
         if (spot.isOwnedBy(claimerUserId)) {
@@ -1132,7 +1134,7 @@ public class ParkingApplicationService {
      * silently discarded because the spot was no longer pending.
      */
     private boolean expireIfElapsed(ParkingSpot spot, Instant now) {
-        if (spot.isPendingModeration() || spot.isTerminal() || !spot.isTimeExpired(now)) {
+        if (!hasElapsed(spot, now)) {
             return false;
         }
         ParkingSpotStatus previous = spot.status();
@@ -1152,6 +1154,15 @@ public class ParkingApplicationService {
                     + "previousStatus={} createdAt={}", spot.id(), previous, spot.createdAt());
         }
         return true;
+    }
+
+    /**
+     * Whether {@link #expireIfElapsed} would expire the spot. The paths that refuse an elapsed
+     * spot ask only this: the refusal rolls their transaction back, and an expiry written on the
+     * way would be discarded with it, on every such request.
+     */
+    private static boolean hasElapsed(ParkingSpot spot, Instant now) {
+        return !spot.isPendingModeration() && !spot.isTerminal() && spot.isTimeExpired(now);
     }
 
     /** Emits the queue-latency metric and the structured lifecycle log for one verdict. */

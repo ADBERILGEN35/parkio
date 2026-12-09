@@ -433,8 +433,29 @@ class ParkingApplicationServiceTest {
         spots.save(expired);
 
         assertSpotDetailNotFound(expired.id(), UUID.randomUUID());
-        assertThat(spots.byId.get(expired.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertElapsedSpotWasLeftAsItWas(expired.id());
         assertThat(viewLogs.all).isEmpty();
+    }
+
+    @Test
+    void ownerReadOfAnElapsedSpotExpiresIt() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot elapsed = buildSpot(owner, ParkingSpotStatus.ACTIVE,
+                NOW.minus(1, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+        spots.save(elapsed);
+
+        assertThat(service.getSpotForViewer(elapsed.id(), owner, false).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).hasSize(1);
+    }
+
+    /**
+     * A refusal ends its transaction without a commit, so an expiry written on the way to it never
+     * lasted: the path must not write one. The owner's read and the expiry job do.
+     */
+    private void assertElapsedSpotWasLeftAsItWas(UUID spotId) {
+        assertThat(spots.byId.get(spotId).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(statusHistory.all).noneMatch(history -> history.newStatus() == ParkingSpotStatus.EXPIRED);
+        assertThat(outbox.events).noneMatch(e -> e instanceof ParkingSpotExpiredEvent);
     }
 
     @Test
@@ -713,6 +734,7 @@ class ParkingApplicationServiceTest {
                 .isEqualTo(ParkingErrorCode.SPOT_EXPIRED);
 
         verifyNoInteractions(parkingSessions);
+        assertElapsedSpotWasLeftAsItWas(spot.id());
     }
 
     @Test
@@ -761,8 +783,7 @@ class ParkingApplicationServiceTest {
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.SPOT_EXPIRED);
 
-        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
-        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).hasSize(1);
+        assertElapsedSpotWasLeftAsItWas(spot.id());
     }
 
     @Test

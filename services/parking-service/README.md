@@ -92,12 +92,14 @@ earns the owner the upload reward. The consumer is controlled by
 
 ## Scheduled expiration
 
-Parking spots still expire lazily when read or mutated, and a scheduled job now
-expires unaccessed `ACTIVE`, `VERIFIED`, and `SUSPICIOUS` spots whose `expiresAt`
-has elapsed. Each bounded database batch uses row locking, transitions each spot
-once, writes an `EXPIRED` status-history row, and appends
-`ParkingSpotExpiredEvent` in the same transaction. Terminal spots are never
-selected again.
+Parking spots still expire lazily when their owner or a moderator reads them. A
+request that is refused because the spot has elapsed (a detail read by anyone
+else, a verification, a claim) writes nothing: the refusal would roll the expiry
+back. A scheduled job expires unaccessed `ACTIVE`, `VERIFIED`, and `SUSPICIOUS`
+spots whose `expiresAt` has elapsed. Each bounded database batch uses row
+locking, transitions each spot once, writes an `EXPIRED` status-history row,
+and appends `ParkingSpotExpiredEvent` in the same transaction. Terminal spots
+are never selected again.
 
 Configuration:
 
