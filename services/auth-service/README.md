@@ -178,7 +178,10 @@ second gets the first one's successor through this replay (with the window off i
 `401 INVALID_REFRESH_TOKEN` and the cookie stays). The successor is derived from the presented token with
 HMAC-SHA256 under a key derived from the JWT signing key (HKDF-SHA256), so every instance finds the same
 one. During a signing-key rollout an honest replay that reaches an instance holding the other key derives
-another successor and ends the family as reuse: it fails closed. Each granted replay counts in
+another successor and ends the family as reuse: it fails closed. The grace is one replay per token: if a
+client that already got it presents the same old token again, or the winner of a race loses its own answer
+and retries with the old token, the grace is spent, so that is reuse and the family ends. This is the
+intended limit of the one-replay rule. Each granted replay counts in
 `auth_refresh_grace_replay_total` at `/actuator/prometheus`; the log line names only the user and family ID.
 
 A rotated token of a family that has no active token any more (its owner signed out, it already ended as
