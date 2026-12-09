@@ -343,7 +343,10 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
 
     const layout = await page.evaluate(() => {
       const sheet = document.querySelector('[aria-label="Search results"]');
-      const nav = document.querySelector('nav[aria-label="Primary"]');
+      // The desktop header and the phone bar share the name; only the one for this width is displayed.
+      const nav = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
+        (candidate) => candidate.getClientRects().length > 0,
+      );
       const handle = sheet?.querySelector('button[aria-label^="Search results"]');
       if (!sheet || !handle || !nav) return null;
       const handleRect = handle.getBoundingClientRect();

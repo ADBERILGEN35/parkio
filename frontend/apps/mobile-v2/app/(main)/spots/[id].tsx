@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -29,6 +29,7 @@ import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
+import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { mySpotsQueryOptions, spotDetailQueryOptions } from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
 import {
@@ -232,17 +233,13 @@ export default function SpotDetailScreen() {
       >
         {/* Photo hero */}
         <View style={[styles.hero, { backgroundColor: colors.surfaceContainer3 }]}>
-          {photo.data ? (
-            <Image
-              source={{ uri: photo.data }}
-              style={[styles.heroImage, dimmed && styles.dimmedImage]}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={styles.heroFallback}>
-              <MaterialCommunityIcons name="image-outline" size={40} color={colors.outline} />
-            </View>
-          )}
+          <SpotPhoto
+            uri={photo.data}
+            linkFailed={photo.isError}
+            onRetry={() => void photo.refetch()}
+            style={styles.heroFallback}
+            imageStyle={[styles.heroImage, dimmed && styles.dimmedImage]}
+          />
           <View style={[styles.heroTop, { top: insets.top + 8 }]}>
             <Glass radius={999}>
               <IconButton
