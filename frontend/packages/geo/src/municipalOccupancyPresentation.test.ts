@@ -226,9 +226,24 @@ describe('client-side aging of cached live occupancy (#669)', () => {
     expect(municipalOccupancyPresentationKind(stale, synced(0))).toBe('stale_live');
   });
 
-  it('keeps the server class while the receive time is unknown (placeholder data)', () => {
-    const unknownReceipt = { nowMs: OBSERVED_MS + 40 * MINUTE, receivedAtMs: 0 };
-    expect(municipalOccupancyPresentationKind(live(), unknownReceipt)).toBe('live');
+  describe('while the receive time is unknown (placeholder data)', () => {
+    const unknownReceipt = (ageMs: number) => ({ nowMs: OBSERVED_MS + ageMs, receivedAtMs: 0 });
+
+    it('ages a live answer on the device clock instead of keeping it live', () => {
+      expect(municipalOccupancyPresentationKind(live(), unknownReceipt(MINUTE))).toBe('live');
+      expect(municipalOccupancyPresentationKind(live(), unknownReceipt(6 * MINUTE))).toBe('aging');
+      expect(municipalOccupancyPresentationKind(live(), unknownReceipt(40 * MINUTE))).toBe(
+        'stale_live',
+      );
+    });
+
+    it('never upgrades the server class', () => {
+      const aging = live({ freshness: 'AGING', availabilityFreshness: 'AGING' });
+      expect(municipalOccupancyPresentationKind(aging, unknownReceipt(MINUTE))).toBe('aging');
+      expect(municipalObservationAgeMs(aging, unknownReceipt(MINUTE))).toBe(
+        MUNICIPAL_LIVE_AGING_AFTER_MS,
+      );
+    });
   });
 
   it('falls back to lastUpdatedAt when the observation timestamp is absent', () => {

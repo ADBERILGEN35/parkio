@@ -64,10 +64,25 @@ export interface UploadMediaResponse {
   claimedRegion: ClaimedRegion | null;
 }
 
+/** Photo copies a link can be asked for: `small` is a downscaled copy for lists and cards. */
+export const MEDIA_VARIANTS = ['original', 'small'] as const;
+export type MediaVariant = (typeof MEDIA_VARIANTS)[number];
+
+/**
+ * The copy a link answer points at. A server older than small copies leaves `variant` out, and a
+ * medium without a small copy answers `original`; a value this build does not know is read as the
+ * original too.
+ */
+export function effectiveMediaVariant(answer: { variant?: string | null }): MediaVariant {
+  return answer.variant === 'small' ? 'small' : 'original';
+}
+
 export interface MediaAccessUrl {
   mediaId: string;
   accessUrl: string;
   expiresAt: string;
+  /** Which copy `accessUrl` points at; read it with {@link effectiveMediaVariant}. */
+  variant?: string | null;
 }
 
 export interface MediaMetadata {

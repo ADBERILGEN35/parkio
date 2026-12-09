@@ -35,8 +35,9 @@ export function passwordRequirementState(password: string) {
   const normalized = password.toLowerCase().replace(/[^a-z0-9]/g, '');
   return {
     length: password.length >= 12,
-    lowercase: /[a-z]/.test(password),
-    uppercase: /[A-Z]/.test(password),
+    // Any cased letter counts, so Turkish İ, Ş, ı, ş and the like do too.
+    lowercase: /\p{Ll}/u.test(password),
+    uppercase: /\p{Lu}/u.test(password),
     digit: /\d/.test(password),
     notCommon: password.length > 0 && !weakPasswordDenyList.has(normalized),
   };

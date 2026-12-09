@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   loginSchema,
   PASSWORD_MAX_BYTES,
+  passwordRequirementState,
   registerProfileSchema,
   registerSchema,
   utf8ByteLength,
@@ -129,5 +130,32 @@ describe('password byte limit (CL-F36)', () => {
     expect(result.error?.issues.map((issue) => issue.message)).toContain(
       'Password must be at most 72 bytes; letters such as ş or ğ count as two',
     );
+  });
+});
+
+describe('password letter case rules', () => {
+  it('counts Turkish capital and small letters', () => {
+    for (const upper of ['İ', 'Ş', 'Ğ', 'Ü', 'Ö', 'Ç']) {
+      expect(passwordRequirementState(`${upper}123456789012`).uppercase).toBe(true);
+    }
+    for (const lower of ['ı', 'ş', 'ğ', 'ü', 'ö', 'ç']) {
+      expect(passwordRequirementState(`${lower}123456789012`).lowercase).toBe(true);
+    }
+  });
+
+  it('accepts a password whose only capital is a Turkish letter', () => {
+    expect(registerSchema.safeParse({ email: 'a@b.com', password: 'İzmir35parkio' }).success).toBe(
+      true,
+    );
+    expect(
+      registerSchema.safeParse({ email: 'a@b.com', password: 'ÖĞÜŞÇİöğüşçı1234' }).success,
+    ).toBe(true);
+  });
+
+  it('still requires a letter of each case', () => {
+    const state = passwordRequirementState('ışık12345678');
+    expect(state.lowercase).toBe(true);
+    expect(state.uppercase).toBe(false);
+    expect(passwordRequirementState('123456789012').lowercase).toBe(false);
   });
 });
