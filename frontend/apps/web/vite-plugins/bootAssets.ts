@@ -24,6 +24,13 @@ export type BundleMeasurement = { -readonly [K in keyof BundleBudget]: number };
 /** The fonts the first screen needs: Inter's Latin and Latin Extended parts and the icon subset. */
 export const BOOT_FONT = /^assets\/(inter-latin(-ext)?-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
 
+/**
+ * The fonts the entry HTML preloads: the icons and Inter's Latin part. Latin Extended (85 kB) is
+ * left to the stylesheet: preloaded too, it held back the start-up scripts by about 0.4 s on a
+ * slow phone connection, and the metric-matched fallback face keeps its swap small.
+ */
+export const PRELOADED_FONT = /^assets\/(inter-latin-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
+
 const isChunk = (item: OutputBundle[string] | undefined): item is OutputChunk => item?.type === 'chunk';
 
 /**
@@ -83,7 +90,7 @@ export function bootPreloadTags(bundle: OutputBundle, entry: OutputChunk, base: 
       injectTo: 'head' as const,
     }));
   const fonts = Object.keys(bundle)
-    .filter((fileName) => BOOT_FONT.test(fileName))
+    .filter((fileName) => PRELOADED_FONT.test(fileName))
     .sort()
     .map((fileName) => ({
       tag: 'link',

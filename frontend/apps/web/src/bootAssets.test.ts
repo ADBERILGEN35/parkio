@@ -51,14 +51,13 @@ describe('boot assets', () => {
     expect(hrefs).toEqual(
       expect.arrayContaining([
         'preload /assets/inter-latin-wght-normal-1.woff2',
-        'preload /assets/inter-latin-ext-wght-normal-1.woff2',
         'preload /assets/material-symbols-subset-1.woff2',
         'modulepreload /assets/App-1.js',
         'modulepreload /assets/i18n-1.js',
         'modulepreload /assets/lib-vendor-1.js',
       ]),
     );
-    expect(hrefs.join()).not.toMatch(/MapPage|maplibre|greek/);
+    expect(hrefs.join()).not.toMatch(/MapPage|maplibre|greek|latin-ext/);
   });
 
   it('reports every limit the output exceeds', () => {

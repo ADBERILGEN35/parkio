@@ -2,7 +2,7 @@
  * Self-hosted fonts. Inter: the Latin and Latin Extended (ğ, ş, ı, İ) parts of the variable
  * font, one file per part for every weight. Icons: only the icons the app uses
  * (src/assets/icon-font/README.md); `block` keeps an icon's name from showing as text while the
- * file loads. vite-plugins/bootAssets.ts preloads these files from the entry HTML.
+ * file loads. vite-plugins/bootAssets.ts preloads Inter's Latin part and the icons.
  */
 @font-face {
   font-family: 'Inter Variable';
@@ -21,6 +21,15 @@
   src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Arial scaled to Inter's metrics, so text moves little when Inter replaces it. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: 'Material Symbols Outlined';
