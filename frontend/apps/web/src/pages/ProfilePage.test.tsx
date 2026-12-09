@@ -652,6 +652,33 @@ describe('ProfilePage', () => {
     expect(screen.queryByText(/must be|characters/)).not.toBeInTheDocument();
   });
 
+  it('ties a refused vehicle type to the type group and announces it', async () => {
+    useProfileHandlers();
+    const sent: string[] = [];
+    server.use(
+      http.put(`${API_BASE}/users/me/vehicle`, () => {
+        sent.push('vehicle');
+        return HttpResponse.json(emptyVehicle);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    // Only a changed page can send an unknown type; the schema still refuses it.
+    const sedan = await screen.findByRole<HTMLInputElement>('radio', { name: /Sedan/ });
+    await user.click(sedan);
+    sedan.value = 'BOAT';
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Vehicle type: check this value.');
+    const group = screen.getByRole('radiogroup', { name: 'Vehicle type' });
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription('Vehicle type: check this value.');
+    expect(sent).toEqual([]);
+  });
+
   it('offers no profile save while nothing was changed', async () => {
     useProfileHandlers();
     renderProfile();

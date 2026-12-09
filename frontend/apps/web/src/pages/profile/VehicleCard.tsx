@@ -86,6 +86,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
   const typeLabelId = useId();
   const plateHintId = useId();
+  const typeErrorId = useId();
   const plateError = fieldErrorMessage(t, errors.plate, { label: t('vehicle.plate'), max: 16 });
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
@@ -128,7 +129,12 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
           <span id={typeLabelId} className="text-label-md font-semibold text-on-surface">
             {t('vehicle.type')}
           </span>
-          <div role="radiogroup" aria-labelledby={typeLabelId} className="grid grid-cols-2 gap-sm sm:grid-cols-3">
+          <div
+            role="radiogroup"
+            aria-labelledby={typeLabelId}
+            aria-describedby={errors.vehicleType ? typeErrorId : undefined}
+            aria-invalid={errors.vehicleType ? true : undefined}
+            className="grid grid-cols-2 gap-sm sm:grid-cols-3">
             {VEHICLE_TYPES.map((type) => (
               <VehicleOption
                 key={type}
@@ -160,7 +166,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
             ) : null}
           </div>
           {errors.vehicleType ? (
-            <span className="text-label-sm text-error">
+            <span id={typeErrorId} role="alert" className="text-label-sm text-error">
               {fieldErrorMessage(t, errors.vehicleType, { label: t('vehicle.type') })}
             </span>
           ) : null}

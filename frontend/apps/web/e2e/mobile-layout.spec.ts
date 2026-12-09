@@ -252,6 +252,36 @@ test.describe('Mobile layout integrity', () => {
     expect(isBlack).toBe(false);
   });
 
+  test('every profile tab and the gamification hero fit uncut at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await login(page);
+    await page.goto('/profile');
+
+    const tabs = page.getByRole('tab');
+    await expect(tabs.first()).toBeVisible();
+    const tabBoxes = await tabs.evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect();
+        const label = el.lastElementChild as HTMLElement;
+        return {
+          inView: box.left >= 0 && box.right <= window.innerWidth,
+          cut: label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1,
+        };
+      }),
+    );
+    expect(tabBoxes.length).toBeGreaterThan(3);
+    expect(tabBoxes.filter((tab) => !tab.inView || tab.cut)).toEqual([]);
+
+    await page.goto('/gamification');
+    const tileLabel = page.getByText(/^(Sonraki seviyeye kalan puan|Points to next)$/);
+    await expect(tileLabel).toBeVisible();
+    expect(await tileLabel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    // The level text beside the circle keeps room for whole words instead of one word per line.
+    const levelColumn = page.getByRole('heading', { level: 2, name: /^(Seviye|Level) 1$/ }).locator('..');
+    expect((await levelColumn.boundingBox())!.width).toBeGreaterThanOrEqual(150);
+    await assertNoDocumentOverflow(page);
+  });
+
   test('notification filters scroll without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

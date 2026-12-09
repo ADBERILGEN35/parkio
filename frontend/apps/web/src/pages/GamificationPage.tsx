@@ -228,7 +228,10 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
                 : 'bg-error/10 text-error',
           )}
         >
-          <Icon name={earned ? 'add_circle' : 'remove_circle'} className="text-[20px] leading-none" />
+          <Icon
+            name={zero ? 'radio_button_unchecked' : earned ? 'add_circle' : 'remove_circle'}
+            className="text-[20px] leading-none"
+          />
         </span>
         <div className="min-w-0">
           <p className="m-0 text-body-md text-on-surface">

@@ -140,6 +140,9 @@ describe('GamificationPage', () => {
     const badge = await screen.findByText('0', { selector: 'li span' });
     expect(badge).not.toHaveClass('text-error');
     expect(screen.queryByText('−0')).not.toBeInTheDocument();
+    const row = badge.closest('li')!;
+    expect(row.textContent).not.toContain('remove_circle');
+    expect(row.textContent).toContain('radio_button_unchecked');
   });
 
   it('underlines the in-text "view spot" link, not only on hover (WCAG 1.4.1, CL-F30)', async () => {
