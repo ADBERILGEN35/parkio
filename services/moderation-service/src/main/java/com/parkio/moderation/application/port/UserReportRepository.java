@@ -14,5 +14,8 @@ public interface UserReportRepository {
     boolean existsByReporterAndTargetAndReason(UUID reporterUserId, ModerationTargetType targetType,
                                                UUID targetId, ModerationReason reason);
 
+    /** Whether the reporter already filed a report that fed the case. */
+    boolean existsByReporterAndCaseId(UUID reporterUserId, UUID caseId);
+
     List<UserReport> findByReporterUserId(UUID reporterUserId);
 }

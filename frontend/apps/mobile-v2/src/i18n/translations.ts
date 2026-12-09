@@ -53,6 +53,9 @@ export const tr = {
   // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
+  'common.crash.title': 'Bu ekran açılamadı',
+  'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
+  'common.crash.home': 'Başlangıca dön',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
 
@@ -207,6 +210,7 @@ export const tr = {
   'auth.login.notVerified': 'Önce e-postanızı doğrulamanız gerekiyor.',
   'auth.login.notVerifiedCta': 'Doğrulama e-postasını tekrar gönder',
   'auth.login.persistenceFailed': 'Oturum bu cihazda güvenle kaydedilemedi. Tekrar deneyin.',
+  'auth.login.sessionEnded': 'Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.',
   'auth.register.title': 'Hesap oluştur',
   'auth.register.cta': 'Hesap oluştur',
   'auth.register.haveAccount': 'Zaten hesabınız var mı?',
@@ -1183,6 +1187,9 @@ export const en: Record<TranslationKey, string> = {
   'common.error.timeout': 'The request timed out. Please try again.',
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
+  'common.crash.title': 'This screen could not open',
+  'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
+  'common.crash.home': 'Back to the start',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
 
@@ -1326,6 +1333,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.login.notVerified': 'You need to verify your email first.',
   'auth.login.notVerifiedCta': 'Resend verification email',
   'auth.login.persistenceFailed': 'Your session could not be saved securely on this device. Try again.',
+  'auth.login.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'auth.register.title': 'Create account',
   'auth.register.cta': 'Create account',
   'auth.register.haveAccount': 'Already have an account?',

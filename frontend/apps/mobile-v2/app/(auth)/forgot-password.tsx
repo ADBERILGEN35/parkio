@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -22,12 +22,17 @@ export default function ForgotPasswordScreen() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
 
+  // The keyboard's submit key is not disabled like the button.
+  const inFlight = useRef(false);
+
   const submit = async () => {
+    if (inFlight.current) return;
     const parsed = forgotPasswordSchema.safeParse({ email: email.trim() });
     if (!parsed.success) {
       setError({ message: t('common.requiredField'), traceId: null });
       return;
     }
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -36,6 +41,7 @@ export default function ForgotPasswordScreen() {
     } catch (raw) {
       setError(describeApiError(raw, t));
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
