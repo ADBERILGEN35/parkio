@@ -432,11 +432,26 @@ public class UserApplicationService {
     public UserPreference updateMySmartReturnSettings(UUID authUserId, UpdateSmartReturnSettingsCommand command) {
         UserProfile profile = requireProfile(authUserId);
         UserPreference preference = requirePreferences(profile.id());
+        if (command.clearHome()) {
+            if (Boolean.TRUE.equals(command.enabled())) {
+                throw new IllegalArgumentException("clearHome cannot be combined with enabled=true");
+            }
+            if (command.homeLatitude() != null || command.homeLongitude() != null || command.homeLabel() != null) {
+                throw new IllegalArgumentException("clearHome cannot be combined with home values");
+            }
+        }
         boolean wasEnabled = preference.smartReturnEnabled();
         preference.updateSmartReturnSettings(command.enabled(), command.homeLatitude(), command.homeLongitude(),
                 command.homeLabel(), command.defaultReturnTime(), command.reminderLeadMinutes());
         if (!wasEnabled && preference.smartReturnEnabled()) {
             smartReturnMetrics.recordEnabled();
+        }
+        if (command.clearHome()) {
+            preference.clearHomeLocation();
+            if (savedPlaces != null) {
+                // The saved HOME place is read before the legacy columns, so it goes in the same transaction.
+                savedPlaces.deleteHomeOf(profile.id());
+            }
         }
         UserPreference saved = preferences.save(preference);
         if (savedPlaces != null && saved.hasHomeLocation()) {

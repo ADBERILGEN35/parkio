@@ -166,6 +166,19 @@ class SavedPlaceApplicationServiceTest {
     }
 
     @Test
+    void deleteHomeOfRemovesOnlyTheHomePlaceAndTakesNoFence() {
+        service.upsertHome(AUTH, 41.01, 28.97, null, PlaceDestinationSource.SYSTEM, null, null);
+        service.upsertWork(AUTH, 41.04, 29.0, null, PlaceDestinationSource.MAP_PIN, null, null);
+        clearInvocations(fence);
+
+        service.deleteHomeOf(PROFILE);
+
+        assertThat(places.findAllByUserProfileId(PROFILE)).extracting(SavedPlace::kind)
+                .containsExactly(SavedPlaceKind.WORK);
+        verifyNoInteractions(fence);
+    }
+
+    @Test
     void dualReadPrefersSavedPlaceHome() {
         UserPreference pref = preferences.findByUserProfileId(PROFILE).orElseThrow();
         pref.mirrorHomeLocation(40.0, 29.0, "Legacy");

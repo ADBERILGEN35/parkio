@@ -119,7 +119,7 @@ public class UserController {
         requireSmartReturnEnabled();
         UpdateSmartReturnSettingsCommand command = new UpdateSmartReturnSettingsCommand(
                 request.enabled(), request.homeLatitude(), request.homeLongitude(), request.homeLabel(),
-                request.defaultReturnTime(), request.reminderLeadMinutes());
+                request.defaultReturnTime(), request.reminderLeadMinutes(), Boolean.TRUE.equals(request.clearHome()));
         return SmartReturnSettingsResponse.from(userService.updateMySmartReturnSettings(requireUserId(userId), command));
     }
 

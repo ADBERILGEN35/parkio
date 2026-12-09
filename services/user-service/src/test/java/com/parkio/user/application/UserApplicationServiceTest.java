@@ -441,6 +441,71 @@ class UserApplicationServiceTest {
     }
 
     @Test
+    void clearHomeRemovesTheStoredHomeAndKeepsTheOtherSettings() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        UserPreference cleared = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+
+        assertThat(cleared.smartReturnEnabled()).isFalse();
+        assertThat(cleared.homeLatitude()).isNull();
+        assertThat(cleared.homeLongitude()).isNull();
+        assertThat(cleared.homeLabel()).isNull();
+        assertThat(cleared.reminderLeadMinutes()).isEqualTo(30);
+        assertThat(cleared.defaultReturnTime()).isEqualTo(LocalTime.of(18, 30));
+        assertThat(service.getMySmartReturn(authUserId).hasHomeLocation()).isFalse();
+    }
+
+    @Test
+    void turningSmartReturnOffStillKeepsTheHome() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        UserPreference off = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null));
+
+        assertThat(off.smartReturnEnabled()).isFalse();
+        assertThat(off.homeLatitude()).isEqualTo(38.4237);
+        assertThat(off.homeLabel()).isEqualTo("Konak");
+    }
+
+    @Test
+    void clearHomeCannotBeCombinedWithEnablingOrANewHome() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 30));
+
+        assertThatThrownBy(() -> service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, null, null, null, null, null, true)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, 38.5, 27.2, null, null, null, true)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.getMySmartReturn(authUserId).homeLatitude()).isEqualTo(38.4237);
+    }
+
+    @Test
+    void clearHomeAlsoRemovesTheMirroredSavedHome() {
+        SavedPlaceApplicationService savedPlaces = org.mockito.Mockito.mock(SavedPlaceApplicationService.class);
+        UserApplicationService withSavedPlaces = new UserApplicationService(profiles, preferences, vehicles,
+                trustProfiles, trustHistory, outbox, inbox, pendingStatusEvents, Clock.fixed(NOW, ZoneOffset.UTC),
+                new SmartReturnMetrics(meterRegistry), savedPlaces, null, null, "Europe/Istanbul");
+        UUID authUserId = UUID.randomUUID();
+        UUID profileId = withSavedPlaces.createProfile(command(authUserId)).id();
+
+        withSavedPlaces.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+
+        org.mockito.Mockito.verify(savedPlaces).deleteHomeOf(profileId);
+    }
+
+    @Test
     void smartReturnTodayFlowStoresOnlyCurrentPlanState() {
         UUID authUserId = UUID.randomUUID();
         service.createProfile(command(authUserId));
