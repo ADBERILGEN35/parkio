@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Unit tests for {@link PushDeliveryWorker} using in-memory fakes and stub senders —
@@ -47,6 +48,7 @@ class PushDeliveryWorkerTest {
     private static final Instant NOW = Instant.parse("2026-06-07T12:00:00Z");
     private static final String SECRET_TOKEN = "super-secret-device-token-value";
     private static final long BASE_BACKOFF_MS = 30_000L;
+    private static final Duration MAX_AGE = Duration.ofMinutes(60);
 
     private FakeAttemptRepository attempts;
     private FakeDeviceTokenRepository deviceTokens;
@@ -88,6 +90,83 @@ class PushDeliveryWorkerTest {
         assertThat(saved.failureReason()).isEqualTo(PushDeliveryWorker.REASON_NOTIFICATIONS_SWITCH_OFF);
         assertThat(saved.nextAttemptAt()).isNull();
         assertThat(worker.processPendingBatch()).isZero();
+    }
+
+    /**
+     * A push queued while delivery was off or stalled is not sent hours late. The tick expires it in bulk before it
+     * claims anything, so it takes no claim and no place in the batch.
+     */
+    @Test
+    void anAttemptOlderThanTheMaximumAgeIsExpiredNotSent() {
+        UUID user = UUID.randomUUID();
+        DeviceToken token = persistToken(user);
+        Notification notification = persistNotification(user);
+        Instant queued = NOW.minus(MAX_AGE).minusSeconds(1);
+        NotificationDeliveryAttempt old = attempts.save(NotificationDeliveryAttempt.pending(
+                notification.id(), user, NotificationChannel.PUSH, token.id(), queued));
+        NotificationDeliveryAttempt recent = persistPendingAttempt();
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("ticket");
+        }, 5);
+
+        assertThat(worker.processPendingBatch()).as("only the recent attempt is claimed").isEqualTo(1);
+
+        assertThat(sends.get()).isEqualTo(1);
+        assertThat(meterRegistry.counter("parkio.notification.delivery.worker.expired.count").count())
+                .isEqualTo(1.0);
+        assertThat(attempts.byId.get(old.id()).status()).isEqualTo(DeliveryStatus.SKIPPED);
+        assertThat(attempts.byId.get(old.id()).failureReason()).isEqualTo(PushDeliveryWorker.REASON_EXPIRED);
+        assertThat(attempts.byId.get(recent.id()).status()).isEqualTo(DeliveryStatus.SENT);
+    }
+
+    /**
+     * Each attempt commits on its own: when recording one attempt fails, the pushes already sent in the same tick
+     * stay recorded as sent and are not sent again by the next tick.
+     */
+    @Test
+    void aFailedCommitDoesNotResendTheAttemptsSentBeforeIt() {
+        NotificationDeliveryAttempt first = persistPendingAttempt();
+        NotificationDeliveryAttempt second = persistPendingAttempt();
+        AtomicInteger sends = new AtomicInteger();
+        AtomicInteger transactionsRun = new AtomicInteger();
+        // Like a database transaction: a failed commit restores the attempts as they were before it.
+        TransactionOperations secondCommitFails = new TransactionOperations() {
+            @Override
+            public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> action) {
+                Map<UUID, NotificationDeliveryAttempt> before = new HashMap<>();
+                attempts.byId.forEach((id, a) -> before.put(id, copy(a)));
+                T result = action.doInTransaction(null);
+                // The first transaction expires the stale backlog, then one per attempt: the third is the second send.
+                if (transactionsRun.incrementAndGet() == 3) {
+                    attempts.byId.clear();
+                    attempts.byId.putAll(before);
+                    attempts.endTransaction();
+                    throw new IllegalStateException("commit failed");
+                }
+                return result;
+            }
+        };
+        PushNotificationSender sender = message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("ticket-" + sends.get());
+        };
+        PushDeliveryWorker failingCommit = new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences,
+                sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE, secondCommitFails);
+
+        assertThat(failingCommit.processPendingBatch()).isEqualTo(1);
+        worker(sender, 5).processPendingBatch();
+
+        assertThat(sends.get()).as("the first push once, the one whose commit failed twice").isEqualTo(3);
+        assertThat(List.of(first.id(), second.id()))
+                .allMatch(id -> attempts.byId.get(id).status() == DeliveryStatus.SENT);
+    }
+
+    private static NotificationDeliveryAttempt copy(NotificationDeliveryAttempt a) {
+        return new NotificationDeliveryAttempt(a.id(), a.notificationId(), a.userId(), a.channel(), a.deviceTokenId(),
+                a.status(), a.providerMessageId(), a.failureReason(), a.attemptCount(), a.attemptedAt(),
+                a.nextAttemptAt(), a.createdAt(), a.updatedAt(), a.version());
     }
 
     @Test
@@ -390,7 +469,8 @@ class PushDeliveryWorkerTest {
                     : PushSendResult.sent("synthetic-ticket");
         };
         PushDeliveryWorker interruptedWorker = new PushDeliveryWorker(attempts, deviceTokens, interruptedLookup,
-                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS);
+                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE,
+                TransactionOperations.withoutTransaction());
 
         int processed;
         boolean interruptKept;
@@ -532,7 +612,8 @@ class PushDeliveryWorkerTest {
 
     private PushDeliveryWorker worker(PushNotificationSender sender, int maxAttempts, boolean enabled) {
         return new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences, sender, clock,
-                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS);
+                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS, MAX_AGE,
+                TransactionOperations.withoutTransaction());
     }
 
     private NotificationDeliveryAttempt persistPendingAttempt() {
@@ -580,6 +661,15 @@ class PushDeliveryWorkerTest {
                     .toList();
             due.forEach(a -> claimed.add(a.id()));
             return due;
+        }
+
+        @Override
+        public synchronized int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            List<NotificationDeliveryAttempt> stale = byId.values().stream()
+                    .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
+                    .toList();
+            stale.forEach(a -> a.markSkipped(reason, now));
+            return stale.size();
         }
 
         @Override

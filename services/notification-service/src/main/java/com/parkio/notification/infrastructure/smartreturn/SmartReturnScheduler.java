@@ -1,6 +1,7 @@
 package com.parkio.notification.infrastructure.smartreturn;
 
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.infrastructure.config.SmartReturnSchedulingConfig;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -28,8 +29,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>The morning prompt runs every 5 minutes through the morning (#732). Each run claims due users in
  * batches until a batch comes back short. It claims no more after {@code morning-prompt-max-batches}
- * batches, or once it has run for {@code morning-prompt-run-budget}, because it holds the default
- * scheduler thread, which the outbox relay and the return checks share. The batch in progress is still
+ * batches, or once it has run for {@code morning-prompt-run-budget}, because it holds the Smart Return
+ * scheduler thread, which the return checks share. The batch in progress is still
  * finished: its users are already claimed. A slow user-service stretches it, since each prompt's locale
  * lookup can wait out its read timeout. user-service marks each claimed user for the day, so a later run,
  * or a retried one, reaches only the users not prompted yet, and no user is prompted twice on a day.
@@ -152,7 +153,8 @@ public class SmartReturnScheduler {
     }
 
     @Scheduled(cron = "${parkio.smart-return.scheduler.morning-prompt-cron:" + DEFAULT_MORNING_PROMPT_CRON + "}",
-            zone = "${parkio.smart-return.scheduler.zone:Europe/Istanbul}")
+            zone = "${parkio.smart-return.scheduler.zone:Europe/Istanbul}",
+            scheduler = SmartReturnSchedulingConfig.SMART_RETURN_SCHEDULER)
     public SmartReturnSchedulerTickSummary sendMorningPrompts() {
         if (!enabled) {
             SmartReturnSchedulerTickSummary summary = SmartReturnSchedulerTickSummary.disabled();
@@ -266,7 +268,8 @@ public class SmartReturnScheduler {
         return next == null || !next.toLocalDate().equals(promptDate);
     }
 
-    @Scheduled(fixedDelayString = "${parkio.smart-return.scheduler.return-check-fixed-delay-ms:60000}")
+    @Scheduled(fixedDelayString = "${parkio.smart-return.scheduler.return-check-fixed-delay-ms:60000}",
+            scheduler = SmartReturnSchedulingConfig.SMART_RETURN_SCHEDULER)
     public SmartReturnSchedulerTickSummary runReturnChecks() {
         if (!enabled) {
             SmartReturnSchedulerTickSummary summary = SmartReturnSchedulerTickSummary.disabled();
@@ -279,21 +282,29 @@ public class SmartReturnScheduler {
             int claimRetryCount = 0;
             int noSpotCount = 0;
             int notificationCount = 0;
+            int failed = 0;
             for (SmartReturnUserClient.ReturnCheckCandidate candidate : due) {
                 checksStarted.increment();
                 if (candidate.claimRetried()) {
                     claimRetryCount++;
                     claimsRetried.increment();
                 }
-                ReturnCheckResult result = handleReturnCheck(candidate, now);
-                if (result == ReturnCheckResult.NO_SPOTS) {
-                    noSpotCount++;
-                } else {
-                    notificationCount++;
+                // Each candidate is claimed already: one failure must not leave the rest of the batch to the claim TTL.
+                try {
+                    ReturnCheckResult result = handleReturnCheck(candidate, now);
+                    if (result == ReturnCheckResult.NO_SPOTS) {
+                        noSpotCount++;
+                    } else {
+                        notificationCount++;
+                    }
+                } catch (RuntimeException ex) {
+                    failed++;
+                    failures.increment();
+                    log.warn("Smart Return return check failed for {}", candidate.userId(), ex);
                 }
             }
             SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
-                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, notificationCount, 0);
+                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, notificationCount, failed);
             log.info("Smart Return return-check tick completed: {}", summary);
             return summary;
         } catch (RuntimeException ex) {
@@ -329,7 +340,7 @@ public class SmartReturnScheduler {
             return ReturnCheckResult.NO_SPOTS;
         }
         String label = spots.get(0).addressText();
-        notifications.createSmartReturnParkingAvailable(candidate.userId(), label);
+        notifications.createSmartReturnParkingAvailable(candidate.userId(), label, candidate.expectedReturnAt());
         userClient.completeReturnCheck(candidate.userId(), candidate.claimedAt(), true, now);
         notificationsSent.increment();
         return ReturnCheckResult.NOTIFICATION_CREATED;
