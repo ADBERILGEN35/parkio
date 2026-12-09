@@ -279,6 +279,8 @@ export const tr = {
   'map.permission.body':
     'Yakınınızdaki yerleri göstermek için konum izni verin — sadece uygulamayı kullanırken.',
   'map.permission.openSettings': 'Ayarları aç',
+  'map.permission.blockedTitle': 'Konum izni kapalı',
+  'map.permission.blockedBody': "Konumunuzu haritada göstermek için Ayarlar'dan Parkio'ya konum izni verin.",
   'map.location.denied': 'Konum izni verilmedi. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.unavailable': 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.location.approximate':
@@ -1392,6 +1394,8 @@ export const en: Record<TranslationKey, string> = {
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',
+  'map.permission.blockedTitle': 'Location access is off',
+  'map.permission.blockedBody': 'To show where you are on the map, allow location access for Parkio in Settings.',
   'map.location.denied': 'Location permission was not granted. Move the map and search this area.',
   'map.location.unavailable': "Couldn't get your location. Move the map and search this area.",
   'map.location.approximate':

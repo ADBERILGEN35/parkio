@@ -22,6 +22,7 @@ import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
+import { promptLocationSettings } from '@/features/map/locationSettingsPrompt';
 import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
@@ -281,6 +282,7 @@ export function PublicExploreScreen() {
     if (!position) {
       // Keep what is shown (a destination or an earlier fix) and say why nothing moved.
       setLocateFailed(true);
+      if (!location.getCanAskAgain()) promptLocationSettings(t);
       return;
     }
     // Successful locate clears destination and rediscovers around user.
@@ -290,7 +292,7 @@ export function PublicExploreScreen() {
     applyDiscoveryOrigin(position);
     mapRef.current?.setUserLocation(position, { approximate: approximateLocation });
     mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
-  }, [applyDiscoveryOrigin, approximateLocation, location]);
+  }, [applyDiscoveryOrigin, approximateLocation, location, t]);
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);
@@ -421,6 +423,7 @@ export function PublicExploreScreen() {
           onClearDestination={onClearDestination}
           onLocate={() => void locate()}
           onSearchActiveChange={setSearchActive}
+          closeOnBack={focused}
         />
 
         <PublicExploreSummary

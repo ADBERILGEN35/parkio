@@ -1,4 +1,4 @@
-import { BackHandler } from 'react-native';
+import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
@@ -282,6 +282,32 @@ describe('PublicExploreScreen map behaviour', () => {
 
     focusScreen();
     expect(active.size).toBe(1);
+    jest.restoreAllMocks();
+  });
+
+  it('says the permission is off and offers the settings when locate cannot ask any more', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    mockLocation = location({
+      status: 'denied',
+      canAskAgain: false,
+      getCanAskAgain: () => false,
+      position: null,
+      request: jest.fn(async () => null),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    const [title, , buttons] = alert.mock.calls[0];
+    expect(title).toBe('Konum izni kapalı');
+    const settings = buttons?.find((button) => button.text === 'Ayarları aç');
+    act(() => settings?.onPress?.());
+    expect(openSettings).toHaveBeenCalledTimes(1);
     jest.restoreAllMocks();
   });
 
