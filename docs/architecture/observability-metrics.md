@@ -124,7 +124,6 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.sync.runs` | counter | Sync runs by status/error category. |
 | `parkio.municipal.sync.duration` | timer | Sync wall time. |
 | `parkio.municipal.sync.records` | counter | Records received/accepted/rejected. |
-| `parkio.municipal.izum.rejected_records` | counter | İZUM records a run rejected, by `reason` (a validator code or `ufid_repeated`; a record with several reasons counts once for each). Never carries the record id. |
 | `parkio.municipal.sync.facilities` | counter | Facilities inserted/updated/unchanged. |
 | `parkio.municipal.sync.occupancy` | counter | Occupancy snapshots inserted. |
 | `parkio.municipal.sync.schema_mismatch` | counter | Schema-contract failures (`schema_contract` or legacy `contract`). |
@@ -134,6 +133,7 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.sync.unchanged_feed_seconds` | gauge | İZUM and İSPARK: seconds the feed has repeated its previous run unchanged, as of the last completed run; 0 after a change. In memory, so after a restart it counts from the previous run. Operator only: public freshness does not use it (CL-F22, owner option C). |
 | `parkio.municipal.sync.unchanged_feed_threshold_seconds` | gauge | The configured `unchanged-feed-alert-after` per source (default 4h; 0 disables). Alert `MunicipalFeedUnchangedTooLong` fires when the age reaches it. |
 | `parkio.municipal.izum.unknown_status` | counter | İZUM records per sync run whose status is neither `Opened` nor `Closed` (any case): `kind=unrecognised`, or `kind=missing` when absent or blank; label `source_key`. They stay open, as before, and the value is never a label: the first sighting of each value after a start is logged once, sanitised and capped at 40 characters. The feed's status vocabulary is not verified (CL-F22). |
+| `parkio.municipal.izum.rejected_records` | counter | İZUM records a run rejected, by `reason` (a validator code or `ufid_repeated`; a record with several reasons counts once for each). Never carries the record id. |
 | `parkio.municipal.ispark.rejected_records` | counter | İSPARK records a run rejected, by `reason` (a validator code or `park_id_repeated`; a record with several reasons counts once for each). Never carries the record id; the run names up to 10 of them in `municipal_sync_record_rejected` lines. |
 | `parkio.municipal.anpark.rejected_records` | counter | The same for ANPARK (`id_repeated` for a repeated id). Records with `active=false` are not counted. |
 | `parkio.municipal.kayseri.rejected_records` | counter | The same for Kayseri (`id_repeated` for a repeated `CBNO`). |

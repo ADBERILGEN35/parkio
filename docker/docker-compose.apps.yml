@@ -400,7 +400,7 @@ services:
       # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
       # lowers the slots to what its heap and pool carry: 2 with the hosted-beta 768m container.
       PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
-      PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-5s}
+      PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
     healthcheck:
       <<: *app-healthcheck
