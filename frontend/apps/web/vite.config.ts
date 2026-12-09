@@ -2,15 +2,20 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
+import { staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
 
 const errorReportingProvider = process.env.VITE_FRONTEND_ERROR_REPORTING ?? 'disabled';
 const sourcemap = errorReportingProvider === 'disabled' ? false : 'hidden';
+
+const packagesRoot = path.resolve(__dirname, '../../packages');
 
 export default defineConfig({
   plugins: [
     react(),
     serviceWorkerVersionPlugin(),
+    staffOnDemandPlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
   ],
   resolve: {
@@ -30,11 +35,27 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     chunkSizeWarningLimit: 650,
     rollupOptions: {
+      treeshake: {
+        // The shared packages' modules only declare things (schemas built with zod calls among
+        // them), but Rollup keeps any module-level call it cannot prove pure: without this every
+        // schema behind a package's barrel ships with the first import of that package.
+        moduleSideEffects: (id) => !isSharedPackageSource(id, packagesRoot),
+      },
       input: {
         app: path.resolve(__dirname, 'index.html'),
         explore: path.resolve(__dirname, 'explore/index.html'),
       },
       output: {
+        // Each small chunk costs a request and its own compression overhead. Rollup folds chunks
+        // under 3 kB into a neighbour when no module with side effects would run earlier; a small
+        // shared helper can thereby join a start-up chunk. Above 3 kB it also folded the
+        // administrator pages into the start-up files, which the boot-assets plugin now refuses.
+        experimentalMinChunkSize: 3000,
+        // A merged chunk takes the name of any one of its parts; the start-up one keeps its own.
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => /[\\/]src[\\/]app[\\/]runtime\.ts$/.test(id))
+            ? 'assets/runtime-[hash].js'
+            : 'assets/[name]-[hash].js',
         manualChunks(id) {
           if (id.includes('vite/preload-helper')) {
             return 'vite-preload';

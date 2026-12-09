@@ -88,6 +88,9 @@ export function AppToaster() {
       richColors
       closeButton
       position="top-right"
+      // At phone widths sonner stretches toasts across the top: start them below the map's top
+      // control row (--parkio-phone-toast-top in styles/index.css), which they used to cover.
+      mobileOffset={{ top: 'var(--parkio-phone-toast-top)' }}
       style={TOAST_TEXT_COLORS}
       toastOptions={{
         duration: 4500,

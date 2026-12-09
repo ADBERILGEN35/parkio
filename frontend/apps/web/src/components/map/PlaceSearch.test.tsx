@@ -1,7 +1,8 @@
 import type { GeocodeResult } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { axe } from 'jest-axe';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
@@ -123,5 +124,106 @@ describe('PlaceSearch', () => {
     await waitFor(() => expect(calls.count).toBe(2), { timeout: 4000 });
     expect(await screen.findByText(BUSY)).toBeInTheDocument();
     expect(screen.queryByText('No places found')).not.toBeInTheDocument();
+  });
+
+  describe('pressed before the suggestions arrive', () => {
+    /** Types and presses the button at once, while the typed lookup is still on its way. */
+    async function typeAndSearchAtOnce(onSelect: (result: GeocodeResult) => void) {
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, async () => {
+          await delay(200);
+          return HttpResponse.json({ results: konakMatches });
+        }),
+      );
+      renderWithProviders(<PlaceSearch onSelect={onSelect} />);
+      const user = userEvent.setup();
+      const input = screen.getByLabelText('Search location');
+      await user.type(input, 'Konak');
+      await user.click(screen.getByRole('button', { name: 'Search' }));
+      return { user, input };
+    }
+
+    it('lists the matches, which a mouse can choose', async () => {
+      const onSelect = vi.fn();
+      const { user, input } = await typeAndSearchAtOnce(onSelect);
+
+      const option = await screen.findByRole('option', { name: /Konak Mahallesi/ });
+      await user.click(within(option).getByText('Konak Mahallesi'));
+
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+      expect(input).toHaveValue('Konak Mahallesi');
+    });
+
+    it('lists the matches, which the keyboard can choose', async () => {
+      const onSelect = vi.fn();
+      const { user, input } = await typeAndSearchAtOnce(onSelect);
+      await screen.findByRole('option', { name: /Konak Mahallesi/ });
+
+      expect(input).toHaveFocus();
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+    });
+  });
+
+  describe('as a combobox', () => {
+    it('owns a named listbox of options, says how many there are, and passes axe', async () => {
+      serveSearch({ results: [place('1', 'Konak'), { ...place('2', 'Alsancak'), secondary: 'Alsancak' }] });
+      const { container } = renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+      const input = await typeKonak();
+
+      const listbox = await screen.findByRole('listbox', { name: 'Search location' });
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input).toHaveAttribute('aria-controls', listbox.id);
+      const options = within(listbox).getAllByRole('option');
+      expect(options).toHaveLength(2);
+      // A second line equal to the first is not read twice.
+      expect(options[1]).toHaveAccessibleName('Alsancak');
+      expect(within(options[1]).queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.getByText('2 places found').closest('[aria-live="polite"]')).not.toBeNull();
+
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(options[0]).toHaveAttribute('aria-selected', 'true');
+      expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+      expect(await axe(container)).toHaveNoViolations();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+    });
+
+    it('points at no list, and says it is collapsed, while there is none', async () => {
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, async () => {
+          await delay(150);
+          return HttpResponse.json({ results: [] });
+        }),
+      );
+      renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+      const input = await typeKonak();
+
+      // Loading: the region that will speak the answer is already there, and empty.
+      await screen.findByRole('status', { name: 'Searching places' });
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      const region = document.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
+
+      await screen.findByText('No places found');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(input).not.toHaveAttribute('aria-controls');
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(region).toHaveTextContent('No places found');
+    });
+
+    it('says a failed lookup in the same polite region', async () => {
+      server.use(http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({}, { status: 500 })));
+      renderWithProviders(<PlaceSearch onSelect={() => undefined} retry={false} />);
+      const input = await typeKonak();
+
+      const failure = await screen.findByText('Could not load suggestions');
+      expect(failure.closest('[aria-live="polite"]')).not.toBeNull();
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 });

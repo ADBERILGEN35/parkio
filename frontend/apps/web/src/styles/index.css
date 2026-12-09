@@ -142,6 +142,12 @@
     --parkio-mobile-nav-offset: calc(
       var(--parkio-mobile-nav-height) + env(safe-area-inset-bottom, 0px)
     );
+    /*
+     * Where a toast starts at phone widths (sonner's mobile layout, under 600 px), below the map's
+     * top control row: 0.5 rem from the top plus the 3.1 rem search and filter pill (MapPage), and a
+     * gap. Higher, a toast covered that row for 4.5 s after sign-in and took the taps meant for it.
+     */
+    --parkio-phone-toast-top: calc(4.5rem + env(safe-area-inset-top, 0px));
   }
 
   .dark {

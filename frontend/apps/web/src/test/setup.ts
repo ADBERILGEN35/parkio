@@ -3,6 +3,7 @@ import { toHaveNoViolations } from 'jest-axe';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import { stopFollowingRouteFocus } from '@/components/routeFocus';
 import i18n, { initI18n } from '@/i18n';
+import { loadStaffCatalogues } from '@/i18n/catalogueBackend';
 import { server } from './server';
 
 expect.extend(toHaveNoViolations);
@@ -29,6 +30,8 @@ globalThis.Request = class Request extends OriginalRequest {
 beforeAll(async () => {
   // Keep English strings in assertions (readable); app default remains Turkish.
   await initI18n('en');
+  // Staff pages are rendered without their route here; their route loads these with the page.
+  await loadStaffCatalogues();
   server.listen({ onUnhandledRequest: 'error' });
 });
 

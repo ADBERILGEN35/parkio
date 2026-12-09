@@ -24,6 +24,7 @@ import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } f
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
@@ -80,6 +81,8 @@ export function PublicExplorePage() {
   // Ages cached live occupancy on the markers and the preview (#669).
   const nowMs = useDiscoveryClock();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // On a desktop the preview opens on the left and covers none of the map controls.
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
   // Bumped by each successful locate: the map returns to the user and is framed again even when
@@ -319,7 +322,6 @@ export function PublicExplorePage() {
       className="relative h-dvh overflow-hidden bg-background text-on-background"
       data-testid="public-explore-product"
     >
-      <h1 className="sr-only">{t('explore:title')}</h1>
       {/* Product-family top chrome (AppShell DesktopNav visual language). */}
       <header className="absolute inset-x-0 top-0 z-50 h-16 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-sm px-md">
@@ -351,7 +353,8 @@ export function PublicExplorePage() {
         </div>
       </header>
 
-      <div className="absolute inset-x-0 bottom-0 top-16 z-0 overflow-hidden">
+      <main className="absolute inset-x-0 bottom-0 top-16 z-0 overflow-hidden">
+        <h1 className="sr-only">{t('explore:title')}</h1>
         {hardUnavailable ? (
           <div className="flex h-full items-center justify-center p-lg">
             <div
@@ -595,7 +598,7 @@ export function PublicExplorePage() {
                 selectedMunicipalId={selectedId}
                 onSelectMunicipalFacility={setSelectedId}
                 height="100%"
-                showFloatingControls={selectedId === null}
+                showFloatingControls={isDesktop || selectedId === null}
                 floatingControlsSidebarOpen={false}
                 onLocate={() => {
                   void locate();
@@ -631,7 +634,7 @@ export function PublicExplorePage() {
             ) : null}
           </>
         ) : null}
-      </div>
+      </main>
 
       {authGate}
     </div>

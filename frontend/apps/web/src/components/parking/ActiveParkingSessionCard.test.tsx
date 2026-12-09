@@ -486,6 +486,47 @@ describe('ActiveParkingSessionCard', () => {
     });
   });
 
+  it('keeps the leave confirmation, busy, while leaving a stale session completes', async () => {
+    const stale = {
+      ...session,
+      startedAt: '2026-07-20T10:00:00.000Z',
+      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
+    };
+    let answer: () => void = () => undefined;
+    server.use(
+      http.post(`${API_BASE}/parking/sessions/${stale.id}/complete`, async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.json({ ...completed, startedAt: stale.startedAt, lastConfirmedAt: stale.lastConfirmedAt });
+      }),
+    );
+    const { queryClient } = renderCard(stale);
+    queryClient.setQueryData(parkingKeys.activeSession(), stale);
+    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
+      confirmAfterMs: 86_400_000,
+      reminder2AfterMs: 172_800_000,
+      autoCompleteAfterMs: 259_200_000,
+      confirmAfter: 'PT24H',
+      reminder2After: 'PT48H',
+      autoCompleteAfter: 'PT72H',
+      remindersEnabled: true,
+      autoCompleteEnabled: true,
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId('active-parking-already-left'));
+    await user.click(await screen.findByTestId('active-parking-confirm-stale-leave'));
+
+    // While the request runs the card does not flip back to "still parked here?".
+    await waitFor(() => expect(screen.getByTestId('active-parking-confirm-stale-leave')).toBeDisabled());
+    expect(screen.getByTestId('active-parking-stale-leave-confirm')).toBeInTheDocument();
+    expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
+
+    answer();
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.'));
+  });
+
   it('renders a recoverable error strip with retry', async () => {
     const onRetry = vi.fn();
     renderWithBaseProviders(<ActiveParkingSessionErrorCard onRetry={onRetry} />, { runtime });

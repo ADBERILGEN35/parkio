@@ -8,6 +8,7 @@ import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useT } from '@/i18n/LocaleProvider';
+import { placeFullText, placeSecondaryLine } from '@/lib/placeText';
 import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
@@ -204,7 +205,7 @@ export function MapSearchOverlay({
                     key={place.id}
                     onPress={() => pick(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={[place.primary, place.secondary].filter(Boolean).join(', ')}
+                    accessibilityLabel={placeFullText(place)}
                     style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
                   >
                     <MaterialCommunityIcons
@@ -216,9 +217,9 @@ export function MapSearchOverlay({
                       <AppText variant="bodyMd" numberOfLines={1}>
                         {place.primary}
                       </AppText>
-                      {place.secondary ? (
+                      {placeSecondaryLine(place) ? (
                         <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                          {place.secondary}
+                          {placeSecondaryLine(place)}
                         </AppText>
                       ) : null}
                     </View>

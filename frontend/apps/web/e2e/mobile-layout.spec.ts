@@ -252,6 +252,51 @@ test.describe('Mobile layout integrity', () => {
     expect(isBlack).toBe(false);
   });
 
+  test('profile does not move when its data arrives', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await login(page);
+    // Sum of layout shifts not caused by input, from the first paint of the next load.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shift: number };
+      w.__shift = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as unknown as Array<{ value: number; hadRecentInput: boolean }>) {
+          if (!entry.hadRecentInput) w.__shift += entry.value;
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    // The profile and the numbers arrive well after the page has painted.
+    const late = (body: unknown) => async (route: Route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    };
+    await page.route(
+      '**/api/v1/users/me',
+      late({
+        id: USER_ID,
+        authUserId: USER_ID,
+        email: user.email,
+        displayName: 'Test Driver',
+        phoneNumber: null,
+        city: 'Istanbul',
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      }),
+    );
+    await page.route(
+      '**/api/v1/users/me/stats',
+      late({ trustScore: 72, trustBand: 'HIGH_TRUST', totalPoints: 10, currentLevel: 1 }),
+    );
+
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { level: 2, name: 'Test Driver' })).toBeVisible();
+    await expect(page.getByLabel(/Görünen ad|Display name/)).toHaveValue('Test Driver');
+    await page.waitForTimeout(300);
+
+    const shift = await page.evaluate(() => (window as unknown as { __shift: number }).__shift);
+    expect(shift).toBeLessThan(0.02);
+  });
+
   test('every profile tab and the gamification hero fit uncut at 360 px', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await login(page);
@@ -352,6 +397,37 @@ test.describe('Mobile layout integrity', () => {
     await assertCompactTopOffset(page);
     await assertNoDocumentOverflow(page);
     await assertNoIconTokenLeak(page);
+  });
+
+  // Right after sign-in, sonner stretched "Signed in successfully." across the top at phone widths:
+  // for 4.5 s it covered the map's search and filter row, and a tap there hit the toast (a hovered
+  // toast never closes). In CI the first click on the filter button was lost that way (muni09-360).
+  test('the sign-in toast leaves the map top controls free at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/login');
+    await page.evaluate(() => localStorage.clear());
+    await page.locator('input[autocomplete="email"]').fill(user.email);
+    await page.locator('input[autocomplete="current-password"]').fill(PASSWORD);
+    await page.getByRole('button', { name: /Giriş yap|Sign in/i }).click();
+
+    // The toast lives 4.5 s, the map may take longer on a slow machine: rest the pointer on the
+    // toast as soon as it has settled, which keeps it open (sonner pauses a hovered toast).
+    const toast = page.locator('[data-sonner-toast][data-type="success"]');
+    await toast.hover();
+    await expect(page).toHaveURL(/\/map$/);
+
+    const filters = page.getByRole('button', {
+      name: /Filters and search options|Filtreler ve arama seçenekleri/i,
+    });
+    await expect(filters).toBeVisible({ timeout: 15_000 });
+    await expect(toast).toBeVisible();
+    const toastBox = (await toast.boundingBox())!;
+    const filtersBox = (await filters.boundingBox())!;
+    expect(toastBox.y).toBeGreaterThanOrEqual(filtersBox.y + filtersBox.height);
+
+    // The tap reaches the button, not the toast.
+    await filters.click({ timeout: 3_000 });
+    await expect(filters).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('map uses full-bleed top on mobile (no desktop-header inset)', async ({ page }) => {

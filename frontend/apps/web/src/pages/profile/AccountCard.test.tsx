@@ -78,6 +78,18 @@ describe('AccountCard change-password errors', () => {
     expect(screen.queryByText('Server message.')).not.toBeInTheDocument();
     expect(screen.queryByText('Login page')).not.toBeInTheDocument();
   });
+
+  it('does not ask for a plain retry when the change got no answer', async () => {
+    server.use(http.post(`${API_BASE}/auth/change-password`, () => HttpResponse.error()));
+    renderAccountCard();
+
+    await submitPasswordChange();
+
+    expect(
+      await screen.findByText(/your password may already have changed\. Sign in with the new password/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Password change failed. Please try again.')).not.toBeInTheDocument();
+  });
 });
 
 // #665: logout-all is authorized by the access token. It must take the normal 401 → refresh →

@@ -1,4 +1,5 @@
 import { Icon, cn } from '@parkio/ui';
+import { useEffect, useState } from 'react';
 
 export interface RefreshFailedNoticeProps {
   message: string;
@@ -11,6 +12,9 @@ export interface RefreshFailedNoticeProps {
 /**
  * Non-blocking notice for a failed background refetch (#669). The cached results stay
  * on screen; the user learns they may be out of date and can retry.
+ *
+ * The live region mounts empty and gets its sentence after the first render: a region that
+ * arrives already holding its text is not read by some screen readers.
  */
 export function RefreshFailedNotice({
   message,
@@ -19,10 +23,10 @@ export function RefreshFailedNotice({
   testId,
   className,
 }: RefreshFailedNoticeProps) {
+  const [spoken, setSpoken] = useState('');
+  useEffect(() => setSpoken(message), [message]);
   return (
     <div
-      role="status"
-      aria-live="polite"
       data-testid={testId}
       className={cn(
         'flex flex-wrap items-center gap-sm rounded-2xl bg-surface-container px-md py-sm',
@@ -30,7 +34,13 @@ export function RefreshFailedNotice({
       )}
     >
       <Icon name="sync_problem" className="text-[18px] leading-none text-on-surface-variant" />
-      <p className="m-0 min-w-0 flex-1 text-label-sm text-on-surface">{message}</p>
+      <p
+        role="status"
+        aria-live="polite"
+        className="m-0 min-w-0 flex-1 text-label-sm text-on-surface"
+      >
+        {spoken}
+      </p>
       <button
         type="button"
         onClick={onRetry}

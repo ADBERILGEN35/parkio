@@ -21,7 +21,7 @@ import { ReviewStep } from '@/features/share/steps/ReviewStep';
 import { SuccessStep } from '@/features/share/steps/SuccessStep';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
-import { draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
+import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
 import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
 import { canContinueFromPhoto } from '@/features/share/shareWizardNavigation';
@@ -95,10 +95,12 @@ export default function ShareWizardScreen() {
     }
     try {
       const prepared = await prepareImage(result.asset);
-      if (!useShareDraftStore.getState().isGenerationCurrent(generation)) {
-        return;
-      }
-      if (!isLatestMediaSelection(selection)) {
+      if (
+        !useShareDraftStore.getState().isGenerationCurrent(generation) ||
+        !isLatestMediaSelection(selection)
+      ) {
+        // The result is dropped: remove the copy prepared in the draft folder.
+        deleteAppOwnedDraftPhoto(prepared.uri);
         return;
       }
       useShareDraftStore.getState().setPhoto(prepared);

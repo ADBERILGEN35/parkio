@@ -5,7 +5,7 @@ import type {
   ParkingSessionHistoryResponse,
   RoadsideSegmentNearbyParams,
 } from '@parkio/types';
-import { isParkioApiError } from '@parkio/api-client';
+import { MY_SPOTS_MAX_LIMIT, isParkioApiError } from '@parkio/api-client';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, type NearbyParkingFilters } from '../keys';
 
@@ -19,12 +19,36 @@ export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
  */
 export const DISCOVERY_REFETCH_INTERVAL_MS = 30_000;
 
-/** Polled while visible: a spot in review is decided, published and expires within minutes. */
+/**
+ * Polled while visible: a spot in review is decided, published and expires within minutes.
+ * The list is bounded at the most the server allows (newest first); an older server ignores it.
+ */
 export function mySpotsQueryOptions(sdk: ParkioSdk) {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
-    queryFn: ({ signal }) => sdk.parkingApi.getMySpots({ signal }),
+    queryFn: ({ signal }) => sdk.parkingApi.getMySpots({ signal, limit: MY_SPOTS_MAX_LIMIT }),
     refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
+  });
+}
+
+/**
+ * Whether the viewer shared this spot, from the owner-only single read: a 404 means it is
+ * someone else's. The my-spots list is capped, so it cannot answer this for every owner.
+ */
+export function ownSpotQueryOptions(sdk: ParkioSdk, spotId: string) {
+  return queryOptions({
+    queryKey: parkingKeys.ownSpot(spotId),
+    queryFn: async ({ signal }) => {
+      try {
+        await sdk.parkingApi.getMySpot(spotId, { signal });
+        return true;
+      } catch (error) {
+        if (isParkioApiError(error) && error.status === 404) return false;
+        throw error;
+      }
+    },
+    // A failed read falls back to the non-owner forms at once; the server still refuses owners.
+    retry: false,
   });
 }
 
@@ -53,16 +77,40 @@ export function nearbyMunicipalFacilitiesQueryOptions(
   });
 }
 
-/** İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. */
+function isNotFound(error: unknown): boolean {
+  return isParkioApiError(error) && error.status === 404;
+}
+
+/**
+ * İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. The server answers
+ * 404 while roadside publication is off: that answer is final, so it is not fetched again on
+ * focus, reconnect or remount (4xx answers are not retried anyway). Every pan is a new key, so the
+ * answer is also remembered across keys for a while instead of asking again for each viewport.
+ */
+const ROADSIDE_UNAVAILABLE_MS = 10 * 60_000;
+let roadsideUnavailable: { error: unknown; until: number } | null = null;
+
 export function nearbyRoadsideSegmentsQueryOptions(
   sdk: ParkioSdk,
   filters: RoadsideSegmentNearbyParams,
 ) {
+  const unlessNotFound = (query: { state: { error: unknown } }) => !isNotFound(query.state.error);
   return queryOptions({
     queryKey: parkingKeys.roadsideNearby(filters),
-    queryFn: ({ signal }) => sdk.parkingApi.getNearbyRoadsideSegments(filters, signal),
+    queryFn: async ({ signal }) => {
+      if (roadsideUnavailable && Date.now() < roadsideUnavailable.until) throw roadsideUnavailable.error;
+      try {
+        return await sdk.parkingApi.getNearbyRoadsideSegments(filters, signal);
+      } catch (error) {
+        if (isNotFound(error)) roadsideUnavailable = { error, until: Date.now() + ROADSIDE_UNAVAILABLE_MS };
+        throw error;
+      }
+    },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    refetchOnWindowFocus: unlessNotFound,
+    refetchOnReconnect: unlessNotFound,
+    refetchOnMount: unlessNotFound,
   });
 }
 
@@ -141,11 +189,18 @@ const SPOT_MEDIA_URL_EXPIRY_MARGIN_MS = 30_000;
 /** Used when the answer carries no usable `expiresAt`; media-service signs links for 5 minutes. */
 export const SPOT_MEDIA_URL_FALLBACK_STALE_MS = 4 * 60_000;
 
-/** How long a signed photo link may be reused: until shortly before it expires. */
+/**
+ * How long a signed photo link may be reused: until shortly before it expires, and never longer
+ * than the fallback. `expiresAt` is compared with the device clock, so a clock that runs slow
+ * would otherwise keep an expired link in use.
+ */
 export function spotMediaUrlStaleTime(expiresAt: string | undefined, now: number = Date.now()): number {
   const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.NaN;
   if (!Number.isFinite(expiresAtMs)) return SPOT_MEDIA_URL_FALLBACK_STALE_MS;
-  return Math.max(0, expiresAtMs - SPOT_MEDIA_URL_EXPIRY_MARGIN_MS - now);
+  return Math.min(
+    SPOT_MEDIA_URL_FALLBACK_STALE_MS,
+    Math.max(0, expiresAtMs - SPOT_MEDIA_URL_EXPIRY_MARGIN_MS - now),
+  );
 }
 
 /**

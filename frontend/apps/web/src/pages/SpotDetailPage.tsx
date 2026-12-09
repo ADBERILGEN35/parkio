@@ -30,13 +30,13 @@ import {
 import { useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotMap } from '@/components/map/SpotMap';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
-  useMySpotsQuery,
+  useOwnSpotQuery,
   useSpotDetailQuery,
   useSpotMediaAccessUrlQuery,
 } from '@/data/hooks/useParkingQueries';
@@ -51,6 +51,7 @@ import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
+import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -81,8 +82,12 @@ function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
 export function SpotDetailPage() {
   const { t } = useTranslation('parking');
   const { spotId } = useParams<{ spotId: string }>();
+  // Back to the same map search the user came from; a copied link has none and opens the map plainly.
+  const backToMap = { pathname: '/map', search: readMapLinkState(useLocation().state).mapSearch };
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
+  // Whose spot it is needs only the id: ask together with the detail, not after it.
+  useOwnSpotQuery(spotId ?? '');
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
   // A spot that expired or was taken answers 404; a malformed id never reaches the server.
   const gone =
@@ -93,7 +98,7 @@ export function SpotDetailPage() {
     <div className="mx-auto w-full max-w-7xl px-md py-lg text-on-background md:px-xl">
       <nav className="mb-lg">
         <Link
-          to="/map"
+          to={backToMap}
           className="inline-flex items-center gap-xs rounded-full px-sm py-xs text-label-md text-on-surface-variant no-underline transition-colors duration-std hover:bg-surface-container hover:text-primary"
         >
           <Icon name="arrow_back" className="text-[16px] leading-none" />
@@ -112,7 +117,7 @@ export function SpotDetailPage() {
               title={t('spotDetail.notFound')}
               description={t('spotDetail.spotGone')}
               action={
-                <Link to="/map" className="text-primary">
+                <Link to={backToMap} className="text-primary">
                   {t('spotDetail.backToMap')}
                 </Link>
               }
@@ -244,9 +249,10 @@ function TrustStatusPanel({ spot, now }: { spot: PublicSpot; now: number }) {
         </SoftBadge>
       </div>
 
-      <h2 className="m-0 mt-md text-headline-md text-on-surface">
+      {/* The page's title; a long link or code in the address wraps instead of widening the page. */}
+      <h1 className="m-0 mt-md text-headline-md text-on-surface [overflow-wrap:anywhere]">
         {spot.addressText ?? `${spot.latitude}, ${spot.longitude}`}
-      </h2>
+      </h1>
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
@@ -573,15 +579,17 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
  * Premium sticky action card — verify, claim, and report grouped in one raised surface.
  * Owner restrictions stay backend-enforced (OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM). The
  * public spot payload carries no owner id, so the owner is recognised by the spot being one of
- * their own (`/parking/my-spots`, as mobile does) and is told why instead of offered verify and
+ * their own (`/parking/my-spots/{id}`, which does not depend on the capped list) and is told why instead of offered verify and
  * claim (#810). Until that list answers, the actions show and the backend guard still applies.
  */
 function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  const mySpots = useMySpotsQuery();
-  const isOwnSpot = mySpots.data?.some((own) => own.id === spot.id) ?? false;
+  const ownSpot = useOwnSpotQuery(spot.id);
+  // Unknown while the read is in flight; after a failed read, the non-owner forms (the server
+  // refuses an owner anyway), so a failing read never takes the actions from everybody else.
+  const isOwnSpot = ownSpot.isPending ? null : ownSpot.data === true;
   const [claimed, setClaimed] = useState(false);
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
@@ -667,6 +675,7 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         showSuccess(t('spotDetail.reportSubmitted'));
       },
       onError: (error) => {
+        refreshAfterRefusal(error);
         showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
       },
     });
@@ -690,7 +699,12 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         </p>
       ) : null}
 
-      {isOwnSpot ? (
+      {isOwnSpot === null ? (
+        <div role="status" aria-label={t('common:actions.loading')} className="mt-lg">
+          {/* About the height of the verify, claim and report forms that usually replace it. */}
+          <SkeletonBlock className="h-[35rem] w-full" rounded="xl" />
+        </div>
+      ) : isOwnSpot ? (
         <div className="mt-lg flex gap-sm rounded-2xl bg-surface-container-low px-md py-sm">
           <Icon name="info" className="text-primary" />
           <div className="min-w-0">
@@ -794,7 +808,7 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
       )}
 
       {/* Report issue — not on the user's own spot */}
-      {isOwnSpot ? null : (
+      {isOwnSpot !== false ? null : (
         <>
       <form onSubmit={onReport} className="mt-lg border-t border-outline-variant/30 pt-lg">
         <fieldset
@@ -817,7 +831,11 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
             </select>
           </label>
           {reportErrors.reason ? (
-            <p className="m-0 text-label-sm text-error">{reportErrors.reason.message}</p>
+            <p className="m-0 text-label-sm text-error">
+              {/* In the app language, never the schema's English text. Importing fieldErrorMessage here
+                  regrouped shared chunks so that on-demand modules folded into the start-up files. */}
+              {t('spotDetail.selectReason')}
+            </p>
           ) : null}
 
           <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
@@ -837,7 +855,12 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
             })}
           </p>
           {reportErrors.description ? (
-            <p className="m-0 text-label-sm text-error">{reportErrors.description.message}</p>
+            <p className="m-0 text-label-sm text-error">
+              {t('validation:field.textMax', {
+                label: t('spotDetail.detailsOptional'),
+                max: REPORT_DESCRIPTION_MAX,
+              })}
+            </p>
           ) : null}
 
           <Button

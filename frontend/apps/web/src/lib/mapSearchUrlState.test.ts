@@ -87,6 +87,17 @@ describe('map search URL state', () => {
     expect(serializeMapSearchUrlState(new URLSearchParams(), state).get('place')).toBe('Bornova');
   });
 
+  it('keeps the joiners that some scripts and emoji need in a place label', () => {
+    const label = (written: string) =>
+      parse(`lat=38.4&lng=27.1&place=${encodeURIComponent(written)}`).center?.label;
+
+    // A non-joiner inside a Persian word and a joiner inside an emoji sequence belong to the name.
+    expect(label('\u0645\u06CC\u200C\u062F\u0627\u0646')).toBe('\u0645\u06CC\u200C\u062F\u0627\u0646');
+    expect(label('Park \u{1F468}\u200D\u{1F469}')).toBe('Park \u{1F468}\u200D\u{1F469}');
+    // The other format characters still go.
+    expect(label('Bor\u00ADno\u200Bva')).toBe('Bornova');
+  });
+
   it('drops values the page does not know', () => {
     expect(
       parse(

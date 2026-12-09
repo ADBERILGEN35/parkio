@@ -38,7 +38,7 @@ export async function prepareImage(input: {
     }
     const output = resized ?? decoded;
     const saved = await output.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
-    const durable = persistDraftCopy(saved.uri);
+    const durable = await persistDraftCopy(saved.uri);
     return { uri: durable ?? saved.uri, width: saved.width, height: saved.height };
   } finally {
     resized?.release();
@@ -51,18 +51,28 @@ function nextDraftPhotoFileName(): string {
   return `${DRAFT_PHOTO_PREFIX}${draftCopySeq}-${Date.now()}.jpg`;
 }
 
-/** Copy the prepared JPEG into the document dir; returns the durable uri. */
-function persistDraftCopy(sourceUri: string): string | null {
+/** Copy the prepared JPEG into the document dir; resolves with the durable uri once it is written. */
+async function persistDraftCopy(sourceUri: string): Promise<string | null> {
+  let destination: File | null = null;
   try {
     const dir = new Directory(Paths.document, DRAFT_DIR);
     if (!dir.exists) {
       dir.create({ intermediates: true });
     }
-    const destination = new File(Paths.document, DRAFT_DIR, nextDraftPhotoFileName());
-    new File(sourceUri).copy(destination);
+    destination = new File(Paths.document, DRAFT_DIR, nextDraftPhotoFileName());
+    // copy() runs on a native background thread: the destination exists, still empty, before the
+    // promise resolves. Handing its uri out earlier let the upload read zero bytes.
+    await new File(sourceUri).copy(destination);
     return destination.uri;
   } catch (error) {
     console.warn('[share] persisting draft photo failed (using cache uri)', error);
+    try {
+      if (destination?.exists) {
+        destination.delete();
+      }
+    } catch {
+      // Unreferenced; a discarded or published draft removes it with the rest.
+    }
     return null;
   }
 }

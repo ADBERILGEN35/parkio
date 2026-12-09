@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/types';
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
-import { vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
+import { normalizePlate, vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
@@ -46,10 +46,10 @@ export function VehicleCard() {
   );
 }
 
-/** user-service stores the plate trimmed and upper-cased. */
+/** What user-service stores: the plate through the shared rule (Java trim, root-locale upper case). */
 function normalizeVehicleValue(key: string, value: unknown): unknown {
   if (typeof value !== 'string') return value;
-  return key === 'plate' ? value.trim().toUpperCase() : value.trim();
+  return key === 'plate' ? normalizePlate(value) : value.trim();
 }
 
 function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {

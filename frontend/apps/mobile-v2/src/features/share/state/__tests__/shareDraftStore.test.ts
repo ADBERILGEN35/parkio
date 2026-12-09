@@ -61,6 +61,35 @@ describe('shareDraftStore', () => {
     expect(state.resumableDraft).toBe(false);
   });
 
+  it.each([
+    ['refused at publish', () => useShareDraftStore.getState().markPhotoAlreadyUsed()],
+    ['refused at upload', () => useShareDraftStore.getState().setUpload('duplicate')],
+  ])('a photo the server %s is not offered as ready in a resumed draft', async (_case, refuse) => {
+    new File('/doc/parkio-store/draft-photo-7-0.jpg').write('jpeg-bytes');
+    const store = useShareDraftStore.getState();
+    store.setPhoto({ uri: '/doc/parkio-store/draft-photo-7-0.jpg', width: 100, height: 80 });
+    store.setDescription('corner spot');
+    refuse();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // A restart: memory is empty, the saved draft is read back.
+    useShareDraftStore.setState({ photo: null, mediaId: null, uploadPhase: 'idle', hydrated: false, resumableDraft: false });
+    await useShareDraftStore.getState().hydrate();
+
+    const state = useShareDraftStore.getState();
+    expect(state.photo?.uri).toBe('/doc/parkio-store/draft-photo-7-0.jpg');
+    expect(state.mediaId).toBeNull();
+    expect(state.uploadPhase).toBe('duplicate');
+  });
+
+  it('a new photo is not marked as used before', () => {
+    const store = useShareDraftStore.getState();
+    store.setPhoto({ uri: 'file://a.jpg', width: 100, height: 100 });
+    store.markPhotoAlreadyUsed();
+    store.setPhoto({ uri: 'file://b.jpg', width: 100, height: 100 });
+    expect(useShareDraftStore.getState().uploadPhase).toBe('idle');
+  });
+
   it('hydrate restores a valid persisted draft after restart', async () => {
     await writeJson('share-draft', {
       step: 'details',
