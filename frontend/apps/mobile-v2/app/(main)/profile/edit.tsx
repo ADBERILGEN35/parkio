@@ -33,25 +33,47 @@ export default function ProfileEditScreen() {
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
-  const hydrated = useRef(false);
+  // The stored values the form shows, and whether the user has typed since: a cached profile
+  // fills the form at once, and a refetch with newer values replaces it until the user types.
+  const loaded = useRef<{ displayName: string; phoneNumber: string; city: string } | null>(null);
+  const edited = useRef(false);
 
   useEffect(() => {
-    if (profile.data && !hydrated.current) {
-      hydrated.current = true;
-      setDisplayName(profile.data.displayName ?? '');
-      setPhone(profile.data.phoneNumber ?? '');
-      setCity(profile.data.city ?? '');
+    if (profile.data && !edited.current) {
+      const stored = {
+        displayName: profile.data.displayName ?? '',
+        phoneNumber: profile.data.phoneNumber ?? '',
+        city: profile.data.city ?? '',
+      };
+      loaded.current = stored;
+      setDisplayName(stored.displayName);
+      setPhone(stored.phoneNumber);
+      setCity(stored.city);
     }
   }, [profile.data]);
 
+  const edit = (setter: (value: string) => void) => (value: string) => {
+    edited.current = true;
+    setter(value);
+  };
+
   const save = useMutation({
-    mutationFn: () =>
-      usersApi.updateMyProfile({
-        displayName: displayName.trim(),
-        phoneNumber: phone.trim(),
-        city: city.trim(),
-      }),
+    mutationFn: () => {
+      // Only the fields the user changed: an omitted field stays as stored, so a value changed
+      // elsewhere meanwhile is not overwritten with the one this form loaded.
+      const next = { displayName: displayName.trim(), phoneNumber: phone.trim(), city: city.trim() };
+      const before = loaded.current;
+      const body = before
+        ? Object.fromEntries(
+            (Object.keys(next) as (keyof typeof next)[])
+              .filter((field) => next[field] !== before[field].trim())
+              .map((field) => [field, next[field]]),
+          )
+        : next;
+      return usersApi.updateMyProfile(Object.keys(body).length > 0 ? body : { displayName: next.displayName });
+    },
     onSuccess: (updated) => {
+      edited.current = false;
       queryClient.setQueryData(meKeys.profile(), updated);
       toast.show(t('profile.account.saved'), 'success');
     },
@@ -77,6 +99,7 @@ export default function ProfileEditScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           <View style={styles.emailRow}>
             <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.email} numberOfLines={1}>
@@ -94,17 +117,17 @@ export default function ProfileEditScreen() {
             label={t('profile.account.displayName')}
             placeholder={t('profile.account.displayNamePlaceholder')}
             value={displayName}
-            onChangeText={setDisplayName}
+            onChangeText={edit(setDisplayName)}
             maxLength={50}
           />
           <TextField
             label={t('profile.account.phone')}
             keyboardType="phone-pad"
             value={phone}
-            onChangeText={setPhone}
+            onChangeText={edit(setPhone)}
             maxLength={32}
           />
-          <TextField label={t('profile.account.city')} value={city} onChangeText={setCity} maxLength={80} />
+          <TextField label={t('profile.account.city')} value={city} onChangeText={edit(setCity)} maxLength={80} />
           <Button
             label={t('common.save')}
             onPress={() => save.mutate()}

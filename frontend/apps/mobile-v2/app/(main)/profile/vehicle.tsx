@@ -40,11 +40,12 @@ export default function VehicleScreen() {
   const screenState = queryScreenState(vehicle);
   const [type, setType] = useState<VehicleType | null>(null);
   const [plate, setPlate] = useState('');
-  const hydrated = useRef(false);
+  // Whether the user has changed the form: until then a refetch with a newer stored vehicle
+  // replaces the cached one the form was filled from, so Save cannot send the older one back.
+  const edited = useRef(false);
 
   useEffect(() => {
-    if (vehicle.data && !hydrated.current) {
-      hydrated.current = true;
+    if (vehicle.data && !edited.current) {
       setType(vehicle.data.vehicleType);
       setPlate(vehicle.data.plate ?? '');
     }
@@ -57,6 +58,7 @@ export default function VehicleScreen() {
         plate: plate.trim() || null,
       }),
     onSuccess: (updated) => {
+      edited.current = false;
       queryClient.setQueryData(meKeys.vehicle(), updated);
       toast.show(t('profile.vehicle.saved'), 'success');
     },
@@ -82,6 +84,7 @@ export default function VehicleScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {t('profile.vehicle.hint')}
@@ -98,6 +101,7 @@ export default function VehicleScreen() {
                 selected={type === candidate}
                 onPress={() => {
                   const next = type === candidate ? null : candidate;
+                  edited.current = true;
                   setType(next);
                   if (next === 'TRUCK' && Platform.OS === 'ios') {
                     // #811: iOS has no live regions, so say the note out loud when Truck is picked.
@@ -122,7 +126,10 @@ export default function VehicleScreen() {
             placeholder={t('profile.vehicle.platePlaceholder')}
             autoCapitalize="characters"
             value={plate}
-            onChangeText={setPlate}
+            onChangeText={(value) => {
+              edited.current = true;
+              setPlate(value);
+            }}
             maxLength={16}
           />
           <Button label={t('common.save')} onPress={() => save.mutate()} loading={save.isPending} />
