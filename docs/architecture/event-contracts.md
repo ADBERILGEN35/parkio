@@ -809,8 +809,10 @@ spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Bo
 `mediaId`, so they reach moderation in the order they were published, usually the upload's
 first. moderation-service gives the photo **one case, on the spot**:
 
-- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`; the first
-  link of a media object is kept) and targets `PARKING_SPOT`. If the upload's result already
+- A result with `parkingSpotId` links `mediaId` to that spot (`media_spot_links`) and targets
+  `PARKING_SPOT`. A media object keeps its link, except after a re-share (parking-service lets
+  a photo be shared again once its spot failed review): the link moves to a spot whose review
+  has not failed, from one whose review failed or that was created earlier (`spot_owners`). If the upload's result already
   opened a case on the media, that case moves to the spot (same case id, reports, assignment
   and status); no new event is published for the move. If the spot already has an open case of
   its own (from a report or a community verification), both stay open and a warning is logged.
