@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 
+import com.parkio.auth.application.AccountErasureApplicationService;
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.admin.AdminApplicationService;
@@ -80,10 +81,12 @@ class SessionRevocationRacePostgresIT {
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
         registry.add("management.tracing.export.enabled", () -> "false");
+        registry.add("parkio.privacy.account-erasure.enabled", () -> "true");
     }
 
     @Autowired private AuthApplicationService auth;
     @Autowired private AdminApplicationService admin;
+    @Autowired private AccountErasureApplicationService erasure;
     @Autowired private AuthUserRepository users;
     @Autowired private RefreshTokenRepository refreshTokens;
     @Autowired private RoleJpaRepository roles;
@@ -159,6 +162,31 @@ class SessionRevocationRacePostgresIT {
                 // The replay is always refused; what matters is the family it revokes.
             }
         });
+    }
+
+    @Test
+    void aLoginPastItsPasswordCheckDoesNotSurviveAnAccountDeletion() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        assertRefusedLoginLeavesNoSession(user, () -> erasure.requestDeletion(user.id(), PASSWORD));
+    }
+
+    @Test
+    void aLoginBeingIssuedIsRevokedByAnAccountDeletion() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        Gate issuing = pauseWhileIssuing();
+
+        assertNoSessionSurvives(user, issuing,
+                () -> login(user), () -> erasure.requestDeletion(user.id(), PASSWORD));
+    }
+
+    @Test
+    void aRotationBeingIssuedIsRevokedByAnAccountDeletion() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        String current = login(user);
+        Gate issuing = pauseWhileIssuing();
+
+        assertNoSessionSurvives(user, issuing, () -> auth.refresh(new RefreshTokenCommand(current)),
+                () -> erasure.requestDeletion(user.id(), PASSWORD));
     }
 
     /** The revocation commits while the login is parked between its password check and its token. */
