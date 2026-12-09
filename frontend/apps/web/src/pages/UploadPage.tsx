@@ -294,15 +294,36 @@ export function UploadPage() {
     return current.trim() === '' || current === autoAddressRef.current;
   };
 
-  const handlePick = (lat: number, lng: number) => {
-    setValue('latitude', Number(lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('manualLocationEdited', true, { shouldDirty: true });
+  // The coordinates of the place picked from the search, until the pin leaves it.
+  const placeRef = useRef<[number, number] | null>(null);
+  const leavePlace = () => {
+    placeRef.current = null;
     if (autoAddressRef.current !== null && addressIsAutoFilled()) {
       setValue('addressText', '', { shouldValidate: true, shouldDirty: true });
       autoAddressRef.current = null;
     }
     setLocationLabel(t('upload.selectedMapPoint'));
+  };
+
+  const handlePick = (lat: number, lng: number) => {
+    setValue('latitude', Number(lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+    setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+    markManual();
+    leavePlace();
+  };
+
+  // A typed coordinate leaves the searched place like a map click, once its value really differs
+  // (every key fires this; "38.460" for 38.46 is no move).
+  const handleTypedCoordinate = () => {
+    markManual();
+    const place = placeRef.current;
+    if (
+      place &&
+      (parseCoordinate(getValues('latitude')) !== place[0] ||
+        parseCoordinate(getValues('longitude')) !== place[1])
+    ) {
+      leavePlace();
+    }
   };
 
   /**
@@ -322,6 +343,7 @@ export function UploadPage() {
       autoAddressRef.current = address;
     }
     setLocationLabel(result.secondary || result.primary);
+    placeRef.current = [Number(result.lat.toFixed(6)), Number(result.lng.toFixed(6))];
   };
 
   // Object-URL preview for the chosen file (guarded — jsdom lacks createObjectURL).
@@ -729,13 +751,13 @@ export function UploadPage() {
                       label={t("upload.latitude")}
                       inputMode="decimal"
                       error={errors.latitude?.message}
-                      {...register('latitude', { onChange: markManual, setValueAs: acceptDecimalComma })}
+                      {...register('latitude', { onChange: handleTypedCoordinate, setValueAs: acceptDecimalComma })}
                     />
                     <Input
                       label={t("upload.longitude")}
                       inputMode="decimal"
                       error={errors.longitude?.message}
-                      {...register('longitude', { onChange: markManual, setValueAs: acceptDecimalComma })}
+                      {...register('longitude', { onChange: handleTypedCoordinate, setValueAs: acceptDecimalComma })}
                     />
                   </div>
                   <label className="flex items-center gap-sm text-body-md text-on-surface">

@@ -14,7 +14,7 @@
     "title": "Daily snapshots",
     "emptyTitle": "No daily snapshots yet",
     "headers": {
-      "date": "Date",
+      "date": "Date (UTC)",
       "metric": "Metric",
       "events": "Events",
       "sum": "Sum"
@@ -43,6 +43,7 @@
     "info": "You can only view your own analytics. Another user's id is refused, even for moderators and admins.",
     "userIdLabel": "User id",
     "userIdPlaceholder": "00000000-0000-0000-0000-000000000000",
+    "invalidId": "Enter a full user id (UUID).",
     "fetch": "Fetch analytics",
     "loading": "Loading…",
     "useMyId": "Use my id",

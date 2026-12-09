@@ -5,13 +5,16 @@ import { Button, Card, EmptyState, LoadingState, PageShell, SoftBadge } from '@p
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { formatInstant } from '@/lib/format';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
+import { auditActionLabel, auditResultLabel, usersListSearch } from './adminPageHelpers';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 type PendingAction =
   | { type: 'suspend' }
@@ -31,6 +34,7 @@ export function AdminUserDetailPage() {
   const { adminApi } = useParkioSdk();
   const { t } = useTranslation('admin');
   const { id = '' } = useParams();
+  const backToUsers = usersListSearch(useLocation().state);
   const roles = useAuthStore((s) => s.roles);
   const signedInUserId = useAuthStore((s) => s.user?.id);
   const isSuper = hasSuperAdminRole(roles);
@@ -79,8 +83,8 @@ export function AdminUserDetailPage() {
     onSuccess: async () => {
       showSuccess(t('users.toast.actionCompleted'));
       setPending(null);
-      await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
-      await qc.invalidateQueries({ queryKey: adminKeys.dashboard() });
+      // The account's row in the users list, the counts and the audit trail changed too.
+      await qc.invalidateQueries({ queryKey: adminKeys.all });
     },
     onError: async (error) => {
       // Shown, and announced, by the alert in the dialog or above the account: no second toast.
@@ -117,7 +121,13 @@ export function AdminUserDetailPage() {
   if (detail.isError || !detail.data) {
     return (
       <PageShell title={t('users.detail.title')}>
-        <FriendlyApiErrorMessage error={detail.error} />
+        <div className="flex flex-col items-start gap-md">
+          <RetryableErrorAlert error={detail.error} onRetry={detail.refetch} retrying={detail.isFetching} />
+          {/* An unknown or erased account id (audit rows link every actor) is a dead end otherwise. */}
+          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+            {t('users.detail.backToUsers')}
+          </Link>
+        </div>
       </PageShell>
     );
   }
@@ -202,7 +212,7 @@ export function AdminUserDetailPage() {
   return (
     <PageShell title={user.email}>
       <p className="mb-lg mt-0 font-mono text-body-md text-on-surface-variant">
-        <Link to="/admin/users" className="text-primary no-underline hover:underline">
+        <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
           {t('users.detail.breadcrumbUsers')}
         </Link>{' '}
         / {user.id}
@@ -230,7 +240,7 @@ export function AdminUserDetailPage() {
             </div>
             <div>
               <dt className="text-label-md text-on-surface-variant">{t('users.detail.registered')}</dt>
-              <dd className="m-0 mt-xs">{new Date(user.createdAt).toLocaleString()}</dd>
+              <dd className="m-0 mt-xs">{formatInstant(user.createdAt)}</dd>
             </div>
             <div>
               <dt className="text-label-md text-on-surface-variant">{t('users.detail.activeSessions')}</dt>
@@ -335,7 +345,7 @@ export function AdminUserDetailPage() {
                         : t('users.detail.sessionActive')}{' '}
                       ·{' '}
                       {t('users.detail.sessionExpires', {
-                        expiresAt: new Date(session.expiresAt).toLocaleString(),
+                        expiresAt: formatInstant(session.expiresAt),
                       })}
                     </div>
                   </div>
@@ -363,10 +373,10 @@ export function AdminUserDetailPage() {
           ) : (
             <ul className="m-0 list-none space-y-sm p-0">
               {detail.data.recentAuditEvents.map((event) => (
-                <li key={event.id} className="border-b border-outline-variant/30 py-sm text-body-md">
-                  <div className="font-semibold">{event.actionType}</div>
+                <li key={event.id} className="break-words border-b border-outline-variant/30 py-sm text-body-md">
+                  <div className="font-semibold">{auditActionLabel(t, event.actionType)}</div>
                   <div className="text-on-surface-variant">
-                    {new Date(event.occurredAt).toLocaleString()} · {event.result}
+                    {formatInstant(event.occurredAt)} · {auditResultLabel(t, event.result)}
                     {event.reason ? ` · ${event.reason}` : ''}
                   </div>
                 </li>

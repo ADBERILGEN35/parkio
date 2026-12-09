@@ -3,13 +3,28 @@ import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } f
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { formatInstant } from '@/lib/format';
+import { auditActionLabel, auditResultLabel, auditTargetLabel } from './adminPageHelpers';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
 const CORRELATION_SEARCH_DEBOUNCE_MS = 300;
+
+function roleList(t: (key: string) => string, roles: string): string {
+  return roles
+    .split(',')
+    .map((role) => {
+      const key = `roles.${role.trim()}`;
+      const translated = t(key);
+      return translated === key ? role.trim() : translated;
+    })
+    .join(', ');
+}
+
+const USER_LINK_CLASS = 'font-mono text-primary no-underline hover:underline';
 
 export function AdminAuditPage() {
   const { adminApi } = useParkioSdk();
@@ -110,7 +125,25 @@ export function AdminAuditPage() {
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
-          <FriendlyApiErrorMessage error={query.error} />
+          <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+        ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
+          // A page past the last one (an old link or `?page=`): offer the last page instead.
+          <EmptyState
+            title={t('users.pagination.beyondLast')}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set('page', String(Math.max(query.data.totalPages - 1, 0)));
+                  setParams(next);
+                }}
+              >
+                {t('users.pagination.lastPage')}
+              </Button>
+            }
+          />
         ) : query.data.content.length === 0 ? (
           filtered ? (
             <EmptyState title={t('audit.noMatchTitle')} description={t('audit.noMatchDescription')} />
@@ -124,23 +157,36 @@ export function AdminAuditPage() {
                 .map((event) => (
                   <li
                     key={event.id}
-                    className="rounded-md border border-outline-variant/40 px-sm py-sm text-body-md"
+                    // A reason may be 512 characters without a space: it wraps inside the row.
+                    className="break-words rounded-md border border-outline-variant/40 px-sm py-sm text-body-md"
                   >
                     <div className="flex flex-wrap items-center gap-sm">
-                      <span className="font-semibold">{event.actionType}</span>
+                      <span className="font-semibold">{auditActionLabel(t, event.actionType)}</span>
                       <SoftBadge tone={event.result === 'SUCCESS' ? 'success' : 'danger'}>
-                        {event.result === 'SUCCESS' ? t('audit.resultSuccess') : t('audit.resultFailure')}
+                        {auditResultLabel(t, event.result)}
                       </SoftBadge>
                     </div>
                     <div className="mt-xs text-on-surface-variant">
-                      {new Date(event.occurredAt).toLocaleString()} ·{' '}
-                      {t('audit.eventActor', { actorId: event.actorUserId, roles: event.actorRoles })}
+                      {formatInstant(event.occurredAt)} · {t('audit.actorLabel')}{' '}
+                      <Link to={`/admin/users/${event.actorUserId}`} className={USER_LINK_CLASS}>
+                        {event.actorUserId}
+                      </Link>{' '}
+                      ({roleList(t, event.actorRoles)})
                     </div>
                     <div className="text-on-surface-variant">
-                      {t('audit.eventTarget', {
-                        type: event.targetResourceType,
-                        id: event.targetResourceId ? ` ${event.targetResourceId}` : '',
-                      })}
+                      {t('audit.targetLabel')} {auditTargetLabel(t, event.targetResourceType)}
+                      {event.targetResourceId ? (
+                        <>
+                          {' '}
+                          {event.targetResourceType === 'AuthUser' ? (
+                            <Link to={`/admin/users/${event.targetResourceId}`} className={USER_LINK_CLASS}>
+                              {event.targetResourceId}
+                            </Link>
+                          ) : (
+                            <span className="font-mono">{event.targetResourceId}</span>
+                          )}
+                        </>
+                      ) : null}
                       {event.reason ? ` · ${event.reason}` : ''}
                     </div>
                   </li>

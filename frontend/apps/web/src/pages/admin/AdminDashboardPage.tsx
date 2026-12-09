@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Card, LoadingState, MetricCard, PageShell } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys, analyticsKeys } from '@/data/keys';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { formatNumber } from '@/lib/format';
 
 export function AdminDashboardPage() {
   const { adminApi, analyticsApi } = useParkioSdk();
@@ -26,39 +27,54 @@ export function AdminDashboardPage() {
           {dashboard.isPending ? (
             <LoadingState label={t('common:actions.loading')} />
           ) : dashboard.isError ? (
-            <FriendlyApiErrorMessage error={dashboard.error} />
+            <RetryableErrorAlert
+              error={dashboard.error}
+              onRetry={dashboard.refetch}
+              retrying={dashboard.isFetching}
+            />
           ) : (
             <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
-              <MetricCard label={t('dashboard.metrics.totalUsers')} value={dashboard.data.totalUsers} icon="group" />
-              <MetricCard label={t('dashboard.metrics.verified')} value={dashboard.data.verifiedUsers} icon="verified" />
+              <MetricCard
+                label={t('dashboard.metrics.totalUsers')}
+                value={formatNumber(dashboard.data.totalUsers)}
+                icon="group"
+              />
+              <MetricCard
+                label={t('dashboard.metrics.verified')}
+                value={formatNumber(dashboard.data.verifiedUsers)}
+                icon="verified"
+              />
               <MetricCard
                 label={t('dashboard.metrics.unverified')}
-                value={dashboard.data.unverifiedUsers}
+                value={formatNumber(dashboard.data.unverifiedUsers)}
                 icon="mark_email_unread"
               />
               <MetricCard
                 label={t('dashboard.metrics.activeSessions')}
-                value={dashboard.data.activeSessionCount}
+                value={formatNumber(dashboard.data.activeSessionCount)}
                 icon="login"
               />
               <MetricCard
                 label={t('dashboard.metrics.registeredToday')}
-                value={dashboard.data.registrationsToday}
+                value={formatNumber(dashboard.data.registrationsToday)}
                 icon="person_add"
               />
               <MetricCard
                 label={t('dashboard.metrics.last7Days')}
-                value={dashboard.data.registrationsLast7Days}
+                value={formatNumber(dashboard.data.registrationsLast7Days)}
                 icon="calendar_month"
               />
               <MetricCard
                 label={t('dashboard.metrics.last30Days')}
-                value={dashboard.data.registrationsLast30Days}
+                value={formatNumber(dashboard.data.registrationsLast30Days)}
                 icon="date_range"
               />
               <MetricCard
                 label={t('dashboard.metrics.verificationRate')}
-                value={`${Math.round(dashboard.data.verificationConversionRate * 100)}%`}
+                value={formatNumber(dashboard.data.verificationConversionRate, {
+                  style: 'percent',
+                  maximumFractionDigits: 0,
+                })}
                 icon="percent"
               />
             </div>
@@ -79,32 +95,32 @@ export function AdminDashboardPage() {
             <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
               <MetricCard
                 label={t('dashboard.metrics.spotsCreated')}
-                value={overview.data.totalParkingCreated}
+                value={formatNumber(overview.data.totalParkingCreated)}
                 icon="add_location_alt"
               />
               <MetricCard
                 label={t('dashboard.metrics.verified')}
-                value={overview.data.totalParkingVerified}
+                value={formatNumber(overview.data.totalParkingVerified)}
                 icon="verified"
               />
               <MetricCard
                 label={t('dashboard.metrics.claims')}
-                value={overview.data.totalParkingClaimed}
+                value={formatNumber(overview.data.totalParkingClaimed)}
                 icon="how_to_reg"
               />
               <MetricCard
                 label={t('dashboard.metrics.rejected')}
-                value={overview.data.totalParkingRejected}
+                value={formatNumber(overview.data.totalParkingRejected)}
                 icon="cancel"
               />
               <MetricCard
                 label={t('dashboard.metrics.pointsEarned')}
-                value={overview.data.totalPointsEarned}
+                value={formatNumber(overview.data.totalPointsEarned)}
                 icon="stars"
               />
               <MetricCard
                 label={t('dashboard.metrics.notifications')}
-                value={overview.data.totalNotificationsCreated}
+                value={formatNumber(overview.data.totalNotificationsCreated)}
                 icon="notifications"
               />
             </div>
