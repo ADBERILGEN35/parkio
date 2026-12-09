@@ -17,7 +17,7 @@ import { moderationApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
- * A report as staff see it. moderation-service leaves out who wrote it and its text when the
+ * A report as staff see it. moderation-service sends null for who wrote it and its text when the
  * reporter's account was erased or the spot's owner cannot be told.
  */
 export type StaffReport = Omit<ModerationReport, 'reporterUserId'> & { reporterUserId: string | null };
@@ -28,7 +28,7 @@ export const STAFF_REPORTS_PAGE_SIZE = 50;
 /**
  * The staff report reads (`GET /moderation/cases/{caseId}/reports`,
  * `GET /moderation/reports?withoutCase=true`), newest first, paged from 0, as the web asks.
- * The api-client types `reporterUserId` as always set; staff reads leave it out when withheld.
+ * The api-client types `reporterUserId` as always set; staff reads send it as null when withheld.
  */
 const staffReportsApi = {
   getCaseReports(caseId: string, page: number, signal?: AbortSignal): Promise<StaffReport[]> {
@@ -110,7 +110,7 @@ function StaffReportRow({ report, showTarget }: { report: StaffReport; showTarge
       <AppText variant="bodySm" color={colors.onSurfaceVariant}>
         {report.description?.trim()
           ? report.description
-          : // moderation leaves out both who wrote it and its text while the spot's owner is unknown.
+          : // moderation sends null for both who wrote it and its text while the spot's owner is unknown.
             report.reporterUserId === null
             ? t('mod.reports.withheld')
             : t('mod.reports.noDescription')}
