@@ -223,6 +223,12 @@ parkio:
       morning-prompt-max-batches: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:10}
       morning-prompt-run-budget: ${PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET:60s}
       return-check-fixed-delay-ms: ${PARKIO_SMART_RETURN_RETURN_CHECK_FIXED_DELAY_MS:60000}
+    # Bounds of each call to user-service and parking-service. Both Smart Return jobs run on their own
+    # one-thread scheduler (smart-return-), so a slow peer delays neither the outbox relay nor retention.
+    # Limits: 0 < connect <= 10s, 0 < read <= 30s.
+    http:
+      connect-timeout: ${PARKIO_SMART_RETURN_HTTP_CONNECT_TIMEOUT:2s}
+      read-timeout: ${PARKIO_SMART_RETURN_HTTP_READ_TIMEOUT:10s}
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}
     parking-service:
