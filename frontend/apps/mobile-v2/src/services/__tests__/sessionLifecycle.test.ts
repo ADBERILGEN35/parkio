@@ -16,7 +16,9 @@ import {
   type GatewayRoute,
 } from '@/test/fakeGateway';
 import { usersApi } from '../api';
-import { bootstrapSession, retrySessionRestore } from '../auth';
+import { bootstrapSession, retrySessionRestore, signOut } from '../auth';
+import * as appErrors from '../appErrors';
+import * as productAnalytics from '../productAnalytics';
 import {
   __resetSecureStoreCoordinatorForTests,
   __setSecureStoreBackendForTests,
@@ -186,6 +188,42 @@ describe('session lifecycle through the real api client (#672)', () => {
       // Sign-in then says that the session ended.
       expect(useAuthStore.getState().sessionEndReason).toBe('expired');
     });
+  });
+
+  describe("the user's own sign-out", () => {
+    beforeEach(() => {
+      useAuthStore.getState().setSession(user);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([[false], [true]])(
+      'says nothing about an ended session when a request is refused during it (all devices: %p)',
+      async (allDevices) => {
+        gateway({
+          'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),
+          'POST /auth/logout': () => ({ status: 204, data: undefined }),
+          'POST /auth/logout-all': () => ({ status: 204, data: undefined }),
+        });
+        // A screen's request in the window where the tokens are cleared but the status is not yet.
+        jest
+          .spyOn(productAnalytics, 'resetProductAnalyticsIdentity')
+          .mockImplementation(async () => {
+            await usersApi.getMyProfile().catch(() => undefined);
+          });
+
+        const clearedErrors = jest.spyOn(appErrors, 'clearAppErrors');
+
+        await signOut({ allDevices });
+
+        expect(clearedErrors).toHaveBeenCalled();
+
+        expect(useAuthStore.getState().status).toBe('anonymous');
+        expect(useAuthStore.getState().sessionEndReason).toBeNull();
+      },
+    );
   });
 
   describe('a cold start (AUTH-19)', () => {

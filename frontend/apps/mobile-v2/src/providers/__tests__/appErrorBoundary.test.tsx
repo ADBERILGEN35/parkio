@@ -5,8 +5,10 @@ import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import {
   __resetAppErrorsForTests,
+  clearAppErrors,
   installGlobalErrorHandlers,
   readRecentAppErrors,
+  recordAppError,
 } from '@/services/appErrors';
 import { RootErrorBoundary } from '../AppErrorBoundary';
 import { ErrorBoundary as MainErrorBoundary } from '../../../app/(main)/_layout';
@@ -38,6 +40,9 @@ jest.mock('@/services/jsonStore', () => ({
   readJson: async (key: string) => mockStore.get(key) ?? null,
   writeJson: async (key: string, value: unknown) => {
     mockStore.set(key, JSON.parse(JSON.stringify(value)));
+  },
+  removeJson: async (key: string) => {
+    mockStore.delete(key);
   },
 }));
 
@@ -167,5 +172,41 @@ describe('uncaught errors and unhandled rejections', () => {
     expect(await readRecentAppErrors()).toEqual([
       expect.objectContaining({ source: 'rejection', message: 'request failed' }),
     ]);
+  });
+});
+
+describe('recorded error messages', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockStore.clear();
+    __resetAppErrorsForTests();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keep no query string, e-mail address or token', async () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLWEifQ.c2lnbmF0dXJlLXZhbHVl';
+    await recordAppError(
+      new Error(
+        `GET https://api.parkio.test/spots?lat=38.41&token=abc failed for driver@parkio.test with Bearer ${jwt}; also ${jwt}`,
+      ),
+      'global',
+    );
+
+    const [record] = await readRecentAppErrors();
+    expect(record.message).toContain('https://api.parkio.test/spots?[redacted]');
+    expect(record.message).toContain('[email]');
+    expect(record.message).toContain('Bearer [redacted]');
+    expect(record.message).not.toMatch(/lat=|driver@|eyJ/);
+  });
+
+  it('are forgotten when cleared at sign-out', async () => {
+    await recordAppError(new Error('first'), 'global');
+
+    await clearAppErrors();
+
+    expect(await readRecentAppErrors()).toEqual([]);
   });
 });

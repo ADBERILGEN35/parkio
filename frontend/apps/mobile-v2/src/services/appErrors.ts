@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './jsonStore';
+import { readJson, removeJson, writeJson } from './jsonStore';
 
 /**
  * App-wide error recording. The app has no crash-reporting service and the analytics contract has
@@ -22,11 +22,25 @@ const MESSAGE_LIMIT = 200;
 
 let writes: Promise<void> = Promise.resolve();
 
+/**
+ * Removes what an error message may carry about a person or a session before it is kept: query
+ * strings, e-mail addresses, bearer tokens, JWTs and other long opaque tokens.
+ */
+export function redactErrorMessage(message: string): string {
+  return message
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[\w-]*\.[\w-]*\.[\w-]*/g, '[token]')
+    .replace(/[\w.%+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
+    .replace(/\?[^\s"'`]+/g, '?[redacted]')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[token]');
+}
+
 function describe(error: unknown): { name: string; message: string } {
-  if (error instanceof Error) {
-    return { name: error.name || 'Error', message: error.message.slice(0, MESSAGE_LIMIT) };
-  }
-  return { name: typeof error, message: String(error).slice(0, MESSAGE_LIMIT) };
+  const raw = error instanceof Error ? error.message : String(error);
+  return {
+    name: error instanceof Error ? error.name || 'Error' : typeof error,
+    message: redactErrorMessage(raw).slice(0, MESSAGE_LIMIT),
+  };
 }
 
 function isRecord(value: unknown): value is AppErrorRecord {
@@ -53,6 +67,12 @@ export function recordAppError(
       await writeJson(LOG_KEY, [...previous, record].slice(-LOG_LIMIT));
     })
     .catch(() => undefined);
+  return writes;
+}
+
+/** Forgets the recorded errors: at sign-out, so none is left for the next account. */
+export function clearAppErrors(): Promise<void> {
+  writes = writes.then(() => removeJson(LOG_KEY)).catch(() => undefined);
   return writes;
 }
 

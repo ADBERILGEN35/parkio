@@ -5,6 +5,7 @@ import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
 import { claimPerUserState, clearPerUserState } from '@/features/auth/perUserState';
 import { useAuthStore } from '@/state/authStore';
 import { authApi } from './api';
+import { clearAppErrors } from './appErrors';
 import {
   resetProductAnalyticsIdentity,
 } from './productAnalytics';
@@ -152,6 +153,16 @@ export interface SignOutResult {
  * 5. await durable SecureStore clear
  */
 export async function signOut(options?: { allDevices?: boolean }): Promise<SignOutResult> {
+  // A request refused while this runs must not show "session ended" after the user's own sign-out.
+  const release = useAuthStore.getState().beginUserSignOut();
+  try {
+    return await signOutSteps(options);
+  } finally {
+    release();
+  }
+}
+
+async function signOutSteps(options?: { allDevices?: boolean }): Promise<SignOutResult> {
   // Logout-all is authorized by the access token, not the refresh token, so it must run before
   // the local clear: the api-client refreshes an expired access token once and retries.
   const allDevicesRevoked = options?.allDevices ? await revokeAllSessions() : false;
@@ -162,6 +173,7 @@ export async function signOut(options?: { allDevices?: boolean }): Promise<SignO
   await resetProductAnalyticsIdentity();
   // Share draft, recent searches, assistant destination: never left for the next account (#685).
   await clearPerUserState();
+  await clearAppErrors();
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 

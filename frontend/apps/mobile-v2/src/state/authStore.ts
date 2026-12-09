@@ -56,6 +56,13 @@ interface AuthState {
   sessionEndReason: SessionEndReason | null;
   /** Returns the reason once and forgets it. */
   consumeSessionEndReason: () => SessionEndReason | null;
+  /**
+   * The user's own sign-out is running (push clean-up, server revoke, local clear). A request
+   * refused in that window ends nothing the user did not ask to end, so {@link clearSession}
+   * records no reason. Returns the release; releases are idempotent.
+   */
+  beginUserSignOut: () => () => void;
+  userSignOutsInProgress: number;
   markSuspended: () => void;
   /** Cold start only: the restore failed transiently, but the stored session may be valid. */
   markRestorePending: () => void;
@@ -68,6 +75,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   sessionEpoch: 0,
   sessionGeneration: 0,
   sessionEndReason: null,
+  userSignOutsInProgress: 0,
   setSession: (user) =>
     set((state) => ({
       user,
@@ -94,7 +102,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         state.status === 'anonymous' ? state.sessionGeneration : state.sessionGeneration + 1,
       // A cold start that finds its stored session refused has nothing on screen to explain.
       sessionEndReason:
-        reason && (state.status === 'authenticated' || state.status === 'restorePending')
+        reason &&
+        state.userSignOutsInProgress === 0 &&
+        (state.status === 'authenticated' || state.status === 'restorePending')
           ? reason
           : state.status === 'anonymous'
             ? state.sessionEndReason
@@ -104,6 +114,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const reason = get().sessionEndReason;
     if (reason !== null) set({ sessionEndReason: null });
     return reason;
+  },
+  beginUserSignOut: () => {
+    set((state) => ({ userSignOutsInProgress: state.userSignOutsInProgress + 1 }));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      set((state) => ({ userSignOutsInProgress: Math.max(0, state.userSignOutsInProgress - 1) }));
+    };
   },
   markSuspended: () => set({ status: 'suspended' }),
   markRestorePending: () =>
