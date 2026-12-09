@@ -1321,6 +1321,8 @@ export function MapPage({
     // `clip`, where the browser has it: a hidden overflow can still be scrolled by script or by
     // focus, which moved the search bar and the map out of the viewport for good.
     <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
+      {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
+      {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
       {/* Full-bleed map canvas */}
       <div className="absolute inset-0 z-0">
         <Suspense fallback={<MapSearchSkeleton />}>
@@ -1399,7 +1401,7 @@ export function MapPage({
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
           <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
-            <h2 className="m-0 text-title-lg text-on-surface">{t('title')}</h2>
+            <h1 className="m-0 text-title-lg text-on-surface">{t('title')}</h1>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
             {centerLabel ? (

@@ -319,7 +319,6 @@ export function PublicExplorePage() {
       className="relative h-dvh overflow-hidden bg-background text-on-background"
       data-testid="public-explore-product"
     >
-      <h1 className="sr-only">{t('explore:title')}</h1>
       {/* Product-family top chrome (AppShell DesktopNav visual language). */}
       <header className="absolute inset-x-0 top-0 z-50 h-16 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-sm px-md">
@@ -351,7 +350,8 @@ export function PublicExplorePage() {
         </div>
       </header>
 
-      <div className="absolute inset-x-0 bottom-0 top-16 z-0 overflow-hidden">
+      <main className="absolute inset-x-0 bottom-0 top-16 z-0 overflow-hidden">
+        <h1 className="sr-only">{t('explore:title')}</h1>
         {hardUnavailable ? (
           <div className="flex h-full items-center justify-center p-lg">
             <div
@@ -631,7 +631,7 @@ export function PublicExplorePage() {
             ) : null}
           </>
         ) : null}
-      </div>
+      </main>
 
       {authGate}
     </div>

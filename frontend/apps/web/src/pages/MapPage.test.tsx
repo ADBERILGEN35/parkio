@@ -329,6 +329,22 @@ describe('MapPage', () => {
     expect(screen.getByText('Search for nearby spots')).toBeInTheDocument();
   });
 
+  it.each([
+    ['desktop', true],
+    ['phone', false],
+  ])('names the page with one level-one heading on a %s', async (_, isDesktop) => {
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      renderWithProviders(<MapPage />);
+      await screen.findByTestId('map-center');
+
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1, name: 'Find parking' })).toBeInTheDocument();
+    } finally {
+      desktop.restore();
+    }
+  });
+
   it('keeps its municipal markers where they are: fan-out is for Public Explore only', async () => {
     fanOutRequests.length = 0;
     renderWithProviders(<MapPage />);

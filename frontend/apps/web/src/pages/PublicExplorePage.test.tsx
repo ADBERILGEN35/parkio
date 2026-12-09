@@ -220,6 +220,20 @@ describe('PublicExplorePage', () => {
     expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
+  it('puts the page heading and the map in the main landmark', async () => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse()),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+    const main = await screen.findByRole('main');
+    expect(within(main).getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(within(main).queryByRole('banner')).not.toBeInTheDocument();
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+  });
+
   // #811: a direct load of /explore restores the session. Until that settles the header offers
   // neither sign-in nor the map, so a signed-in visitor never sees "Sign in" flash.
   describe('while a direct load restores the session', () => {
