@@ -8,12 +8,18 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link UserException}s, validation failures and infrastructure
@@ -60,6 +66,46 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
         ApiError body = ApiError.of("INVALID_REQUEST", ex.getMessage(), clock.instant());
         return ResponseEntity.badRequest().body(body);
+    }
+
+    /** Missing or mistyped query/path parameters, e.g. a path id that is not a UUID. */
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ApiError> handleBadParameter(Exception ex) {
+        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request is malformed or missing parameters.",
+                clock.instant());
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    /** No handler for the path (also a property-disabled controller). Must stay 404. */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResource(NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("NOT_FOUND", "Resource not found.", clock.instant()));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiError.of("METHOD_NOT_ALLOWED", "HTTP method not allowed for this resource.",
+                        clock.instant()));
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(ApiError.of("UNSUPPORTED_MEDIA_TYPE", "Content type not supported.", clock.instant()));
+    }
+
+    /**
+     * A concurrent write (another device, or the Smart Return scheduler claiming the same preferences row)
+     * changed the row first; the caller may reload and retry.
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleOptimisticConflict(OptimisticLockingFailureException ex) {
+        log.info("Optimistic locking conflict: {}", ex.getClass().getSimpleName());
+        ApiError body = ApiError.of("CONFLICT", "The resource was changed by another request. Reload and retry.",
+                clock.instant());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     /** Database constraint violation (e.g. a duplicate-profile race). */

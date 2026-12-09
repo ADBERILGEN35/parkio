@@ -613,6 +613,15 @@ class UserApplicationServiceTest {
     }
 
     @Test
+    void aCompletionForAProfileThatIsGoneIsIgnoredSoTheRestOfTheBatchGoesOn() {
+        UUID erasedUser = UUID.randomUUID();
+
+        service.completeSmartReturnCheck(erasedUser, NOW, true, NOW.plusSeconds(5));
+
+        assertThat(profiles.byId).isEmpty();
+    }
+
+    @Test
     void smartReturnCancellationPreventsRetryOfInProgressClaim() {
         UUID authUserId = UUID.randomUUID();
         service.createProfile(command(authUserId));

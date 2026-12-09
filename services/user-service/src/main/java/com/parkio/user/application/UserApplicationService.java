@@ -511,11 +511,19 @@ public class UserApplicationService {
      * Completes the return check claimed at {@code claimedAt}, the instant its candidate carried. It applies
      * only while that claim is still the plan's current claim, by {@link UserPreference#completeReturnCheck}
      * (#787); otherwise nothing changes. Without {@code claimedAt}, from an older notification-service, it
-     * applies as before.
+     * applies as before. A profile erased since the claim has nothing left to complete, so that completion
+     * is ignored too rather than failing the scheduler's batch.
      */
     public void completeSmartReturnCheck(UUID authUserId, Instant claimedAt, boolean notificationSent,
                                          Instant completedAt) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
+        Optional<UserProfile> profile = admitWrite(authUserId)
+                ? profiles.findByAuthUserId(authUserId)
+                : Optional.empty();
+        if (profile.isEmpty()) {
+            log.info("Ignored a Smart Return check completion: the profile no longer exists");
+            return;
+        }
+        UserPreference preference = requirePreferences(profile.get().id());
         if (!preference.completeReturnCheck(claimedAt, notificationSent, completedAt)) {
             log.info("Ignored a Smart Return check completion: its claim is no longer the plan's current claim");
             return;
