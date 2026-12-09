@@ -27,6 +27,7 @@ jest.mock('expo-router', () => ({
   Redirect: () => null,
   useLocalSearchParams: () => ({ id: '0b8f6c3a-0000-4000-8000-0000000000c1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/api', () => ({

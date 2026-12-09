@@ -34,7 +34,9 @@ export type UploadPhase =
   | 'failed'
   | 'offline'
   /** The user cancelled the upload; it starts again only on an explicit retry. */
-  | 'cancelled';
+  | 'cancelled'
+  /** This user already uploaded the same picture under another key; a retry cannot succeed. */
+  | 'duplicate';
 
 export interface DraftPhoto {
   /** Local uri of the prepared (resized/compressed) JPEG, inside the app sandbox. */
@@ -45,6 +47,11 @@ export interface DraftPhoto {
   revision?: number;
   /** Optional legacy annotation; not required for upload or continue. */
   claimedRegion?: ClaimedRegion | null;
+  /**
+   * Idempotency key of this photo's upload. Saved with the draft so an upload whose answer was
+   * lost (app killed) is replayed by the server after a restart instead of refused as a duplicate.
+   */
+  uploadKey?: string;
 }
 
 export interface DraftLocation {
@@ -87,6 +94,7 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setClaimedRegion: (claimedRegion: ClaimedRegion | null) => void;
   clearPhoto: () => void;
   setUpload: (phase: UploadPhase, progress?: number) => void;
+  setUploadKey: (uploadKey: string) => void;
   setMediaId: (mediaId: string | null) => void;
   setLocation: (location: DraftLocation, options?: { manual?: boolean }) => void;
   setGpsAccuracy: (accuracy: number | null) => void;
@@ -276,8 +284,10 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
       if (!current) {
         return;
       }
+      const { uploadKey: _previousKey, ...unkeyed } = current;
       update({
-        photo: { ...current, claimedRegion },
+        // Another region is another request: the old key would be refused as a mismatch.
+        photo: { ...unkeyed, claimedRegion },
         mediaId: null,
         uploadPhase: 'idle',
         uploadProgress: 0,
@@ -292,6 +302,13 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         uploadPhase,
         uploadProgress: uploadProgress ?? state.uploadProgress,
       })),
+
+    setUploadKey: (uploadKey) => {
+      const current = get().photo;
+      if (current) {
+        update({ photo: { ...current, uploadKey } });
+      }
+    },
 
     setMediaId: (mediaId) => update({ mediaId }),
 
