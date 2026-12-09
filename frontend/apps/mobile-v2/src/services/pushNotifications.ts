@@ -3,6 +3,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
+import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
@@ -401,7 +402,8 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
     return '/(main)/(tabs)/map';
   }
   const raw = typeof data?.route === 'string' ? data.route : '';
-  const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? FALLBACK_ROUTE;
+  // My spots, the profile and one spot, as the in-app list opens them.
+  const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? ownedDeeplinkRoute(deeplink) ?? FALLBACK_ROUTE;
   // A decision about the user names its case: open that case's appeal (#667).
   return route === '/(main)/reports' ? (appealRouteFor(data?.caseId) ?? route) : route;
 }

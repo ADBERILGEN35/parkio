@@ -9,7 +9,8 @@ export interface IconButtonProps {
   onPress?: () => void;
   accessibilityLabel: string;
   size?: number;
-  variant?: 'surface' | 'glassless' | 'primary' | 'destructiveGhost';
+  /** `overlay`: on a camera image or photo, light icon on a dark disc whatever the theme. */
+  variant?: 'surface' | 'glassless' | 'primary' | 'destructiveGhost' | 'overlay';
   disabled?: boolean;
   elevated?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -33,6 +34,7 @@ export function IconButton({
     glassless: { bg: 'transparent', fg: colors.onSurface },
     primary: { bg: colors.primary, fg: colors.onPrimary },
     destructiveGhost: { bg: colors.errorContainer, fg: colors.error },
+    overlay: { bg: 'rgba(11,22,38,0.55)', fg: '#FFFFFF' },
   }[variant];
 
   return (

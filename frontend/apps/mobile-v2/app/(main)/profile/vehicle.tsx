@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { VEHICLE_TYPES, type VehicleType } from '@parkio/types';
+import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,11 @@ const VEHICLE_ICONS: Record<VehicleType, React.ComponentProps<typeof Chip>['icon
   TRUCK: 'truck-outline',
 };
 
+/** user-service stores a plate trimmed and upper-cased: a saved "35abc123" is the stored "35ABC123". */
+function normalizePlate(plate: string): string {
+  return plate.trim().toUpperCase();
+}
+
 export default function VehicleScreen() {
   const theme = useTheme();
   const t = useT();
@@ -40,24 +45,39 @@ export default function VehicleScreen() {
   const screenState = queryScreenState(vehicle);
   const [type, setType] = useState<VehicleType | null>(null);
   const [plate, setPlate] = useState('');
-  const hydrated = useRef(false);
+  // The stored vehicle the form was last filled from. A field still equal to it follows every
+  // newer stored value (a refetch, or this form's own save); a field the user changed keeps theirs.
+  const loaded = useRef<{ vehicleType: VehicleType | null; plate: string } | null>(null);
 
   useEffect(() => {
-    if (vehicle.data && !hydrated.current) {
-      hydrated.current = true;
-      setType(vehicle.data.vehicleType);
-      setPlate(vehicle.data.plate ?? '');
-    }
+    if (!vehicle.data) return;
+    const stored = { vehicleType: vehicle.data.vehicleType, plate: vehicle.data.plate ?? '' };
+    const before = loaded.current;
+    loaded.current = stored;
+    setType((current) => (before === null || current === before.vehicleType ? stored.vehicleType : current));
+    setPlate((current) =>
+      before === null || normalizePlate(current) === normalizePlate(before.plate) ? stored.plate : current,
+    );
   }, [vehicle.data]);
 
   const save = useMutation({
-    mutationFn: () =>
-      usersApi.upsertMyVehicle({
-        vehicleType: type,
-        plate: plate.trim() || null,
-      }),
-    onSuccess: (updated) => {
+    // `sentPlate`: the plate as typed when Save was pressed.
+    mutationFn: (_sentPlate: string) => {
+      // The request replaces the whole vehicle: a field the user did not touch takes the latest
+      // stored value, so a change made elsewhere is not written back with an older one.
+      const before = loaded.current;
+      const latest = queryClient.getQueryData<VehicleProfile>(meKeys.vehicle());
+      const typeTouched = before === null || type !== before.vehicleType;
+      const plateTouched = before === null || normalizePlate(plate) !== normalizePlate(before.plate);
+      return usersApi.upsertMyVehicle({
+        vehicleType: typeTouched || !latest ? type : latest.vehicleType,
+        plate: plateTouched || !latest ? plate.trim() || null : latest.plate,
+      });
+    },
+    onSuccess: (updated, sentPlate) => {
       queryClient.setQueryData(meKeys.vehicle(), updated);
+      // Show the plate as stored ("35abc123" is stored as "35ABC123"), unless the user typed since.
+      setPlate((current) => (current === sentPlate ? (updated.plate ?? '') : current));
       toast.show(t('profile.vehicle.saved'), 'success');
     },
     onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
@@ -82,6 +102,7 @@ export default function VehicleScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {t('profile.vehicle.hint')}
@@ -125,7 +146,7 @@ export default function VehicleScreen() {
             onChangeText={setPlate}
             maxLength={16}
           />
-          <Button label={t('common.save')} onPress={() => save.mutate()} loading={save.isPending} />
+          <Button label={t('common.save')} onPress={() => save.mutate(plate)} loading={save.isPending} />
         </ScrollView>
       )}
     </SafeAreaView>

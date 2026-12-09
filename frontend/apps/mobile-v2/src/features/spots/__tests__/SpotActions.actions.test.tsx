@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
-import { NetworkError, ServerError, TimeoutError } from '@parkio/api-client';
+import { ForbiddenError, NetworkError, NotFoundError, ServerError, TimeoutError } from '@parkio/api-client';
 import { createMobileQueryClient } from '@/providers/query-client';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { moderationApi, parkingApi } from '@/services/api';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { tr } from '@/i18n/translations';
 import { SpotActions } from '../SpotActions';
 
 jest.mock('@/services/api', () => ({
@@ -218,4 +219,23 @@ describe('SpotActions', () => {
     expect(screen.getByDisplayValue('Synthetic note')).toBeTruthy();
     expect(screen.getByText('Bildir')).toBeTruthy();
   });
+
+  it.each([
+    ['the spot is gone', new NotFoundError(reportBody('SPOT_NOT_FOUND')), tr['apiError.SPOT_NOT_FOUND']],
+    ['the server refuses this report', new ForbiddenError(reportBody('FORBIDDEN')), tr['spot.report.forbidden']],
+  ])('closes the report and says why when %s, without offering the same report again', async (_case, error, message) => {
+    createReport.mockRejectedValue(error);
+    renderActions();
+    fireEvent.press(await screen.findByLabelText('Bildir'));
+    fireEvent.press(screen.getByLabelText('Spam'));
+    fireEvent.changeText(screen.getByPlaceholderText('Kısaca ne gördüğünüzü yazın…'), 'Synthetic note');
+    fireEvent.press(screen.getByText('Bildir'));
+    await waitFor(() => expect(screen.queryByPlaceholderText('Kısaca ne gördüğünüzü yazın…')).not.toBeOnTheScreen());
+    expect(createReport).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
 });
+
+function reportBody(code: string) {
+  return { code, message: 'refused', traceId: 'trace-test', timestamp: '2026-12-09T10:00:00Z' };
+}

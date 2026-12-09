@@ -109,10 +109,13 @@ acknowledges a moderator decision whose `moderatorUserId` submitted the spot (pr
 `OWN_SPOT`): the spot stays as it is, and no `ParkingSpotActivated` reaches gamification's
 upload reward.
 
-A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. That check is not
-atomic: two decisions made at the same moment (two from the queue, or one from the queue and one
-on the spot's open case from the case list) can both be recorded. parking-service applies them
-in the order they arrive, so the spot still ends in one state, and the audit shows both.
+A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. A queue decision
+checks again under the spot's lock, which every decision on the spot takes, so of two queue
+decisions made at the same moment, or a queue decision racing a case decision that commits
+first, only one is recorded. A decision on a spot's case from the case list is not refused after
+a queue decision: a case users reported stays open so staff can still take a published spot
+down. parking-service applies decisions in the order they arrive, so the spot ends in one state,
+and the audit shows both.
 
 parking-service applies a queue decision only to a spot that is still in `PENDING_REVIEW`. It
 ignores, logs and acknowledges a queue decision about a spot in any other state (processing

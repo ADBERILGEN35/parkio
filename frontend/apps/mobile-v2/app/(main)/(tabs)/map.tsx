@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,6 +30,7 @@ import {
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
+import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { MapAreaStatusSheet } from '@/features/map/MapAreaStatusSheet';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
@@ -87,7 +88,6 @@ import { trackProductEvent } from '@/services/productAnalytics';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
 
-const SEARCH_AREA_THRESHOLD_M = 250;
 /** No fix by then: the map says so and offers to search the visible area instead. */
 const LOCATION_FIX_TIMEOUT_MS = 10_000;
 /**
@@ -118,10 +118,15 @@ export default function MapScreen() {
   const mapRef = useRef<MapSurfaceHandle>(null);
   // The camera the user last saw: a new map document (renderer restart, retry) starts at the
   // default view, and a move still queued for the old one is not replayed.
-  const cameraRef = useRef<(LatLng & { zoom: number }) | null>(null);
+  const cameraRef = useRef<
+    (LatLng & { zoom: number; padding?: { top: number; bottom: number } }) | null
+  >(null);
+  // The space the cards over the map take: a centred target goes in the free part below them.
+  const framePaddingRef = useRef({ top: 0, bottom: 0 });
   const moveCamera = useCallback((target: LatLng & { zoom: number }) => {
-    cameraRef.current = { lat: target.lat, lng: target.lng, zoom: target.zoom };
-    mapRef.current?.flyTo({ ...target, silent: true });
+    const padding = framePaddingRef.current;
+    cameraRef.current = { lat: target.lat, lng: target.lng, zoom: target.zoom, padding };
+    mapRef.current?.flyTo({ ...target, padding, silent: true });
   }, []);
   const openShareSheet = useShareSheetStore((s) => s.open);
   const municipalDiscovery = appConfig.features.municipalDiscovery;
@@ -171,6 +176,9 @@ export default function MapScreen() {
   // The map tab stays mounted behind other tabs and pushed screens: no polling and no marker
   // pushes then, and the position is read again on return.
   const [focused, setFocused] = useState(true);
+  // Every opening mounts a new sheet: a sheet hidden without telling the screen (another sheet
+  // shown over it, the tab left) cannot be brought back by a later snap.
+  const [sheetOpening, setSheetOpening] = useState(0);
   const recheckLocationRef = useRef(location.recheck);
   useEffect(() => {
     recheckLocationRef.current = location.recheck;
@@ -178,6 +186,7 @@ export default function MapScreen() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      setSheetOpening((opening) => opening + 1);
       recheckLocationRef.current?.();
       return () => setFocused(false);
     }, []),
@@ -186,7 +195,12 @@ export default function MapScreen() {
   const nowMs = useNowTick(30_000);
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
   const [viewCenter, setViewCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
+  // Zoom of the view the user settled on; null until the first move.
+  const [viewZoom, setViewZoom] = useState<number | null>(null);
+  const { width: windowWidth } = useWindowDimensions();
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  // The place chosen from the search: marked on the map until another search or a clear.
+  const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
   const [permissionDismissed, setPermissionDismissed] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -202,6 +216,13 @@ export default function MapScreen() {
   // below send everything again (#683 review).
   const [mapRevision, setMapRevision] = useState(0);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // The search results panel closes as a place is picked: it is not space the cards keep.
+  const [searchPanelSpace, setSearchPanelSpace] = useState(0);
+  // Kept in the layout phase, so a camera move in the same commit's effects already uses it.
+  useLayoutEffect(() => {
+    const cards = Math.max(0, topOverlayHeight - searchPanelSpace);
+    framePaddingRef.current = { top: insets.top + 8 + cards + 16, bottom: 0 };
+  }, [insets.top, topOverlayHeight, searchPanelSpace]);
 
   const assistant = useSmartParkingAssistant({
     enabled: spaEnabled,
@@ -355,6 +376,9 @@ export default function MapScreen() {
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
+  // A locate that found no position: the fix that arrives later still moves the map, unless the
+  // user has moved it or picked a place since.
+  const pendingLocate = useRef(false);
   useEffect(() => {
     if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
       located.current = true;
@@ -470,10 +494,14 @@ export default function MapScreen() {
     mapRef.current?.setSelectedMunicipal(selectedMunicipal?.id ?? null);
   }, [municipalDiscovery, selectedMunicipal?.id, mapRevision]);
 
-  // Assistant destination marker + recommendation highlights (flag-off: clear).
+  // Assistant destination marker + recommendation highlights (flag-off: the chosen place, if any).
   useEffect(() => {
     if (!spaEnabled || !assistant.destination) {
-      mapRef.current?.setDestinationMarker(null);
+      mapRef.current?.setDestinationMarker(
+        pickedPlace
+          ? { lat: pickedPlace.lat, lng: pickedPlace.lng, label: pickedPlace.primary }
+          : null,
+      );
       mapRef.current?.setRecommendedHighlights(null);
       return;
     }
@@ -497,6 +525,7 @@ export default function MapScreen() {
     spaEnabled,
     t,
     mapRevision,
+    pickedPlace,
   ]);
 
   // Active parked-car marker (ParkingSession) — independent of SPA destination.
@@ -578,6 +607,8 @@ export default function MapScreen() {
   }, []);
 
   const searchHere = useCallback(() => {
+    located.current = true;
+    pendingLocate.current = false;
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     setSearchCenter(viewCenter);
@@ -586,6 +617,7 @@ export default function MapScreen() {
   const locate = useCallback(async () => {
     const position =
       location.status === 'granted' ? await location.refresh() : await location.request();
+    pendingLocate.current = false;
     if (position) {
       setLocateFailed(false);
       setSelectedSpotId(null);
@@ -595,6 +627,9 @@ export default function MapScreen() {
       setViewCenter(position);
     } else {
       // The locate control used to do nothing here; the location notice now says why (#683).
+      // The fix that arrives later still moves the map once, also after a picked place.
+      located.current = false;
+      pendingLocate.current = true;
       setLocateFailed(true);
       setLocationNoticeDismissed(false);
     }
@@ -602,6 +637,10 @@ export default function MapScreen() {
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
+    // A first position that arrives later must not take the map away from the chosen place.
+    located.current = true;
+    pendingLocate.current = false;
+    setPickedPlace(place);
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     moveCamera({ ...target, zoom: LOCATED_ZOOM });
@@ -609,10 +648,23 @@ export default function MapScreen() {
     setViewCenter(target);
   }, [moveCamera]);
 
+  const clearPickedPlace = useCallback(() => {
+    setPickedPlace(null);
+    const position = location.position;
+    if (position) {
+      setSelectedSpotId(null);
+      setSelectedMunicipalId(null);
+      moveCamera({ ...position, zoom: LOCATED_ZOOM });
+      setSearchCenter(position);
+      setViewCenter(position);
+    }
+  }, [location.position, moveCamera]);
+
   const selectSpot = useCallback(
     (id: string) => {
       setSelectedMunicipalId(null);
       setSelectedSpotId(id);
+      setSheetOpening((opening) => opening + 1);
       if (spaEnabled && assistant.destination) {
         const match = assistant.recommendations.data?.candidates.find(
           (c) => c.channel === 'COMMUNITY_SPOT' && c.refId === id,
@@ -627,6 +679,7 @@ export default function MapScreen() {
     (id: string) => {
       setSelectedSpotId(null);
       setSelectedMunicipalId(id);
+      setSheetOpening((opening) => opening + 1);
       trackProductEvent('facility_preview_opened', { selectionOrigin: 'map' });
       if (spaEnabled && assistant.destination) {
         const match = assistant.recommendations.data?.candidates.find(
@@ -679,7 +732,8 @@ export default function MapScreen() {
   const movedAway =
     !assistant.destination &&
     searchCenter !== null &&
-    haversineMeters(viewCenter, searchCenter) > SEARCH_AREA_THRESHOLD_M;
+    haversineMeters(viewCenter, searchCenter) >
+      searchAreaThresholdMeters(viewCenter.lat, viewZoom, windowWidth);
 
   const nearbyErrorCode = nearby.isError ? apiErrorCode(nearby.error) : null;
   const viewLimited = isViewLimitCode(nearbyErrorCode);
@@ -782,10 +836,11 @@ export default function MapScreen() {
         ref={mapRef}
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
-        onReady={() => {
+        onReady={(info) => {
           // Every new document starts at the default view: put back the camera the user had,
-          // including a move that was queued for a document that died before it booted.
-          if (cameraRef.current) {
+          // including a move that was queued for a document that died before it booted. A
+          // queued move that this boot ran (the first fly to the user) is left to finish.
+          if (cameraRef.current && !info?.cameraCommandsFlushed) {
             mapRef.current?.jumpTo({ ...cameraRef.current, silent: true });
           }
           setMapFailed(false);
@@ -803,6 +858,12 @@ export default function MapScreen() {
         onMoveEnd={(event) => {
           cameraRef.current = { lat: event.lat, lng: event.lng, zoom: event.zoom };
           setViewCenter({ lat: event.lat, lng: event.lng });
+          setViewZoom(event.zoom);
+          // Only a move the user made ends the wait for a late fix; the app's own moves do not.
+          if (pendingLocate.current && event.byGesture) {
+            pendingLocate.current = false;
+            located.current = true;
+          }
         }}
         style={styles.map}
       />
@@ -843,6 +904,7 @@ export default function MapScreen() {
       <View
         style={[styles.topOverlay, { top: insets.top + 8 }]}
         pointerEvents="box-none"
+        testID="map-top-overlay"
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
       >
         <MapSearchOverlay
@@ -854,6 +916,10 @@ export default function MapScreen() {
           onSearchArea={searchHere}
           onLocate={locate}
           onPickPlace={pickPlace}
+          selectedPlace={pickedPlace}
+          onClearPlace={clearPickedPlace}
+          closeOnBack={focused}
+          onPanelSpaceChange={setSearchPanelSpace}
         />
         {spaEnabled ? (
           <AssistantEntryControl
@@ -972,6 +1038,7 @@ export default function MapScreen() {
         level={policy.data?.currentLevel ?? null}
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
+        closeOnBack={focused}
       />
 
       {showRecommendations && assistant.destination ? (
@@ -993,6 +1060,7 @@ export default function MapScreen() {
       ) : null}
 
       <SpotSheet
+        key={`spot-${sheetOpening}`}
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
@@ -1005,6 +1073,7 @@ export default function MapScreen() {
 
       {municipalDiscovery ? (
         <MunicipalFacilitySheet
+          key={`facility-${sheetOpening}`}
           facility={selectedMunicipal}
           distanceMeters={selectedMunicipalDistance}
           freshnessClock={municipalFreshnessClock}

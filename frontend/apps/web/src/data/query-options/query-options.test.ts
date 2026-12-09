@@ -8,6 +8,7 @@ import {
   nearbyMunicipalFacilitiesQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
+  spotMediaUrlStaleTime,
 } from './parking';
 import { myReportsQueryOptions } from './reports';
 
@@ -75,6 +76,19 @@ describe('me and parking query options', () => {
     // Polling pauses in a hidden tab (TanStack's default); refetchOnWindowFocus catches up.
     expect(spots.refetchIntervalInBackground).not.toBe(true);
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
+  });
+
+  it('polls the own-spots list', () => {
+    expect(mySpotsQueryOptions(createSdkMock()).refetchInterval).toBe(30_000);
+  });
+
+  it('reuses a signed photo link until shortly before it expires', () => {
+    const now = Date.parse('2026-12-09T10:00:00Z');
+    // media-service signs links for 5 minutes.
+    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(270_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:00:10Z', now)).toBe(0);
+    expect(spotMediaUrlStaleTime(undefined, now)).toBe(240_000);
+    expect(spotMediaUrlStaleTime('not a date', now)).toBe(240_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

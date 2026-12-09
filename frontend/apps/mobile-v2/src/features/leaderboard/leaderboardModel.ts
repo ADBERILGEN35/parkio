@@ -18,11 +18,21 @@ export function topContributorMode(count: number): TopContributorMode {
   return 'podium';
 }
 
+/**
+ * Whether a row is the caller's own. Older servers send the real user id, which matches the
+ * caller's own id; newer ones send a pseudonymous id and mark the caller's row with `isMe`
+ * instead. Either answer marks "you".
+ */
+export function isOwnEntry(entry: LeaderboardEntry, selfId?: string | null): boolean {
+  if ('isMe' in entry && entry.isMe === true) return true;
+  return Boolean(selfId) && entry.userId === selfId;
+}
+
 export function partitionLeaderboard(entries: LeaderboardEntry[], selfId?: string) {
   return {
     podium: entries.slice(0, 3),
     rest: entries.slice(3),
-    selfEntry: selfId ? (entries.find((entry) => entry.userId === selfId) ?? null) : null,
+    selfEntry: entries.find((entry) => isOwnEntry(entry, selfId)) ?? null,
   };
 }
 

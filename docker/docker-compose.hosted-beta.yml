@@ -150,6 +150,8 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-parkio-media}
       # Upload size cap for the API site (matches the media-service multipart limit).
       PARKIO_MAX_UPLOAD_SIZE: ${PARKIO_MAX_UPLOAD_SIZE:-25MB}
+      # Body cap for every other API path (small JSON). Same default as the Caddyfile.
+      PARKIO_MAX_JSON_BODY_SIZE: ${PARKIO_MAX_JSON_BODY_SIZE:-1MB}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data # ACME certs/keys — MUST persist across restarts (rate limits!)

@@ -11,13 +11,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { OfflineBanner } from '@/components/feedback/OfflineBanner';
+import { FloatingOfflinePill } from '@/components/feedback/FloatingOfflinePill';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { bootstrapSession } from '@/services/auth';
-import { showsFloatingOfflinePill } from '@/features/auth/offlinePillPlacement';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
   initProductAnalytics,
@@ -189,7 +188,7 @@ function RootNavigator() {
         <Stack.Screen name="session-restore" />
       </Stack>
       {/* Floating overlay pill — rendered after the Stack so it paints on top. */}
-      {showsFloatingOfflinePill(pathname) ? <OfflineBanner /> : null}
+      <FloatingOfflinePill />
     </>
   );
 }

@@ -25,6 +25,28 @@ class VisionImageRenditionTest {
     }
 
     @Test
+    void largePhotosDecodeWithinTheBudgetButNeverBelowTheTarget() {
+        assertThat(VisionImageRendition.subsamplingFor(640, 480, 1536)).isEqualTo(1);
+        assertThat(VisionImageRendition.subsamplingFor(2000, 1500, 1536)).isEqualTo(1);
+        // 12 MP phone photo: 2000x1500 decoded, still above the 1536 px target.
+        assertThat(VisionImageRendition.subsamplingFor(4000, 3000, 1536)).isEqualTo(2);
+        // 38.9 MP: 2400x1800 instead of the full 117 MB raster.
+        assertThat(VisionImageRendition.subsamplingFor(7200, 5400, 1536)).isEqualTo(3);
+        // A long strip: the budget alone would go below the target edge; the target wins.
+        assertThat(VisionImageRendition.subsamplingFor(8000, 1000, 1536)).isEqualTo(2);
+        // Square 9 MP: subsampling by 2 would fall under the target, so it decodes in full
+        // (bounded anyway: below twice the target on each edge).
+        assertThat(VisionImageRendition.subsamplingFor(3000, 3000, 1536)).isEqualTo(1);
+        for (int[] size : new int[][] {{8000, 5000}, {6324, 6324}, {7999, 4999}}) {
+            int step = VisionImageRendition.subsamplingFor(size[0], size[1], 1536);
+            long pixels = (long) ((size[0] + step - 1) / step) * ((size[1] + step - 1) / step);
+            assertThat(pixels).as("%dx%d", size[0], size[1])
+                    .isLessThanOrEqualTo(VisionImageRendition.DECODE_PIXEL_BUDGET);
+            assertThat(Math.max(size[0], size[1]) / step).isGreaterThanOrEqualTo(1536);
+        }
+    }
+
+    @Test
     void smallImageIsNotUpscaled() {
         byte[] source = VisionTestImages.jpeg(640, 480);
         VisionImageRendition.Result result = VisionImageRendition.prepare(
@@ -50,6 +72,19 @@ class VisionImageRenditionTest {
         assertThatThrownBy(() -> VisionImageRendition.prepare(
                 new byte[0], "image/jpeg", 40_000_000L, 8000, 1536, 0.85f, 1_500_000L))
                 .isInstanceOf(MediaContentException.class);
+    }
+
+    @Test
+    void aPhotoThatCannotBeDecodedIsReportedAsUndecodableNotAsAnOutage() {
+        byte[] valid = VisionTestImages.jpeg(800, 600);
+        byte[] truncated = java.util.Arrays.copyOf(valid, 40);
+        byte[] garbage = "not an image at all".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        for (byte[] source : new byte[][] {new byte[0], truncated, garbage}) {
+            assertThatThrownBy(() -> VisionImageRendition.prepare(
+                    source, "image/jpeg", 40_000_000L, 8000, 1536, 0.85f, 1_500_000L))
+                    .isInstanceOfSatisfying(MediaContentException.class, ex ->
+                            assertThat(ex.reason()).isEqualTo(MediaContentException.Reason.UNDECODABLE));
+        }
     }
 
     @Test

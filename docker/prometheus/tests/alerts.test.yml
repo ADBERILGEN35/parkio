@@ -573,3 +573,43 @@ tests:
               summary: "Account erasure incomplete beyond operational SLA"
               description: "1 erasure request(s) still incomplete after 1h SLA. Check auth-service erasure_requests and participant ACKs, then look for dead-lettered erasure messages (OutboxDeadlettered rows with event type UserErasure*, DLT records from parkio.privacy.erasure): retry them once the cause is fixed and never acknowledge them. Do not reverse completed deletions."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/dlq-redrive-runbook.md#erasure-messages"
+
+  - name: consumer lag alerts read the services' real group ids
+    interval: 1m
+    input_series:
+      # Every listener sets its own group id (parkio.<service>, parkio.<service>.erasure); the
+      # exporter's --group.filter keeps only those. A group outside that pattern is not counted.
+      - series: 'kafka_consumergroup_lag{consumergroup="parkio.aivalidation",topic="parkio.media.media",partition="0"}'
+        values: '2000x40'
+      - series: 'kafka_consumergroup_lag{consumergroup="parkio.user.erasure",topic="parkio.privacy.erasure",partition="0"}'
+        values: '0x40'
+      - series: 'kafka_consumergroup_lag{consumergroup="console-consumer-1",topic="parkio.media.media",partition="0"}'
+        values: '5000x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: KafkaConsumerLagHigh
+              severity: warning
+              consumergroup: parkio.aivalidation
+              topic: parkio.media.media
+            exp_annotations:
+              summary: "Kafka consumer lag is high for parkio.aivalidation on parkio.media.media"
+              description: "parkio.aivalidation has >100 messages of lag on parkio.media.media for >10m. Check the consumer logs before it becomes a sustained backlog."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#kafkaconsumerlaghigh"
+      - eval_time: 15m
+        alertname: KafkaConsumerLagSustained
+        exp_alerts:
+          - exp_labels:
+              alertname: KafkaConsumerLagSustained
+              severity: critical
+              consumergroup: parkio.aivalidation
+              topic: parkio.media.media
+            exp_annotations:
+              summary: "Kafka consumer lag sustained for parkio.aivalidation on parkio.media.media"
+              description: "parkio.aivalidation has averaged >1000 messages of lag on parkio.media.media for at least 30m. User-visible projections may be stale."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#kafkaconsumerlagsustained"

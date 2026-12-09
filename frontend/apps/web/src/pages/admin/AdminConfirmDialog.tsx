@@ -22,6 +22,8 @@ interface AdminConfirmDialogProps {
   confirmLabel: string;
   reasonRequired?: boolean;
   busy?: boolean;
+  /** Why the last attempt failed, shown in the dialog; the typed reason stays for a retry. */
+  error?: ReactNode;
   onCancel: () => void;
   onConfirm: (reason: string) => void;
 }
@@ -40,6 +42,7 @@ function OpenAdminConfirmDialog({
   confirmLabel,
   reasonRequired = true,
   busy = false,
+  error,
   onCancel,
   onConfirm,
 }: Omit<AdminConfirmDialogProps, 'open'>) {
@@ -155,6 +158,7 @@ function OpenAdminConfirmDialog({
             />
           </div>
         ) : null}
+        {error ? <div className="mt-md">{error}</div> : null}
         <div className="mt-lg flex flex-col-reverse gap-sm sm:flex-row sm:justify-end">
           <Button ref={cancelRef} type="button" variant="ghost" disabled={busy} onClick={cancel}>
             {t('common.cancel')}

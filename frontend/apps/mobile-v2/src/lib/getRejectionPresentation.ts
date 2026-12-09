@@ -41,6 +41,11 @@ const KNOWN_CODES = new Set([
   'OTHER',
 ]);
 
+/** Whether a rejection code has its own sentence in the catalogue: the one rule for every screen. */
+export function isKnownRejectionCode(code: string | null | undefined): boolean {
+  return Boolean(code && KNOWN_CODES.has(code.trim()));
+}
+
 export interface RejectionPresentationInput {
   status?: string | null;
   code?: string | null;
@@ -130,7 +135,7 @@ function resolveMessage(
   serverMessage: string | null | undefined,
   t: Translator,
 ): string {
-  if (code && KNOWN_CODES.has(code)) {
+  if (isKnownRejectionCode(code)) {
     const key = `rejection.codes.${code}` as TranslationKey;
     const fromI18n = t(key);
     if (fromI18n && fromI18n !== key) {

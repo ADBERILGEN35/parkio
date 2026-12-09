@@ -9,9 +9,10 @@ import {
 } from '@parkio/geo';
 import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -52,6 +53,7 @@ export function SelectedMunicipalFacilityPreview({
   freshnessClock,
 }: SelectedMunicipalFacilityPreviewProps) {
   const { t } = useTranslation('map');
+  const { search: mapSearch } = useLocation();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const title =
     facility.displayName?.trim() ||
@@ -209,11 +211,10 @@ export function SelectedMunicipalFacilityPreview({
           </button>
         ) : (
           <Link
-            to={
-              distanceMeters != null && Number.isFinite(distanceMeters)
-                ? `/facilities/${facility.id}?d=${Math.round(distanceMeters)}`
-                : `/facilities/${facility.id}`
-            }
+            to={`/facilities/${facility.id}`}
+            // In the history entry, not in the URL: a copied link must not show the next
+            // reader this user's distance.
+            state={mapLinkState(mapSearch, distanceMeters)}
             data-testid="municipal-facility-view-details"
             onClick={() => {
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });

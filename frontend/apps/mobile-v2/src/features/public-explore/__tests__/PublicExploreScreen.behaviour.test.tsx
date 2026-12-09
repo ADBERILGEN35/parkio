@@ -1,4 +1,4 @@
-import { BackHandler } from 'react-native';
+import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
@@ -198,6 +198,28 @@ describe('PublicExploreScreen map behaviour', () => {
     );
   });
 
+  it('centres a picked place and the user below the cards, as the fitted frame does', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    fireEvent(screen.getByTestId('explore-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 380 } },
+    });
+    // Status bar 47, gap 8, the cards, margin 16.
+    const padding = { top: 47 + 8 + 380 + 16, bottom: 0 };
+    mockMap.flyTo.mockClear();
+
+    mockUseQuery.mockReturnValue(answer([]));
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, padding }),
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining({ ...HOME, padding }));
+  });
+
   it('waits for the answer of the new place before deciding it is empty', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -282,6 +304,56 @@ describe('PublicExploreScreen map behaviour', () => {
 
     focusScreen();
     expect(active.size).toBe(1);
+    jest.restoreAllMocks();
+  });
+
+  it('says the permission is off and offers the settings when locate cannot ask any more', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    mockLocation = location({
+      status: 'denied',
+      canAskAgain: false,
+      getCanAskAgain: () => false,
+      position: null,
+      request: jest.fn(async () => null),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    const [title, , buttons] = alert.mock.calls[0];
+    expect(title).toBe('Konum izni kapalı');
+    const settings = buttons?.find((button) => button.text === 'Ayarları aç');
+    act(() => settings?.onPress?.());
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    jest.restoreAllMocks();
+  });
+
+  it('does not send the user to the settings right after the system dialog was refused', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    // iOS: the first "Don't Allow" already makes the permission final.
+    let canAskAgain = true;
+    mockLocation = location({
+      status: 'unknown',
+      position: null,
+      getCanAskAgain: () => canAskAgain,
+      request: jest.fn(async () => {
+        canAskAgain = false;
+        return null;
+      }),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).not.toHaveBeenCalled();
     jest.restoreAllMocks();
   });
 

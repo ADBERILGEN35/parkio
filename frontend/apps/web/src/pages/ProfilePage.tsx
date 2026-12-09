@@ -23,6 +23,9 @@ type SectionId =
   | 'parking-history'
   | 'trust';
 
+const SETTINGS_PANEL_ID = 'settings-panel';
+const settingsTabId = (sectionId: string) => `settings-tab-${sectionId}`;
+
 export interface ProfilePageProps {
   smartReturnEnabled?: boolean;
   /** Saved places, favourites and recents belong to the Smart Parking Assistant (#684). */
@@ -64,14 +67,15 @@ export function ProfilePage({
   const initialSection: SectionId =
     smartReturnEnabled && requestedSection === 'smart-return' ? 'smart-return' : 'account';
   const [section, setSection] = useState<SectionId>(initialSection);
+  // The ids, not the labels: a language switch must not send the user back to the URL's section.
+  const sectionIds = sections.map((s) => s.id).join(',');
 
   useEffect(() => {
     if (!requestedSection) return;
-    const validIds = new Set(sections.map((s) => s.id));
-    if (validIds.has(requestedSection as SectionId)) {
+    if (sectionIds.split(',').includes(requestedSection)) {
       setSection(requestedSection as SectionId);
     }
-  }, [requestedSection, sections]);
+  }, [requestedSection, sectionIds]);
 
   return (
     <div className="mx-auto w-full max-w-5xl min-w-0 px-md py-lg text-on-background md:px-xl">
@@ -90,10 +94,21 @@ export function ProfilePage({
 
       <div className="mt-lg grid min-w-0 grid-cols-1 gap-lg lg:grid-cols-12 lg:items-start">
         <div className="min-w-0 lg:col-span-3">
-          <SettingsNav sections={sections} active={section} onSelect={(id) => setSection(id as SectionId)} />
+          <SettingsNav
+            sections={sections}
+            active={section}
+            onSelect={(id) => setSection(id as SectionId)}
+            panelId={SETTINGS_PANEL_ID}
+            tabIdFor={settingsTabId}
+          />
         </div>
 
-        <div role="tabpanel" className="flex min-w-0 flex-col gap-lg lg:col-span-9">
+        <div
+          id={SETTINGS_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={settingsTabId(section)}
+          className="flex min-w-0 flex-col gap-lg lg:col-span-9"
+        >
           {section === 'account' ? (
             <>
               <ProfileDetailsCard />

@@ -14,5 +14,5 @@ export const geocodeResultResponseSchema = z
   .strip() satisfies z.ZodType<GeocodeResult>;
 
 export const geocodeSearchResponseSchema = z
-  .object({ results: z.array(geocodeResultResponseSchema) })
+  .object({ results: z.array(geocodeResultResponseSchema), degraded: z.boolean().optional() })
   .strip() satisfies z.ZodType<GeocodeSearchResponse>;
