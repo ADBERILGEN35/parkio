@@ -31,6 +31,11 @@ Paging architecture, secrets, silences, and the synthetic probe:
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
+- The rate also counts the gateway's own `503 ACCOUNT_SETUP_PENDING` (with `Retry-After: 2`): a signed-in
+  account whose user-service profile does not exist yet (or no longer exists, after an erasure). The
+  metric carries no error code, so these cannot be left out of the rule; a share of them that keeps
+  the alert up means profiles are not being created: check user-service's consumption of the
+  registration events (lag of `parkio.user`, auth-service's outbox, the DLT).
 
 ## GatewayHighLatencyP95 / GatewayLatencyP95High {#gatewayhighlatencyp95}
 

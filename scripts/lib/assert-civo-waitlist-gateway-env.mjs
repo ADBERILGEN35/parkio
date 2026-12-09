@@ -16,6 +16,7 @@ const REQUIRED_NAMES = [
   'PARKIO_WAITLIST_WITHDRAW_URL',
   'PARKIO_WAITLIST_RESEND_API_KEY',
   'PARKIO_CORS_ALLOWED_ORIGINS',
+  'PARKIO_CORS_PUBLIC_ORIGINS',
 ];
 
 const NON_SECRET_EXPECTED = {
@@ -64,15 +65,25 @@ for (const [key, expected] of Object.entries(NON_SECRET_EXPECTED)) {
   }
 }
 
-const cors = String(env.PARKIO_CORS_ALLOWED_ORIGINS || '');
-const corsOrigins = new Set(
-  cors
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean),
-);
-if (!corsOrigins.has('https://parkio.dev') || !corsOrigins.has('https://app.parkio.dev')) {
-  errors.push('PARKIO_CORS_ALLOWED_ORIGINS must include app.parkio.dev and parkio.dev');
+const origins = (name) =>
+  new Set(
+    String(env[name] || '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
+const corsOrigins = origins('PARKIO_CORS_ALLOWED_ORIGINS');
+const publicOrigins = origins('PARKIO_CORS_PUBLIC_ORIGINS');
+// The marketing site posts the waitlist form through the public list (no credentials). In the
+// credentialed list it could also use a signed-in visitor's refresh cookie.
+if (!corsOrigins.has('https://app.parkio.dev')) {
+  errors.push('PARKIO_CORS_ALLOWED_ORIGINS must include app.parkio.dev');
+}
+if (corsOrigins.has('https://parkio.dev')) {
+  errors.push('PARKIO_CORS_ALLOWED_ORIGINS must not include parkio.dev (it belongs in PARKIO_CORS_PUBLIC_ORIGINS)');
+}
+if (!publicOrigins.has('https://parkio.dev')) {
+  errors.push('PARKIO_CORS_PUBLIC_ORIGINS must include parkio.dev');
 }
 
 // Secret presence only — never print values
@@ -94,7 +105,7 @@ const evidence = {
   service: 'gateway-service',
   waitlistEnvNamesPresent: present.sort(),
   nonSecretValues: NON_SECRET_EXPECTED,
-  corsIncludesParkioDev: true,
+  corsParkioDevPublicOnly: true,
   secretsPresentNotPrinted: ['PARKIO_WAITLIST_HASH_SECRET', 'PARKIO_WAITLIST_RESEND_API_KEY'],
 };
 console.log('PASS: gateway waitlist environment mappings present on effective Compose model');

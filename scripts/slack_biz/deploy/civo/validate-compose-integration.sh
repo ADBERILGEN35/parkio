@@ -112,6 +112,10 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 GATEWAY_ALLOWED = {
+    # GW-03 (#904): the marketing origin moves from the credentialed list to the public one. The check
+    # below pins both lists of the example and requires auth-service to read the same credentialed list.
+    "PARKIO_CORS_PUBLIC_ORIGINS",
+    "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_CONTRACT_VERSION",
@@ -152,6 +156,9 @@ PARKING_ISPARK_PROXY_DEFAULTS = {
     "PARKIO_MUNICIPAL_ISPARK_PROXY_PORT": "3128",
 }
 PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
+# PKREC-02: the ranking's favourite factor stays off while user-service favourites are off (application.yml
+# says true; with favourites off every lookup answers 404). The check below pins both off together.
+PARKING_ALLOWED |= {"PARKIO_SPA_RANKING_FAVOURITES_ENABLED"}
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -194,6 +201,7 @@ MODERATION_DEFAULTS = {
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
 AUTH_ALLOWED = {
+    "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_REGISTRATION_MODE",
     "PARKIO_REGISTRATION_INVITE_CREATION_ENABLED",
     "PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN",
@@ -224,6 +232,9 @@ YAML_PINNED = {
         "PARKIO_USER_STATUS_CACHE_TTL", "PARKIO_USER_STATUS_TIMEOUT",
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
+        # #904: body limits per kind of route and the media route's response timeout.
+        "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
+        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
     ),
     # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
     "auth-service": (
@@ -241,6 +252,10 @@ YAML_PINNED = {
         "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
+        # #914: upload slots, the wait for one, and the per-account daily limit.
+        "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
+        "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
+        "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
@@ -457,6 +472,11 @@ for svc_name, keys in sorted(YAML_PINNED.items()):
             drift.append(f"{k}: compose={senv.get(k)!r} yml={sorted(defaults)!r}")
     check(f"{svc_name} mapped settings equal application.yml defaults by example/default",
           not drift, "; ".join(drift) or f"{len(keys)} keys")
+check("marketing origin only in the gateway's public CORS list; auth-service reads the same credentialed list",
+      genv.get("PARKIO_CORS_ALLOWED_ORIGINS") == "https://app.parkio.dev"
+      and aenv.get("PARKIO_CORS_ALLOWED_ORIGINS") == genv.get("PARKIO_CORS_ALLOWED_ORIGINS")
+      and genv.get("PARKIO_CORS_PUBLIC_ORIGINS") == "https://parkio.dev",
+      f"allowed={genv.get('PARKIO_CORS_ALLOWED_ORIGINS')} public={genv.get('PARKIO_CORS_PUBLIC_ORIGINS')}")
 check("gateway and auth-service resolve the same JWT issuer and audience",
       genv.get("PARKIO_JWT_ISSUER") == aenv.get("PARKIO_JWT_ISSUER")
       and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
@@ -469,6 +489,11 @@ check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s
       not feed_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
 proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
+uenv = dis["services"].get("user-service", {}).get("environment", {})
+check("ranking favourite factor off with user-service favourites off by example/default",
+      penv.get("PARKIO_SPA_RANKING_FAVOURITES_ENABLED") == "false"
+      and uenv.get("PARKIO_SPA_FAVOURITES_ENABLED") == "false",
+      f"ranking={penv.get('PARKIO_SPA_RANKING_FAVOURITES_ENABLED')} favourites={uenv.get('PARKIO_SPA_FAVOURITES_ENABLED')}")
 check("parking İSPARK proxy off (no host, port 3128) by example/default",
       not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})

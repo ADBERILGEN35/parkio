@@ -99,13 +99,41 @@ PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh
 | `PARKIO_MUNICIPAL_<SOURCE>_CONNECT_TIMEOUT` / `READ_TIMEOUT` / `MAX_RESPONSE_TIME` / `MAX_RESPONSE_SIZE` (İZUM, İSPARK, ANPARK, Konya, Kayseri) | optional; checked even for a disabled feed. A value with `$` is refused. Timeouts: a duration Spring Boot binds (`20s`, `1500ms`, `PT20S`); connect and read ≥ 1ms and < 2^31 ms; connect + read < max-response-time; max-response-time ≤ 2^63−1 ns. Size: a whole number of bytes (`16777216`), or one with `B`, `KB`, `MB`, `GB` or `TB` in upper case (`16MB`); spaces inside it are ignored (`16 MB`); more than 0 bytes and at most 2^63−1 bytes | the overlay defaults; see [the municipal runbook](../operations/municipal-parking-source-runbook.md) |
 | `PARKIO_ALERT_SLACK_WEBHOOK_URL` | `https://hooks.slack.com/…`, or generic `PARKIO_ALERT_WEBHOOK_URL` | Slack app → Incoming webhooks |
 
+### Release order, step 0: ranking favourites key (invite-production)
+
+Before deploying a release whose `docker/docker-compose.invite-dark.yml` and
+`docker/docker-compose.invite-public.yml` map `PARKIO_SPA_RANKING_FAVOURITES_ENABLED`, add
+`PARKIO_SPA_RANKING_FAVOURITES_ENABLED=false` to the invite-production host env file. Both overlays
+require it with `:?`; it is the only key of that change that is required. Without it the deploy
+stops at its first Compose render with Compose's `required variable
+PARKIO_SPA_RANKING_FAVOURITES_ENABLED is missing a value: invite-production requires
+PARKIO_SPA_RANKING_FAVOURITES_ENABLED` message, before release staging and before any container is
+pulled, stopped or started, so nothing on the host changes. Check it beforehand with the standalone
+preflight, which renders the compose config:
+`./scripts/preflight-invite-production.sh --env-file <host env file>` (no `--skip-compose`); a
+missing key shows up as `FAIL compose`, and
+`PARKIO_ENV_FILE=<host env file> ./scripts/validate-hosted-beta-compose.sh` prints Compose's message.
+Do this before step 1 of the CORS sequence below.
+
 ### Domain / URL rules
 
 - `PARKIO_DOMAIN`, `PARKIO_WEB_DOMAIN`, `PARKIO_MEDIA_DOMAIN`: bare public FQDNs —
   no scheme, no `localhost`/`127.0.0.1`/`10.0.2.2`/`*.local`/`example.com`.
 - `VITE_API_BASE_URL`: HTTPS and its host must equal `PARKIO_DOMAIN`.
 - `PARKIO_CORS_ALLOWED_ORIGINS`: HTTPS origins only, never `*`;
-  `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie).
+  `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie). Only the app's own origins: auth-service
+  lets these origins use the refresh cookie.
+- `PARKIO_CORS_PUBLIC_ORIGINS`: the marketing site's origin (production: `https://parkio.dev`). It may
+  post the public waitlist form without credentials and nothing else; keep it out of the list above.
+  Moving an existing host's marketing origin, in this order: (1) add
+  `PARKIO_CORS_PUBLIC_ORIGINS=https://parkio.dev` to the host env file; (2) deploy a gateway that reads
+  the public list (#904); (3) only then remove `parkio.dev` from `PARKIO_CORS_ALLOWED_ORIGINS` and
+  recreate gateway-service and auth-service, the only containers that get that variable. An older
+  gateway ignores the public list, so removing it earlier makes the waitlist form fail CORS; until
+  step 3, auth-service's refresh cookie keeps accepting parkio.dev. Rollback after step 3: before
+  rolling the gateway back to an image older than #904, put `https://parkio.dev` back into
+  `PARKIO_CORS_ALLOWED_ORIGINS` and recreate gateway-service and auth-service; otherwise the
+  marketing waitlist form stops working.
 - `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`: must equal `https://$PARKIO_MEDIA_DOMAIN`
   exactly (SigV4 signs the Host header; the compose default `http://localhost:9000`
   breaks all media if left unset).
