@@ -444,6 +444,7 @@ class AdminApplicationServiceTest {
                 new com.parkio.auth.application.PasswordPolicy(),
                 openRegistrationGate(),
                 Clock.fixed(NOW, ZoneOffset.UTC),
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
                 Duration.ofDays(30),
                 Duration.ofDays(90),
                 Duration.ofHours(24),
@@ -797,12 +798,20 @@ class AdminApplicationServiceTest {
         public boolean tryAcquire(String normalizedEmail) {
             return true;
         }
+
+        @Override
+        public void release(String normalizedEmail) {
+        }
     }
 
     private static final class FakePasswordResetLimiter implements PasswordResetLimiter {
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return true;
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
         }
     }
 }

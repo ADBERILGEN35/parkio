@@ -6,21 +6,28 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.PasswordResetLimiter;
 import com.parkio.auth.application.VerificationResendLimiter;
+import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.ForgotPasswordCommand;
+import com.parkio.auth.application.command.LoginCommand;
+import com.parkio.auth.application.command.RefreshTokenCommand;
 import com.parkio.auth.application.command.RegisterCommand;
 import com.parkio.auth.application.command.ResendVerificationCommand;
+import com.parkio.auth.application.command.ResetPasswordCommand;
 import com.parkio.auth.application.command.VerifyEmailCommand;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.EmailVerificationSender;
+import com.parkio.auth.application.port.PasswordHasher;
 import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenHasher;
+import com.parkio.auth.application.result.AuthResult;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.PasswordResetToken;
@@ -30,14 +37,23 @@ import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -47,8 +63,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Proves Spring {@code @Transactional} rollback against real PostgreSQL when
- * email delivery throws. Mockito-only unit tests are not sufficient evidence.
+ * Proves against real PostgreSQL what a failed e-mail delivery leaves behind, and that no
+ * pooled connection is held during the slow calls. Mockito-only unit tests are not sufficient evidence.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -104,6 +120,12 @@ class EmailDeliveryTransactionalPostgresIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private DataSource dataSource;
+
+    @MockitoSpyBean
+    private PasswordHasher passwordHasher;
+
     @MockitoBean
     private LoginFailureTracker loginFailureTracker;
 
@@ -142,26 +164,24 @@ class EmailDeliveryTransactionalPostgresIT {
         }).when(passwordResetEmailSender).sendResetLink(anyString(), anyString(), any(EmailLocale.class));
     }
 
+    /** The account commits before its e-mail is sent, so a failed delivery leaves it to be verified later. */
     @Test
-    void failedRegistrationLeavesNoAccountTokenOrOutboxEvent() {
+    void registrationSurvivesAFailedVerificationEmail() {
         String email = "tx-register-fail-" + UUID.randomUUID() + "@example.com";
         doThrow(new EmailDeliveryException("provider 500 (provider_5xx)", null))
                 .when(emailVerificationSender)
                 .sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
 
-        assertThatThrownBy(() -> authService.register(new RegisterCommand(email, PASSWORD)))
-                .isInstanceOf(EmailDeliveryException.class);
+        authService.register(new RegisterCommand(email, PASSWORD));
 
-        assertThat(authUsers.findByEmail(email)).isEmpty();
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM auth_users WHERE email = ?", Long.class, email))
-                .isZero();
+        assertThat(authUsers.findByEmail(email))
+                .hasValueSatisfying(user -> assertThat(user.emailVerified()).isFalse());
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'UserRegistered' "
                         + "AND payload::text LIKE ?",
                 Long.class,
                 "%" + email + "%"))
-                .isZero();
+                .isEqualTo(1L);
     }
 
     @Test
@@ -180,9 +200,10 @@ class EmailDeliveryTransactionalPostgresIT {
                         new ResendVerificationCommand(email, EmailLocale.EN)))
                 .isInstanceOf(EmailDeliveryException.class);
 
+        verify(verificationResendLimiter).release(email);
         AuthUser after = authUsers.findByEmail(email).orElseThrow();
         assertThat(after.emailVerificationTokenHash()).isEqualTo(originalHash);
-        // Rolled-back resend token must not verify; original still works.
+        // The undelivered resend token must not verify; original still works.
         assertThatThrownBy(() -> authService.verifyEmail(new VerifyEmailCommand("not-the-original")))
                 .isInstanceOf(AuthException.class)
                 .extracting(ex -> ((AuthException) ex).errorCode())
@@ -212,6 +233,7 @@ class EmailDeliveryTransactionalPostgresIT {
         assertThatThrownBy(() -> authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN)))
                 .isInstanceOf(EmailDeliveryException.class);
 
+        verify(passwordResetLimiter).release(email);
         PasswordResetToken stillActive = passwordResetTokens
                 .findByTokenHash(refreshTokenHasher.hash(firstRaw))
                 .orElseThrow();
@@ -222,6 +244,52 @@ class EmailDeliveryTransactionalPostgresIT {
                 Long.class,
                 stillActive.userId());
         assertThat(activeCount).isEqualTo(1L);
+    }
+
+    /**
+     * Hashing a password, waiting on the login throttle and calling the e-mail provider are the slow parts of
+     * these use cases. A connection held across them is what empties a small pool, so none may be checked out.
+     */
+    @Test
+    void noPooledConnectionIsHeldWhileAPasswordIsHashedTheThrottleIsAskedOrAnEmailIsSent() throws Exception {
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        List<String> heldDuring = new CopyOnWriteArrayList<>();
+        Answer<Object> probe = invocation -> {
+            if (pool.getActiveConnections() > 0) {
+                heldDuring.add(invocation.getMethod().getName());
+            }
+            return invocation.getMock() == passwordHasher ? invocation.callRealMethod() : null;
+        };
+        doAnswer(probe).when(passwordHasher).hash(anyString());
+        doAnswer(probe).when(passwordHasher).matches(anyString(), anyString());
+        doAnswer(invocation -> {
+            probe.answer(invocation);
+            return Duration.ZERO;
+        }).when(loginFailureTracker).admit(anyString(), anyString(), any(Instant.class));
+        doAnswer(probe).when(loginFailureTracker).clearAfterSuccess(anyString(), anyString());
+        doAnswer(probe).when(loginFailureTracker).refreshKnownClient(anyString(), anyString());
+        doAnswer(probe).when(loginFailureTracker).clearAfterPasswordReset(anyString(), any());
+        doAnswer(invocation -> {
+            lastVerificationToken.set(invocation.getArgument(1));
+            return probe.answer(invocation);
+        }).when(emailVerificationSender).sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
+        doAnswer(invocation -> {
+            lastResetToken.set(invocation.getArgument(1));
+            return probe.answer(invocation);
+        }).when(passwordResetEmailSender).sendResetLink(anyString(), anyString(), any(EmailLocale.class));
+
+        String email = "tx-pool-" + UUID.randomUUID() + "@example.com";
+        String client = "198.51.100.7";
+        authService.register(new RegisterCommand(email, PASSWORD));
+        authService.resendVerification(new ResendVerificationCommand(email, EmailLocale.EN));
+        AuthUser user = authService.verifyEmail(new VerifyEmailCommand(lastVerificationToken.get()));
+        AuthResult session = authService.login(new LoginCommand(email, PASSWORD, client));
+        authService.refresh(new RefreshTokenCommand(session.refreshToken(), client));
+        authService.changePassword(new ChangePasswordCommand(user.id(), PASSWORD, "Testtest-testtest-2B", client));
+        authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN));
+        authService.resetPassword(new ResetPasswordCommand(lastResetToken.get(), "Testtest-testtest-3C", client));
+
+        assertThat(heldDuring).isEmpty();
     }
 
     @Test
@@ -235,7 +303,7 @@ class EmailDeliveryTransactionalPostgresIT {
         doAnswer(invocation -> {
             attemptedNewToken.set(invocation.getArgument(1));
             // Models client-side timeout / ambiguous acceptance: exception after
-            // the provider call is attempted, still inside the TX boundary.
+            // the provider call is attempted, before the new token is stored.
             throw new EmailDeliveryException("Resend transactional email delivery failed", null);
         }).when(emailVerificationSender).sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
 

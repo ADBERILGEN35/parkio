@@ -144,7 +144,7 @@ public class AdminApplicationService {
 
     public void suspendUser(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
-        AuthUser target = requireUser(targetId);
+        AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
         ensureNotErasureLocked(target);
         if (target.status() == AuthUserStatus.SUSPENDED) {

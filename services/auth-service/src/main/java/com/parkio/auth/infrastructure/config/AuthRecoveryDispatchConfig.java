@@ -11,7 +11,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 /**
  * Runs the public resend-verification and forgot-password work after the response, so neither
  * the response time nor the status shows whether an account exists (CL-F14.2). The work itself is
- * unchanged: token rotation and the e-mail still commit or roll back together.
+ * unchanged: a new token is stored only when its e-mail was handed to the provider.
  */
 @Configuration
 public class AuthRecoveryDispatchConfig {

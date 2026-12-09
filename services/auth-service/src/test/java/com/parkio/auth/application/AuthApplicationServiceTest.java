@@ -59,6 +59,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Behavioural unit tests for {@link AuthApplicationService} using in-memory fake
@@ -93,6 +96,7 @@ class AuthApplicationServiceTest {
     private FakeEmailVerificationSender emailVerificationSender;
     private FakePasswordResetEmailSender passwordResetEmailSender;
     private MutableClock clock;
+    private FakeTransactions transactions;
     private AuthApplicationService service;
 
     @BeforeEach
@@ -112,6 +116,7 @@ class AuthApplicationServiceTest {
         emailVerificationSender = new FakeEmailVerificationSender();
         passwordResetEmailSender = new FakePasswordResetEmailSender();
         clock = new MutableClock(NOW);
+        transactions = new FakeTransactions();
         service = buildService(RegistrationMode.OPEN, false);
     }
 
@@ -128,7 +133,7 @@ class AuthApplicationServiceTest {
         return new AuthApplicationService(authUsers, roles, refreshTokens, passwordResetTokens, outbox, inbox,
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
-                new PasswordPolicy(), registrationGate, clock, Duration.ofDays(30), Duration.ofDays(90),
+                new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
                 Duration.ofHours(24), Duration.ofHours(1));
     }
 
@@ -484,26 +489,23 @@ class AuthApplicationServiceTest {
         assertThat(accountFailureCount("owner@example.com")).isEqualTo(before + 1);
     }
 
-    /** Inside a transaction the counters are cleared at commit, not before (and not on rollback). */
+    /** The counters are cleared once the reset has committed, and not when its transaction fails. */
     @Test
     void passwordResetClearsTheCountersOnlyWhenTheTransactionCommits() {
         registerVerified("reset@example.com");
         assertThatThrownBy(() -> service.login(new LoginCommand("reset@example.com", "wrong-password", OTHER_CLIENT)))
                 .isInstanceOf(AuthException.class);
         service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        ResetPasswordCommand reset =
+                new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), NEW_PASSWORD);
 
-        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), "FreshStrong123"));
-            assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isEqualTo(1);
+        transactions.failCommits = true;
+        assertThatThrownBy(() -> service.resetPassword(reset)).isInstanceOf(IllegalStateException.class);
+        assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isEqualTo(1);
 
-            for (var synchronization : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
-                synchronization.afterCommit();
-            }
-            assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isZero();
-        } finally {
-            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
-        }
+        transactions.failCommits = false;
+        service.resetPassword(reset);
+        assertThat(failureCount("reset@example.com", OTHER_CLIENT)).isZero();
     }
 
     /** Clearing the counters is best effort: an unavailable throttle store does not fail a reset. */
@@ -738,6 +740,49 @@ class AuthApplicationServiceTest {
         service.forgotPassword(new ForgotPasswordCommand("pending-reset@example.com"));
 
         assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
+    }
+
+    /** A delivery that failed gives the cooldown back, or the next request would be dropped unseen. */
+    @Test
+    void failedResetDeliveryGivesTheCooldownBackAndStoresNoToken() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = new IllegalStateException("provider down");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).containsExactly("reset@example.com");
+        assertThat(passwordResetTokens.byHash).isEmpty();
+    }
+
+    @Test
+    void failedVerificationResendGivesTheCooldownBackAndKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("resend@example.com", VALID_PASSWORD));
+        String first = emailVerificationSender.tokenFor("resend@example.com");
+        emailVerificationSender.failure = new IllegalStateException("provider down");
+
+        assertThatThrownBy(() -> service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                .isSameAs(emailVerificationSender.failure);
+
+        assertThat(verificationResendLimiter.released).containsExactly("resend@example.com");
+        assertThat(service.verifyEmail(new VerifyEmailCommand(first)).emailVerified()).isTrue();
+    }
+
+    /** The account commits before its e-mail goes out, so a failed delivery leaves it to be verified later. */
+    @Test
+    void registrationSurvivesAFailedVerificationEmail() {
+        emailVerificationSender.failure = new IllegalStateException("provider down");
+
+        RegisterResult result = service.register(new RegisterCommand("late-mail@example.com", VALID_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        assertThat(outbox.events).hasSize(1);
+        emailVerificationSender.failure = null;
+        service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("late-mail@example.com"));
+        String resent = emailVerificationSender.tokenFor("late-mail@example.com");
+        assertThat(service.verifyEmail(new VerifyEmailCommand(resent)).emailVerified()).isTrue();
     }
 
     @Test
@@ -1682,9 +1727,13 @@ class AuthApplicationServiceTest {
         private final Map<String, String> tokens = new HashMap<>();
         private final Map<String, EmailLocale> locales = new HashMap<>();
         private final Map<String, Integer> sendCounts = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public void sendVerificationLink(String email, String rawToken, EmailLocale locale) {
+            if (failure != null) {
+                throw failure;
+            }
             tokens.put(email, rawToken);
             locales.put(email, locale);
             sendCounts.merge(email, 1, Integer::sum);
@@ -1705,9 +1754,13 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetEmailSender implements PasswordResetEmailSender {
         private final Map<String, String> tokens = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public void sendResetLink(String email, String rawToken, EmailLocale locale) {
+            if (failure != null) {
+                throw failure;
+            }
             tokens.put(email, rawToken);
         }
 
@@ -1722,10 +1775,16 @@ class AuthApplicationServiceTest {
 
     private static final class FakeVerificationResendLimiter implements VerificationResendLimiter {
         private final Map<String, Boolean> allowed = new HashMap<>();
+        private final List<String> released = new ArrayList<>();
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return allowed.getOrDefault(normalizedEmail, true);
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            released.add(normalizedEmail);
         }
 
         void allow(String email) {
@@ -1738,9 +1797,30 @@ class AuthApplicationServiceTest {
     }
 
     private static final class FakePasswordResetLimiter implements PasswordResetLimiter {
+        private final List<String> released = new ArrayList<>();
+
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return true;
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            released.add(normalizedEmail);
+        }
+    }
+
+    /** Runs each callback at once; can fail after it, as a commit that does not go through would. */
+    private static final class FakeTransactions implements TransactionOperations {
+        private boolean failCommits;
+
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            T result = action.doInTransaction(new SimpleTransactionStatus());
+            if (failCommits) {
+                throw new IllegalStateException("commit failed");
+            }
+            return result;
         }
     }
 

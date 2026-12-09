@@ -352,7 +352,7 @@ public class AuthController {
      * Enumeration-safe in status and in time (CL-F14.2): the public recovery work runs after the
      * response is decided, so neither the provider call nor a delivery failure distinguishes an
      * eligible account from an unknown or ineligible one. EmailDeliveryException still leaves the
-     * service method, so @Transactional rolls back the token rotation; it is absorbed here.
+     * service method, which stores a new token only after its delivery; it is absorbed here.
      */
     private void dispatchRecovery(String what, Runnable work) {
         recoveryDispatch.execute(() -> {

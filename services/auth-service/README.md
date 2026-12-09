@@ -300,7 +300,8 @@ are exported at `/actuator/prometheus` as `email_sent_total`,
 `email_failed_total`, and `email_verification_sent_total`.
 
 **Send failure / ambiguous acceptance semantics:** Auth sends transactional email
-synchronously inside the request `@Transactional` boundary. There is **no** application
+synchronously, outside any database transaction, so no pooled connection is held during
+the provider call. There is **no** application
 retry loop (avoids duplicate sends). `ResendEmailSender` sets Resend's
 `Idempotency-Key` header (`auth/<template>/<emailHash>/<tokenFingerprint>`, ≤256 chars,
 24h retention per Resend docs). That key only deduplicates **retries of the same**
@@ -312,16 +313,19 @@ Finite Resend HTTP timeouts default to connect **2s** and read **5s**
 (`parkio.email.resend.connect-timeout` / `read-timeout`).
 
 Public `POST /resend-verification` and `POST /forgot-password` absorb
-`EmailDeliveryException` **after** the service method exits (so the transaction has
-already rolled back) and always return `202` / `200` respectively — eligible,
-unknown and ineligible accounts stay indistinguishable. Register and admin resend
-still map delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
+`EmailDeliveryException` **after** the service method exits and always return
+`202` / `200` respectively — eligible, unknown and ineligible accounts stay
+indistinguishable. Both send first and store the new token only once the provider has
+taken the message, and give the request cooldown back when nothing was delivered.
+Admin resend still maps delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
+Register commits the account first and sends afterwards: a failed delivery is logged,
+the answer stays `201`, and the link can be requested again.
 
 | Outcome | Account / token state |
 |---|---|
-| Provider 4xx/5xx or transport error before commit | `EmailDeliveryException` rolls back the request transaction: register creates no account / outbox row; resend keeps the previous verification hash; forgot-password keeps prior active reset token |
-| Provider HTTP 2xx | Token hash (and new pending account on register) is committed; inbox delivery is separate |
-| Ambiguous timeout after provider may have accepted | Transaction rolls back (no committed new token/account). A delivered message, if any, carries a rolled-back token and cannot verify; operator should treat as failed send and use a fresh register/resend |
+| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered |
+| Provider HTTP 2xx | Token hash is stored (on register it was committed with the new pending account before the send); inbox delivery is separate |
+| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed link works if the message arrived |
 
 **Retry / outbox plan (R5.4):** If delivery volume or reliability requirements grow,
 introduce an `email_outbox` table (same pattern as notification-service push attempts):

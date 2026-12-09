@@ -99,10 +99,10 @@ public class GlobalExceptionHandler {
 
     /**
      * Provider rejection or transport failure during synchronous transactional email.
-     * Used for paths that must surface delivery failure (register, admin resend).
+     * Used for the path that must surface delivery failure (admin resend).
      * Public resend-verification / forgot-password catch {@link EmailDeliveryException}
-     * in the controller so HTTP responses stay enumeration-safe while the service
-     * transaction still rolls back.
+     * in the controller so HTTP responses stay enumeration-safe; registration keeps the
+     * account it has stored and only logs the failure.
      */
     @ExceptionHandler(EmailDeliveryException.class)
     public ResponseEntity<ApiError> handleEmailDelivery(EmailDeliveryException ex) {
