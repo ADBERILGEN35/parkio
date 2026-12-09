@@ -140,7 +140,12 @@ closes that gap and cuts the revocation lag from the token TTL down to a short c
    account-status check.
 7. **Brief cache.** Resolved epochs are cached in-memory for a small TTL (default `30s`,
    `SessionEpochCache`); unavailable lookups are never cached. This TTL **is** the
-   access-token revocation window.
+   access-token revocation window for a change the gateway does not relay (refresh-token
+   reuse detection, a password reset, another gateway instance).
+8. **Changes the gateway relays.** When logout-all, a password change, an account deletion,
+   or an admin's suspension, session revocation or role change succeeds,
+   `SessionEpochChangeGlobalFilter` drops the affected user's cached epoch before the answer
+   reaches the client, so that user's other sessions are refused at their next request.
 
 Public auth routes and actuator carry no identity and are **never** epoch-checked. Config
 lives under `parkio.gateway.session-epoch.*` (`base-url`, `cache-ttl`, `request-timeout`;

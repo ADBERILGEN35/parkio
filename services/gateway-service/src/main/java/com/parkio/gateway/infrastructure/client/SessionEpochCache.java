@@ -84,4 +84,17 @@ public class SessionEpochCache {
                     : new Entry(incoming.epoch(), decidesUpTo, incoming.expiresAt());
         }).epoch();
     }
+
+    /**
+     * Drops the user's entry once a call that changes the epoch has succeeded, so the next
+     * request of every session of that user is decided by a fresh lookup instead of by the
+     * epoch read before the change.
+     *
+     * <p>A lookup that read the old epoch before the change and answers after this call can
+     * still store it; that needs a request of the same user in flight during the change, and
+     * the entry then ends with the TTL as before.
+     */
+    public void evict(String userId) {
+        entries.remove(userId);
+    }
 }
