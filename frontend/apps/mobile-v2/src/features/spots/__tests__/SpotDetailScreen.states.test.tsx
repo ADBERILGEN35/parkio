@@ -11,6 +11,7 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockParams = jest.fn(() => ({ id: mockSpotId }));
 const mockSpotQuery = jest.fn();
+const mockPhotoKeys: string[] = [];
 const mockRefetchMySpots = jest.fn();
 const mockMySpots = jest.fn((): unknown[] => []);
 const mockBack = jest.fn();
@@ -28,7 +29,10 @@ jest.mock('@tanstack/react-query', () => {
     ...actual,
     useQuery: (options: { queryKey: readonly unknown[] }) => {
       const key = options.queryKey.join('/');
-      if (key.includes('/media-access-url')) return { data: undefined };
+      if (key.includes('/media-access-url')) {
+        mockPhotoKeys.push(key);
+        return { data: undefined };
+      }
       if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
       if (key.includes('my-spots')) return { data: mockMySpots(), refetch: mockRefetchMySpots };
       return mockSpotQuery(options);
@@ -187,6 +191,14 @@ describe('SpotDetailScreen load states', () => {
       mockSpotQuery.mockReturnValue(failedPoll(error));
       const { getByText } = renderWithProviders(<SpotDetailScreen />);
       expect(getByText('Aktif')).toBeTruthy();
+    });
+
+    it('shows the original photo, not the small copy', () => {
+      mockPhotoKeys.length = 0;
+      mockSpotQuery.mockReturnValue({ ...failed(null), isError: false, error: null, data: shown });
+      renderWithProviders(<SpotDetailScreen />);
+      expect(mockPhotoKeys.length).toBeGreaterThan(0);
+      expect(mockPhotoKeys.every((key) => key.endsWith('/media-access-url/original'))).toBe(true);
     });
 
     it('tells the claimer they parked here, not that the spot is gone', () => {

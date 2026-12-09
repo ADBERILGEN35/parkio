@@ -1,18 +1,26 @@
 import type { PublicSpot } from '@parkio/types';
 import React from 'react';
 import { Image } from 'react-native';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { SpotSheet } from '../SpotSheet';
 
 const mockRefetch = jest.fn();
+const mockPhotoByCall: { original?: string } = {};
 const mockPhotoCalls: unknown[][] = [];
+const mockSheetChange: { current?: (index: number) => void } = {};
 const mockPhoto = { current: { data: 'https://photos.example.test/spot.jpg', isError: false } };
 
 jest.mock('@/features/spots/useSpotPhoto', () => ({
   useSpotPhoto: (...args: unknown[]) => {
     mockPhotoCalls.push(args);
+    const options = args[1] as { variant?: string; enabled?: boolean } | undefined;
+    if (options?.variant !== 'small') {
+      // The original read: nothing until enabled, then the original link when a test sets one.
+      const data = options?.enabled && mockPhotoByCall.original ? mockPhotoByCall.original : undefined;
+      return { data, isError: false, refetch: mockRefetch };
+    }
     return { ...mockPhoto.current, refetch: mockRefetch };
   },
 }));
@@ -24,9 +32,12 @@ jest.mock('@gorhom/bottom-sheet', () => {
   const ReactLocal = require('react');
   return {
     __esModule: true,
-    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
-      <ReactNative.View testID="spot-sheet">{children}</ReactNative.View>
-    )),
+    default: ReactLocal.forwardRef(
+      ({ children, onChange }: { children: React.ReactNode; onChange?: (index: number) => void }, _ref: unknown) => {
+        mockSheetChange.current = onChange;
+        return <ReactNative.View testID="spot-sheet">{children}</ReactNative.View>;
+      },
+    ),
     BottomSheetScrollView: ({ children }: { children: React.ReactNode }) => (
       <ReactNative.ScrollView>{children}</ReactNative.ScrollView>
     ),
@@ -78,9 +89,29 @@ describe('SpotSheet photo', () => {
     expect(screen.getAllByLabelText(tr['spot.photo.brokenLabel']).length).toBeGreaterThan(0);
   });
 
-  it('asks for the small copy of the photo on the map card', () => {
+  it('asks for the small copy while collapsed, and the original once expanded', () => {
     mockPhotoCalls.length = 0;
     renderSheet();
-    expect(mockPhotoCalls[0]).toEqual([spot.id, { variant: 'small' }]);
+    // One small read for the peek, the original not asked for yet.
+    expect(mockPhotoCalls.slice(-2)).toEqual([
+      [spot.id, { variant: 'small' }],
+      [spot.id, { enabled: false }],
+    ]);
+    act(() => mockSheetChange.current?.(1));
+    expect(mockPhotoCalls.slice(-2)).toEqual([
+      [spot.id, { variant: 'small' }],
+      [spot.id, { enabled: true }],
+    ]);
+  });
+
+  it('shows the original in the expanded photo once it has loaded', () => {
+    mockPhoto.current = { data: 'https://photos.example.test/small.jpg', isError: false };
+    mockPhotoByCall.original = 'https://photos.example.test/original.jpg';
+    renderSheet();
+    act(() => mockSheetChange.current?.(1));
+    const uris = screen.UNSAFE_getAllByType(Image).map((image) => (image.props.source as { uri: string }).uri);
+    expect(uris).toContain('https://photos.example.test/small.jpg');
+    expect(uris).toContain('https://photos.example.test/original.jpg');
+    mockPhotoByCall.original = undefined;
   });
 });
