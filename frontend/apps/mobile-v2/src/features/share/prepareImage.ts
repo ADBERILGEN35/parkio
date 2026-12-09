@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import type { DraftPhoto } from './state/shareDraftStore';
 
 /** Longest edge after preparation — plenty for AI validation + display. */
-const MAX_WIDTH = 1600;
+const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.75;
 
 const DRAFT_DIR = 'parkio-store';
@@ -27,8 +27,13 @@ export async function prepareImage(input: {
   height?: number;
 }): Promise<Omit<DraftPhoto, 'revision'>> {
   const context = ImageManipulator.manipulate(input.uri);
-  if (!input.width || input.width > MAX_WIDTH) {
-    context.resize({ width: MAX_WIDTH });
+  if (input.width && input.height) {
+    // Limit the longer side, so a portrait photo is not kept 1600 wide and far taller.
+    if (Math.max(input.width, input.height) > MAX_EDGE) {
+      context.resize(input.height > input.width ? { height: MAX_EDGE } : { width: MAX_EDGE });
+    }
+  } else if (!input.width || input.width > MAX_EDGE) {
+    context.resize({ width: MAX_EDGE });
   }
   const rendered = await context.renderAsync();
   try {
