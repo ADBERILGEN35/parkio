@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
-import type { SpotRejection } from '@parkio/types';
+import { hasPrivilegedRole, type SpotRejection } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { DecisionBadge } from './DecisionBadge';
@@ -14,6 +14,7 @@ import {
 } from '@/lib/getRejectionPresentation';
 import { useLocale, useT, type Translator } from '@/i18n/LocaleProvider';
 import { formatDateTime } from '@/lib/time';
+import { useAuthStore } from '@/state/authStore';
 import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -56,6 +57,8 @@ export function DecisionCard({
   const { locale } = useLocale();
   const theme = useTheme();
   const { colors } = theme;
+  // Which moderator decided is for staff: the owner of a rejected spot must not see their id.
+  const staffViewer = useAuthStore((s) => hasPrivilegedRole(s.user?.roles ?? []));
 
   if (!rejection) {
     return null;
@@ -91,7 +94,7 @@ export function DecisionCard({
           },
         ]
       : []),
-    ...(rejection.rejectedBy
+    ...(rejection.rejectedBy && staffViewer
       ? [{ label: t('rejection.rejectedBy'), value: rejection.rejectedBy, mono: true }]
       : []),
   ];

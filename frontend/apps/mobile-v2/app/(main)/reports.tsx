@@ -22,6 +22,7 @@ import { casesAboutMeQueryOptions, myReportsQueryOptions } from '@/data/query-op
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatRelative } from '@/lib/time';
+import { MODERATION_NOTE_MAX_LENGTH } from '@/features/moderation/caseActions';
 import { moderationApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -45,7 +46,11 @@ export default function ReportsScreen() {
   const [tab, setTab] = useState<Tab>(requestedCaseId ? 'penalties' : 'sent');
   // `null` until the user opens or closes an appeal; until then the notified case opens.
   const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
-  const [appealNote, setAppealNote] = useState('');
+  // The draft and the case it was typed for: closing the sheet keeps it until it is sent.
+  const [appealDraft, setAppealDraft] = useState<{ caseId: string | null; note: string }>({
+    caseId: null,
+    note: '',
+  });
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -61,9 +66,10 @@ export default function ReportsScreen() {
     : null;
   const appealCaseId = picked ? picked.caseId : requestedAppealable;
 
+  const appealNote = appealDraft.caseId === appealCaseId ? appealDraft.note : '';
+
   const closeAppeal = () => {
     setPicked({ caseId: null });
-    setAppealNote('');
   };
 
   const appealMutation = useMutation({
@@ -74,6 +80,7 @@ export default function ReportsScreen() {
       }),
     onSuccess: () => {
       toast.show(t('reports.appeal.submitted'), 'success');
+      setAppealDraft({ caseId: null, note: '' });
       closeAppeal();
       // Also refreshes the decisions, which now show the appeal instead of the button.
       void queryClient.invalidateQueries({ queryKey: reportsKeys.all });
@@ -167,10 +174,7 @@ export default function ReportsScreen() {
               key={item.id}
               item={item}
               now={now}
-              onAppeal={() => {
-                setAppealNote('');
-                setPicked({ caseId: item.id });
-              }}
+              onAppeal={() => setPicked({ caseId: item.id })}
             />
           ))
         )}
@@ -193,8 +197,8 @@ export default function ReportsScreen() {
           label={t('spot.report.descriptionLabel')}
           placeholder={t('reports.appeal.placeholder')}
           value={appealNote}
-          onChangeText={setAppealNote}
-          maxLength={2000}
+          onChangeText={(note) => setAppealDraft({ caseId: appealCaseId, note })}
+          maxLength={MODERATION_NOTE_MAX_LENGTH}
           minHeight={88}
         />
         <Button

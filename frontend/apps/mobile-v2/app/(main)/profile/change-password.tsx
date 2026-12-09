@@ -63,6 +63,7 @@ export default function ChangePasswordScreen() {
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <TextField
           label={t('profile.password.current')}
