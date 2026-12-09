@@ -143,9 +143,14 @@ export default function NotificationsScreen() {
     router.push(routeFor(notification));
   };
 
+  // The spinner is for the user's own pull only, not for the interval and focus refetches.
+  const [pulling, setPulling] = useState(false);
   const refresh = () => {
-    void query.refetch();
-    void queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() });
+    setPulling(true);
+    void Promise.allSettled([
+      query.refetch(),
+      queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() }),
+    ]).finally(() => setPulling(false));
   };
 
   const filters: { key: Filter; label: string }[] = [
@@ -218,13 +223,24 @@ export default function NotificationsScreen() {
           onRetry={() => void query.refetch()}
         />
       ) : filtered.length === 0 ? (
-        <EmptyState title={filter === 'unread' ? t('notifications.emptyUnread') : t('notifications.empty')} />
+        <EmptyState
+          title={
+            filter !== 'unread'
+              ? t('notifications.empty')
+              : (unreadCount ?? 0) > 0
+                ? // Unread ones older than the list's 50: the count says so, the list cannot show them.
+                  unreadCount === 1
+                  ? t('notifications.olderUnreadOne')
+                  : t('notifications.olderUnread', { count: unreadCount ?? 0 })
+                : t('notifications.emptyUnread')
+          }
+        />
       ) : (
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
-          refreshing={query.isRefetching}
+          refreshing={pulling}
           onRefresh={refresh}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);

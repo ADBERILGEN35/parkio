@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -18,6 +19,43 @@ import { useAuthStore } from '@/state/authStore';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
+interface ProfileFields {
+  displayName: string;
+  phoneNumber: string;
+  city: string;
+}
+
+const PROFILE_FIELDS: (keyof ProfileFields)[] = ['displayName', 'phoneNumber', 'city'];
+const EMPTY_FIELDS: ProfileFields = { displayName: '', phoneNumber: '', city: '' };
+
+function storedFields(profile: Profile): ProfileFields {
+  return {
+    displayName: profile.displayName ?? '',
+    phoneNumber: profile.phoneNumber ?? '',
+    city: profile.city ?? '',
+  };
+}
+
+/**
+ * Each field the user has not changed since `before` takes the newer stored value. Compared as
+ * user-service stores them (trimmed), so a saved "Ankara " counts as the stored "Ankara".
+ */
+function followUntouched(current: ProfileFields, before: ProfileFields | null, stored: ProfileFields): ProfileFields {
+  const next = { ...current };
+  for (const field of PROFILE_FIELDS) {
+    if (before === null || current[field].trim() === before[field].trim()) next[field] = stored[field];
+  }
+  return next;
+}
+
+function changedFields(current: ProfileFields, stored: ProfileFields): UpdateProfileRequest {
+  const body: UpdateProfileRequest = {};
+  for (const field of PROFILE_FIELDS) {
+    if (current[field].trim() !== stored[field].trim()) body[field] = current[field].trim();
+  }
+  return body;
+}
+
 export default function ProfileEditScreen() {
   const theme = useTheme();
   const t = useT();
@@ -28,30 +66,35 @@ export default function ProfileEditScreen() {
   const { colors } = theme;
 
   const profile = useQuery(myProfileQueryOptions());
-  // Save sends every field, so the form needs the stored ones first.
+  // Save sends what differs from the stored values, so the form needs them first.
   const screenState = queryScreenState(profile);
-  const [displayName, setDisplayName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
-  const hydrated = useRef(false);
+  // `loaded`: the stored values the form was last filled from. A field still equal to them follows
+  // every newer stored value; a field the user changed keeps their text.
+  const [form, setForm] = useState<{
+    values: ProfileFields;
+    loaded: ProfileFields | null;
+    source: Profile | undefined;
+  }>({ values: EMPTY_FIELDS, loaded: null, source: undefined });
+  if (profile.data && profile.data !== form.source) {
+    // Newer stored data (a refetch, or this form's own save): adjust the form during render.
+    const stored = storedFields(profile.data);
+    setForm({ values: followUntouched(form.values, form.loaded, stored), loaded: stored, source: profile.data });
+  }
+  const { values, loaded } = form;
 
-  useEffect(() => {
-    if (profile.data && !hydrated.current) {
-      hydrated.current = true;
-      setDisplayName(profile.data.displayName ?? '');
-      setPhone(profile.data.phoneNumber ?? '');
-      setCity(profile.data.city ?? '');
-    }
-  }, [profile.data]);
+  const setField = (field: keyof ProfileFields) => (value: string) =>
+    setForm((current) => ({ ...current, values: { ...current.values, [field]: value } }));
+
+  // Only the fields the user changed: an omitted field stays as stored, so a value changed
+  // elsewhere is never written back with an older one.
+  const changes = loaded ? changedFields(values, loaded) : {};
+  const nothingToSave = Object.keys(changes).length === 0;
+  const { displayName, phoneNumber: phone, city } = values;
 
   const save = useMutation({
-    mutationFn: () =>
-      usersApi.updateMyProfile({
-        displayName: displayName.trim(),
-        phoneNumber: phone.trim(),
-        city: city.trim(),
-      }),
+    mutationFn: (body: UpdateProfileRequest) => usersApi.updateMyProfile(body),
     onSuccess: (updated) => {
+      // The refill that follows keeps anything typed while the request was in flight.
       queryClient.setQueryData(meKeys.profile(), updated);
       toast.show(t('profile.account.saved'), 'success');
     },
@@ -77,6 +120,7 @@ export default function ProfileEditScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           <View style={styles.emailRow}>
             <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.email} numberOfLines={1}>
@@ -94,22 +138,22 @@ export default function ProfileEditScreen() {
             label={t('profile.account.displayName')}
             placeholder={t('profile.account.displayNamePlaceholder')}
             value={displayName}
-            onChangeText={setDisplayName}
+            onChangeText={setField('displayName')}
             maxLength={50}
           />
           <TextField
             label={t('profile.account.phone')}
             keyboardType="phone-pad"
             value={phone}
-            onChangeText={setPhone}
+            onChangeText={setField('phoneNumber')}
             maxLength={32}
           />
-          <TextField label={t('profile.account.city')} value={city} onChangeText={setCity} maxLength={80} />
+          <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
           <Button
             label={t('common.save')}
-            onPress={() => save.mutate()}
+            onPress={() => save.mutate(changes)}
             loading={save.isPending}
-            disabled={displayName.trim().length < 2}
+            disabled={nothingToSave || ('displayName' in changes && displayName.trim().length < 2)}
           />
         </ScrollView>
       )}

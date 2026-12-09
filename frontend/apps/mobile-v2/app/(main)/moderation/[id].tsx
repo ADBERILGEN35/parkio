@@ -9,7 +9,7 @@ import {
   ADMIN_MODERATION_ACTIONS,
   hasPrivilegedRole,
   isClosedModerationStatus,
-  moderationActionsFor,
+  isPendingModeration,
   type ModerationAction,
 } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
@@ -26,6 +26,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { MODERATION_NOTE_MAX_LENGTH, caseActionsFor } from '@/features/moderation/caseActions';
 import { describeResolutionError } from '@/features/moderation/moderationError';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -61,6 +62,8 @@ export default function ModerationCaseScreen() {
   const [actionSheet, setActionSheet] = useState(false);
   const [pendingAction, setPendingAction] = useState<ModerationAction | null>(null);
   const [note, setNote] = useState('');
+  const [imageFailed, setImageFailed] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -106,8 +109,9 @@ export default function ModerationCaseScreen() {
     onError: (error, action) => {
       setPendingAction(null);
       toast.show(describeResolutionError(error, t, ADMIN_MODERATION_ACTIONS.includes(action)), 'error');
-      // The case closed meanwhile (its spot's review ended, #814): show it as it is now.
-      if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') {
+      // A refusal usually means the case changed meanwhile (decided by someone else, or its
+      // spot's review ended, #814): show it as it is now.
+      if (isParkioApiError(error) && error.status >= 400 && error.status < 500) {
         void queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) });
       }
     },
@@ -118,9 +122,14 @@ export default function ModerationCaseScreen() {
   }
 
   const terminal = moderationCase ? isClosedModerationStatus(moderationCase.status) : false;
-  // Only the actions moderation-service accepts from this caller: no MARK_FILLED, and the
-  // account-level ones for admins only (#678).
-  const availableActions = moderationActionsFor(user?.roles ?? []);
+  // Only the actions moderation-service accepts from this caller on this case: no MARK_FILLED,
+  // the account-level ones for admins only (#678), and each only on the target it acts on.
+  const availableActions = moderationCase ? caseActionsFor(user?.roles ?? [], moderationCase.targetType) : [];
+  // A 404 means parking-service will not hand out this photo: a retry cannot change that.
+  const photoGone = isParkioApiError(photo.error) && photo.error.status === 404;
+  // APPROVE on a spot waiting for review publishes it, so nobody publishes a photo they have not seen.
+  const approvePublishes = Boolean(isSpotTarget && spotQuery.data && isPendingModeration(spotQuery.data.status));
+  const approveNeedsPhoto = approvePublishes && !(photo.data && imageLoaded && !imageFailed);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -141,6 +150,8 @@ export default function ModerationCaseScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           {/* Case facts */}
           <Card style={styles.card}>
@@ -179,10 +190,37 @@ export default function ModerationCaseScreen() {
               {spotQuery.data ? (
                 <>
                   <View style={[styles.photoWrap, { backgroundColor: colors.surfaceContainer2 }]}>
-                    {photo.data ? (
-                      <Image source={{ uri: photo.data }} style={styles.photo} resizeMode="cover" />
+                    {photo.data && !imageFailed ? (
+                      <Image
+                        source={{ uri: photo.data }}
+                        style={styles.photo}
+                        resizeMode="cover"
+                        testID="case-evidence-photo"
+                        onLoad={() => setImageLoaded(true)}
+                        onError={() => setImageFailed(true)}
+                      />
+                    ) : photo.isError || imageFailed ? (
+                      <View style={styles.photoError}>
+                        <MaterialCommunityIcons name="image-off-outline" size={28} color={colors.onSurfaceVariant} />
+                        <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
+                          {photoGone && !imageFailed ? t('mod.case.photoUnavailable') : t('mod.case.photoError')}
+                        </AppText>
+                        {photoGone && !imageFailed ? null : (
+                          <Button
+                            label={t('common.retry')}
+                            variant="tonal"
+                            size="sm"
+                            loading={photo.isFetching}
+                            onPress={() => {
+                              setImageFailed(false);
+                              setImageLoaded(false);
+                              void photo.refetch();
+                            }}
+                          />
+                        )}
+                      </View>
                     ) : (
-                      <MaterialCommunityIcons name="image-outline" size={28} color={colors.outline} />
+                      <Skeleton height={160} radius={14} />
                     )}
                   </View>
                   <AppText variant="bodyMd">{spotTitle(spotQuery.data, t)}</AppText>
@@ -196,10 +234,12 @@ export default function ModerationCaseScreen() {
                     </AppText>
                   ) : null}
                 </>
-              ) : (
+              ) : spotQuery.isError ? (
                 <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                   {t('spot.notFound')}
                 </AppText>
+              ) : (
+                <Skeleton height={160} radius={14} />
               )}
               <AppText variant="labelSm" color={colors.outline} numberOfLines={1}>
                 {moderationCase.targetId}
@@ -218,7 +258,7 @@ export default function ModerationCaseScreen() {
                   icon={moderationCase.resolutionAction ? ACTION_ICONS[moderationCase.resolutionAction] : 'check'}
                   label={
                     moderationCase.resolutionAction
-                      ? t(`mod.action.${moderationCase.resolutionAction}`)
+                      ? t(`mod.outcome.${moderationCase.resolutionAction}`)
                       : t(`mod.filter.${moderationCase.status}`)
                   }
                 />
@@ -241,7 +281,7 @@ export default function ModerationCaseScreen() {
                   placeholder={t('mod.case.notePlaceholder')}
                   value={note}
                   onChangeText={setNote}
-                  maxLength={2000}
+                  maxLength={MODERATION_NOTE_MAX_LENGTH}
                   minHeight={72}
                 />
                 <Button label={t('mod.case.resolution')} onPress={() => setActionSheet(true)} />
@@ -259,6 +299,9 @@ export default function ModerationCaseScreen() {
           value: action,
           label: t(`mod.action.${action}`),
           icon: ACTION_ICONS[action],
+          ...(action === 'APPROVE' && approveNeedsPhoto
+            ? { disabled: true, description: t('mod.case.approveNeedsPhoto') }
+            : {}),
           tone:
             action === 'SUSPEND_USER' || action === 'REJECT' || action === 'MARK_RISKY'
               ? ('danger' as const)
@@ -272,7 +315,7 @@ export default function ModerationCaseScreen() {
       <ConfirmModal
         visible={pendingAction !== null}
         title={pendingAction ? t(`mod.action.${pendingAction}`) : ''}
-        body={t('mod.case.notePlaceholder')}
+        body={note.trim() ? note.trim() : t('mod.case.confirmBody')}
         confirmLabel={t('common.ok')}
         cancelLabel={t('common.cancel')}
         confirmVariant={pendingAction === 'SUSPEND_USER' ? 'destructive' : 'primary'}
@@ -300,4 +343,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   photo: { width: '100%', height: '100%' },
+  photoError: { alignItems: 'center', gap: 8, padding: 12 },
 });
