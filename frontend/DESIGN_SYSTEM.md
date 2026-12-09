@@ -86,7 +86,7 @@ Everything else (primary, surfaces, error, outline, radii, base spacing) is iden
 | `surface-container-highest` / `surface-variant` | `#d3e4fe` | Card borders, avatar fallback bg, toggle track, ring track |
 | `on-surface` / `on-background` | `#0b1c30` | Primary text |
 | `on-surface-variant` | `#424656` | Secondary text, inactive nav, labels |
-| `outline` | `#727687` | Tertiary/placeholder text, timestamps, locked-achievement tint, scrollbar hover |
+| `outline` | `#676b7c` | Tertiary/placeholder text, timestamps, locked-achievement tint, scrollbar hover |
 | `outline-variant` | `#c2c6d8` | Borders (often at `/10`–`/50` opacity), dividers, scrollbar thumb, dashed dropzone, drag handle |
 | `inverse-surface` | `#213145` | Dark footer (landing), photo gradient overlay, chart tooltip bg |
 | `inverse-on-surface` | `#eaf1ff` | Text on inverse-surface |
