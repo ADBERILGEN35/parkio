@@ -726,6 +726,18 @@ export const tr = {
   'notifications.unreadCount': '{count} okunmamış bildirim',
   'notifications.loadError': 'Bildirimleriniz yüklenemedi.',
   'notifications.markAllReadError': 'Bildirimleriniz okundu olarak işaretlenemedi.',
+  'notifications.message.trustIncreased.title': 'Güven puanınız yükseldi',
+  'notifications.message.trustIncreased.body':
+    'Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.',
+  'notifications.message.spotReviewFailed.title': 'Paylaşımınız incelenemedi',
+  'notifications.message.spotReviewFailed.body':
+    'Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı. Dilerseniz yeniden paylaşabilirsiniz.',
+  'notifications.message.spotRejected.title': 'Paylaşımınız reddedildi',
+  'notifications.message.spotRejected.byAi':
+    'Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.',
+  'notifications.message.spotRejected.byModerator':
+    'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
+  'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -1868,6 +1880,18 @@ export const en: Record<TranslationKey, string> = {
   'notifications.unreadCount': 'Unread notifications: {count}',
   'notifications.loadError': 'Your notifications could not be loaded.',
   'notifications.markAllReadError': 'Your notifications could not be marked as read.',
+  'notifications.message.trustIncreased.title': 'Trust score up',
+  'notifications.message.trustIncreased.body':
+    'Your trust score increased from {previousScore} to {newScore}.',
+  'notifications.message.spotReviewFailed.title': 'Your spot could not be reviewed',
+  'notifications.message.spotReviewFailed.body':
+    'The parking spot you shared was not published because it could not be reviewed in time. You can share it again.',
+  'notifications.message.spotRejected.title': 'Your shared spot was rejected',
+  'notifications.message.spotRejected.byAi':
+    'The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.',
+  'notifications.message.spotRejected.byModerator':
+    'The parking spot you shared was rejected by a moderator.',
+  'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',
