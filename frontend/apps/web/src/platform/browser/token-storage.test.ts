@@ -6,7 +6,7 @@ describe('MemoryOnlyTokenStorage', () => {
 
   it('signs out when the browser blocks storage', () => {
     const storage = new MemoryOnlyTokenStorage();
-    storage.setTokens({ accessToken: 'test-access-value', refreshToken: null });
+    storage.setTokens({ accessToken: 'test-access-value', refreshToken: undefined });
     vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
       throw new DOMException('The operation is insecure.', 'SecurityError');
     });

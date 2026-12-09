@@ -274,7 +274,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
     renderAuthFlow('/login');
     await loginThroughForm(ACCOUNT_A);
 
-    expect(await screen.findByText(/phone number was not kept/)).toBeInTheDocument();
+    expect(await screen.findByText(/only in the tab where you registered/)).toBeInTheDocument();
     expect(patches.map((p) => p.body)).toEqual([{ displayName: 'Registrant A' }]);
   });
 
