@@ -210,13 +210,19 @@ function RecentActivityCard() {
 function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
   const { t } = useTranslation(['parking', 'common']);
   const earned = entry.direction === 'EARNED';
+  // A deduction of nothing is neither a gain nor a penalty: a plain "0", not a red "−0".
+  const zero = entry.points === 0;
   return (
     <li className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <div className="flex min-w-0 items-center gap-sm">
         <span
           className={cn(
             'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
-            earned ? 'bg-secondary/10 text-secondary' : 'bg-error/10 text-error',
+            zero
+              ? 'bg-on-surface-variant/10 text-on-surface-variant'
+              : earned
+                ? 'bg-secondary/10 text-secondary'
+                : 'bg-error/10 text-error',
           )}
         >
           <Icon name={earned ? 'add_circle' : 'remove_circle'} className="text-[20px] leading-none" />
@@ -239,8 +245,8 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
           </p>
         </div>
       </div>
-      <SoftBadge tone={earned ? 'success' : 'danger'}>
-        {earned ? '+' : '−'}
+      <SoftBadge tone={zero ? 'neutral' : earned ? 'success' : 'danger'}>
+        {zero ? '' : earned ? '+' : '−'}
         {entry.points}
       </SoftBadge>
     </li>

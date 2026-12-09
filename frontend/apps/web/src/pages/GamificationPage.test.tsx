@@ -125,6 +125,23 @@ describe('GamificationPage', () => {
     expect(await screen.findByText('No point activity yet')).toBeInTheDocument();
   });
 
+  it('shows a zero-point deduction as a plain 0, without a minus sign or the penalty colour', async () => {
+    useGamificationHandlers();
+    server.use(
+      http.get(`${API_BASE}/gamification/me/points`, () =>
+        HttpResponse.json({
+          ...points,
+          recentTransactions: [{ ...points.recentTransactions[0]!, direction: 'DEDUCTED', points: 0 }],
+        }),
+      ),
+    );
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    const badge = await screen.findByText('0', { selector: 'li span' });
+    expect(badge).not.toHaveClass('text-error');
+    expect(screen.queryByText('−0')).not.toBeInTheDocument();
+  });
+
   it('underlines the in-text "view spot" link, not only on hover (WCAG 1.4.1, CL-F30)', async () => {
     useGamificationHandlers();
     server.use(
