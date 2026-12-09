@@ -7,10 +7,14 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 import { SpotSheet } from '../SpotSheet';
 
 const mockRefetch = jest.fn();
+const mockPhotoCalls: unknown[][] = [];
 const mockPhoto = { current: { data: 'https://photos.example.test/spot.jpg', isError: false } };
 
 jest.mock('@/features/spots/useSpotPhoto', () => ({
-  useSpotPhoto: () => ({ ...mockPhoto.current, refetch: mockRefetch }),
+  useSpotPhoto: (...args: unknown[]) => {
+    mockPhotoCalls.push(args);
+    return { ...mockPhoto.current, refetch: mockRefetch };
+  },
 }));
 jest.mock('@/features/spots/SpotActions', () => ({ SpotActions: () => null }));
 jest.mock('@gorhom/bottom-sheet', () => {
@@ -72,5 +76,11 @@ describe('SpotSheet photo', () => {
     mockPhoto.current = { data: null as unknown as string, isError: true };
     renderSheet();
     expect(screen.getAllByLabelText(tr['spot.photo.brokenLabel']).length).toBeGreaterThan(0);
+  });
+
+  it('asks for the small copy of the photo on the map card', () => {
+    mockPhotoCalls.length = 0;
+    renderSheet();
+    expect(mockPhotoCalls[0]).toEqual([spot.id, { variant: 'small' }]);
   });
 });

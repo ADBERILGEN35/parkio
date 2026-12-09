@@ -1,4 +1,4 @@
-import type { NearbySearchParams } from '@parkio/types';
+import type { MediaVariant, NearbySearchParams } from '@parkio/types';
 
 /**
  * Canonical React Query key factories for mobile-v2 server state (WP-07).
@@ -57,8 +57,9 @@ export const parkingKeys = {
   spot: (spotId: string) => [...parkingKeys.all, 'spot', spotId] as const,
   /** Prefix covering spot detail + nested media-access-url. */
   spotRoot: () => [...parkingKeys.all, 'spot'] as const,
-  spotMediaAccessUrl: (spotId: string) =>
-    [...parkingKeys.spot(spotId), 'media-access-url'] as const,
+  /** One entry per copy: a small and an original link must never answer for each other. */
+  spotMediaAccessUrl: (spotId: string, variant: MediaVariant = 'original') =>
+    [...parkingKeys.spot(spotId), 'media-access-url', variant] as const,
   /**
    * Municipal facility hierarchy (MOBILE-MUNI-V2-01).
    * Sibling of spot nearby — never fuse inventories or share key segments beyond `parking`.

@@ -1,6 +1,8 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { isUsableSpot, isValidLatLng } from '@parkio/geo';
+import { MY_SPOTS_MAX_LIMIT } from '@parkio/api-client';
 import type {
+  MediaVariant,
   MunicipalFacility,
   NearbySearchParams,
   ParkingSessionHistoryResponse,
@@ -16,10 +18,13 @@ import {
 /** Default page size for ParkingSession history (backend allows 1–100). */
 export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
 
+/** The newest spots only: the list is not paged yet, and the server caps an answer at this size. */
+export const MY_SPOTS_LIMIT = MY_SPOTS_MAX_LIMIT;
+
 export function mySpotsQueryOptions() {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
-    queryFn: ({ signal }) => parkingApi.getMySpots({ signal }),
+    queryFn: ({ signal }) => parkingApi.getMySpots({ signal, limit: MY_SPOTS_LIMIT }),
   });
 }
 
@@ -83,10 +88,15 @@ export function spotDetailQueryOptions(spotId: string) {
   });
 }
 
-export function spotMediaAccessUrlQueryOptions(spotId: string) {
+/**
+ * `small` for rows, cards and thumbnails. Only the small copy is named in the request: a server
+ * without small copies ignores the parameter and answers the original, which still shows.
+ */
+export function spotMediaAccessUrlQueryOptions(spotId: string, variant: MediaVariant = 'original') {
   return queryOptions({
-    queryKey: parkingKeys.spotMediaAccessUrl(spotId),
-    queryFn: ({ signal }) => parkingApi.getSpotMediaAccessUrl(spotId, { signal }),
+    queryKey: parkingKeys.spotMediaAccessUrl(spotId, variant),
+    queryFn: ({ signal }) =>
+      parkingApi.getSpotMediaAccessUrl(spotId, variant === 'small' ? { signal, variant } : { signal }),
     staleTime: 3 * 60_000,
     gcTime: 4 * 60_000,
   });

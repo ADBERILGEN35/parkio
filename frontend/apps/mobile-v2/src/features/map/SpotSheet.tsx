@@ -54,7 +54,7 @@ function OpenSpotSheet({
   const t = useT();
   const { locale } = useLocale();
   const now = useNowTick(1000);
-  const photo = useSpotPhoto(spot.id);
+  const photo = useSpotPhoto(spot.id, { variant: 'small' });
   const { colors } = theme;
   // The small peek image shows only an icon when it fails; the large one below says so and retries.
   const [thumbFailedUri, setThumbFailedUri] = useState<string | null>(null);
