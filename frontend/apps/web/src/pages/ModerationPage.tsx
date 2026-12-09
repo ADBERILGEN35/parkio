@@ -49,7 +49,12 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
-import { AccountRef, CaseReportsSection, ReportsWithoutCaseCard } from './ModerationPage.reports';
+import {
+  AccountRef,
+  CaseReportsSection,
+  ReportsWithoutCaseCard,
+  type OwnCase,
+} from './ModerationPage.reports';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -714,11 +719,13 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     enabled: Boolean(targetSpotId),
   });
 
-  // A moderator may not decide on a spot they submitted (#808): moderation-service refuses it
-  // with OWN_SPOT_DECISION, on the case's reports read and on any decision. That refusal closes
-  // the form; nothing asks the owner-only spot endpoints (a 404 for every other spot).
-  const [ownSpot, setOwnSpot] = useState(false);
-  const noteOwnSpot = useCallback(() => setOwnSpot(true), []);
+  // Staff may not decide on a spot they submitted (#808) or a case about their own account (#890):
+  // moderation-service refuses with OWN_SPOT_DECISION / OWN_CASE_DECISION, on the case's reports
+  // read and on any decision. That refusal closes the form; nothing asks the owner-only spot
+  // endpoints (a 404 for every other spot).
+  const [ownCase, setOwnCase] = useState<OwnCase | null>(null);
+  const noteOwnCase = useCallback((own: OwnCase) => setOwnCase(own), []);
+  const ownSpot = ownCase !== null;
   const ownSpotReasonId = useId();
 
   const invalidateCases = () =>
@@ -731,7 +738,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   // because the spot is the caller's own closes the form.
   const refreshIfExpired = (error: unknown) => {
     if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') void invalidateCases();
-    if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnSpot();
+    if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnCase('spot');
+    if (isParkioApiError(error) && error.code === 'OWN_CASE_DECISION') noteOwnCase('account');
   };
 
   const assignMutation = useMutation({
@@ -866,7 +874,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <Field label={t('detail.updated')} value={formatInstant(moderationCase.updatedAt)} />
         </dl>
 
-        <CaseReportsSection caseId={moderationCase.id} onOwnSpot={noteOwnSpot} />
+        <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 
         <SpotRejectionPanel
           rejection={spotQuery.data?.rejection}
@@ -942,7 +950,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   className="m-0 mb-sm flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface"
                 >
                   <Icon name="person" className="text-[16px] leading-none" />
-                  <span>{t('detail.ownSpot')}</span>
+                  <span>{ownCase === 'account' ? t('detail.ownAccount') : t('detail.ownSpot')}</span>
                 </p>
               ) : null}
               <fieldset disabled={pending || ownSpot} className="m-0 flex flex-col gap-sm border-0 p-0">

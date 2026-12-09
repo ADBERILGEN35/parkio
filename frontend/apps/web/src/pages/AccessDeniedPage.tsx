@@ -11,8 +11,9 @@ import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manif
 export function AccessDeniedPage({ requirement }: { readonly requirement: 'privileged' | 'admin' }) {
   const { t } = useTranslation('common');
   const navigate = useNavigate();
-  // The first entry of this tab has the key "default": there is no page of ours to go back to.
-  const canGoBack = useLocation().key !== 'default';
+  // The router's first entry has the key "default"; the tab may still hold an earlier page (the
+  // refused address was typed or opened from a link), which the browser's Back reaches.
+  const canGoBack = useLocation().key !== 'default' || window.history.length > 1;
 
   return (
     <main className="mx-auto w-full max-w-3xl p-md">

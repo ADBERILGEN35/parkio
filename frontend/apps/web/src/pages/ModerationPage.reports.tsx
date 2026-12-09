@@ -1,7 +1,7 @@
 import { isParkioApiError } from '@parkio/api-client';
 import { hasAdminRole, type ModerationReport } from '@parkio/types';
 import { Button, Card, Icon, LoadingState } from '@parkio/ui';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import i18n from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,8 +12,13 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { moderationKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 
-/** Reports per page in the case detail and in the list of reports without a case. */
+/** Reports per page in the list of reports without a case. */
 const STAFF_REPORTS_PAGE_SIZE = 50;
+/**
+ * moderation-service's default page size for a case's reports. The first page is asked without
+ * parameters (the server's default); a full page means there may be more.
+ */
+const CASE_REPORTS_PAGE_SIZE = 200;
 
 /** One report as the page shows it; built from a response that may carry more or fewer fields. */
 interface StaffReport {
@@ -21,6 +26,7 @@ interface StaffReport {
   reporterUserId: string | null;
   reason: string;
   description: string | null;
+  caseId: string | null;
   targetType: string | null;
   targetId: string | null;
   createdAt: string | null;
@@ -44,6 +50,7 @@ function normalizeStaffReports(raw: unknown): StaffReport[] {
         reporterUserId: text(record.reporterUserId),
         reason: text(record.reason) ?? '',
         description: text(record.description),
+        caseId: text(record.caseId),
         targetType: text(record.targetType),
         targetId: text(record.targetId),
         createdAt: text(record.createdAt),
@@ -57,13 +64,25 @@ const ROUTE_MISSING_CODES = new Set(['', 'NOT_FOUND', 'UNKNOWN_ERROR']);
 
 /**
  * Whether the server has no such read: moderation-service before the staff report endpoints
- * answers 404 with no domain code (or 405 / 501). The section is then left out rather than
- * shown as an error; a 404 CASE_NOT_FOUND is a real answer and is shown.
+ * answers 404 with no domain code, or (seen on the local stack) a bare 500 INTERNAL_ERROR. The
+ * section is then left out rather than shown as an error, since the case's report count still
+ * shows; a domain answer such as 404 CASE_NOT_FOUND is shown.
  */
 function isReportReadUnavailable(error: unknown): boolean {
   if (!isParkioApiError(error)) return false;
   if (error.status === 405 || error.status === 501) return true;
+  if (error.status === 500 && error.code === 'INTERNAL_ERROR') return true;
   return error.status === 404 && ROUTE_MISSING_CODES.has(error.code ?? '');
+}
+
+/** Whose case a refusal of the reports read names: the caller's own spot or own account. */
+export type OwnCase = 'spot' | 'account';
+
+function ownCaseOf(error: unknown): OwnCase | null {
+  if (!isParkioApiError(error) || error.status !== 403) return null;
+  if (error.code === 'OWN_SPOT_DECISION') return 'spot';
+  if (error.code === 'OWN_CASE_DECISION') return 'account';
+  return null;
 }
 
 /**
@@ -115,7 +134,12 @@ function ReportList({ reports }: { reports: StaffReport[] }) {
           </p>
           <p className="m-0 mt-xs whitespace-pre-wrap break-words text-body-md text-on-surface">
             {report.description ?? (
-              <span className="text-on-surface-variant">{t('reports.noDescription')}</span>
+              <span className="text-on-surface-variant">
+                {/* Both left out: moderation cannot yet tell who owns the reported spot (#908). */}
+                {report.reporterUserId === null && report.caseId === null
+                  ? t('reports.withheld')
+                  : t('reports.noDescription')}
+              </span>
             )}
           </p>
         </li>
@@ -125,35 +149,45 @@ function ReportList({ reports }: { reports: StaffReport[] }) {
 }
 
 /**
- * The reports behind a case. `onOwnSpot` learns that the case is about the caller's own spot,
- * which the server says by refusing the read.
+ * The reports behind a case. A refusal because the case is about the caller's own spot or account
+ * is passed to `onOwnCase`, which closes the decision form and says why; it is not an error here.
  */
 export function CaseReportsSection({
   caseId,
-  onOwnSpot,
+  onOwnCase,
 }: {
   caseId: string;
-  onOwnSpot: () => void;
+  onOwnCase: (own: OwnCase) => void;
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: moderationKeys.caseReports(caseId),
-    queryFn: async ({ signal }) => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
       try {
         return normalizeStaffReports(
-          await moderationApi.getCaseReports(caseId, { size: STAFF_REPORTS_PAGE_SIZE }, { signal }),
+          await moderationApi.getCaseReports(
+            caseId,
+            pageParam === 0 ? undefined : { page: pageParam, size: CASE_REPORTS_PAGE_SIZE },
+            { signal },
+          ),
         );
       } catch (error) {
-        if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') onOwnSpot();
+        const own = ownCaseOf(error);
+        if (own) onOwnCase(own);
         throw error;
       }
     },
+    // No total count: a full page means there may be another one.
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.length >= CASE_REPORTS_PAGE_SIZE ? pages.length : undefined,
     retry: false,
   });
 
-  if (query.isError && isReportReadUnavailable(query.error)) return null;
+  if (query.isError && (isReportReadUnavailable(query.error) || ownCaseOf(query.error))) return null;
+  const reports = query.data?.pages.flat() ?? [];
 
   return (
     <section aria-labelledby={`case-reports-${caseId}`} className="flex flex-col gap-sm">
@@ -162,17 +196,29 @@ export function CaseReportsSection({
       </h3>
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} />
-      ) : query.data.length === 0 ? (
+      ) : query.isError && reports.length === 0 ? (
+        <div className="flex flex-col items-start gap-xs">
+          <FriendlyApiErrorMessage error={query.error} />
+          {isParkioApiError(query.error) && query.error.code === 'PARKING_UNAVAILABLE' ? (
+            <Button variant="ghost" onClick={() => void query.refetch()}>
+              {t('common:actions.retry')}
+            </Button>
+          ) : null}
+        </div>
+      ) : reports.length === 0 ? (
         <p className="m-0 text-label-sm text-on-surface-variant">{t('reports.caseEmpty')}</p>
       ) : (
         <>
-          <ReportList reports={query.data} />
-          {query.data.length >= STAFF_REPORTS_PAGE_SIZE ? (
-            <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('reports.caseNewestOnly', { count: STAFF_REPORTS_PAGE_SIZE })}
-            </p>
+          <ReportList reports={reports} />
+          {query.hasNextPage ? (
+            <Button
+              variant="ghost"
+              className="self-start"
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {t('reports.older')}
+            </Button>
           ) : null}
         </>
       )}

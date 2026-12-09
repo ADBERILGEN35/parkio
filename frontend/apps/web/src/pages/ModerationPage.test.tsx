@@ -1053,7 +1053,8 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     const detail = await openFirstCase(['ADMIN']);
     const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
 
-    expect(query).toBe('?size=50');
+    // No paging parameters: the server's default (200) holds every report of a normal case.
+    expect(query).toBe('');
     expect(within(section).getByText('The photo shows a different street.')).toBeInTheDocument();
     expect(within(section).getByText('Wrong location')).toBeInTheDocument();
     expect(within(section).getByText(/No text/)).toBeInTheDocument();
@@ -1080,8 +1081,13 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     expect(within(section).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('leaves the section out against a server without the reports read', async () => {
+  it.each([
+    ['404 with no code', () => new HttpResponse(null, { status: 404 })],
+    ['500 INTERNAL_ERROR, as the local stack answers', () =>
+      HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Unexpected.'), { status: 500 })],
+  ])('leaves the section out against a server without the reports read (%s)', async (_, answer) => {
     useModerationHandlers();
+    server.use(http.get(`${API_BASE}/moderation/cases/:caseId/reports`, answer));
 
     const detail = await openFirstCase(['MODERATOR']);
 
@@ -1106,7 +1112,7 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     expect(await within(section).findByText(/CASE_NOT_FOUND/)).toBeInTheDocument();
   });
 
-  it('passes a refusal about the caller\'s own account through', async () => {
+  it('says that a case about the caller\'s own account is not theirs to decide', async () => {
     useUserCaseHandlers();
     server.use(
       http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () =>
@@ -1115,9 +1121,57 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     );
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
     await userEvent.setup().click(await screen.findByRole('button', { name: /abuse/i }));
-    const section = await screen.findByRole('region', { name: 'Reports behind this case' });
+    const detail = screen.getByRole('region', { name: 'Case detail' });
 
-    expect(await within(section).findByText(/OWN_CASE_DECISION/)).toBeInTheDocument();
+    expect(await within(detail).findByText(/about your own account/)).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeDisabled();
+    expect(within(detail).queryByText('Reports behind this case')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/OWN_CASE_DECISION/)).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when the owner check could not be made', async () => {
+    useModerationHandlers();
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(apiErrorBody('PARKING_UNAVAILABLE', 'Try later.'), { status: 503 })
+          : HttpResponse.json([staffReport()]);
+      }),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Try again' }));
+
+    expect(await within(section).findByText('The photo shows a different street.')).toBeInTheDocument();
+  });
+
+  it('asks for older reports of a case while a full page comes back', async () => {
+    useModerationHandlers();
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}/reports`, ({ request }) => {
+        const search = new URL(request.url).search;
+        queries.push(search);
+        return HttpResponse.json(
+          search === ''
+            ? Array.from({ length: 200 }, (_, index) =>
+                staffReport({ id: `0b8f6c3a-0000-0000-0001-${String(index).padStart(12, '0')}` }),
+              )
+            : [staffReport({ id: 'oldest', description: 'First report' })],
+        );
+      }),
+    );
+
+    const detail = await openFirstCase(['MODERATOR']);
+    const section = await within(detail).findByRole('region', { name: 'Reports behind this case' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Older' }));
+
+    expect(await within(section).findByText('First report')).toBeInTheDocument();
+    expect(queries).toEqual(['', '?page=1&size=200']);
+    expect(within(section).queryByRole('button', { name: 'Older' })).not.toBeInTheDocument();
   });
 
   it('closes the resolve form once a decision is refused as being about the moderator\'s own spot', async () => {
@@ -1150,7 +1204,11 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
             ? Array.from({ length: 50 }, (_, index) =>
                 staffReport({ id: `0b8f6c3a-0000-0000-0000-${String(index).padStart(12, '0')}`, caseId: null }),
               )
-            : [staffReport({ id: 'older-one', description: 'Oldest report', caseId: null })],
+            : [
+                staffReport({ id: 'older-one', description: 'Oldest report', caseId: null }),
+                // Owner not yet known to moderation: reporter and text are withheld (#908).
+                staffReport({ id: 'withheld', reporterUserId: null, description: null, caseId: null }),
+              ],
         );
       }),
     );
@@ -1162,6 +1220,7 @@ describe('ModerationPage case reports (E2E-WD-09, -10)', () => {
     await user.click(screen.getByRole('button', { name: /Older/ }));
 
     expect(await screen.findByText('Oldest report')).toBeInTheDocument();
+    expect(screen.getByText(/withheld until the report is attached to a case/)).toBeInTheDocument();
     expect(queries).toContain('withoutCase=true&page=1&size=50');
     expect(screen.getByRole('button', { name: /Older/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Newer/ })).toBeEnabled();

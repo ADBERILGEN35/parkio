@@ -71,7 +71,8 @@
     "resolving": "Resolving…",
     "resolveSuccess": "Case resolved.",
     "resolveError": "Could not resolve case.",
-    "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero."
+    "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero.",
+    "ownAccount": "This case is about your own account, so you cannot resolve it. Another staff member decides."
   },
   "appeals": {
     "title": "Appeals",
@@ -158,13 +159,13 @@
   "reports": {
     "caseTitle": "Reports behind this case",
     "caseEmpty": "No reports are recorded for this case.",
-    "caseNewestOnly": "Only the newest {{count}} reports are shown.",
     "reporter": "reported by",
     "noDescription": "No text (or the reporter’s account was erased).",
     "withoutCaseTitle": "Reports without a case",
     "withoutCaseDescription": "Reports whose reason does not open a case on its own, newest first.",
     "withoutCaseEmpty": "No reports without a case.",
     "newer": "Newer",
-    "older": "Older"
+    "older": "Older",
+    "withheld": "Reporter and text are withheld until the report is attached to a case."
   }
 }

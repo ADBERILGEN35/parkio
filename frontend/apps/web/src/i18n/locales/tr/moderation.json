@@ -71,7 +71,8 @@
     "resolving": "Çözülüyor…",
     "resolveSuccess": "Vaka çözüldü.",
     "resolveError": "Vaka çözülemedi.",
-    "penaltyAmountHint": "Miktar sunucudaki ceza kurallarından gelir. Bu sayfa miktarı ve kullanıcının mevcut bakiyesini gösteremez; bakiye sıfırın altına inmez."
+    "penaltyAmountHint": "Miktar sunucudaki ceza kurallarından gelir. Bu sayfa miktarı ve kullanıcının mevcut bakiyesini gösteremez; bakiye sıfırın altına inmez.",
+    "ownAccount": "Bu vaka sizin hesabınızla ilgili; çözemezsiniz. Kararı başka bir yetkili verir."
   },
   "appeals": {
     "title": "İtirazlar",
@@ -158,13 +159,13 @@
   "reports": {
     "caseTitle": "Bu vakanın arkasındaki bildirimler",
     "caseEmpty": "Bu vaka için kayıtlı bildirim yok.",
-    "caseNewestOnly": "Yalnızca en yeni {{count}} bildirim gösteriliyor.",
     "reporter": "bildiren",
     "noDescription": "Metin yok (veya bildirenin hesabı silindi).",
     "withoutCaseTitle": "Vakasız bildirimler",
     "withoutCaseDescription": "Nedeni tek başına vaka açmayan bildirimler, en yenisi önce.",
     "withoutCaseEmpty": "Vakasız bildirim yok.",
     "newer": "Daha yeni",
-    "older": "Daha eski"
+    "older": "Daha eski",
+    "withheld": "Bildiren ve metin, bildirim bir vakaya bağlanana kadar gizli tutulur."
   }
 }
