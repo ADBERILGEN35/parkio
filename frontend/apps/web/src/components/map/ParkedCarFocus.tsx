@@ -4,8 +4,9 @@ import { DETAIL_ZOOM } from './mapConfig';
 import { isUsableParkedCoordinate, type ParkedCarFocusRequest } from './parkedCarCoords';
 
 /**
- * Shared map-focus path for the parked car. Must render inside react-map-gl `<Map>`.
- * No-ops until the map instance exists; retries when the map becomes ready.
+ * Shared map-focus path for the parked car and for a result chosen in the list. Must render
+ * inside react-map-gl `<Map>`. No-ops until the map instance exists; retries when the map
+ * becomes ready. Zooms in to the detail zoom, never out of a closer view.
  */
 export function ParkedCarFocus({ request }: { request: ParkedCarFocusRequest | null }) {
   const { current: map } = useMap();
@@ -18,7 +19,7 @@ export function ParkedCarFocus({ request }: { request: ParkedCarFocusRequest | n
     appliedTokenRef.current = request.token;
     map.flyTo({
       center: [request.longitude, request.latitude],
-      zoom: DETAIL_ZOOM,
+      zoom: Math.max(map.getZoom(), DETAIL_ZOOM),
       duration: 800,
     });
   }, [map, request]);

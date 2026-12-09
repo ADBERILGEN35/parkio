@@ -27,6 +27,21 @@ export function createPublicGeocodingApi(client: AxiosInstance) {
         })
         .then((r) => r.data.results);
     },
+
+    /** The same search with its whole answer, `degraded` included (see {@link GeocodingApi}). */
+    searchPlacesResponse(
+      query: string,
+      limit?: number,
+      signal?: AbortSignal,
+      near?: GeocodeNearPoint | null,
+    ): Promise<GeocodeSearchResponse> {
+      return client
+        .get<GeocodeSearchResponse>('/public/geocoding/search', {
+          params: geocodingSearchParams(query, limit, near),
+          signal,
+        })
+        .then((r) => r.data);
+    },
   };
 }
 

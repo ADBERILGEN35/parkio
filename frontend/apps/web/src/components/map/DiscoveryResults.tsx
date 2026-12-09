@@ -280,7 +280,7 @@ function FilterBar({
     <div
       role="group"
       aria-label={t('discovery.filterResultsAria')}
-      className="-mx-md flex items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
+      className="-mx-md flex shrink-0 items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
     >
       {availableStatuses.map((status) => {
         const visual = getSpotStatusVisual(status);
