@@ -26,6 +26,9 @@ export class SessionPersistenceFailure extends Error {
   }
 }
 
+/** The cold start could not read the keystore: a retry reads it again before refreshing. */
+let storedSessionUnread = false;
+
 /**
  * Cold-start session restore. Hydrates the keystore tokens into memory, then
  * rotates the refresh token via the shared single-flight coordinator.
@@ -37,7 +40,18 @@ export class SessionPersistenceFailure extends Error {
  */
 export async function bootstrapSession(): Promise<void> {
   try {
-    await tokenStorage.hydrate();
+    // One failed keystore read is retried at once; if it keeps failing, the record is kept and
+    // the restore stays pending like an offline one.
+    let hydrated = await tokenStorage.hydrate();
+    if (hydrated === 'unavailable') {
+      hydrated = await tokenStorage.hydrate();
+    }
+    if (hydrated === 'unavailable') {
+      console.warn('[auth] bootstrap could not read the stored session');
+      storedSessionUnread = true;
+      useAuthStore.getState().markRestorePending();
+      return;
+    }
     if (!tokenStorage.getRefreshToken()) {
       return;
     }
@@ -65,6 +79,17 @@ export function retrySessionRestore(): Promise<void> {
   }
   restoreAttempt ??= (async () => {
     try {
+      if (storedSessionUnread) {
+        const hydrated = await tokenStorage.hydrate();
+        if (hydrated === 'unavailable') {
+          return;
+        }
+        storedSessionUnread = false;
+        if (hydrated === 'none' && useAuthStore.getState().status === 'restorePending') {
+          useAuthStore.getState().clearSession();
+          return;
+        }
+      }
       const accessToken = await refreshSession();
       if (!accessToken && useAuthStore.getState().status === 'restorePending') {
         // Nothing left to restore (e.g. the stored token is gone): show the signed-out app.

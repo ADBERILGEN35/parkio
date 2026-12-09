@@ -140,12 +140,18 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
     if (getSecureStoreGeneration() !== generationAtStart) {
       return null;
     }
-    const persisted = await tokenStorage.persistSession({
+    const rotatedSession = {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
       userId: result.user.id,
       expectedGeneration: generationAtStart,
-    });
+    };
+    let persisted = await tokenStorage.persistSession(rotatedSession);
+    if (!persisted.ok && persisted.error.code === 'storage_unavailable') {
+      // The server has already rotated the token: the stored one is spent, so one failed keystore
+      // write would otherwise end a valid session. Try once more before giving up.
+      persisted = await tokenStorage.persistSession(rotatedSession);
+    }
     if (!persisted.ok) {
       // The session ends here, durable record included: the api client calls no onAuthFailure
       // for a request whose session has ended meanwhile (#786), so nothing else clears it.

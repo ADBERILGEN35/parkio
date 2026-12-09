@@ -26,13 +26,26 @@ import { tokenStorage } from '../tokenStorage';
 
 class MemoryBackend implements SecureStoreBackend {
   map = new Map<string, string>();
+  /** How many of the next reads or writes fail, as a keystore error does. */
+  failingGets = 0;
+  failingSets = 0;
+  deletedKeys: string[] = [];
   async getItemAsync(key: string) {
+    if (this.failingGets > 0) {
+      this.failingGets -= 1;
+      throw new Error('keystore_unavailable');
+    }
     return this.map.get(key) ?? null;
   }
   async setItemAsync(key: string, value: string) {
+    if (this.failingSets > 0) {
+      this.failingSets -= 1;
+      throw new Error('keystore_unavailable');
+    }
     this.map.set(key, value);
   }
   async deleteItemAsync(key: string) {
+    this.deletedKeys.push(key);
     this.map.delete(key);
   }
 }
@@ -230,6 +243,62 @@ describe('session lifecycle through the real api client (#672)', () => {
 
       expect(seen.filter(({ call }) => call === 'POST /auth/refresh-token')).toHaveLength(2);
       expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    it('restores the session when one keystore read fails, without deleting the record', async () => {
+      gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 1;
+      backend.deletedKeys = [];
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+      expect(backend.deletedKeys).not.toContain(SESSION_KEY);
+    });
+
+    it('is pending, with the record kept, while the keystore cannot be read, and a retry restores it', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 10;
+      backend.deletedKeys = [];
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('restorePending');
+      expect(backend.map.has(SESSION_KEY)).toBe(true);
+      expect(backend.deletedKeys).not.toContain(SESSION_KEY);
+      expect(seen).toHaveLength(0);
+
+      backend.failingGets = 0;
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+    });
+
+    it('signs out when a retry finds no stored session after all', async () => {
+      gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingGets = 10;
+      await bootstrapSession();
+      expect(useAuthStore.getState().status).toBe('restorePending');
+
+      backend.failingGets = 0;
+      backend.map.clear();
+      await retrySessionRestore();
+
+      expect(useAuthStore.getState().status).toBe('anonymous');
+    });
+
+    it('keeps the rotated session when one keystore write fails', async () => {
+      const seen = gateway({ 'POST /auth/refresh-token': () => rotated });
+      backend.failingSets = 1;
+
+      await bootstrapSession();
+
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+      expect(JSON.parse(backend.map.get(SESSION_KEY) as string).refreshToken).toBe('refresh-new');
+      expect(seen).toHaveLength(1);
     });
 
     it('does nothing once the session is no longer pending', async () => {
