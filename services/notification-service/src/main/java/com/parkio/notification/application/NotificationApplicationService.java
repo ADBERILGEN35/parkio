@@ -8,6 +8,7 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.PointsDeductedEvent;
@@ -70,6 +71,12 @@ public class NotificationApplicationService {
      * and one worker sends every user's pushes, so an account cannot be allowed to register tokens without limit.
      */
     static final int MAX_ACTIVE_DEVICE_TOKENS = 10;
+
+    /** The inbox event type of the per-spot key that lets one rejection notify its owner once. */
+    static final String SPOT_REJECTION_NOTICE = "SpotRejectionNotice";
+
+    /** The owner parking-service writes in place of an erased user; nobody to tell. */
+    static final UUID ERASED_OWNER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private final NotificationRepository notifications;
     private final DeviceTokenRepository deviceTokens;
@@ -179,9 +186,31 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "ParkingSpotRejected")) {
             return;
         }
-        createInAppNotification(event.ownerUserId(), NotificationType.WARNING,
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
                 Map.of("messageKey", "spotRejectedIllegal"),
                 Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
+    }
+
+    /**
+     * A rejection by the AI gate or a moderator ended the owner's share. Not a penalty, so not a warning: the
+     * owner learns that the spot was rejected and why, and the link opens the owner's spots, where the reason
+     * is shown. A payload that breaks the contract is refused before the inbox claim, so it is dead-lettered.
+     */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        event.requireValid();
+        if (!claimEvent(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE)) {
+            return;
+        }
+        if (ERASED_OWNER_SENTINEL.equals(event.ownerUserId())) {
+            return;
+        }
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.SYSTEM,
+                Map.of(
+                        "messageKey", "spotRejected",
+                        "source", event.source(),
+                        "reasonCode", event.knownReasonCode(),
+                        "parkingSpotId", event.parkingSpotId().toString()),
+                Map.of("deeplink", "/my-spots"));
     }
 
     /**
@@ -232,16 +261,17 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/profile"));
     }
 
-    /** Notifies the spot owner of a moderator rejection — only when the owner is known. */
+    /**
+     * Notifies the spot owner of a moderator rejection, only when the owner is known. parking-service announces
+     * the same rejection once it is applied; the owner hears about it once ({@link #noticeSpotRejection}).
+     */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
         if (!claimEvent(event.eventId(), "ParkingSpotRejectedByModerator")) {
             return;
         }
-        if (event.ownerUserId() != null) {
-            createInAppNotification(event.ownerUserId(), NotificationType.WARNING,
-                    Map.of("messageKey", "spotRejectedByModerator"),
-                    Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
-        }
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
+                Map.of("messageKey", "spotRejectedByModerator"),
+                Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
     }
 
     // --- Moderation case events (parkio.moderation.case) ---
@@ -462,6 +492,27 @@ public class NotificationApplicationService {
     }
 
     // --- Internals ---
+
+    /**
+     * One rejection reaches this service as up to three events: parking-service's applied rejection, moderation's
+     * decision when it names the owner, and the legacy {@code ParkingSpotRejected}. A rejected spot stays rejected,
+     * so a key per spot, claimed in the inbox with the notice, lets the first of them tell the owner and the others
+     * add nothing, in whatever order they arrive. The fence runs first, so an erased owner leaves no key either.
+     */
+    private void noticeSpotRejection(UUID ownerUserId, UUID parkingSpotId, NotificationType type,
+                                     Map<String, String> variables, Map<String, String> metadata) {
+        if (ownerUserId == null || !ownerFence.admitWrite(ownerUserId)) {
+            return;
+        }
+        if (parkingSpotId != null && !claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE)) {
+            return;
+        }
+        createInAppNotification(ownerUserId, type, variables, metadata);
+    }
+
+    static UUID spotRejectionNoticeKey(UUID parkingSpotId) {
+        return UUID.nameUUIDFromBytes((SPOT_REJECTION_NOTICE + "|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
 
     private Notification createInAppNotification(UUID userId, NotificationType type, Map<String, String> variables,
                                                 Map<String, String> metadata) {

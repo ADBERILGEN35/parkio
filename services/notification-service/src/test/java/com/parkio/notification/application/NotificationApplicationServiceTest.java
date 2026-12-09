@@ -12,6 +12,7 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
@@ -704,6 +705,167 @@ class NotificationApplicationServiceTest {
                     assertThat(n.metadata()).containsEntry("deeplink", "/spots/" + spotId)
                             .containsEntry("messageKey", "spotRejectedIllegal");
                 });
+    }
+
+    private ParkingSpotRejectionAppliedEvent rejectionApplied(UUID spotId, UUID owner, String source,
+                                                              String reasonCode) {
+        return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spotId, owner, source, reasonCode, NOW);
+    }
+
+    private ParkingSpotRejectedByModeratorEvent moderatorRejection(UUID spotId, UUID owner) {
+        return new ParkingSpotRejectedByModeratorEvent(UUID.randomUUID(), spotId, owner, UUID.randomUUID(),
+                UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW);
+    }
+
+    /** The AI gate's rejection: one notice, not a warning, with the reason the owner's spots page translates. */
+    @Test
+    void appliedRejectionTellsTheOwnerOnceWithTheReason() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ParkingSpotRejectionAppliedEvent event = rejectionApplied(spotId, owner, "AI", "IMAGE_TOO_DARK");
+
+        service.handleParkingSpotRejectionApplied(event);
+        service.handleParkingSpotRejectionApplied(event); // redelivery
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+                    assertThat(n.title()).isEqualTo("Paylaşımınız reddedildi");
+                    assertThat(n.body()).contains("otomatik kontrolden geçmediği").doesNotContain("moderatör");
+                    assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
+                            .containsEntry("source", "AI")
+                            .containsEntry("reasonCode", "IMAGE_TOO_DARK")
+                            .containsEntry("parkingSpotId", spotId.toString())
+                            .containsEntry("deeplink", "/my-spots");
+                });
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    @Test
+    void appliedModeratorRejectionIsWordedAsAModeratorDecision() {
+        UUID owner = UUID.randomUUID();
+        userLocales.locale = NotificationLocale.EN;
+
+        service.handleParkingSpotRejectionApplied(
+                rejectionApplied(UUID.randomUUID(), owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.title()).isEqualTo("Your shared spot was rejected");
+                    assertThat(n.body()).contains("rejected by a moderator");
+                    assertThat(n.metadata()).containsEntry("source", "MODERATOR")
+                            .containsEntry("reasonCode", "MANUAL_MODERATOR_REJECTION");
+                });
+    }
+
+    /** The producer's code list grows; a code this service does not know yet is shown as OTHER. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SOME_FUTURE_CODE", "image_too_dark"})
+    void unknownReasonCodeIsShownAsOther(String reasonCode) {
+        UUID owner = UUID.randomUUID();
+
+        service.handleParkingSpotRejectionApplied(rejectionApplied(UUID.randomUUID(), owner, "AI", reasonCode));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("reasonCode", "OTHER"));
+    }
+
+    /** The owner was erased after parking-service wrote the event, or parking-service named its sentinel. */
+    @Test
+    void appliedRejectionForAnErasedOwnerCreatesNothing() {
+        UUID erased = UUID.randomUUID();
+        ownerFence.erased.add(erased);
+
+        UUID erasedSpot = UUID.randomUUID();
+        service.handleParkingSpotRejectionApplied(rejectionApplied(erasedSpot, erased, "AI", "OTHER"));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(UUID.randomUUID(),
+                NotificationApplicationService.ERASED_OWNER_SENTINEL, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(deliveryAttempts.byId).isEmpty();
+        assertThat(inbox.claimed).as("no per-spot key is kept for an erased owner")
+                .doesNotContain(NotificationApplicationService.spotRejectionNoticeKey(erasedSpot));
+    }
+
+    /** A contract break is refused before the inbox claim, so the record is retried and dead-lettered. */
+    @Test
+    void appliedRejectionWithAnUnknownSourceOrNoOwnerIsRefusedWithoutClaimingIt() {
+        UUID spotId = UUID.randomUUID();
+        ParkingSpotRejectionAppliedEvent unknownSource = rejectionApplied(spotId, UUID.randomUUID(), "SYSTEM", "OTHER");
+        ParkingSpotRejectionAppliedEvent noOwner = rejectionApplied(spotId, null, "AI", "OTHER");
+
+        assertThatThrownBy(() -> service.handleParkingSpotRejectionApplied(unknownSource))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.handleParkingSpotRejectionApplied(noOwner))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(inbox.tryClaim(unknownSource.eventId(), "probe", NOW)).isTrue();
+        assertThat(inbox.tryClaim(noOwner.eventId(), "probe", NOW)).isTrue();
+    }
+
+    /**
+     * A moderator's rejection reaches this service twice: moderation-service's decision and parking-service's
+     * applied rejection. The owner hears about it once, whichever arrives first.
+     */
+    @Test
+    void moderatorDecisionThenAppliedRejectionGivesOneNotice() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spotId, owner));
+        service.handleParkingSpotRejectionApplied(
+                rejectionApplied(spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejectedByModerator"));
+    }
+
+    @Test
+    void appliedRejectionThenModeratorDecisionGivesOneNotice() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotRejectionApplied(
+                rejectionApplied(spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spotId, owner));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejected"));
+    }
+
+    @Test
+    void legacyRejectionAndAppliedRejectionOfOneSpotGiveOneNoticeInEitherOrder() {
+        UUID owner = UUID.randomUUID();
+        UUID legacyFirst = UUID.randomUUID();
+        UUID appliedFirst = UUID.randomUUID();
+
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), legacyFirst, owner, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(legacyFirst, owner, "MODERATOR", "LEGALITY_CONCERN"));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(appliedFirst, owner, "MODERATOR", "LEGALITY_CONCERN"));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), appliedFirst, owner, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).hasSize(2)
+                .extracting(n -> n.metadata().get("messageKey"))
+                .containsExactlyInAnyOrder("spotRejectedIllegal", "spotRejected");
+    }
+
+    /** A queue decision names no owner, so the applied rejection is the owner's only notice. */
+    @Test
+    void moderatorDecisionWithoutOwnerLeavesTheNoticeToTheAppliedRejection() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spotId, null));
+        service.handleParkingSpotRejectionApplied(
+                rejectionApplied(spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejected"));
     }
 
     @Test
