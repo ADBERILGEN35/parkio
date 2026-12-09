@@ -838,7 +838,8 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 - **Producer:** `moderation-service` (topic `parkio.moderation.action`,
   `aggregateType=ParkingSpot`, `aggregateId=parkingSpotId`).
 - **Consumers:** `parking-service` (authoritative `REJECTED` transition),
-  `gamification-service` (owner point penalty), and `notification-service`
+  `gamification-service` (owner point penalty, joined with `ParkingSpotRejectionApplied`; see
+  below), `analytics-service` (`PARKING_REJECTED`, see below) and `notification-service`
   (warn the owner). Parking records inbox deduplication and does not emit a new
   parking rejection event; see the loop guard in
   [`kafka-transport.md`](kafka-transport.md). Owner-targeted.
@@ -859,6 +860,37 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 - **Version:** 1. **Compatibility:** append-only. `ownerUserId` is optional by design;
   consumers must tolerate its absence (skip owner-targeted side effects). `fromReviewQueue`
   is an additive, optional field (#808); every consumer ignores fields it does not know.
+
+### Rejection penalty and rejection count (gamification-service, analytics-service)
+
+`ParkingSpotRejectedByModerator` is published when the moderator decides, before
+parking-service applies the decision; parking-service ignores some decisions (spot already
+closed, review failed, stale decision) and publishes `ParkingSpotRejectionApplied`
+(topic `parkio.parking.spot`, sources `AI` and `MODERATOR`, #927) only for a rejection that
+ended the spot. The two consumers below join both events per `parkingSpotId`.
+
+- **Producer milestone.** Each service keeps the earliest `occurredAt` of a
+  `ParkingSpotRejectionApplied` it has consumed (`event_producer_milestones`). A moderator
+  decision with `occurredAt` at or after it was handled by a parking-service that publishes the
+  applied event; an earlier one, or any while none has been consumed, may have been handled by
+  an older parking-service that publishes nothing.
+- **gamification-service** (owner penalty: `PARKING_REJECTED_OWNER` points, clamped at 0, and
+  `TRUST_SPOT_REJECTED_OWNER`): who is penalised still comes only from a moderator decision that
+  names the owner. Per spot, under a row lock (`spot_rejection_penalties`), the penalty is taken
+  once, when the spot has an owner-naming decision and either a `MODERATOR` applied event or a
+  decision older than the milestone. The ledger key is `spot:<parkingSpotId>:PARKING_REJECTED_OWNER`;
+  a ledger row of the same source type for the same owner and spot, including one keyed by the
+  moderator's event id from before this change, also blocks it, so a late redelivery takes
+  nothing twice. An `AI` applied event penalises no one and only feeds the milestone. An erased
+  owner is fenced and their rows are deleted.
+- **analytics-service** (`PARKING_REJECTED`): every applied event counts (both sources); a
+  moderator decision counts only while it is older than the milestone or none is recorded. One
+  count per spot, through the inbox key `nameUUIDFromBytes("SpotRejectionCount|" + parkingSpotId)`.
+- **Release order.** Either order is safe: before parking-service publishes the applied event
+  both services behave as before (decision penalised and counted as it arrives, now once per
+  spot); after it, from the first applied event consumed. Until then a decision parking-service
+  ignored is still penalised and counted. Rolling parking-service back to an image without the
+  event leaves real rejections decided after the milestone unpenalised and uncounted.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by
