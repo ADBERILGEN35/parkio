@@ -1,21 +1,30 @@
 package com.parkio.media.presentation;
 
+import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.domain.exception.MediaErrorCode;
 import com.parkio.media.domain.exception.MediaException;
 import com.parkio.media.infrastructure.idempotency.IdempotencyException;
+import com.parkio.media.infrastructure.storage.MediaStorageException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps domain {@link MediaException}s, multipart/validation failures and
@@ -27,7 +36,7 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    /** Sent with every 503 SERVICE_UNAVAILABLE: uploads take about a second, so a slot frees up soon. */
+    /** Sent with every 503 SERVICE_UNAVAILABLE: an upload slot frees up, or a storage hiccup passes, within seconds. */
     private static final String RETRY_AFTER_SECONDS = "5";
 
     private final Clock clock;
@@ -56,11 +65,54 @@ public class GlobalExceptionHandler {
                 .body(ApiError.of(ex.code(), ex.getMessage(), clock.instant()));
     }
 
-    /** Missing multipart {@code file} part or a required query/form parameter. */
-    @ExceptionHandler({MissingServletRequestPartException.class, MissingServletRequestParameterException.class})
-    public ResponseEntity<ApiError> handleMissingPart(Exception ex) {
+    /** Missing multipart {@code file} part. */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ApiError> handleMissingPart(MissingServletRequestPartException ex) {
         ApiError body = ApiError.of("MALFORMED_REQUEST", "Required upload part 'file' is missing.", clock.instant());
         return ResponseEntity.badRequest().body(body);
+    }
+
+    /**
+     * A request that cannot be read: a missing parameter, an id or number of the wrong form, a
+     * body that is not multipart or not valid JSON.
+     */
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            MultipartException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<ApiError> handleMalformed(Exception ex) {
+        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request is malformed or missing parameters.", clock.instant());
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    /** No such path. */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResource(NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("NOT_FOUND", "Resource not found.", clock.instant()));
+    }
+
+    /** A method the path does not take. */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiError.of("METHOD_NOT_ALLOWED", "HTTP method not allowed for this resource.",
+                        clock.instant()));
+    }
+
+    /**
+     * The object store failed or could not be reached. Nothing about the request was wrong and
+     * no media was created, so the caller may send it again.
+     */
+    @ExceptionHandler({MediaStorageException.class, MediaStoragePort.WriteNotAppliedException.class})
+    public ResponseEntity<ApiError> handleStorage(RuntimeException ex) {
+        log.error("Media storage failure", ex);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                .body(ApiError.of("SERVICE_UNAVAILABLE",
+                        "Media storage is unavailable right now. Please try again shortly.", clock.instant()));
     }
 
     /** Container-level upload size cap exceeded (belt-and-suspenders with the app check). */
@@ -70,10 +122,10 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(body);
     }
 
-    /** Database constraint violation (e.g. a duplicate-checksum race). */
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+    /** Two writes to one media row at once: a constraint violation, or an update that lost to another. */
+    @ExceptionHandler({DataIntegrityViolationException.class, ObjectOptimisticLockingFailureException.class})
+    public ResponseEntity<ApiError> handleDataIntegrity(DataAccessException ex) {
+        log.warn("Conflicting write: {}", ex.getMostSpecificCause().getMessage());
         ApiError body = ApiError.of("CONFLICT", "The request conflicts with existing data.", clock.instant());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
