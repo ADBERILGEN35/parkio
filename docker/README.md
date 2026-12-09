@@ -254,6 +254,13 @@ strategy:** Caddy would then keep the incoming `X-Forwarded-For` chain, and Spri
 client-controlled entry. If Caddy ever sits behind another load balancer, revisit the forwarding
 design first (for example have that balancer overwrite `X-Forwarded-For`, or run the gateway without
 the framework strategy so the trusted-proxy walk applies).
+The same holds for `X-Forwarded-Prefix`, `X-Forwarded-Port` and `X-Forwarded-Ssl`, which Caddy
+neither sets nor clears: the API block removes them, because a client prefix would change the path
+the gateway's security filters check but not the path the request is routed by.
+
+Request bodies are capped at the edge per path: `PARKIO_MAX_UPLOAD_SIZE` (default `25MB`) for
+`/api/v1/media/upload` only, `PARKIO_MAX_JSON_BODY_SIZE` (default `1MB`) for every other API path.
+An oversized body is answered `413` by Caddy before any service reads it.
 
 ### DNS
 Point **three** records at the VPS public IP:

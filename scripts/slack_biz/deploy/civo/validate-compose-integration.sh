@@ -236,6 +236,9 @@ KAFKA_GC_LOG_OPTS = "-Xlog:gc*:file=/var/log/kafka/kafkaServer-gc.log:time,tags:
 HARDENING_SCRATCH_VOLUMES = {"media-service": "/tmp"}
 # Web image CSP connect-src (CL-F39.4, B9), rendered in Compose from Caddy's inputs.
 WEB_ALLOWED = {"PARKIO_WEB_CSP_CONNECT_SRC"}
+# GW-12: Caddy's body cap for API paths other than the photo upload. Pinned below to the Caddyfile's
+# own default, which an empty value would otherwise replace.
+CADDY_DEFAULTS = {"PARKIO_MAX_JSON_BODY_SIZE": "1MB"}
 
 # Authorized GHCR linux/amd64 MinIO pin retarget (see docs/operations/minio-ghcr-amd64.md).
 MINIO_IMAGE_SERVICES = ("minio", "minio-setup")
@@ -280,6 +283,10 @@ def strip_allowlisted_env(model, from_base=False):
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
             menv.pop(k, None)
+    if "caddy" in m["services"]:
+        cenv = m["services"]["caddy"].setdefault("environment", {})
+        for k in CADDY_DEFAULTS:
+            cenv.pop(k, None)
     if "web" in m["services"]:
         wenv = m["services"]["web"].setdefault("environment", {})
         for k in WEB_ALLOWED:
@@ -446,6 +453,12 @@ moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if me
 check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+caddy_env = dis["services"].get("caddy", {}).get("environment", {})
+caddyfile = open(f"{root}/docker/caddy/Caddyfile", encoding="utf-8").read()
+caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()
+                     if caddy_env.get(k) != v or "{$" + k + ":" + v + "}" not in caddyfile)
+check("caddy API body cap 1MB in Compose and Caddyfile by example/default",
+      not caddy_drift, ", ".join(caddy_drift) or f"{len(CADDY_DEFAULTS)} keys")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:
