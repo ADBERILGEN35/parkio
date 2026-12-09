@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -24,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -147,15 +150,88 @@ class IsparkProxyTest {
         assertThat(proxy.requests).isNotEmpty();
     }
 
-    @Test
-    void aStoppedProxyFailsTheFetchWithoutADirectConnection() throws Exception {
-        // Bound but never listening: the port refuses every connection and nothing else can take it,
-        // which the port of a listener that was just closed does not guarantee.
-        try (Socket reserved = new Socket()) {
-            reserved.bind(new InetSocketAddress("127.0.0.1", 0));
+    /**
+     * A proxy that is down never makes the client go to the feed directly. How the operating system
+     * reports a dead proxy port varies (a refusal, a reset, a connect time-out, or a read time-out when a
+     * full backlog still completes the handshake), so the category is only required to be a connection
+     * failure.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(DeadProxy.class)
+    void aStoppedProxyFailsTheFetchWithoutADirectConnection(DeadProxy dead) throws Exception {
+        try (DeadProxy.Port port = dead.open()) {
+            Throwable failure = catchThrowable(client("localhost", "127.0.0.1", port.number())::fetch);
 
-            assertFails(client("localhost", "127.0.0.1", reserved.getLocalPort()),
-                    MunicipalSourceFailureCategory.CONNECTION_REFUSED);
+            assertThat(failure).isInstanceOf(ResourceAccessException.class);
+            assertThat(MunicipalSourceFailureClassifier.classify(failure)).isIn(
+                    MunicipalSourceFailureCategory.CONNECTION_REFUSED,
+                    MunicipalSourceFailureCategory.CONNECT_TIMEOUT,
+                    MunicipalSourceFailureCategory.READ_TIMEOUT);
+            assertThat(feedHits).as("requests that reached the feed").hasValue(0);
+        }
+    }
+
+    /** Ways a proxy port can be dead. Each holds its port until closed, so no other listener can take it. */
+    enum DeadProxy {
+        /** Bound but never listening: the port refuses connections. */
+        REFUSING {
+            @Override
+            Port open() throws IOException {
+                Socket bound = new Socket();
+                bound.bind(new InetSocketAddress("127.0.0.1", 0));
+                return new Port(bound.getLocalPort(), List.of(bound));
+            }
+        },
+        /** Accepts each connection and resets it at once. */
+        RESETTING {
+            @Override
+            Port open() throws IOException {
+                ServerSocket listener = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+                Thread thread = new Thread(() -> {
+                    while (true) {
+                        try (Socket accepted = listener.accept()) {
+                            accepted.setSoLinger(true, 0);
+                        } catch (IOException closed) {
+                            return;
+                        }
+                    }
+                });
+                thread.setDaemon(true);
+                thread.start();
+                return new Port(listener.getLocalPort(), List.of(listener));
+            }
+        },
+        /**
+         * Listening with a full backlog and never accepting. Depending on the operating system a new
+         * connection is refused (Windows) or left unanswered until the connect time-out (Linux).
+         */
+        FULL {
+            @Override
+            Port open() throws IOException {
+                ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+                List<Closeable> held = new ArrayList<>(List.of(listener));
+                for (int i = 0; i < 64; i++) {
+                    Socket filler = new Socket();
+                    held.add(filler);
+                    try {
+                        filler.connect(listener.getLocalSocketAddress(), 200);
+                    } catch (IOException backlogFull) {
+                        return new Port(listener.getLocalPort(), held);
+                    }
+                }
+                throw new IllegalStateException("the backlog never filled");
+            }
+        };
+
+        abstract Port open() throws IOException;
+
+        record Port(int number, List<? extends Closeable> held) implements AutoCloseable {
+            @Override
+            public void close() throws IOException {
+                for (Closeable closeable : held) {
+                    closeable.close();
+                }
+            }
         }
     }
 
