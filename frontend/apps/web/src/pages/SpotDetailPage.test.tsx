@@ -87,6 +87,35 @@ describe('SpotDetailPage', () => {
     vi.useRealTimers();
   });
 
+  it('titles the page with the spot and links back to the map search it came from', async () => {
+    useSpotHandlers();
+    renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['USER'],
+        initialEntries: [
+          { pathname: `/spots/${SPOT_ID}`, state: { mapSearch: '?lat=41.01&lng=29.02&sort=distance' } },
+        ],
+      },
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to map/i })).toHaveAttribute(
+      'href',
+      '/map?lat=41.01&lng=29.02&sort=distance',
+    );
+  });
+
+  it('links back to the plain map when opened from a copied link', async () => {
+    useSpotHandlers();
+    renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to map/i })).toHaveAttribute('href', '/map');
+  });
+
   it('shows a friendly message when the spot is not found', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>

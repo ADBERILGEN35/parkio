@@ -30,7 +30,7 @@ import {
 import { useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotMap } from '@/components/map/SpotMap';
 import { useNowTicker } from '@/components/parking/useNowTicker';
@@ -51,6 +51,7 @@ import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
+import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -81,6 +82,8 @@ function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
 export function SpotDetailPage() {
   const { t } = useTranslation('parking');
   const { spotId } = useParams<{ spotId: string }>();
+  // Back to the same map search the user came from; a copied link has none and opens the map plainly.
+  const backToMap = { pathname: '/map', search: readMapLinkState(useLocation().state).mapSearch };
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
@@ -93,7 +96,7 @@ export function SpotDetailPage() {
     <div className="mx-auto w-full max-w-7xl px-md py-lg text-on-background md:px-xl">
       <nav className="mb-lg">
         <Link
-          to="/map"
+          to={backToMap}
           className="inline-flex items-center gap-xs rounded-full px-sm py-xs text-label-md text-on-surface-variant no-underline transition-colors duration-std hover:bg-surface-container hover:text-primary"
         >
           <Icon name="arrow_back" className="text-[16px] leading-none" />
@@ -112,7 +115,7 @@ export function SpotDetailPage() {
               title={t('spotDetail.notFound')}
               description={t('spotDetail.spotGone')}
               action={
-                <Link to="/map" className="text-primary">
+                <Link to={backToMap} className="text-primary">
                   {t('spotDetail.backToMap')}
                 </Link>
               }
@@ -244,9 +247,10 @@ function TrustStatusPanel({ spot, now }: { spot: PublicSpot; now: number }) {
         </SoftBadge>
       </div>
 
-      <h2 className="m-0 mt-md text-headline-md text-on-surface">
+      {/* The page's title; a long link or code in the address wraps instead of widening the page. */}
+      <h1 className="m-0 mt-md text-headline-md text-on-surface [overflow-wrap:anywhere]">
         {spot.addressText ?? `${spot.latitude}, ${spot.longitude}`}
-      </h2>
+      </h1>
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
         <Icon name="schedule" className="text-[14px] leading-none" />
