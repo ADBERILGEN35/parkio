@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -209,6 +209,29 @@ describe('AppShell navigation', () => {
     );
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'));
+    expect(document.getElementById('mobile-nav-more')).toBeNull();
+
+    await act(() => router.navigate(-1));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    expect(document.getElementById('mobile-nav-more')).toBeNull();
+  });
+
+  it('closes "More" when a tab of the bar is chosen, and Back from that page shows the previous one with the menu closed', async () => {
+    useNavHandlers();
+    const { router } = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(document.getElementById('mobile-nav-more')).not.toBeNull();
+    const bar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((nav) => nav.closest('header') === null)!;
+    // A tap that does not move focus, as in Safari: only the tab's own navigation can close the menu.
+    fireEvent.click(within(bar).getByRole('link', { name: 'Share' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/upload'));
+    expect(screen.getByText('Upload page stub')).toBeInTheDocument();
     expect(document.getElementById('mobile-nav-more')).toBeNull();
 
     await act(() => router.navigate(-1));

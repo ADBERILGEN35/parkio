@@ -36,6 +36,7 @@ export function MobileNav() {
   const moreOpen = stateRecord(location.state)[MORE_MENU_STATE_KEY] === MORE_MENU_LOAD_ID;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLElement>(null);
   const unreadInMore =
     secondaryNav.some((item) => item.id === ROUTE_IDS.NOTIFICATIONS) &&
     unreadCount.isSuccess &&
@@ -72,14 +73,15 @@ export function MobileNav() {
   }, [moreOpen, closeMenu]);
 
   /**
-   * Focus that leaves both the menu and its trigger for the page closes the menu. A dialog that opens
-   * over it, such as the unsaved-changes prompt of a menu link, does not: that link's navigation
-   * still has to replace the menu's history entry.
+   * Focus that leaves the menu and the tab bar for the page closes the menu. Focus on a tab of the bar
+   * does not: the tab's own navigation replaces the menu's history entry, and going back here as well
+   * would race it. Nor does a dialog that opens over the menu, such as the unsaved-changes prompt of a
+   * menu link: that link's navigation still has to replace the menu's history entry.
    */
   const onFocusLeave = (event: FocusEvent) => {
     const next = event.relatedTarget;
     if (!moreOpen || !(next instanceof Element)) return;
-    if (menuRef.current?.contains(next) || triggerRef.current?.contains(next)) return;
+    if (menuRef.current?.contains(next) || barRef.current?.contains(next)) return;
     if (next.closest('[role="dialog"], [role="alertdialog"]')) return;
     closeMenu();
   };
@@ -87,11 +89,18 @@ export function MobileNav() {
   return (
     <>
       <nav
+        ref={barRef}
         aria-label={t('primaryAria')}
         className="fixed inset-x-0 bottom-0 z-50 flex h-16 items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-container-margin pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
       >
         {primaryNav.map((item) => (
-          <MobileTab key={item.to} to={item.to} icon={item.icon} label={item.label} />
+          <MobileTab
+            key={item.to}
+            to={item.to}
+            icon={item.icon}
+            label={item.label}
+            replaceMenuEntry={moreOpen}
+          />
         ))}
         <button
           ref={triggerRef}
@@ -167,10 +176,22 @@ export function MobileNav() {
   );
 }
 
-function MobileTab({ to, icon, label }: { to: string; icon: string; label: string }) {
+/** While the menu is open a tab replaces its history entry, as a menu item does. */
+function MobileTab({
+  to,
+  icon,
+  label,
+  replaceMenuEntry,
+}: {
+  to: string;
+  icon: string;
+  label: string;
+  replaceMenuEntry: boolean;
+}) {
   return (
     <NavLink
       to={to}
+      replace={replaceMenuEntry}
       className={({ isActive }) =>
         cn(
           'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm no-underline transition-all duration-fast motion-safe:active:scale-90',
