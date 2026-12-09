@@ -10,6 +10,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
@@ -93,7 +94,8 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
   const theme = useTheme();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const isOwnSpot = useOwnSpot(spotId).ownSpot !== null;
+  const { ownership } = useOwnSpot(spotId);
+  const isOwnSpot = ownership === 'own';
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -245,7 +247,12 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
 
   return (
     <>
-      {isOwnSpot && variant === 'peek' ? (
+      {ownership === 'unknown' ? (
+        // Neither the owner note nor actions the owner may not use, in the actions' own height.
+        <View style={variant === 'peek' ? styles.peekRow : styles.barRow} testID="spot-actions-pending">
+          <Skeleton height={44} radius={22} style={styles.flex} />
+        </View>
+      ) : isOwnSpot && variant === 'peek' ? (
         ownSpotNote
       ) : isOwnSpot ? (
         // The server refuses a report of one's own spot.

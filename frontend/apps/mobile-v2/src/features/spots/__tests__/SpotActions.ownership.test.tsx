@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { NotFoundError } from '@parkio/api-client';
+import { ForbiddenError, NotFoundError } from '@parkio/api-client';
 import type { Spot } from '@parkio/types';
 import { createMobileQueryClient } from '@/providers/query-client';
 import { ToastProvider } from '@/providers/ToastProvider';
@@ -46,6 +46,9 @@ function renderActions() {
 const notFound = () =>
   new NotFoundError({ code: 'SPOT_NOT_FOUND', message: 'x', traceId: 't', timestamp: '2026-12-09T10:00:00Z' });
 
+const forbidden = () =>
+  new ForbiddenError({ code: 'FORBIDDEN', message: 'x', traceId: 't', timestamp: '2026-12-09T10:00:00Z' });
+
 describe('SpotActions ownership beyond the my-spots list', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -65,6 +68,41 @@ describe('SpotActions ownership beyond the my-spots list', () => {
     await waitFor(() => expect(getMySpot).toHaveBeenCalled());
     expect(await screen.findByText(tr['spot.verify'])).toBeOnTheScreen();
     expect(screen.queryByText(tr['spot.ownSpotNote'])).not.toBeOnTheScreen();
+  });
+
+  it('shows neither the owner view nor the actions while the list read is on its way', async () => {
+    getMySpots.mockReturnValue(new Promise(() => undefined));
+    renderActions();
+    expect(await screen.findByTestId('spot-actions-pending')).toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.verify'])).not.toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.ownSpotNote'])).not.toBeOnTheScreen();
+  });
+
+  it('shows neither while the single read of an old spot is on its way', async () => {
+    getMySpots.mockResolvedValue(FULL_LIST);
+    getMySpot.mockReturnValue(new Promise(() => undefined));
+    renderActions();
+    await waitFor(() => expect(getMySpot).toHaveBeenCalled());
+    expect(screen.getByTestId('spot-actions-pending')).toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.verify'])).not.toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.ownSpotNote'])).not.toBeOnTheScreen();
+  });
+
+  it('falls back to the actions when the list read fails', async () => {
+    getMySpots.mockRejectedValue(forbidden());
+    renderActions();
+    expect(await screen.findByText(tr['spot.verify'])).toBeOnTheScreen();
+    expect(screen.queryByTestId('spot-actions-pending')).not.toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.ownSpotNote'])).not.toBeOnTheScreen();
+  });
+
+  it('falls back to the actions when the single read fails', async () => {
+    getMySpots.mockResolvedValue(FULL_LIST);
+    getMySpot.mockRejectedValue(forbidden());
+    renderActions();
+    await waitFor(() => expect(getMySpot).toHaveBeenCalled());
+    expect(await screen.findByText(tr['spot.verify'])).toBeOnTheScreen();
+    expect(screen.queryByTestId('spot-actions-pending')).not.toBeOnTheScreen();
   });
 
   it('does not ask again when the list is short enough to hold every spot', async () => {
