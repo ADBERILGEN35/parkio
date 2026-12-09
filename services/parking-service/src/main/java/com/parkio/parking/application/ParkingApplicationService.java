@@ -312,12 +312,19 @@ public class ParkingApplicationService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId) {
-        return getSpotMediaAccessUrl(spotId, requesterUserId, false);
+        return getSpotMediaAccessUrl(spotId, requesterUserId, false, MediaAccessPort.Variant.ORIGINAL);
     }
 
     /** As {@link #getSpotMediaAccessUrl(UUID, UUID)}, for a requester who may hold a moderator role. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate) {
+        return getSpotMediaAccessUrl(spotId, requesterUserId, canModerate, MediaAccessPort.Variant.ORIGINAL);
+    }
+
+    /** As {@link #getSpotMediaAccessUrl(UUID, UUID, boolean)}, for the {@code variant} copy of the photo. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public SpotMediaAccess getSpotMediaAccessUrl(UUID spotId, UUID requesterUserId, boolean canModerate,
+                                                 MediaAccessPort.Variant variant) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
         if (!spot.isOwnedBy(requesterUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
@@ -327,8 +334,10 @@ public class ParkingApplicationService {
             // The closed spot of an erased owner keeps no photo.
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
-        MediaAccessPort.MediaAccessGrant grant = mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId);
-        return new SpotMediaAccess(spot.id(), grant.mediaId(), grant.accessUrl(), grant.expiresAt());
+        MediaAccessPort.MediaAccessGrant grant =
+                mediaAccess.requestAccessUrl(spot.mediaId(), requesterUserId, variant);
+        return new SpotMediaAccess(spot.id(), grant.mediaId(), grant.accessUrl(), grant.expiresAt(),
+                grant.variant());
     }
 
     /**

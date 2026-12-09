@@ -184,7 +184,7 @@ it owns the visibility rules, and media-service trusts it via an internal,
 non-public endpoint.
 
 ```
-GET /api/v1/parking/spots/{spotId}/media-access-url
+GET /api/v1/parking/spots/{spotId}/media-access-url[?variant=original|small]
 ```
 
 Response:
@@ -194,9 +194,20 @@ Response:
   "spotId": "…",
   "mediaId": "…",
   "accessUrl": "https://…signed…",
-  "expiresAt": "2026-06-09T12:05:00Z"
+  "expiresAt": "2026-06-09T12:05:00Z",
+  "variant": "small"
 }
 ```
+
+`variant` (optional, lower case) chooses the copy: `original` (the default) or `small`
+(the copy media-service makes for lists and previews, longest edge at most 512 px). An
+empty value counts as no value; any other value (also `SMALL`) answers `400 INVALID_REQUEST`
+before media-service is asked. The `variant` of the
+answer names the copy the URL serves: a photo without a small copy (stored before copies
+were made, or no larger than one) is served as `original`, and so is every photo while
+media-service does not know the parameter (it then leaves the field out, which this
+service reports as `original`). parking-service sends the parameter to media-service only
+for `small`, so a request for the original is the same call as before.
 
 Authorization rules (evaluated before any media-service call):
 
@@ -220,7 +231,8 @@ appear in any response.
 **Frontend flow for a spot photo:**
 
 1. `GET /api/v1/parking/spots/{spotId}` — spot detail contains `mediaId` only.
-2. `GET /api/v1/parking/spots/{spotId}/media-access-url` — returns the signed URL.
+2. `GET /api/v1/parking/spots/{spotId}/media-access-url` — returns the signed URL
+   (`?variant=small` for a list row or a thumbnail, no parameter for the detail view).
 3. Render the image from `accessUrl`.
 4. The URL expires at `expiresAt` (TTL configured in media-service,
    `parkio.media.access-url-ttl`, default 5 minutes). After expiry, repeat step 2

@@ -78,11 +78,11 @@ class SpotReviewQueueEndpointTest {
         jdbc.update("DELETE FROM parking_sessions");
         jdbc.update("DELETE FROM parking_spots");
         reset(mediaAccess, mediaReadiness);
-        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class)))
+        when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class), any()))
                 .thenAnswer(invocation -> new MediaAccessPort.MediaAccessGrant(
                         invocation.getArgument(0),
                         "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
-                        Instant.now().plus(Duration.ofMinutes(5))));
+                        Instant.now().plus(Duration.ofMinutes(5)), MediaAccessPort.Variant.ORIGINAL));
     }
 
     @Test

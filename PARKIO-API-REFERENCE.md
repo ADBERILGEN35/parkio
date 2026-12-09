@@ -119,7 +119,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 |---|---|---|
 | Nearby search | `GET /parking/spots/nearby?lat&lng&radius&limit` | radius ≤ 50000 (default 1000 m), limit ≤ 50 (default 10); results also capped by the caller's level access policy → `PublicSpot[]` |
 | Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot` |
-| Spot photo URL | `GET /parking/spots/{spotId}/media-access-url` | → `{spotId, mediaId, accessUrl, expiresAt}` — short-lived signed URL (~5 min); re-fetch when expired |
+| Spot photo URL | `GET /parking/spots/{spotId}/media-access-url?variant=small` | → `{spotId, mediaId, accessUrl, expiresAt, variant}` — short-lived signed URL (~5 min); re-fetch when expired. `variant` is `original` (default) or `small` (for lists and thumbnails); the answer names the copy served, and a photo without a small copy answers `original`. Any other `variant` → 400 `INVALID_REQUEST` |
 | Create spot 🔑 | `POST /parking/spots` | `CreateSpotRequest` → `Spot`; 422 `MEDIA_NOT_READY` if photo not uploaded/clean yet; 422 `ILLEGAL_SPOT_REJECTED` for illegal legalStatus |
 | Verify spot 🔑 | `POST /parking/spots/{spotId}/verify` | `{result: 'AVAILABLE'\|'FILLED'\|'INVALID'\|'ILLEGAL_OR_RISKY'\|'WRONG_VEHICLE_SIZE'}` → `PublicSpot` (owners cannot verify own spot; once per user) |
 | Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (terminal `FILLED`) |

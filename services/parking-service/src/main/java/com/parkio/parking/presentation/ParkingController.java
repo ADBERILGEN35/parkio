@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
 import com.parkio.parking.domain.ParkingSpot;
@@ -154,7 +155,8 @@ public class ParkingController {
 
     /**
      * Short-lived signed URL for the spot's photo, on demand (detail view) rather
-     * than in list responses — one signed URL per explicit request.
+     * than in list responses — one signed URL per explicit request. {@code variant=small}
+     * asks for the small copy that list rows and thumbnails need.
      */
     @Operation(summary = "Get signed URL for spot media")
     @SecurityRequirement(name = "bearerAuth")
@@ -163,10 +165,18 @@ public class ParkingController {
     public SpotMediaAccessUrlResponse getSpotMediaAccessUrl(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @PathVariable("spotId") UUID spotId) {
+            @PathVariable("spotId") UUID spotId,
+            @Parameter(description = "Which copy of the photo: `original` (default) or `small` (lists, previews).",
+                    schema = @Schema(type = "string", allowableValues = {"original", "small"},
+                            defaultValue = "original"))
+            @RequestParam(value = "variant", required = false) String variant) {
         UUID requesterUserId = requireUserId(userId);
+        // Read before anything else: an unknown value is a 400 INVALID_REQUEST, not a call to media-service.
+        MediaAccessPort.Variant copy = variant == null || variant.isEmpty()
+                ? MediaAccessPort.Variant.ORIGINAL
+                : MediaAccessPort.Variant.fromWireName(variant);
         return SpotMediaAccessUrlResponse.from(
-                parkingService.getSpotMediaAccessUrl(spotId, requesterUserId, hasModeratorRole(roles)));
+                parkingService.getSpotMediaAccessUrl(spotId, requesterUserId, hasModeratorRole(roles), copy));
     }
 
     /**

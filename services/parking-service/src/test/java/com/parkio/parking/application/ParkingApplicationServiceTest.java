@@ -2264,11 +2264,11 @@ class ParkingApplicationServiceTest {
         private int requestCount;
 
         @Override
-        public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId) {
+        public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId, Variant variant) {
             requestCount++;
             lastRequesterUserId = requesterUserId;
             return new MediaAccessGrant(mediaId, "https://signed.example/" + mediaId,
-                    NOW.plus(5, ChronoUnit.MINUTES));
+                    NOW.plus(5, ChronoUnit.MINUTES), variant);
         }
     }
 
