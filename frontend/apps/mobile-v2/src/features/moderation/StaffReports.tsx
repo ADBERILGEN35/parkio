@@ -63,6 +63,21 @@ function isMissingEndpoint(error: unknown): boolean {
   return error.status === 404 && ROUTE_MISSING_CODES.has(error.code ?? '');
 }
 
+/**
+ * The pages as one list. Paging is by offset, newest first: a report that arrives between two pages
+ * pushes the last row of one page to the start of the next, so a repeated id keeps its first row.
+ */
+export function uniqueReports(pages: StaffReport[][] | undefined): StaffReport[] {
+  const seen = new Set<string>();
+  const items: StaffReport[] = [];
+  for (const report of pages?.flat() ?? []) {
+    if (seen.has(report.id)) continue;
+    seen.add(report.id);
+    items.push(report);
+  }
+  return items;
+}
+
 /** The next page while the last one came back full. */
 function nextPage(lastPage: StaffReport[], pages: StaffReport[][]): number | undefined {
   return lastPage.length >= STAFF_REPORTS_PAGE_SIZE ? pages.length : undefined;
@@ -121,7 +136,7 @@ export function CaseReportsSection({ caseId }: { caseId: string }) {
   });
   if (reports.isError && !reports.data && isMissingEndpoint(reports.error)) return null;
   const state = queryScreenState(reports);
-  const items = reports.data?.pages.flat() ?? [];
+  const items = uniqueReports(reports.data?.pages);
 
   return (
     <Card style={styles.card}>
@@ -166,7 +181,7 @@ export function ReportsWithoutCaseList() {
   });
   const missing = reports.isError && !reports.data && isMissingEndpoint(reports.error);
   const state = queryScreenState(reports);
-  const items = reports.data?.pages.flat() ?? [];
+  const items = uniqueReports(reports.data?.pages);
 
   return (
     <View style={styles.list}>

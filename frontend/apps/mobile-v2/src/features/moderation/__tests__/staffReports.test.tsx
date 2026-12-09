@@ -155,6 +155,23 @@ describe('staff report lists', () => {
     expect(screen.queryByText('Daha fazla yükle')).toBeNull();
   });
 
+  it('shows a report once when a new one shifts it onto the next page', async () => {
+    const fullPage = Array.from({ length: STAFF_REPORTS_PAGE_SIZE }, (_, i) => report(i + 1));
+    const shifted = fullPage[fullPage.length - 1];
+    get.mockImplementation(async (_url: string, config: { params: { page: number } }) => ({
+      data: config.params.page === 0 ? fullPage : [shifted, report(500, { description: 'Report on page two' })],
+    }));
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderScreen(<ModerationCaseScreen />);
+
+    fireEvent.press(await screen.findByText('Daha fazla yükle'));
+
+    expect(await screen.findByText('Report on page two')).toBeTruthy();
+    expect(screen.getAllByText(shifted.description as string)).toHaveLength(1);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
   it('leaves the section out when the server does not have the endpoint yet', async () => {
     get.mockRejectedValue(notFoundWithoutCode());
     renderScreen(<ModerationCaseScreen />);
