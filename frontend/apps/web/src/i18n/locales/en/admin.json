@@ -87,7 +87,9 @@
       "created": "Created"
     },
     "pagination": {
-      "summary": "Page {{page}} of {{totalPages}} · {{total}} total"
+      "summary": "Page {{page}} of {{totalPages}} · {{total}} total",
+      "beyondLast": "This page is past the last page of results.",
+      "lastPage": "Go to the last page"
     },
     "suspend": {
       "confirmationTitle": "Suspend account",

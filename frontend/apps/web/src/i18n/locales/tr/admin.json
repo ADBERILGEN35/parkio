@@ -87,7 +87,9 @@
       "created": "Oluşturulma"
     },
     "pagination": {
-      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam"
+      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam",
+      "beyondLast": "Bu sayfa sonuçların son sayfasından sonra geliyor.",
+      "lastPage": "Son sayfaya git"
     },
     "suspend": {
       "confirmationTitle": "Hesabı askıya al",

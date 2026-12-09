@@ -1,11 +1,25 @@
 import { AUTH_USER_STATUSES, type AuthUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { formatInstant } from '@/lib/format';
+
+/** The search waits for a pause in typing before it asks auth-service. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 /** A pasted user id: auth-service searches by e-mail only, so an id opens that user's page. */
 const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,12 +46,15 @@ export function AdminUsersPage() {
   const q = params.get('q') ?? '';
   const status = (params.get('status') ?? '') as AuthUserStatus | '';
   const page = Number(params.get('page') ?? '0') || 0;
+  const searchedQ = useDebouncedValue(q, SEARCH_DEBOUNCE_MS);
 
   const query = useQuery({
-    queryKey: adminKeys.users(q, status, page),
+    queryKey: adminKeys.users(searchedQ, status, page),
+    // The table stays while the next page or search loads.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       adminApi.listUsers({
-        q: q || undefined,
+        q: searchedQ || undefined,
         status: status || undefined,
         page,
         size: 20,
@@ -45,14 +62,15 @@ export function AdminUsersPage() {
       }),
   });
 
-  function update(next: Record<string, string>) {
+  /** `replace`: typing in the search edits the current history entry instead of adding one. */
+  function update(next: Record<string, string>, options?: { replace?: boolean }) {
     const merged = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
       if (!v) merged.delete(k);
       else merged.set(k, v);
     }
     if (!('page' in next)) merged.set('page', '0');
-    setParams(merged);
+    setParams(merged, options);
   }
 
   return (
@@ -70,7 +88,7 @@ export function AdminUsersPage() {
                   navigate(`/admin/users/${id.toLowerCase()}`);
                   return;
                 }
-                update({ q: e.target.value });
+                update({ q: e.target.value }, { replace: true });
               }}
               placeholder={t('users.searchPlaceholder')}
             />
@@ -100,6 +118,20 @@ export function AdminUsersPage() {
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
           <FriendlyApiErrorMessage error={query.error} />
+        ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
+          // A page past the last one (an old link or `?page=`): offer the last page instead.
+          <EmptyState
+            title={t('users.pagination.beyondLast')}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => update({ page: String(Math.max(query.data.totalPages - 1, 0)) })}
+              >
+                {t('users.pagination.lastPage')}
+              </Button>
+            }
+          />
         ) : query.data.content.length === 0 ? (
           <EmptyState title={t('users.emptyTitle')} description={t('users.emptyDescription')} />
         ) : (
@@ -133,7 +165,7 @@ export function AdminUsersPage() {
                       <td className="px-sm py-sm">{user.emailVerified ? t('common.yes') : t('common.no')}</td>
                       <td className="px-sm py-sm">{user.roles.map((role) => roleLabel(t, role)).join(', ')}</td>
                       <td className="px-sm py-sm">{user.activeSessionCount}</td>
-                      <td className="px-sm py-sm">{new Date(user.createdAt).toLocaleString()}</td>
+                      <td className="px-sm py-sm">{formatInstant(user.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>
