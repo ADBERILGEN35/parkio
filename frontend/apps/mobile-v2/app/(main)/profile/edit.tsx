@@ -92,8 +92,18 @@ export default function ProfileEditScreen() {
   const { displayName, phoneNumber: phone, city } = values;
 
   const save = useMutation({
-    mutationFn: (body: UpdateProfileRequest) => usersApi.updateMyProfile(body),
-    onSuccess: (updated) => {
+    // `sent`: the form as it was when Save was pressed.
+    mutationFn: ({ body }: { body: UpdateProfileRequest; sent: ProfileFields }) => usersApi.updateMyProfile(body),
+    onSuccess: (updated, { sent }) => {
+      // Show the values as stored (trimmed), in each field the user has not typed in since.
+      const stored = storedFields(updated);
+      setForm((current) => {
+        const values = { ...current.values };
+        for (const field of PROFILE_FIELDS) {
+          if (values[field] === sent[field]) values[field] = stored[field];
+        }
+        return { ...current, values };
+      });
       // The refill that follows keeps anything typed while the request was in flight.
       queryClient.setQueryData(meKeys.profile(), updated);
       toast.show(t('profile.account.saved'), 'success');
@@ -151,7 +161,7 @@ export default function ProfileEditScreen() {
           <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
           <Button
             label={t('common.save')}
-            onPress={() => save.mutate(changes)}
+            onPress={() => save.mutate({ body: changes, sent: values })}
             loading={save.isPending}
             disabled={nothingToSave || ('displayName' in changes && displayName.trim().length < 2)}
           />
