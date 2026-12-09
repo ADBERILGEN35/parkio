@@ -79,7 +79,9 @@ class MunicipalOccupancyRetentionDeleteIT {
     void aBatchReadsAboutAsManySnapshotsAsItDeletes() {
         seed();
         long rows = count();
-        explainBatchOfIzum();
+        String plan = explainBatchOfIzum();
+        // The probe for the newest snapshot goes through the facility index, not the source one.
+        assertThat(plan).contains("idx_municipal_occupancy_snapshots_facility_fetched on municipal_occupancy_snapshots n");
 
         Measured batch = measure(() -> snapshots.deleteExpiredExcludingLatest(CUTOFF, BATCH));
 
@@ -133,7 +135,7 @@ class MunicipalOccupancyRetentionDeleteIT {
         return links;
     }
 
-    private void explainBatchOfIzum() {
+    private String explainBatchOfIzum() {
         UUID izum = jdbc.sql("SELECT id FROM municipal_data_sources WHERE source_key = :key")
                 .param("key", MunicipalSourceIdentity.IZUM).query(UUID.class).single();
         List<String> plan = jdbc.sql("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "
@@ -144,6 +146,7 @@ class MunicipalOccupancyRetentionDeleteIT {
                 .query(String.class).list();
         System.out.println("EXPLAIN, one retention batch of " + BATCH + " over " + count() + " snapshots:\n"
                 + String.join("\n", plan));
+        return String.join("\n", plan);
     }
 
     private long count() {

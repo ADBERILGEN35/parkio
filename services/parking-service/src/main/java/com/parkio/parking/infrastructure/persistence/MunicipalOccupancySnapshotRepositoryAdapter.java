@@ -204,16 +204,26 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
 
     /**
      * A snapshot {@code o} older than the cutoff that is not the newest snapshot of its facility and source
-     * (newest by {@code fetched_at}, then by {@code id}): the newest one is kept, however old. The newest
-     * one is found per row, by one probe of {@code idx_municipal_occupancy_snapshots_facility_fetched}; a
-     * correlated scalar subquery cannot be turned into a join over the whole table.
+     * (newest by {@code fetched_at}, then by {@code id}): the newest one is kept, however old.
+     *
+     * <p>Both probes are shaped for {@code idx_municipal_occupancy_snapshots_facility_fetched}
+     * {@code (facility_id, fetched_at DESC)}: the newest time of the facility and source in index order,
+     * which stops at the first row of the source, and, only for a row at that time, a newer id at the same
+     * time. Ordering by {@code fetched_at} alone needs no sort; with the {@code id} tie-break in the same
+     * probe, the planner weighed a sort against a scan of the source index and in CI chose the scan, which
+     * read every snapshot of the source for each row (484,850 rows read to delete 100).
      */
     private static final String REPLACED_BEFORE_CUTOFF = """
             o.fetched_at < :cutoff
-            AND o.id <> (SELECT n.id FROM municipal_occupancy_snapshots n
-                         WHERE n.facility_id = o.facility_id AND n.source_id = o.source_id
-                         ORDER BY n.fetched_at DESC, n.id DESC
-                         LIMIT 1)
+            AND (o.fetched_at < (SELECT n.fetched_at FROM municipal_occupancy_snapshots n
+                                 WHERE n.facility_id = o.facility_id
+                                   AND n.source_id = o.source_id
+                                 ORDER BY n.fetched_at DESC
+                                 LIMIT 1)
+                 OR EXISTS (SELECT 1 FROM municipal_occupancy_snapshots t
+                            WHERE t.facility_id = o.facility_id AND t.fetched_at = o.fetched_at
+                              AND t.source_id = o.source_id
+                              AND t.id > o.id))
             """;
 
     /**
