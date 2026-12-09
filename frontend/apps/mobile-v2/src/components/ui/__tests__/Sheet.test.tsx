@@ -103,6 +103,10 @@ describe('Sheet hit targets', () => {
 });
 
 describe('Sheet and the keyboard', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('drops the bottom inset gap while the keyboard is up, and restores it after', () => {
     const listeners = new Map<string, () => void>();
     jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, listener: () => void) => {
@@ -124,7 +128,16 @@ describe('Sheet and the keyboard', () => {
     expect(panelPadding()).toBe(16);
     act(() => listeners.get(hideEvent)?.());
     expect(panelPadding()).toBe(34 + 16);
-    jest.restoreAllMocks();
+  });
+
+  it('opens without the inset gap when the keyboard is already up', () => {
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    const { getByTestId } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+    expect(StyleSheet.flatten(getByTestId('sheet-panel').props.style).paddingBottom).toBe(16);
   });
 
   it('names the backdrop in the app language', () => {
