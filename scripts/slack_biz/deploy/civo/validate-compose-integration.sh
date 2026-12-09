@@ -178,6 +178,12 @@ AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
 # the switch at its old default; only that exact base value is compared away. The head may not pass the
 # switch at all, with any value: the check below pins that.
 AI_VALIDATION_REMOVED = {"PARKIO_AI_VISION_REVALIDATION_ENABLED": "false"}
+# GAM-12: gamification-service has no Redis client. Its Redis settings and its wait for Redis are
+# removed; only those are compared away from the base, and the check below requires all of them gone.
+GAMIFICATION_REMOVED_ENV = ("SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", "SPRING_DATA_REDIS_PASSWORD")
+# AIV-05: kafka-exporter keeps the services' real consumer groups (every listener sets parkio.<...>).
+# Only this exact filter change is compared away; the check below pins the new filter.
+KAFKA_EXPORTER_GROUP_FILTER = ("--group.filter=^.*-service", r"--group.filter=^parkio\..*")
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
@@ -196,6 +202,61 @@ AUTH_ALLOWED = {
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY",
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS",
 }
+# Settings a service reads from its application.yml that the production Compose set now passes. A
+# Compose `${VAR:-default}` overrides the YAML default, so each key leaves the drift comparison and the
+# check below requires its rendered value to equal the single default the service's application.yml
+# gives it (a key the YAML does not hold, or holds with two defaults, fails).
+YAML_PINNED = {
+    # GW-07: the gateway's documented timeouts, rate limits and cache budgets.
+    "gateway-service": (
+        "PARKIO_JWT_ISSUER",
+        "PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT",
+        "PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT",
+        "PARKIO_RL_AUTH_REPLENISH", "PARKIO_RL_AUTH_BURST",
+        "PARKIO_RL_ADMIN_REPLENISH", "PARKIO_RL_ADMIN_BURST",
+        "PARKIO_RL_DEFAULT_REPLENISH",
+        "PARKIO_RL_PARKING_REPLENISH", "PARKIO_RL_PARKING_BURST",
+        "PARKIO_RL_GEOCODING_REPLENISH", "PARKIO_RL_GEOCODING_BURST",
+        "PARKIO_RL_MEDIA_REPLENISH", "PARKIO_RL_MEDIA_BURST",
+        "PARKIO_RL_PUBLIC_EXPLORE_REPLENISH", "PARKIO_RL_PUBLIC_EXPLORE_BURST",
+        "PARKIO_RL_PUBLIC_GEOCODING_REPLENISH", "PARKIO_RL_PUBLIC_GEOCODING_BURST",
+        "PARKIO_SESSION_EPOCH_CACHE_TTL", "PARKIO_SESSION_EPOCH_TIMEOUT",
+        "PARKIO_USER_STATUS_CACHE_TTL", "PARKIO_USER_STATUS_TIMEOUT",
+        "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
+        "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
+    ),
+    # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
+    "auth-service": (
+        "SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT",
+        "SPRING_DATA_REDIS_TIMEOUT",
+        "PARKIO_RESEND_CONNECT_TIMEOUT",
+        "PARKIO_RESEND_READ_TIMEOUT",
+    ),
+    # media-service's image safety limits.
+    "media-service": (
+        "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
+        "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
+        "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
+    ),
+    # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
+    "parking-service": (
+        "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
+        "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
+        "PARKIO_GEOCODING_BASE_URL",
+    ),
+    # USER-04: saved places, favourites and recents; off unless the env file turns them on.
+    "user-service": (
+        "PARKIO_SPA_SAVED_PLACES_ENABLED",
+        "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED",
+        "PARKIO_SPA_FAVOURITES_ENABLED",
+        "PARKIO_SPA_RECENTS_ENABLED",
+    ),
+}
+
+
+def yaml_defaults(service, key):
+    text = open(f"{root}/services/{service}/src/main/resources/application.yml", encoding="utf-8").read()
+    return {m.group(1) for m in re.finditer(r"\$\{" + re.escape(key) + r":([^}]*)\}", text)}
 
 # Root-filesystem hardening (B8) is checked by scripts/assert-compose-hardening.sh, which records
 # every tmpfs entry and media-service's anonymous /tmp volume, so this drift check leaves them to it
@@ -207,6 +268,9 @@ KAFKA_GC_LOG_OPTS = "-Xlog:gc*:file=/var/log/kafka/kafkaServer-gc.log:time,tags:
 HARDENING_SCRATCH_VOLUMES = {"media-service": "/tmp"}
 # Web image CSP connect-src (CL-F39.4, B9), rendered in Compose from Caddy's inputs.
 WEB_ALLOWED = {"PARKIO_WEB_CSP_CONNECT_SRC"}
+# GW-12: Caddy's body cap for API paths other than the photo upload. Pinned below to the Caddyfile's
+# own default, which an empty value would otherwise replace.
+CADDY_DEFAULTS = {"PARKIO_MAX_JSON_BODY_SIZE": "1MB"}
 
 # Authorized GHCR linux/amd64 MinIO pin retarget (see docs/operations/minio-ghcr-amd64.md).
 MINIO_IMAGE_SERVICES = ("minio", "minio-setup")
@@ -226,6 +290,11 @@ def strip_allowlisted_env(model, from_base=False):
         genv.pop(k, None)
     for k in AUTH_ALLOWED:
         aenv.pop(k, None)
+    for svc_name, keys in YAML_PINNED.items():
+        if svc_name in m["services"]:
+            senv = m["services"][svc_name].setdefault("environment", {})
+            for k in keys:
+                senv.pop(k, None)
     if "parking-service" in m["services"]:
         penv = m["services"]["parking-service"].setdefault("environment", {})
         for k in PARKING_ALLOWED:
@@ -242,10 +311,24 @@ def strip_allowlisted_env(model, from_base=False):
             for k, removed_default in AI_VALIDATION_REMOVED.items():
                 if venv.get(k) == removed_default:
                     venv.pop(k)
+    if from_base and "kafka-exporter" in m["services"]:
+        command = m["services"]["kafka-exporter"].get("command") or []
+        m["services"]["kafka-exporter"]["command"] = [
+            KAFKA_EXPORTER_GROUP_FILTER[1] if arg == KAFKA_EXPORTER_GROUP_FILTER[0] else arg for arg in command
+        ]
+    if from_base and "gamification-service" in m["services"]:
+        gam = m["services"]["gamification-service"]
+        for k in GAMIFICATION_REMOVED_ENV:
+            gam.get("environment", {}).pop(k, None)
+        gam.get("depends_on", {}).pop("redis", None)
     if "moderation-service" in m["services"]:
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
             menv.pop(k, None)
+    if "caddy" in m["services"]:
+        cenv = m["services"]["caddy"].setdefault("environment", {})
+        for k in CADDY_DEFAULTS:
+            cenv.pop(k, None)
     if "web" in m["services"]:
         wenv = m["services"]["web"].setdefault("environment", {})
         for k in WEB_ALLOWED:
@@ -359,6 +442,19 @@ check("gateway full-name-required mapped", genv.get("PARKIO_WAITLIST_FULL_NAME_R
 check("gateway export row cap mapped", genv.get("PARKIO_WAITLIST_EXPORT_MAX_ROWS") == "50000")
 check("gateway consent text version required by example/default", genv.get("PARKIO_WAITLIST_CONSENT_REQUIRED") == "true")
 check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATION_MODE") == "closed")
+for svc_name, keys in sorted(YAML_PINNED.items()):
+    senv = dis["services"].get(svc_name, {}).get("environment", {})
+    drift = []
+    for k in keys:
+        defaults = yaml_defaults(svc_name, k)
+        if len(defaults) != 1 or senv.get(k) != next(iter(defaults)):
+            drift.append(f"{k}: compose={senv.get(k)!r} yml={sorted(defaults)!r}")
+    check(f"{svc_name} mapped settings equal application.yml defaults by example/default",
+          not drift, "; ".join(drift) or f"{len(keys)} keys")
+check("gateway and auth-service resolve the same JWT issuer and audience",
+      genv.get("PARKIO_JWT_ISSUER") == aenv.get("PARKIO_JWT_ISSUER")
+      and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
+      f"issuer {genv.get('PARKIO_JWT_ISSUER')}/{aenv.get('PARKIO_JWT_ISSUER')}")
 penv = dis["services"].get("parking-service", {}).get("environment", {})
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
@@ -399,6 +495,20 @@ moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if me
 check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+caddy_env = dis["services"].get("caddy", {}).get("environment", {})
+caddyfile = open(f"{root}/docker/caddy/Caddyfile", encoding="utf-8").read()
+caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()
+                     if caddy_env.get(k) != v or "{$" + k + ":" + v + "}" not in caddyfile)
+check("caddy API body cap 1MB in Compose and Caddyfile by example/default",
+      not caddy_drift, ", ".join(caddy_drift) or f"{len(CADDY_DEFAULTS)} keys")
+gam_svc = dis["services"].get("gamification-service", {})
+gam_left = sorted(k for k in GAMIFICATION_REMOVED_ENV if k in gam_svc.get("environment", {}))
+if "redis" in gam_svc.get("depends_on", {}):
+    gam_left.append("depends_on redis")
+check("kafka-exporter keeps the parkio.* consumer groups",
+      KAFKA_EXPORTER_GROUP_FILTER[1] in (dis["services"].get("kafka-exporter", {}).get("command") or []))
+check("gamification-service neither gets Redis settings nor waits for Redis",
+      not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:

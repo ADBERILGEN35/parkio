@@ -458,7 +458,7 @@ to count them would couple triage to runtime. Hosted beta monitors this at the b
 `job="kafka-exporter"`.
 
 The exporter connects to the private broker at `kafka:9092`, filters to Parkio topics
-(`parkio.*`) and service consumer groups (`*-service`), and exposes:
+(`parkio.*`) and the services' consumer groups (`parkio.*`; every listener sets its own group id), and exposes:
 
 | Metric | Meaning |
 |---|---|
@@ -475,7 +475,7 @@ inspection/redrive. It is not an application business counter.
 Useful Grafana/Prometheus queries:
 
 ```promql
-max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~".*-service",topic=~"parkio\\..+"})
+max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~"parkio\\..+",topic=~"parkio\\..+"})
 sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})
 up{job="kafka-exporter"}
 kafka_brokers

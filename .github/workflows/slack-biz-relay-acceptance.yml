@@ -22,6 +22,12 @@ on:
       - "docker/docker-compose.waitlist-ops-inbox.yml"
       - "docker/compose.production.files"
       - "docker/.env.azure-hosted-beta.example"
+      - "docker/docker-compose.yml"
+      - "docker/docker-compose.hosted-beta.yml"
+      - "docker/docker-compose.azure-hosted-beta.yml"
+      - "docker/caddy/Caddyfile"
+      # The drift check pins mapped Compose defaults to these files' defaults.
+      - "services/*/src/main/resources/application.yml"
       - "services/gateway-service/src/main/java/com/parkio/gateway/infrastructure/waitlist/ops/**"
       - "docs/operations/waitlist-slack-*.md"
       - ".github/workflows/slack-biz-relay-acceptance.yml"

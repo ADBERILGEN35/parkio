@@ -173,9 +173,40 @@ services:
       # must set its real web origin(s). Empty in application.yml = deny (safe default).
       PARKIO_CORS_ALLOWED_ORIGINS: ${PARKIO_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       PARKIO_CORS_ALLOW_CREDENTIALS: ${PARKIO_CORS_ALLOW_CREDENTIALS:-true}
+      # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
+      PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
       PARKIO_JWT_CLOCK_SKEW_SECONDS: ${PARKIO_JWT_CLOCK_SKEW_SECONDS:-30}
       PARKIO_PUBLIC_EXPLORE_ENABLED: ${PARKIO_PUBLIC_EXPLORE_ENABLED:-false}
+      # Tuning keys named in the gateway README and docs/operations/gateway-timeout-governance.md.
+      # Each default equals the gateway's application.yml (validate-compose-integration.sh checks it).
+      # PARKIO_RL_DEFAULT_BURST is not mapped: application.yml uses it with two defaults (60, and 40
+      # on /api/v1/places/**), and one Compose default would change one of them.
+      PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT: ${PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT:-2000}
+      PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT:-30s}
+      PARKIO_RL_AUTH_REPLENISH: ${PARKIO_RL_AUTH_REPLENISH:-5}
+      PARKIO_RL_AUTH_BURST: ${PARKIO_RL_AUTH_BURST:-10}
+      PARKIO_RL_ADMIN_REPLENISH: ${PARKIO_RL_ADMIN_REPLENISH:-20}
+      PARKIO_RL_ADMIN_BURST: ${PARKIO_RL_ADMIN_BURST:-40}
+      PARKIO_RL_DEFAULT_REPLENISH: ${PARKIO_RL_DEFAULT_REPLENISH:-30}
+      PARKIO_RL_PARKING_REPLENISH: ${PARKIO_RL_PARKING_REPLENISH:-10}
+      PARKIO_RL_PARKING_BURST: ${PARKIO_RL_PARKING_BURST:-20}
+      PARKIO_RL_GEOCODING_REPLENISH: ${PARKIO_RL_GEOCODING_REPLENISH:-5}
+      PARKIO_RL_GEOCODING_BURST: ${PARKIO_RL_GEOCODING_BURST:-10}
+      PARKIO_RL_MEDIA_REPLENISH: ${PARKIO_RL_MEDIA_REPLENISH:-2}
+      PARKIO_RL_MEDIA_BURST: ${PARKIO_RL_MEDIA_BURST:-5}
+      PARKIO_RL_PUBLIC_EXPLORE_REPLENISH: ${PARKIO_RL_PUBLIC_EXPLORE_REPLENISH:-1}
+      PARKIO_RL_PUBLIC_EXPLORE_BURST: ${PARKIO_RL_PUBLIC_EXPLORE_BURST:-5}
+      PARKIO_RL_PUBLIC_GEOCODING_REPLENISH: ${PARKIO_RL_PUBLIC_GEOCODING_REPLENISH:-1}
+      PARKIO_RL_PUBLIC_GEOCODING_BURST: ${PARKIO_RL_PUBLIC_GEOCODING_BURST:-5}
+      PARKIO_SESSION_EPOCH_CACHE_TTL: ${PARKIO_SESSION_EPOCH_CACHE_TTL:-PT30S}
+      PARKIO_SESSION_EPOCH_TIMEOUT: ${PARKIO_SESSION_EPOCH_TIMEOUT:-PT2S}
+      PARKIO_USER_STATUS_CACHE_TTL: ${PARKIO_USER_STATUS_CACHE_TTL:-PT30S}
+      PARKIO_USER_STATUS_TIMEOUT: ${PARKIO_USER_STATUS_TIMEOUT:-PT2S}
+      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-10}
+      PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW:-PT1H}
+      PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:-3}
+      PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:-PT1H}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
@@ -229,6 +260,13 @@ services:
       PARKIO_RESEND_API_KEY: ${PARKIO_RESEND_API_KEY:-}
       PARKIO_EMAIL_FROM: ${PARKIO_EMAIL_FROM:-}
       PARKIO_EMAIL_REPLY_TO: ${PARKIO_EMAIL_REPLY_TO:-}
+      # Operational bounds, defaults equal to application.yml (validate-compose-integration.sh checks
+      # it). The pool size is not mapped: the invite-production template sets 4 for a managed database,
+      # which would replace the 8 of application.yml on a host built from it.
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:-2000}
+      SPRING_DATA_REDIS_TIMEOUT: ${SPRING_DATA_REDIS_TIMEOUT:-2s}
+      PARKIO_RESEND_CONNECT_TIMEOUT: ${PARKIO_RESEND_CONNECT_TIMEOUT:-2s}
+      PARKIO_RESEND_READ_TIMEOUT: ${PARKIO_RESEND_READ_TIMEOUT:-5s}
       # Local/dev only: logging sender prints verification/reset tokens when true.
       # Hosted/production must keep these false (see docker/.env.hosted-beta.example).
       PARKIO_EMAIL_VERIFICATION_LOG_TOKEN: ${PARKIO_EMAIL_VERIFICATION_LOG_TOKEN:-false}
@@ -259,6 +297,13 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
+      # Saved places, favourites and recents behind the web assistant (/api/v1/places/**). Off by
+      # default, as in application.yml; while off, user-service answers 404 *_DISABLED and
+      # parking-service ranks without the favourite weight.
+      PARKIO_SPA_SAVED_PLACES_ENABLED: ${PARKIO_SPA_SAVED_PLACES_ENABLED:-false}
+      PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED: ${PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED:-false}
+      PARKIO_SPA_FAVOURITES_ENABLED: ${PARKIO_SPA_FAVOURITES_ENABLED:-false}
+      PARKIO_SPA_RECENTS_ENABLED: ${PARKIO_SPA_RECENTS_ENABLED:-false}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health/readiness"]
@@ -339,6 +384,10 @@ services:
       PARKIO_MEDIA_SCANNER_PORT: ${PARKIO_MEDIA_SCANNER_PORT:-3310}
       PARKIO_MEDIA_SCANNER_CONNECT_TIMEOUT: ${PARKIO_MEDIA_SCANNER_CONNECT_TIMEOUT:-2s}
       PARKIO_MEDIA_SCANNER_READ_TIMEOUT: ${PARKIO_MEDIA_SCANNER_READ_TIMEOUT:-10s}
+      # Image safety limits (media-service README), defaults equal to application.yml.
+      PARKIO_MEDIA_MAX_IMAGE_WIDTH: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:-8000}
+      PARKIO_MEDIA_MAX_IMAGE_HEIGHT: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:-8000}
+      PARKIO_MEDIA_MAX_IMAGE_PIXELS: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:-40000000}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
@@ -364,17 +413,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-gamification:5432/${POSTGRES_GAMIFICATION_DB:-parkio_gamification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_GAMIFICATION_USER:-parkio_gamification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_GAMIFICATION_PASSWORD}
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: "6379"
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health/readiness"]
+    # No Redis: the service has no Redis client, so it neither waits for Redis nor gets its password.
     depends_on:
       <<: *datasource-depends
       postgres-gamification:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
   notification-service:
