@@ -225,6 +225,13 @@ YAML_PINNED = {
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
     ),
+    # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
+    "auth-service": (
+        "SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT",
+        "SPRING_DATA_REDIS_TIMEOUT",
+        "PARKIO_RESEND_CONNECT_TIMEOUT",
+        "PARKIO_RESEND_READ_TIMEOUT",
+    ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
         "PARKIO_SPA_SAVED_PLACES_ENABLED",

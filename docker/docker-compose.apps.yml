@@ -260,6 +260,13 @@ services:
       PARKIO_RESEND_API_KEY: ${PARKIO_RESEND_API_KEY:-}
       PARKIO_EMAIL_FROM: ${PARKIO_EMAIL_FROM:-}
       PARKIO_EMAIL_REPLY_TO: ${PARKIO_EMAIL_REPLY_TO:-}
+      # Operational bounds, defaults equal to application.yml (validate-compose-integration.sh checks
+      # it). The pool size is not mapped: the invite-production template sets 4 for a managed database,
+      # which would replace the 8 of application.yml on a host built from it.
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:-2000}
+      SPRING_DATA_REDIS_TIMEOUT: ${SPRING_DATA_REDIS_TIMEOUT:-2s}
+      PARKIO_RESEND_CONNECT_TIMEOUT: ${PARKIO_RESEND_CONNECT_TIMEOUT:-2s}
+      PARKIO_RESEND_READ_TIMEOUT: ${PARKIO_RESEND_READ_TIMEOUT:-5s}
       # Local/dev only: logging sender prints verification/reset tokens when true.
       # Hosted/production must keep these false (see docker/.env.hosted-beta.example).
       PARKIO_EMAIL_VERIFICATION_LOG_TOKEN: ${PARKIO_EMAIL_VERIFICATION_LOG_TOKEN:-false}
