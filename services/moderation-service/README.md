@@ -42,28 +42,28 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA) |
+| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or a spot moderation knows to be one's own is refused (`403 FORBIDDEN`); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`) |
 | `GET /reports/me` | The caller's own reports |
 | `GET /cases/me` | The newest 50 RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
-| `POST /appeals` | Appeal a resolved case that targeted the caller |
+| `POST /appeals` | Appeal a resolved case that targeted the caller (note at most 1000 characters) |
 
 ### Moderator (`MODERATOR` or `ADMIN`)
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /cases` (optional `?status=`) | List recent cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`) |
+| `GET /cases` (optional `?status=`, `?page=`, `?size=`) | List cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`). Without a status, still-open cases come first, then the rest, newest first. `OPEN` / `IN_REVIEW` without paging return every such case; other lists are paged (page from 0, size 1-200, default 200) |
 | `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
-| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); a case about a spot the moderator submitted is refused (`403 OWN_SPOT_DECISION`); a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
-| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot |
-| `GET /appeals` | Read the appeal queue |
+| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case; a case about the caller's own account (`403 FORBIDDEN`) or own spot (`403 OWN_SPOT_DECISION`) is refused |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); an action that has no effect on the case's target is refused (`409 INVALID_CASE_STATE`: account actions only on USER cases, `REJECT` / `MARK_RISKY` only on spot and photo cases); a case about the moderator's own account is refused (`403 FORBIDDEN`), and one about a spot they submitted or a photo of it (`403 OWN_SPOT_DECISION`); note at most 1000 characters; a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
+| `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case, or opens and resolves its `AI_UNCERTAIN` review case; `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot, `404 SPOT_NOT_FOUND` when parking-service does not know it |
+| `GET /appeals` (optional `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first (size 1-200, default 200) |
 
 ### Admin only (`ADMIN`)
 
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR` |
-| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal (reverses sanctions / can restore a suspended account) |
+| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal (can restore a suspended account); an admin's own appeal is refused (`403 FORBIDDEN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
 > events for auth/user/gamification to react to. The ADMIN gate on `resolveCase` actions
