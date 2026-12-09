@@ -224,6 +224,41 @@ describe('ProfilePage', () => {
     expect(screen.queryByText(/neighbo/i)).not.toBeInTheDocument();
   });
 
+  it('moves between the section tabs with the arrow keys, with one Tab stop', async () => {
+    useProfileHandlers();
+    renderProfile();
+    const user = userEvent.setup();
+
+    const account = await screen.findByRole('tab', { name: 'Profile & Account' });
+    expect(account).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tab', { name: 'Vehicle' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: 'Profile & Account' })).toBeInTheDocument();
+
+    account.focus();
+    await user.keyboard('{ArrowRight}');
+    const vehicle = screen.getByRole('tab', { name: 'Vehicle' });
+    expect(vehicle).toHaveFocus();
+    expect(vehicle).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Vehicle' })).toBeInTheDocument();
+
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Trust & progress' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('tab', { name: 'Profile & Account' })).toHaveFocus();
+  });
+
+  it('stays on the chosen section when the language changes after arriving with ?section=', async () => {
+    useProfileHandlers();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    await screen.findByText('Private by design');
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+
+    expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('shows the vehicle empty state when no vehicle is configured', async () => {
     useProfileHandlers();
     renderProfile();
