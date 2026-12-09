@@ -46,6 +46,7 @@ import com.parkio.parking.domain.ParkingSpotStatusHistory;
 import com.parkio.parking.domain.ParkingSpotVerification;
 import com.parkio.parking.domain.ParkingSpotViewLog;
 import com.parkio.parking.domain.ParkingSource;
+import com.parkio.parking.domain.RejectionReasonCode;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.VerificationResult;
 import com.parkio.parking.domain.event.ParkingEvent;
@@ -55,6 +56,7 @@ import com.parkio.parking.domain.event.ParkingSpotCreatedEvent;
 import com.parkio.parking.domain.event.ParkingSpotExpiredEvent;
 import com.parkio.parking.domain.event.ParkingSpotMarkedFilledEvent;
 import com.parkio.parking.domain.event.ParkingSpotModerationRetryRequestedEvent;
+import com.parkio.parking.domain.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.parking.domain.event.ParkingSpotReviewFailedEvent;
 import com.parkio.parking.domain.event.ParkingSpotVerifiedEvent;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
@@ -553,8 +555,64 @@ class ParkingApplicationServiceTest {
         assertThat(outbox.events).isEmpty();
     }
 
+    /** The owner is told through an event of its own. It gives the reason as a code and names no person. */
     @Test
-    void moderatorRejectionUpdatesStatusAndHistoryWithoutEmittingParkingEvent() {
+    void aiRejectionTellsTheOwnerSideWithTheReasonCode() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+        outbox.events.clear();
+
+        service.applyAiValidationResult(spot.id(), "FAILED", List.of(), UUID.randomUUID(), clock.instant(),
+                "INDOOR_SCENE", "policy-test");
+
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.ownerUserId()).isEqualTo(owner);
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.AI);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.INDOOR_SCENE);
+                    assertThat(event.occurredAt()).isEqualTo(clock.instant());
+                });
+    }
+
+    @Test
+    void reviewQueueRejectionTellsTheOwnerSide() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        outbox.events.clear();
+
+        service.rejectSpotFromReviewQueue(spot.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID());
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.REJECTED);
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.ownerUserId()).isEqualTo(owner);
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.MODERATOR);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.MANUAL_MODERATOR_REJECTION);
+                });
+    }
+
+    /** The spot of an erased owner belongs to nobody who could be told. */
+    @Test
+    void rejectionOfASpotWhoseOwnerWasErasedTellsNobody() {
+        ParkingSpot spot = service.createSpot(
+                createCommand(AccountErasureHandler.ERASED_USER_SENTINEL, LegalStatus.LEGAL));
+        outbox.events.clear();
+
+        service.applyAiValidationResult(spot.id(), "FAILED", List.of(), UUID.randomUUID(), clock.instant());
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.REJECTED);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A case decision that takes down a published spot. The legacy ParkingSpotRejected type stays
+     * unused: moderation-service opens a case from it, which would loop.
+     */
+    @Test
+    void moderatorRejectionUpdatesStatusAndHistoryAndTellsOnlyTheOwnerSide() {
         ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
         service.verifySpot(spot.id(), UUID.randomUUID(), VerificationResult.ILLEGAL_OR_RISKY);
         outbox.events.clear();
@@ -569,7 +627,13 @@ class ParkingApplicationServiceTest {
                     assertThat(history.newStatus()).isEqualTo(ParkingSpotStatus.REJECTED);
                     assertThat(history.reason()).isEqualTo("MODERATOR_REJECTED");
                 });
-        assertThat(outbox.events).isEmpty();
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.eventType()).isEqualTo("ParkingSpotRejectionApplied");
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.MODERATOR);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.MANUAL_MODERATOR_REJECTION);
+                });
     }
 
     @Test

@@ -39,6 +39,7 @@ import com.parkio.parking.domain.event.ParkingSpotCreatedEvent;
 import com.parkio.parking.domain.event.ParkingSpotExpiredEvent;
 import com.parkio.parking.domain.event.ParkingSpotMarkedFilledEvent;
 import com.parkio.parking.domain.event.ParkingSpotModerationRetryRequestedEvent;
+import com.parkio.parking.domain.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.parking.domain.event.ParkingSpotReviewFailedEvent;
 import com.parkio.parking.domain.event.ParkingSpotVerifiedEvent;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
@@ -618,8 +619,21 @@ public class ParkingApplicationService {
         enqueueOutcomeHistoryTrigger(saved, history);
         if (saved.status() == ParkingSpotStatus.ACTIVE) {
             outbox.append(ParkingSpotActivatedEvent.of(saved, now));
+        } else if (saved.status() == ParkingSpotStatus.REJECTED) {
+            appendRejectionApplied(saved, ParkingSpotRejectionAppliedEvent.Source.MODERATOR, now);
         }
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
+    }
+
+    /**
+     * Tells the owner's side that a rejection ended the share. The spot of an erased owner belongs
+     * to nobody who could be told.
+     */
+    private void appendRejectionApplied(ParkingSpot rejected, ParkingSpotRejectionAppliedEvent.Source source,
+                                        Instant now) {
+        if (!AccountErasureHandler.ERASED_USER_SENTINEL.equals(rejected.ownerUserId())) {
+            outbox.append(ParkingSpotRejectionAppliedEvent.of(rejected, source, now));
+        }
     }
 
     private static String sanitizeModeratorNote(String note) {
@@ -763,6 +777,8 @@ public class ParkingApplicationService {
         enqueueOutcomeHistoryTrigger(saved, history);
         if (saved.status() == ParkingSpotStatus.ACTIVE) {
             outbox.append(ParkingSpotActivatedEvent.of(saved, now));
+        } else if (saved.status() == ParkingSpotStatus.REJECTED) {
+            appendRejectionApplied(saved, ParkingSpotRejectionAppliedEvent.Source.AI, now);
         }
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
         return new AiValidationApplyOutcome(previous, saved.status(), AiValidationApplyOutcome.Kind.APPLIED);

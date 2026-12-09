@@ -566,6 +566,56 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotRejectionAppliedEvent
+
+- **Producer:** `parking-service`, in the transaction that applies a rejection which ends a
+  share: the AI gate rejects the photo of a spot still waiting for it (`source=AI`), or a
+  moderator rejects the spot (`source=MODERATOR`), in the review queue or by a decision on a
+  case. The case decision is the one that can take down a published spot; in parking-service it
+  is the same state change as the queue rejection. Emitted once per rejection that changed the
+  spot, so at most once per spot (`REJECTED` is terminal). A decision that parking-service
+  ignores emits nothing: a stale one, one for a spot that is already closed or whose review
+  already failed, a queue decision for a spot that is not in review, a moderator's decision on
+  the moderator's own spot, a rejection by a moderator whose account was erased. Not emitted
+  when the spot's owner was erased (the owner is the erasure sentinel), and not for the legacy
+  policy reset (`SYSTEM_MIGRATION`), which stays quiet.
+- **Purpose:** made for the owner to read. It says what kind of decider rejected, never who, and
+  gives the reason as a code. It carries no moderator id, no moderator note and no free text,
+  and none may be added: a consumer may show every field to the owner.
+- **Expected consumers:** `notification-service`, to tell the owner. Nothing is penalised from
+  it: gamification, moderation, analytics and ai-validation ignore the type. It is a type of its
+  own rather than the legacy `ParkingSpotRejected`, from which moderation-service opens a case.
+- **Transport:** topic `parkio.parking.spot`, key `parkingSpotId`;
+  `eventType=ParkingSpotRejectionApplied`, `aggregateType=ParkingSpot`,
+  `aggregateId=parkingSpotId`.
+- **Erasure:** `ownerUserId` is the owner when the rejection was applied. An erasure that commits
+  later does not recall the event, so a consumer applies its own erasure fence before it writes
+  anything for the user, as for every event that names one.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `parkingSpotId` | UUID (string) | yes | The rejected spot (partition key). |
+| `ownerUserId` | UUID (string) | yes | The spot's owner, the user to tell. Never the erasure sentinel. |
+| `source` | string (enum) | yes | `AI` or `MODERATOR`. |
+| `reasonCode` | string (enum) | yes | The rejection code the owner also sees on the spot (`rejection.code`), which both clients translate: `CLEARLY_UNRELATED_CONTENT`, `INDOOR_SCENE`, `SELFIE_OR_PERSONAL_PHOTO`, `FOOD_OR_RANDOM_OBJECT`, `SCREENSHOT_OR_DOCUMENT`, `NO_ROAD_OR_PARKING_CONTEXT`, `UNUSABLE_IMAGE`, `IMAGE_TOO_DARK`, `IMAGE_TOO_BLURRY`, `IMAGE_CORRUPTED`, `LEGALITY_CONCERN`, `DUPLICATE_SUBMISSION`, `MANUAL_MODERATOR_REJECTION` (every moderator rejection), `OTHER`. A consumer treats a code it does not know as `OTHER`. |
+| `occurredAt` | timestamp (UTC) | yes | When parking-service applied the rejection. |
+
+Payload example:
+
+```json
+{
+  "eventId": "11111111-1111-4111-8111-111111111111",
+  "parkingSpotId": "22222222-2222-4222-8222-222222222222",
+  "ownerUserId": "33333333-3333-4333-8333-333333333333",
+  "source": "MODERATOR",
+  "reasonCode": "MANUAL_MODERATOR_REJECTION",
+  "occurredAt": "2026-12-09T10:00:00Z"
+}
+```
+
+- **Version:** 1. **Compatibility:** append-only; new `reasonCode` values may appear.
+
 ---
 
 # Gamification

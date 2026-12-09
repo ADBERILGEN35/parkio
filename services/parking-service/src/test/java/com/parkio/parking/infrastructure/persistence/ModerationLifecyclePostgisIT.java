@@ -7,6 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -32,6 +33,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -535,6 +537,39 @@ class ModerationLifecyclePostgisIT {
         assertThat(published.activatedAt()).isNotNull();
         assertThat(published.expiresAt()).isAfter(published.activatedAt());
         assertThat(outboxEventTypes()).contains("ParkingSpotActivated");
+    }
+
+    /**
+     * The owner-facing event as it is stored for the relay. A case decision that takes down a
+     * published spot leaves neither the moderator nor the moderator's note in it.
+     */
+    @Test
+    void moderatorRejectionStoresTheOwnerFacingEventWithoutTheModeratorOrTheNote() throws Exception {
+        ParkingSpot created = parking.createSpot(command());
+        parking.applyAiValidationResult(created.id(), "PASSED", List.of(), UUID.randomUUID(), Instant.now());
+        assertThat(reload(created.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        jdbc.update("DELETE FROM outbox_events");
+        UUID moderator = UUID.randomUUID();
+        String note = "note for moderators only";
+
+        parking.rejectSpotByModerator(created.id(), UUID.randomUUID(), Instant.now(), moderator, note);
+
+        assertThat(reload(created.id()).status()).isEqualTo(ParkingSpotStatus.REJECTED);
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT event_type, aggregate_type, aggregate_id, payload FROM outbox_events");
+        assertThat(row.get("event_type")).isEqualTo("ParkingSpotRejectionApplied");
+        assertThat(row.get("aggregate_type")).isEqualTo("ParkingSpot");
+        assertThat(row.get("aggregate_id")).isEqualTo(created.id());
+        String stored = (String) row.get("payload");
+        JsonNode payload = new ObjectMapper().readTree(stored);
+        assertThat(payload.fieldNames()).toIterable().containsExactly(
+                "eventId", "parkingSpotId", "ownerUserId", "source", "reasonCode", "occurredAt");
+        assertThat(payload.get("parkingSpotId").asText()).isEqualTo(created.id().toString());
+        assertThat(payload.get("ownerUserId").asText()).isEqualTo(created.ownerUserId().toString());
+        assertThat(payload.get("source").asText()).isEqualTo("MODERATOR");
+        assertThat(payload.get("reasonCode").asText()).isEqualTo("MANUAL_MODERATOR_REJECTION");
+        assertThat(Instant.parse(payload.get("occurredAt").asText())).isNotNull();
+        assertThat(stored).doesNotContain(moderator.toString()).doesNotContain(note);
     }
 
     /**
