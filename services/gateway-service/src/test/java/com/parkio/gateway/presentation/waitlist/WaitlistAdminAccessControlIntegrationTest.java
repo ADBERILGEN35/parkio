@@ -193,7 +193,9 @@ class WaitlistAdminAccessControlIntegrationTest {
                     .exchange()
                     .expectStatus().isOk()
                     .expectHeader().contentTypeCompatibleWith("text/csv")
-                    .expectHeader().valueEquals(HttpHeaders.CACHE_CONTROL, "no-store");
+                    .expectHeader().valueEquals(HttpHeaders.CACHE_CONTROL, "no-store")
+                    // The CSV header commits the 200 before the pages are read: wait for the last page.
+                    .expectBody().returnResult();
             // HEAD stays available to an authorized admin (WebFlux serves it from @GetMapping).
             webTestClient.method(HttpMethod.HEAD).uri("/api/v1/waitlist/export")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
