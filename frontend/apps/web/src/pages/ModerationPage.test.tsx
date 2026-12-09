@@ -130,13 +130,14 @@ function spotReviewCase(spotId: string, action: 'APPROVE' | 'REJECT'): Moderatio
 }
 
 /**
- * The spots listed in the review queue, in page order, once their photos are shown: a spot is
- * published only after its photo could be seen.
+ * The spots listed in the review queue, in page order, once their photos are displayed: a spot
+ * is published only after its photo could be seen (jsdom loads no images, so the load is fired).
  */
 async function reviewQueueItems(name = 'Spots waiting for review'): Promise<HTMLElement[]> {
   const list = await screen.findByRole('list', { name });
   const items = within(list).getAllByRole('listitem');
-  await waitFor(() => items.forEach((item) => within(item).getByRole('img')));
+  const photos = await waitFor(() => items.map((item) => within(item).getByRole('img')));
+  photos.forEach((photo) => fireEvent.load(photo));
   return items;
 }
 
@@ -859,19 +860,51 @@ describe('ModerationPage spot review queue', () => {
 
     photoAvailable = true;
     await user.click(within(item).getByRole('button', { name: 'Load the photo again' }));
-    expect(await within(item).findByRole('img')).toBeInTheDocument();
+    const photo = await within(item).findByRole('img');
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    fireEvent.load(photo);
     expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
   });
 
-  it('does not publish a spot whose photo does not display', async () => {
+  it('publishes a spot only while its photo is displayed', async () => {
     useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
-    const [item] = await reviewQueueItems();
-    fireEvent.error(within(item).getByRole('img'));
+    const list = await screen.findByRole('list', { name: 'Spots waiting for review' });
+    const [item] = within(list).getAllByRole('listitem');
+    const photo = await within(item).findByRole('img');
+    // The signed link arrived, the image has not loaded yet.
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    expect(within(item).getByRole('button', { name: 'Reject' })).toBeEnabled();
 
+    fireEvent.load(photo);
+    expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
+
+    fireEvent.error(photo);
     expect(await within(item).findByText('Photo unavailable')).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  it('shows the reason of another refusal instead of saying someone else decided', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json(apiErrorBody('CONFLICT', 'Conflict.'), { status: 409 }),
+      ),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Reject' }));
+
+    expect(await within(item).findByText(/Code: CONFLICT|CONFLICT/)).toBeInTheDocument();
+    expect(within(item).queryByText('This spot already has a decision.')).not.toBeInTheDocument();
+    expect(within(item).queryByRole('button', { name: 'Remove from list' })).not.toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalledWith(
+      'Someone else already decided this spot; your decision and note were not saved.',
+    );
   });
 
   it('offers no decision once a spot can no longer be published', async () => {

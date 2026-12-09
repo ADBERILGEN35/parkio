@@ -319,11 +319,15 @@ function SpotReviewItem({
   // for every link at once runs into the gateway's rate limit.
   const [itemRef, nearViewport] = useNearViewport<HTMLLIElement>();
   const mediaQuery = useSpotMediaAccessUrlQuery(item.id, { enabled: nearViewport });
-  const [imageFailed, setImageFailed] = useState(false);
-  // A spot is published only after the moderator could see its photo; rejecting needs no photo.
-  const photoShown = mediaQuery.isSuccess && !imageFailed;
+  // The image's own load result, per link: a new link starts unseen again.
+  const [image, setImage] = useState<{ url: string; loaded: boolean } | null>(null);
+  const accessUrl = mediaQuery.data?.accessUrl;
+  const imageFailed = image !== null && image.url === accessUrl && !image.loaded;
+  // A spot is published only after its photo has been displayed; rejecting needs no photo.
+  const photoShown =
+    mediaQuery.isSuccess && image !== null && image.url === accessUrl && image.loaded;
   const retryPhoto = () => {
-    setImageFailed(false);
+    setImage(null);
     void mediaQuery.refetch();
   };
   const deadlineMs = Date.parse(item.publishableUntil);
@@ -394,7 +398,8 @@ function SpotReviewItem({
         <SpotReviewPhoto
           query={mediaQuery}
           imageFailed={imageFailed}
-          onImageError={() => setImageFailed(true)}
+          onImageLoad={(url) => setImage({ url, loaded: true })}
+          onImageError={(url) => setImage({ url, loaded: false })}
           onRetry={retryPhoto}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
@@ -508,7 +513,7 @@ function SpotReviewItem({
           <FriendlyApiErrorMessage
             error={decideMutation.error}
             mapper={(error) =>
-              error.status === 409 && error.code !== 'CASE_EXPIRED'
+              decidedByOther(error)
                 ? t('spotReviews.alreadyDecided')
                 : mapModerationError(t, error)
             }
@@ -524,21 +529,23 @@ function SpotReviewItem({
   );
 }
 
-/** A refused decision because the spot already has one (not because its review ended). */
+/** A decision refused because the spot already has one; other 409s keep their own text. */
 function decidedByOther(error: unknown): boolean {
-  return isParkioApiError(error) && error.status === 409 && error.code !== 'CASE_EXPIRED';
+  return isParkioApiError(error) && error.status === 409 && error.code === 'INVALID_CASE_STATE';
 }
 
 /** The submitted photo: parking-service lets a moderator open the photo of a spot in review. */
 function SpotReviewPhoto({
   query,
   imageFailed,
+  onImageLoad,
   onImageError,
   onRetry,
 }: {
   query: ReturnType<typeof useSpotMediaAccessUrlQuery>;
   imageFailed: boolean;
-  onImageError: () => void;
+  onImageLoad: (url: string) => void;
+  onImageError: (url: string) => void;
   onRetry: () => void;
 }) {
   const { t } = useTranslation('moderation');
@@ -552,7 +559,8 @@ function SpotReviewPhoto({
             src={query.data.accessUrl}
             alt={t('spotReviews.photoAlt')}
             className="h-full w-full object-cover"
-            onError={onImageError}
+            onLoad={() => onImageLoad(query.data.accessUrl)}
+            onError={() => onImageError(query.data.accessUrl)}
           />
         </a>
       ) : (
@@ -1210,10 +1218,7 @@ function mapModerationError(
   if (error.status === 404) {
     return t('errors.notFound');
   }
-  if (error.status === 409) {
-    return error.code === 'INVALID_APPEAL_STATE'
-      ? t('errors.appealAlreadyResolved')
-      : t('errors.caseAlreadyClosed');
-  }
+  if (error.code === 'INVALID_APPEAL_STATE') return t('errors.appealAlreadyResolved');
+  if (error.code === 'INVALID_CASE_STATE') return t('errors.caseAlreadyClosed');
   return null;
 }
