@@ -9,6 +9,7 @@ import {
   ADMIN_MODERATION_ACTIONS,
   hasPrivilegedRole,
   isClosedModerationStatus,
+  isPendingModeration,
   type ModerationAction,
 } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
@@ -62,6 +63,7 @@ export default function ModerationCaseScreen() {
   const [pendingAction, setPendingAction] = useState<ModerationAction | null>(null);
   const [note, setNote] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -123,6 +125,11 @@ export default function ModerationCaseScreen() {
   // Only the actions moderation-service accepts from this caller on this case: no MARK_FILLED,
   // the account-level ones for admins only (#678), and each only on the target it acts on.
   const availableActions = moderationCase ? caseActionsFor(user?.roles ?? [], moderationCase.targetType) : [];
+  // A 404 means parking-service will not hand out this photo: a retry cannot change that.
+  const photoGone = isParkioApiError(photo.error) && photo.error.status === 404;
+  // APPROVE on a spot waiting for review publishes it, so nobody publishes a photo they have not seen.
+  const approvePublishes = Boolean(isSpotTarget && spotQuery.data && isPendingModeration(spotQuery.data.status));
+  const approveNeedsPhoto = approvePublishes && !(photo.data && imageLoaded && !imageFailed);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -188,24 +195,29 @@ export default function ModerationCaseScreen() {
                         source={{ uri: photo.data }}
                         style={styles.photo}
                         resizeMode="cover"
+                        testID="case-evidence-photo"
+                        onLoad={() => setImageLoaded(true)}
                         onError={() => setImageFailed(true)}
                       />
                     ) : photo.isError || imageFailed ? (
                       <View style={styles.photoError}>
                         <MaterialCommunityIcons name="image-off-outline" size={28} color={colors.onSurfaceVariant} />
                         <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
-                          {t('mod.case.photoError')}
+                          {photoGone && !imageFailed ? t('mod.case.photoUnavailable') : t('mod.case.photoError')}
                         </AppText>
-                        <Button
-                          label={t('common.retry')}
-                          variant="tonal"
-                          size="sm"
-                          loading={photo.isFetching}
-                          onPress={() => {
-                            setImageFailed(false);
-                            void photo.refetch();
-                          }}
-                        />
+                        {photoGone && !imageFailed ? null : (
+                          <Button
+                            label={t('common.retry')}
+                            variant="tonal"
+                            size="sm"
+                            loading={photo.isFetching}
+                            onPress={() => {
+                              setImageFailed(false);
+                              setImageLoaded(false);
+                              void photo.refetch();
+                            }}
+                          />
+                        )}
                       </View>
                     ) : (
                       <Skeleton height={160} radius={14} />
@@ -287,6 +299,9 @@ export default function ModerationCaseScreen() {
           value: action,
           label: t(`mod.action.${action}`),
           icon: ACTION_ICONS[action],
+          ...(action === 'APPROVE' && approveNeedsPhoto
+            ? { disabled: true, description: t('mod.case.approveNeedsPhoto') }
+            : {}),
           tone:
             action === 'SUSPEND_USER' || action === 'REJECT' || action === 'MARK_RISKY'
               ? ('danger' as const)

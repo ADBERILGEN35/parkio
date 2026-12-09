@@ -319,7 +319,7 @@ describe('moderation resolve actions by role', () => {
   it('says the evidence photo could not be loaded and loads it again on retry', async () => {
     signInAs(['MODERATOR']);
     getModerationCase.mockResolvedValue(spotCase);
-    getSpotMediaAccessUrl.mockRejectedValueOnce(apiError(404, 'SPOT_NOT_FOUND'));
+    getSpotMediaAccessUrl.mockRejectedValueOnce(apiError(503, 'SERVICE_UNAVAILABLE'));
     renderScreen(<ModerationCaseScreen />);
 
     expect(await screen.findByText('Fotoğraf yüklenemedi.')).toBeTruthy();
@@ -329,6 +329,59 @@ describe('moderation resolve actions by role', () => {
 
     await waitFor(() => expect(screen.queryByText('Fotoğraf yüklenemedi.')).toBeNull());
     expect(getSpotMediaAccessUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it('says a refused photo is not available and offers no retry that cannot succeed', async () => {
+    signInAs(['MODERATOR']);
+    getModerationCase.mockResolvedValue(spotCase);
+    getSpotMediaAccessUrl.mockRejectedValue(apiError(404, 'SPOT_NOT_FOUND'));
+    renderScreen(<ModerationCaseScreen />);
+
+    expect(await screen.findByText('Bu yerin fotoğrafına ulaşılamıyor.')).toBeTruthy();
+    expect(screen.queryByLabelText('Tekrar dene')).toBeNull();
+  });
+
+  describe('approving a spot waiting for review, which publishes it', () => {
+    const NEEDS_PHOTO = 'Onay yeri yayınlar: önce fotoğrafın yüklenmesi gerekir.';
+
+    beforeEach(() => {
+      signInAs(['MODERATOR']);
+      getModerationCase.mockResolvedValue(spotCase);
+      getSpot.mockResolvedValue({ ...spot, status: 'PENDING_REVIEW' });
+    });
+
+    it('waits until the photo has loaded', async () => {
+      renderScreen(<ModerationCaseScreen />);
+      const image = await screen.findByTestId('case-evidence-photo');
+
+      fireEvent.press(screen.getByLabelText('Karar'));
+      expect(screen.getByLabelText('Sorun yok — kapat').props.accessibilityState.disabled).toBe(true);
+      expect(screen.getByText(NEEDS_PHOTO)).toBeTruthy();
+
+      fireEvent(image, 'load');
+      expect(screen.getByLabelText('Sorun yok — kapat').props.accessibilityState.disabled).toBe(false);
+      expect(screen.queryByText(NEEDS_PHOTO)).toBeNull();
+    });
+
+    it('is not possible when the photo failed, while a rejection still is', async () => {
+      getSpotMediaAccessUrl.mockRejectedValue(apiError(503, 'SERVICE_UNAVAILABLE'));
+      renderScreen(<ModerationCaseScreen />);
+      expect(await screen.findByText('Fotoğraf yüklenemedi.')).toBeTruthy();
+
+      fireEvent.press(screen.getByLabelText('Karar'));
+      expect(screen.getByLabelText('Sorun yok — kapat').props.accessibilityState.disabled).toBe(true);
+      expect(screen.getByLabelText('Paylaşımı reddet').props.accessibilityState.disabled).toBe(false);
+    });
+
+    it('does not apply to a spot that is not waiting for review', async () => {
+      getSpot.mockResolvedValue(spot);
+      getSpotMediaAccessUrl.mockRejectedValue(apiError(503, 'SERVICE_UNAVAILABLE'));
+      renderScreen(<ModerationCaseScreen />);
+      expect(await screen.findByText('Fotoğraf yüklenemedi.')).toBeTruthy();
+
+      fireEvent.press(screen.getByLabelText('Karar'));
+      expect(screen.getByLabelText('Sorun yok — kapat').props.accessibilityState.disabled).toBe(false);
+    });
   });
 
   it('shows a refused admin action in Turkish, not the server message', async () => {
