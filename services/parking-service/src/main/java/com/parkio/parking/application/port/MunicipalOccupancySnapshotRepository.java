@@ -39,7 +39,8 @@ public interface MunicipalOccupancySnapshotRepository {
     Map<UUID, Snapshot> latestForFacilities(java.util.Collection<UUID> facilityIds);
 
     /**
-     * Latest snapshot per facility for a specific source key (one query).
+     * Latest snapshot per facility for a specific source key (one query): the newest one recorded
+     * through an active link of that source that the facility holds now.
      * Used when İSPARK occupancy must be withheld and another live-occupancy
      * authority's snapshot is selected instead.
      */

@@ -73,23 +73,66 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
     }
 
 
-    @Override
-    public Map<UUID, Snapshot> latestForFacilities(Collection<UUID> facilityIds) {
-        if (facilityIds == null || facilityIds.isEmpty()) {
-            return Map.of();
-        }
-        // DISTINCT ON keeps one row per facility (latest fetched_at). Bound by the IN list size.
-        return jdbc.sql("""
-                SELECT DISTINCT ON (facility_id)
-                       facility_id, capacity_total, occupied_spaces, available_spaces, fetched_at,
+    /**
+     * One index probe per listed facility: the newest entry of (facility_id, fetched_at DESC). A
+     * DISTINCT ON over the facilities' rows would read their whole stored history on every request.
+     */
+    static final String LATEST_FOR_FACILITIES_SQL = """
+            SELECT f.facility_id, s.capacity_total, s.occupied_spaces, s.available_spaces, s.fetched_at,
+                   s.source_age_seconds, s.valid, s.available
+            FROM unnest(ARRAY[ :facilityIds ]::uuid[]) AS f(facility_id)
+            CROSS JOIN LATERAL (
+                SELECT capacity_total, occupied_spaces, available_spaces, fetched_at,
                        CASE WHEN source_observed_at IS NULL THEN NULL
                             ELSE GREATEST(0,EXTRACT(EPOCH FROM (fetched_at-source_observed_at)))::bigint END source_age_seconds,
                        occupancy_status <> 'INVALID' AS valid,
                        occupancy_status <> 'UNAVAILABLE' AS available
                 FROM municipal_occupancy_snapshots
-                WHERE facility_id IN (:facilityIds)
-                ORDER BY facility_id, fetched_at DESC
-                """).param("facilityIds", facilityIds)
+                WHERE facility_id = f.facility_id
+                ORDER BY fetched_at DESC
+                LIMIT 1
+            ) s
+            """;
+
+    /**
+     * Starts from the facility's active links of the source and probes the newest snapshot of each
+     * link, through the (source_link_id, fetched_at, ...) index. Filtering the facility's snapshots by
+     * source instead would read the whole history of a facility that has none from that source.
+     */
+    static final String LATEST_FOR_FACILITIES_AND_SOURCE_KEY_SQL = """
+            SELECT f.facility_id, s.capacity_total, s.occupied_spaces, s.available_spaces, s.fetched_at,
+                   s.source_age_seconds, s.valid, s.available
+            FROM unnest(ARRAY[ :facilityIds ]::uuid[]) AS f(facility_id)
+            CROSS JOIN LATERAL (
+                SELECT o.capacity_total, o.occupied_spaces, o.available_spaces, o.fetched_at,
+                       o.source_age_seconds, o.valid, o.available
+                FROM municipal_facility_source_links l
+                CROSS JOIN LATERAL (
+                    SELECT capacity_total, occupied_spaces, available_spaces, fetched_at,
+                           CASE WHEN source_observed_at IS NULL THEN NULL
+                                ELSE GREATEST(0,EXTRACT(EPOCH FROM (fetched_at-source_observed_at)))::bigint END source_age_seconds,
+                           occupancy_status <> 'INVALID' AS valid,
+                           occupancy_status <> 'UNAVAILABLE' AS available
+                    FROM municipal_occupancy_snapshots
+                    WHERE source_link_id = l.id
+                    ORDER BY fetched_at DESC
+                    LIMIT 1
+                ) o
+                WHERE l.facility_id = f.facility_id
+                  AND l.active = true
+                  AND l.source_id = (SELECT id FROM municipal_data_sources
+                                     WHERE source_key = :sourceKey AND active = true)
+                ORDER BY o.fetched_at DESC
+                LIMIT 1
+            ) s
+            """;
+
+    @Override
+    public Map<UUID, Snapshot> latestForFacilities(Collection<UUID> facilityIds) {
+        if (facilityIds == null || facilityIds.isEmpty()) {
+            return Map.of();
+        }
+        return jdbc.sql(LATEST_FOR_FACILITIES_SQL).param("facilityIds", facilityIds)
                 .query((rs, row) -> Map.entry(
                         (UUID) rs.getObject("facility_id"),
                         mapSnapshot(rs, row)))
@@ -102,19 +145,8 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
         if (facilityIds == null || facilityIds.isEmpty() || sourceKey == null || sourceKey.isBlank()) {
             return Map.of();
         }
-        return jdbc.sql("""
-                SELECT DISTINCT ON (o.facility_id)
-                       o.facility_id, o.capacity_total, o.occupied_spaces, o.available_spaces, o.fetched_at,
-                       CASE WHEN o.source_observed_at IS NULL THEN NULL
-                            ELSE GREATEST(0,EXTRACT(EPOCH FROM (o.fetched_at-o.source_observed_at)))::bigint END source_age_seconds,
-                       o.occupancy_status <> 'INVALID' AS valid,
-                       o.occupancy_status <> 'UNAVAILABLE' AS available
-                FROM municipal_occupancy_snapshots o
-                JOIN municipal_facility_source_links l ON l.id=o.source_link_id AND l.active=true
-                JOIN municipal_data_sources s ON s.id=o.source_id
-                WHERE o.facility_id IN (:facilityIds) AND s.source_key=:sourceKey AND s.active=true
-                ORDER BY o.facility_id, o.fetched_at DESC
-                """).param("facilityIds", facilityIds).param("sourceKey", sourceKey)
+        return jdbc.sql(LATEST_FOR_FACILITIES_AND_SOURCE_KEY_SQL)
+                .param("facilityIds", facilityIds).param("sourceKey", sourceKey)
                 .query((rs, row) -> Map.entry(
                         (UUID) rs.getObject("facility_id"),
                         mapSnapshot(rs, row)))
