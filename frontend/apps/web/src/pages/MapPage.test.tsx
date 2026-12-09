@@ -301,6 +301,21 @@ const smartReturnSettings: SmartReturnSettings = {
   todayNotificationSentAt: null,
 };
 
+const ENGLISH_FORM = {
+  options: 'Filters and search options',
+  lat: 'Latitude',
+  lng: 'Longitude',
+  radius: 'Radius (m, default 1000)',
+  search: 'Search nearby',
+};
+const TURKISH_FORM = {
+  options: 'Filtreler ve arama seçenekleri',
+  lat: 'Enlem',
+  lng: 'Boylam',
+  radius: 'Yarıçap (m, varsayılan 1000)',
+  search: 'Yakında ara',
+};
+
 describe('MapPage', () => {
   beforeEach(() => {
     runtime = createTestAppRuntime();
@@ -917,6 +932,63 @@ describe('MapPage', () => {
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
     expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  describe('a radius with a thousands separator', () => {
+    /** Types a radius, presses search, and returns the radii the page sent. */
+    async function searchWithRadius(typed: string, labels = ENGLISH_FORM) {
+      const radii: (string | null)[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          radii.push(new URL(request.url).searchParams.get('radius'));
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: labels.options }));
+      await user.type(screen.getByLabelText(labels.lat), '41.0');
+      await user.type(screen.getByLabelText(labels.lng), '29.0');
+      await user.type(screen.getByLabelText(labels.radius), typed);
+      await user.click(screen.getByRole('button', { name: labels.search }));
+      return radii;
+    }
+
+    it.each(['1,000', '50,000', '50.000'])('refuses %s, which could mean metres or thousands', async (typed) => {
+      const radii = await searchWithRadius(typed);
+
+      expect(
+        await screen.findByText(
+          'Radius (m, default 1000): type the radius in metres without separators, for example 50000.',
+        ),
+      ).toBeInTheDocument();
+      expect(radii).toEqual([]);
+    });
+
+    it('says so in Turkish', async () => {
+      await withLocale('tr');
+      try {
+        await searchWithRadius('50.000', TURKISH_FORM);
+        expect(
+          await screen.findByText(
+            'Yarıçap (m, varsayılan 1000): metre olarak, nokta ya da virgülle ayırmadan yazın; örneğin 50000.',
+          ),
+        ).toBeInTheDocument();
+      } finally {
+        await withLocale('en');
+      }
+    });
+
+    it.each([
+      ['0,5', '0.5'],
+      ['1.5', '1.5'],
+      ['0.125', '0.125'],
+      ['50000', '50000'],
+    ])('still sends %s as %s', async (typed, sent) => {
+      const radii = await searchWithRadius(typed);
+
+      await waitFor(() => expect(radii).toContain(sent));
+    });
   });
 
   it.each([

@@ -21,7 +21,8 @@
     "coordinate": "{{label}}: enter a number with a decimal point, for example 38.42.",
     "number": "{{label}}: enter a number.",
     "required": "{{label}} is required.",
-    "radiusRange": "{{label}}: more than 0 and at most {{max}}."
+    "radiusRange": "{{label}}: more than 0 and at most {{max}}.",
+    "radiusSeparators": "{{label}}: type the radius in metres without separators, for example 50000."
   },
   "searchNearby": "Search nearby",
   "searching": "Searching...",
