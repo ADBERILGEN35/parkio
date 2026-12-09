@@ -51,6 +51,10 @@ import org.springframework.web.client.RestClient;
 class NominatimGeocodingProviderResilienceTest {
 
     private static final int CALLERS = 8;
+    private static final String LIMITER =
+            "resilience4j.ratelimiter.instances." + NominatimGeocodingProvider.RESILIENCE_INSTANCE + ".";
+    private static final java.util.Set<String> LIMITER_OVERRIDES = java.util.Set.of(
+            LIMITER + "limit-for-period", LIMITER + "limit-refresh-period", LIMITER + "timeout-duration");
     private static HttpServer nominatim;
 
     @Autowired
@@ -83,11 +87,17 @@ class NominatimGeocodingProviderResilienceTest {
         for (PropertySource<?> source : new YamlPropertySourceLoader()
                 .load("application", new FileSystemResource("src/main/resources/application.yml"))) {
             for (String name : ((EnumerablePropertySource<?>) source).getPropertyNames()) {
-                if (name.startsWith("resilience4j.")) {
+                if (name.startsWith("resilience4j.") && !LIMITER_OVERRIDES.contains(name)) {
                     registry.add(name, () -> source.getProperty(name));
                 }
             }
         }
+        // One permit for the whole test and no wait for one: exactly one caller reaches Nominatim and the
+        // others are turned away, however slow the runner (with 1 permit a second and 500 ms of wait, a
+        // slow runner let three or four through).
+        registry.add(LIMITER + "limit-for-period", () -> "1");
+        registry.add(LIMITER + "limit-refresh-period", () -> "1h");
+        registry.add(LIMITER + "timeout-duration", () -> "0");
         registry.add("parkio.geocoding.provider.base-url",
                 () -> "http://localhost:" + nominatim.getAddress().getPort());
     }
@@ -102,19 +112,24 @@ class NominatimGeocodingProviderResilienceTest {
         }
 
         int turnedAway = 0;
+        int answered = 0;
         ExecutorService callers = Executors.newFixedThreadPool(CALLERS);
         try {
             for (Future<Boolean> search : callers.invokeAll(searches)) {
                 if (search.get()) {
                     turnedAway++;
+                } else {
+                    answered++;
                 }
             }
         } finally {
             callers.shutdownNow();
         }
 
-        // One provider call a second: the rest of the burst is turned away, often enough to trip
-        // the breaker if it counted them.
+        // One permit: one caller is answered and the seven others are turned away, enough to trip the
+        // breaker if it counted them.
+        assertThat(answered).isEqualTo(1);
+        assertThat(turnedAway).isEqualTo(CALLERS - 1);
         assertThat(turnedAway).isGreaterThanOrEqualTo(breaker.getCircuitBreakerConfig().getMinimumNumberOfCalls());
         assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
         assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isZero();
