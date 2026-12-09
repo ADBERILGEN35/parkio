@@ -10,13 +10,22 @@ import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.infrastructure.client.AnparkParkingClient;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AnparkMunicipalParkingAdapterTest {
+    private static final String METRIC = "parkio.municipal.anpark.rejected_records";
+    private static final String SOURCE = "ankara-anpark-parks";
     private final ObjectMapper mapper = new ObjectMapper();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private AnparkMunicipalParkingAdapter adapter;
 
     @BeforeEach
@@ -25,7 +34,37 @@ class AnparkMunicipalParkingAdapterTest {
                 Mockito.mock(AnparkParkingClient.class),
                 mapper,
                 new AnparkRecordValidator(),
-                new AnparkNormalizer(mapper));
+                new AnparkNormalizer(mapper),
+                registry);
+    }
+
+    @Test
+    void aRunNamesAndCountsTheRecordsItRejectsOnceButNotInactiveOnes(CapturedOutput output) throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"id":"a1","name":"A","lat":39.92,"lng":32.85,"capacity":10,"active":true},
+                  {"id":"a1","name":"Dup","lat":39.92,"lng":32.85,"capacity":10,"active":true},
+                  {"id":"a2","name":"Far","lat":0,"lng":0,"capacity":10,"active":true},
+                  {"id":"a3","name":"Closed","lat":39.92,"lng":32.85,"capacity":10,"active":false},
+                  {"id":" ","name":"No id","lat":39.92,"lng":32.85,"capacity":10,"active":true}
+                ]
+                """);
+        Instant now = Instant.parse("2026-08-07T10:00:00Z");
+
+        adapter.normalizeFacilities(payload, now);
+        adapter.normalizeFacilities(payload, now);
+        assertThat(adapter.normalizeOccupancy(payload, now)).isEmpty();
+
+        String log = output.getOut();
+        String line = "municipal_sync_record_rejected sourceKey=" + SOURCE + " ";
+        assertThat(log).contains(line + "id=\"a1\" reasons=id_repeated");
+        assertThat(log).contains(line + "id=\"a2\" reasons=latitude_invalid,longitude_invalid");
+        assertThat(log).contains(line + "id=\"\" reasons=id_missing");
+        assertThat(occurrences(log, line)).isEqualTo(3);
+        assertThat(log).doesNotContain("id=\"a3\"");
+        assertThat(rejected("id_repeated")).isEqualTo(1.0);
+        assertThat(rejected("latitude_invalid")).isEqualTo(1.0);
+        assertThat(rejected("id_missing")).isEqualTo(1.0);
     }
 
     @Test
@@ -147,5 +186,14 @@ class AnparkMunicipalParkingAdapterTest {
         assertThat(filtered).hasSize(2);
         assertThat(filtered.get(0).path("id").asText()).isEqualTo("1");
         assertThat(filtered.get(1).path("id").asText()).isEqualTo("3");
+    }
+
+    private double rejected(String reason) {
+        Counter counter = registry.find(METRIC).tag("source_key", SOURCE).tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private static int occurrences(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 }

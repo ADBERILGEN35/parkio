@@ -407,11 +407,30 @@ nothing that is published. They are made visible instead:
     - ISO control characters (C0, DEL and C1);
     - the Unicode categories format (Cf, for example bidi overrides and zero-width spaces), line separator (Zl), paragraph separator (Zp), surrogate (Cs), private use (Co) and unassigned (Cn).
 
-    It is then capped at 40 code points, followed by `…`.
+    It is then capped at 40 code points, followed by `…`. A double quote or backslash in it is escaped with a backslash, so the quoted value always ends at its own closing quote.
   - At most 32 distinct values are logged per start; later ones are counted only, and one line says so.
 - **What to do.** Report a new value and its count to the owner.
   - Whether it means closed is a product decision.
   - Do not add aliases or reinterpret it in configuration.
+
+### Rejected records of İSPARK, ANPARK and Kayseri (operator only)
+
+Like İZUM's (see "Alert meanings"), these sources name each record a sync run rejects; nothing that
+is published changes:
+
+- **Log.** `municipal_sync_record_rejected sourceKey=… <id>="…" reasons=…`, at most 10 lines a run,
+  then one `municipal_sync_records_rejected_not_logged sourceKey=… rejected=… logged=…`. `<id>` is the
+  provider's own field: `parkID` (İSPARK), `id` (ANPARK), `CBNO` (Kayseri). The id is made printable
+  like an unknown İZUM status (unsafe characters become `?`, a double quote or backslash is escaped)
+  and capped at 40 code points; empty when the record has none.
+- **Metric.** `parkio_municipal_{ispark,anpark,kayseri}_rejected_records_total{source_key,reason}`.
+  `reason` is a validator code or `park_id_repeated` (İSPARK) / `id_repeated` (ANPARK, Kayseri) for a
+  repeat of an id the run already took; a record with several reasons counts once for each. The
+  record id is never a label.
+- **What to do.** A record rejected on every İSPARK run keeps the runs at PARTIAL_SUCCESS and stops
+  the removal of parks that left the feed (`municipal_sync_skip_reconcile_untrusted_snapshot`); report
+  it to the provider with its id and reasons. An ANPARK record with `active=false` is not a rejection
+  and is not logged. Konya is not covered: its rejected count compares bay rows with zones.
 
 ### Defaults (non-secret)
 
