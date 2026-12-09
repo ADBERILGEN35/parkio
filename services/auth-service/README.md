@@ -158,13 +158,15 @@ limit it hit. This stops a single login from being silently rotated forever and 
 a fresh authentication after the maximum session age. Absolute expiry is a *natural*
 expiry and never triggers reuse detection.
 
-Presenting an unexpired token that was already revoked is treated as refresh-token
+Presenting an unexpired token that was already rotated away is treated as refresh-token
 reuse. auth-service marks the replayed token, revokes every active token in that
 family with reason `REUSE_DETECTED`, and writes a security warning containing only
 the user ID and family ID. The client still receives the generic
 `401 INVALID_REFRESH_TOKEN` response; token theft or family state is not disclosed.
-Expired or unknown tokens receive the same generic response without triggering
-family revocation.
+Expired or unknown tokens, and tokens ended by sign-out, a password change, an
+operator or an earlier reuse detection, receive the same generic response without
+triggering family revocation or a new session epoch. A refused cookie refresh also
+expires the refresh cookies, so the browser does not present the token again.
 
 Optimistic locking prevents two concurrent refreshes of the same token from
 creating two valid children. `logout` remains idempotent and revokes only the

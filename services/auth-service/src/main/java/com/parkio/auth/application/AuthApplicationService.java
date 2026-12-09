@@ -541,6 +541,12 @@ public class AuthApplicationService {
         if (existing.isExpired(now)) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
+        // Only a token that was rotated away can turn up in other hands while its successor is in use. One
+        // ended any other way (sign-out, a password change, an operator, an earlier reuse detection) is
+        // refused like an unknown token: nothing is written and no other session is touched.
+        if (existing.isRevoked() && existing.revokedReason() != RefreshTokenRevocationReason.ROTATED) {
+            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        }
         // The account row is locked before the token is acted on, as by everything that ends all of the
         // account's sessions: such an operation either committed first, and then the version check on this
         // token fails below, or it waits for this rotation and revokes the new token with the rest. The token

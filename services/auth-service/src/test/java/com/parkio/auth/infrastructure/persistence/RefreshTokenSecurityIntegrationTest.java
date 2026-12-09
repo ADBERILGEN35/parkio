@@ -233,6 +233,31 @@ class RefreshTokenSecurityIntegrationTest {
                 .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
     }
 
+    /** A cookie the server will not accept again is dropped, or the browser would send it on every page load. */
+    @Test
+    void refusedCookieRefreshClearsTheRefreshCookies() throws Exception {
+        AuthResult initial = registerVerifiedAndLogin("refused-cookie-" + UUID.randomUUID() + "@example.com");
+        authService.logout(new com.parkio.auth.application.command.LogoutCommand(initial.refreshToken()));
+
+        Csrf csrf = csrf();
+        mockMvc.perform(post("/api/v1/auth/refresh-token")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-XSRF-TOKEN", csrf.token())
+                        .cookie(new jakarta.servlet.http.Cookie("parkio_refresh", initial.refreshToken()), csrf.cookie()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"))
+                .andExpect(header().stringValues(
+                        "Set-Cookie",
+                        org.hamcrest.Matchers.hasItems(
+                                org.hamcrest.Matchers.allOf(
+                                        org.hamcrest.Matchers.containsString("Path=/api/v1/auth/refresh-token"),
+                                        org.hamcrest.Matchers.containsString("Max-Age=0")),
+                                org.hamcrest.Matchers.allOf(
+                                        org.hamcrest.Matchers.containsString("Path=/api/v1/auth/logout"),
+                                        org.hamcrest.Matchers.containsString("Max-Age=0")))));
+    }
+
     @Test
     void staleRefreshTokenUpdateFailsOptimisticLocking() {
         RefreshToken saved = refreshTokens.save(RefreshToken.issueRoot(
