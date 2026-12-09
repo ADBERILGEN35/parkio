@@ -8,20 +8,28 @@ import io.minio.ObjectWriteArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.Signer;
 import io.minio.StatObjectArgs;
+import io.minio.Time;
 import io.minio.errors.ErrorResponseException;
+import io.minio.http.HttpUtils;
 import io.minio.http.Method;
 import io.minio.messages.Item;
 import io.minio.messages.ListVersionsResult;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import okhttp3.HttpUrl;
+import okhttp3.Request;
 import okhttp3.Response;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +46,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class MinioMediaStorageAdapter implements MediaStoragePort {
 
+    /**
+     * Stored objects never change (every upload gets a new key), so a browser may keep one as long
+     * as it likes; {@code private} keeps shared caches out, since the URL is a bearer link.
+     */
+    static final String OBJECT_CACHE_CONTROL = "private, max-age=31536000, immutable";
+
     /** Bound on listings in one {@link #delete}; a key has one version unless the bucket is versioned. */
     private static final int MAX_DELETE_LISTINGS = 10;
 
@@ -48,6 +62,8 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
     /** Isolated recovery only: the restored rows' bucket, listed here in the configured bucket. */
     private final Optional<String> restoredSourceBucket;
     private final int listingPageSize;
+    private final String accessKey;
+    private final String secretKey;
 
     public MinioMediaStorageAdapter(
             @Qualifier("internalMinioClient") MinioClient internalClient,
@@ -66,6 +82,8 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
         this.restoredSourceBucket = RestoredSourceBucket.of(
                 properties.getStorage().getRestoredSourceBucket(), bucket, restoreReplayEnabled);
         this.listingPageSize = listingPageSize;
+        this.accessKey = properties.getStorage().getAccessKey();
+        this.secretKey = properties.getStorage().getSecretKey();
     }
 
     /**
@@ -83,6 +101,7 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
                     .stream(new ByteArrayInputStream(content), content.length,
                             Math.max(content.length, ObjectWriteArgs.MIN_MULTIPART_SIZE))
                     .contentType(contentType)
+                    .headers(Map.of("Cache-Control", OBJECT_CACHE_CONTROL))
                     .build());
         } catch (Exception e) {
             if (definitelyNotApplied(e)) {
@@ -154,18 +173,40 @@ public class MinioMediaStorageAdapter implements MediaStoragePort {
     /**
      * Presigned GET-only URL, signed locally with the configured credentials (no
      * network call). Uses the public endpoint client so the embedded host matches
-     * what the browser will request. Expires after {@code ttl}; never persisted by
-     * callers.
+     * what the browser will request. Valid from {@code signedAt} for {@code ttl};
+     * never persisted by callers.
+     *
+     * <p>The SDK signs with the current time, so each call would give another URL and
+     * no browser cache could hit. Its URL supplies the address, the region and any
+     * session token; the signature is then made again for {@code signedAt}, so calls
+     * with the same signing time return the same URL.
      */
     @Override
-    public String generatePresignedGetUrl(String objectKey, Duration ttl) {
+    public String generatePresignedGetUrl(String objectKey, Instant signedAt, Duration ttl) {
         try {
-            return presignClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            int expirySeconds = (int) ttl.toSeconds();
+            HttpUrl sdkUrl = HttpUrl.get(presignClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.GET)
                     .bucket(bucket)
                     .object(objectKey)
-                    .expiry((int) ttl.toSeconds(), TimeUnit.SECONDS)
-                    .build());
+                    .expiry(expirySeconds, TimeUnit.SECONDS)
+                    .build()));
+            String[] credential = sdkUrl.queryParameter("X-Amz-Credential").split("/");
+            String region = credential[credential.length - 3];
+            HttpUrl.Builder unsigned = sdkUrl.newBuilder();
+            for (String name : sdkUrl.queryParameterNames()) {
+                if (name.startsWith("X-Amz-") && !name.equals("X-Amz-Security-Token")) {
+                    unsigned.removeAllQueryParameters(name);
+                }
+            }
+            HttpUrl address = unsigned.build();
+            Request request = new Request.Builder()
+                    .url(address)
+                    .header("Host", HttpUtils.getHostHeader(address))
+                    .header("x-amz-date", ZonedDateTime.ofInstant(signedAt, Time.UTC).format(Time.AMZ_DATE_FORMAT))
+                    .get()
+                    .build();
+            return Signer.presignV4(request, region, accessKey, secretKey, expirySeconds).toString();
         } catch (Exception e) {
             throw new MediaStorageException("Failed to presign media object", e);
         }

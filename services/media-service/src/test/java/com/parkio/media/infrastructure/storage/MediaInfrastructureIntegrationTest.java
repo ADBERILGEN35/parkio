@@ -180,6 +180,39 @@ class MediaInfrastructureIntegrationTest {
         storage.delete(objectKey);
     }
 
+    /**
+     * Stored objects carry a cache header, and a URL depends only on its key, signing time and
+     * lifetime, so requests within one signing window get the same URL and a browser cache can hit.
+     * URLs are compared without printing them.
+     */
+    @Test
+    void storedObjectsMayBeCachedAndAUrlIsTheSameForTheSameSigningTime() throws Exception {
+        String objectKey = "integration/" + UUID.randomUUID() + ".png";
+        storage.store(objectKey, PNG, "image/png");
+        Instant signedAt = Instant.now().minusSeconds(120).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        Duration ttl = Duration.ofMinutes(5);
+
+        String url = storage.generatePresignedGetUrl(objectKey, signedAt, ttl);
+
+        assertThat(url.equals(storage.generatePresignedGetUrl(objectKey, signedAt, ttl))).as("same URL").isTrue();
+        assertThat(url.equals(storage.generatePresignedGetUrl(objectKey, signedAt.plusSeconds(60), ttl)))
+                .as("another signing time, another URL").isFalse();
+        HttpResponse<byte[]> response = get(url);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(PNG);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("private, max-age=31536000, immutable");
+        // Signed so long ago that its lifetime has passed: the store refuses it.
+        assertThat(get(storage.generatePresignedGetUrl(objectKey, Instant.now().minusSeconds(600), ttl)).statusCode())
+                .isEqualTo(403);
+
+        storage.delete(objectKey);
+    }
+
+    private static HttpResponse<byte[]> get(String url) throws Exception {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+    }
+
     @Test
     void accountErasureDeletesMinioObjectAndIsIdempotentWhenAlreadyGone() throws Exception {
         UUID owner = UUID.randomUUID();

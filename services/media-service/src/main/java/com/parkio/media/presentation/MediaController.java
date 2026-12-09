@@ -2,6 +2,7 @@ package com.parkio.media.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.MediaVariant;
 import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.command.SetClaimedRegionCommand;
 import com.parkio.media.application.command.UploadMediaCommand;
@@ -20,6 +21,8 @@ import com.parkio.media.presentation.dto.UploadMediaResponse;
 import com.parkio.media.presentation.dto.ValidationResultResponse;
 import com.parkio.media.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
@@ -172,16 +175,22 @@ public class MediaController {
                 new SetClaimedRegionCommand(mediaId, requireUserId(userId), region)));
     }
 
-    /** Short-lived presigned GET URL — owner or moderator/admin only; never persisted. */
+    /**
+     * Short-lived presigned GET URL — owner or moderator/admin only; never persisted.
+     * {@code variant=small} asks for the small copy; media without one serve the original.
+     */
     @Operation(summary = "Get presigned access URL for media")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/{mediaId}/access-url")
     public MediaAccessUrlResponse getAccessUrl(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @PathVariable("mediaId") UUID mediaId) {
-        return MediaAccessUrlResponse.from(
-                mediaService.createAccessUrl(mediaId, requireUserId(userId), hasModeratorRole(roles)));
+            @PathVariable("mediaId") UUID mediaId,
+            @Parameter(description = "original (default) or small: a copy with a longest edge of at most"
+                    + " 512 px, for lists and previews", schema = @Schema(allowableValues = {"original", "small"}))
+            @RequestParam(value = "variant", required = false) MediaVariant variant) {
+        return MediaAccessUrlResponse.from(mediaService.createAccessUrl(mediaId, requireUserId(userId),
+                hasModeratorRole(roles), variant == null ? MediaVariant.ORIGINAL : variant));
     }
 
     @Operation(summary = "Delete media")

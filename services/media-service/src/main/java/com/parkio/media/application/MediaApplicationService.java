@@ -229,23 +229,37 @@ public class MediaApplicationService {
             }
         }
         String objectKey = generateObjectKey(ownerUserId, normalizedContentType);
+        String smallObjectKey = normalized.small() == null ? null : smallObjectKey(objectKey);
         // Recorded and committed before the PUT is sent: if its outcome stays unknown (timeout,
         // broken connection, 5xx, crash), the store may still apply it at any later time, and an
         // erasure of this owner must not report SUCCESS until that write is accounted for.
         UUID writeId = objectWrites.recordPending(ownerUserId, objectKey);
+        UUID smallWriteId = smallObjectKey == null ? null : objectWrites.recordPending(ownerUserId, smallObjectKey);
         MediaStoragePort.StoredObject stored;
         try {
             stored = storage.store(objectKey, normalizedContent, normalizedContentType);
         } catch (MediaStoragePort.WriteNotAppliedException rejected) {
             forgetRejectedWrite(writeId);
+            if (smallWriteId != null) {
+                forgetRejectedWrite(smallWriteId);
+            }
             throw rejected;
+        } catch (RuntimeException outcomeUnknown) {
+            // The small copy was never sent: only the photo's write stays recorded.
+            if (smallWriteId != null) {
+                forgetRejectedWrite(smallWriteId);
+            }
+            throw outcomeUnknown;
         }
-        StoredUploadCleanup cleanup = new StoredUploadCleanup(stored.objectKey(), writeId);
+        StoredUploadCleanup cleanup = new StoredUploadCleanup(stored.objectKey(), writeId, smallObjectKey, smallWriteId);
         boolean cleanupManagedByTransaction = registerRollbackCleanup(cleanup);
 
         try {
             objectWrites.markApplied(writeId);
-            MediaFile media = MediaFile.create(ownerUserId, stored.bucket(), stored.objectKey(),
+            if (smallObjectKey != null) {
+                storeSmallCopy(cleanup, normalized.small(), normalizedContentType);
+            }
+            MediaFile media = MediaFile.create(ownerUserId, stored.bucket(), stored.objectKey(), smallObjectKey,
                     normalizedContentType, normalizedContent.length, checksum, null,
                     command.claimedRegion(), now);
             cleanup.mediaId = media.id();
@@ -258,8 +272,11 @@ public class MediaApplicationService {
             recordPassed(media.id(), MediaValidationType.MALWARE_SCAN, now);
 
             outbox.append(MediaUploadedEvent.of(media, now));
-            // From the commit on, the media row accounts for the object.
+            // From the commit on, the media row accounts for the objects.
             objectWrites.forgetWithCaller(writeId);
+            if (smallWriteId != null) {
+                objectWrites.forgetWithCaller(smallWriteId);
+            }
             return MediaUploadResult.created(media);
         } catch (RuntimeException ex) {
             if (!cleanupManagedByTransaction) {
@@ -318,8 +335,15 @@ public class MediaApplicationService {
      */
     @Transactional(readOnly = true)
     public MediaAccessUrl createAccessUrl(UUID mediaId, UUID requesterUserId, boolean canModerate) {
+        return createAccessUrl(mediaId, requesterUserId, canModerate, MediaVariant.ORIGINAL);
+    }
+
+    /** As above, for the requested copy; media without a small copy serve the original. */
+    @Transactional(readOnly = true)
+    public MediaAccessUrl createAccessUrl(UUID mediaId, UUID requesterUserId, boolean canModerate,
+                                          MediaVariant variant) {
         MediaFile media = requireReadableMedia(mediaId, requesterUserId, canModerate);
-        return accessUrlFor(requireReady(media));
+        return accessUrlFor(requireReady(media), variant);
     }
 
     /**
@@ -332,7 +356,13 @@ public class MediaApplicationService {
      */
     @Transactional(readOnly = true)
     public MediaAccessUrl createAccessUrlForInternalCaller(UUID mediaId) {
-        return accessUrlFor(requireReady(requireActiveMedia(mediaId)));
+        return createAccessUrlForInternalCaller(mediaId, MediaVariant.ORIGINAL);
+    }
+
+    /** As above, for the requested copy; media without a small copy serve the original. */
+    @Transactional(readOnly = true)
+    public MediaAccessUrl createAccessUrlForInternalCaller(UUID mediaId, MediaVariant variant) {
+        return accessUrlFor(requireReady(requireActiveMedia(mediaId)), variant);
     }
 
     /**
@@ -371,10 +401,13 @@ public class MediaApplicationService {
         return requireReadableMedia(mediaId, expectedOwnerUserId, false).status();
     }
 
-    private MediaAccessUrl accessUrlFor(MediaFile media) {
-        Instant expiresAt = clock.instant().plus(accessUrlPolicy.ttl());
-        String url = storage.generatePresignedGetUrl(media.objectKey(), accessUrlPolicy.ttl());
-        return new MediaAccessUrl(media.id(), url, expiresAt);
+    private MediaAccessUrl accessUrlFor(MediaFile media, MediaVariant requested) {
+        boolean small = requested == MediaVariant.SMALL && media.smallObjectKey() != null;
+        Instant signedAt = accessUrlPolicy.signingTime(clock.instant());
+        String url = storage.generatePresignedGetUrl(small ? media.smallObjectKey() : media.objectKey(),
+                signedAt, accessUrlPolicy.ttl());
+        return new MediaAccessUrl(media.id(), url, signedAt.plus(accessUrlPolicy.ttl()),
+                small ? MediaVariant.SMALL : MediaVariant.ORIGINAL);
     }
 
     /**
@@ -415,10 +448,18 @@ public class MediaApplicationService {
     }
 
     private void removeDeletedObject(MediaFile media) {
+        removeDeletedObject(media, media.objectKey());
+        if (media.smallObjectKey() != null) {
+            removeDeletedObject(media, media.smallObjectKey());
+        }
+    }
+
+    private void removeDeletedObject(MediaFile media, String objectKey) {
         try {
-            storage.delete(media.objectKey());
+            storage.delete(objectKey);
         } catch (RuntimeException ex) {
-            log.warn("Soft-deleted media {} but failed to remove its storage object", media.id(), ex);
+            log.warn("Soft-deleted media {} but failed to remove one of its storage objects ({})", media.id(),
+                    ex.getClass().getSimpleName());
         }
     }
 
@@ -515,16 +556,60 @@ public class MediaApplicationService {
             return;
         }
         orphanCleanupAttempts.increment();
+        RuntimeException failure = null;
         try {
             storage.delete(cleanup.objectKey);
             // Every version is confirmed gone and the PUT was applied, so it cannot apply again.
             objectWrites.forgetNow(cleanup.writeId);
         } catch (RuntimeException cleanupFailure) {
+            failure = cleanupFailure;
+        }
+        if (cleanup.smallObjectKey != null) {
+            try {
+                cleanupSmallCopy(cleanup);
+            } catch (RuntimeException cleanupFailure) {
+                failure = failure == null ? cleanupFailure : failure;
+            }
+        }
+        if (failure != null) {
             orphanCleanupFailures.increment();
             log.warn("Failed to remove stored object after upload transaction failure (mediaId={}, reason={})",
-                    cleanup.safeMediaId(), cleanupFailure.getClass().getSimpleName());
+                    cleanup.safeMediaId(), failure.getClass().getSimpleName());
         }
     }
+
+    private void cleanupSmallCopy(StoredUploadCleanup cleanup) {
+        switch (cleanup.smallWrite) {
+            // Never sent, so it can never be applied.
+            case NOT_SENT -> objectWrites.forgetNow(cleanup.smallWriteId);
+            case APPLIED -> {
+                storage.delete(cleanup.smallObjectKey);
+                objectWrites.forgetNow(cleanup.smallWriteId);
+            }
+            // Outcome unknown: no blind delete; the write stays recorded and an erasure of the
+            // owner waits until its object is seen. Refused: already forgotten.
+            case SENT, FORGOTTEN -> { }
+        }
+    }
+
+    /**
+     * Stores the small copy beside the photo. A PUT the store certainly refused is forgotten; any
+     * failure fails the upload, whose cleanup then removes the photo (and the copy, if stored).
+     */
+    private void storeSmallCopy(StoredUploadCleanup cleanup, byte[] small, String contentType) {
+        cleanup.smallWrite = SmallWrite.SENT;
+        try {
+            storage.store(cleanup.smallObjectKey, small, contentType);
+        } catch (MediaStoragePort.WriteNotAppliedException rejected) {
+            forgetRejectedWrite(cleanup.smallWriteId);
+            cleanup.smallWrite = SmallWrite.FORGOTTEN;
+            throw rejected;
+        }
+        cleanup.smallWrite = SmallWrite.APPLIED;
+        objectWrites.markApplied(cleanup.smallWriteId);
+    }
+
+    private enum SmallWrite { NOT_SENT, SENT, APPLIED, FORGOTTEN }
 
     /** The store rejected the PUT or never received it: nothing to account for. */
     private void forgetRejectedWrite(UUID writeId) {
@@ -543,6 +628,14 @@ public class MediaApplicationService {
         return objectKeyPrefix(ownerUserId) + UUID.randomUUID() + extension;
     }
 
+    /** The small copy sits beside the photo, under the owner's key namespace like it. */
+    static String smallObjectKey(String objectKey) {
+        int extension = objectKey.lastIndexOf('.');
+        return extension > objectKey.lastIndexOf('/')
+                ? objectKey.substring(0, extension) + "-small" + objectKey.substring(extension)
+                : objectKey + "-small";
+    }
+
     /** The key namespace of every object stored for the owner (account erasure sweeps it). */
     static String objectKeyPrefix(UUID ownerUserId) {
         return "media/" + ownerUserId + "/";
@@ -551,12 +644,17 @@ public class MediaApplicationService {
     private static final class StoredUploadCleanup {
         private final String objectKey;
         private final UUID writeId;
+        private final String smallObjectKey;
+        private final UUID smallWriteId;
         private final AtomicBoolean cleanupStarted = new AtomicBoolean(false);
         private UUID mediaId;
+        private volatile SmallWrite smallWrite = SmallWrite.NOT_SENT;
 
-        private StoredUploadCleanup(String objectKey, UUID writeId) {
+        private StoredUploadCleanup(String objectKey, UUID writeId, String smallObjectKey, UUID smallWriteId) {
             this.objectKey = objectKey;
             this.writeId = writeId;
+            this.smallObjectKey = smallObjectKey;
+            this.smallWriteId = smallWriteId;
         }
 
         private boolean markCleanupStarted() {

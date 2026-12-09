@@ -97,9 +97,12 @@ class MediaApplicationServiceTest {
     }
 
     private MediaApplicationService serviceWithDailyLimit(int dailyUploadLimit) {
+        return serviceWith(dailyUploadLimit, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private MediaApplicationService serviceWith(int dailyUploadLimit, Clock clock) {
         MediaUploadConstraints constraints = new MediaUploadConstraints(
                 Set.of("image/jpeg", "image/png"), MAX_SIZE, 1_000, 1_000, 1_000_000, dailyUploadLimit);
-        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         return new MediaApplicationService(mediaFiles, validationResults, storage,
                 new ImageIoImageNormalizer(constraints), scanner, outbox,
                 new MediaRejectionRecorder(outbox), constraints,
@@ -860,7 +863,7 @@ class MediaApplicationServiceTest {
         MediaAccessUrl accessUrl = service.createAccessUrl(result.mediaId(), owner, false);
 
         assertThat(accessUrl.mediaId()).isEqualTo(result.mediaId());
-        assertThat(accessUrl.url()).isEqualTo("https://signed.example/" + objectKey + "?ttl=" + ACCESS_URL_TTL);
+        assertThat(accessUrl.url()).startsWith("https://signed.example/" + objectKey + "?ttl=" + ACCESS_URL_TTL);
         assertThat(accessUrl.expiresAt()).isEqualTo(NOW.plus(ACCESS_URL_TTL));
         // Generated per request — nothing about the URL is stored on the aggregate.
         assertThat(storage.presignedKeys).containsExactly(objectKey);
@@ -1090,6 +1093,157 @@ class MediaApplicationServiceTest {
         assertThat(results).hasSize(4);
     }
 
+    // --- Small copy -------------------------------------------------------
+
+    @Test
+    void aPhotoLargerThanTheSmallCopyIsStoredWithOneBesideIt() throws IOException {
+        UUID owner = UUID.randomUUID();
+
+        MediaUploadResult result = service.upload(photo(owner, 900, 600));
+
+        MediaFile media = mediaFiles.byId.get(result.mediaId());
+        assertThat(media.smallObjectKey()).isNotNull().isNotEqualTo(media.objectKey())
+                .startsWith("media/" + owner + "/");
+        BufferedImage small = ImageIO.read(new java.io.ByteArrayInputStream(storage.objects.get(media.smallObjectKey())));
+        assertThat(small.getWidth()).isEqualTo(512);
+        assertThat(small.getHeight()).isEqualTo(341);
+        assertThat(objectWrites.events).containsExactly(
+                "pending " + media.objectKey() + " stored=false", "pending " + media.smallObjectKey() + " stored=false",
+                "applied", "applied", "forgetWithCaller", "forgetWithCaller");
+        assertThat(objectWrites.states).isEmpty();
+    }
+
+    @Test
+    void aPhotoNoLargerThanTheSmallCopyIsStoredAlone() {
+        MediaUploadResult result = service.upload(jpeg(UUID.randomUUID(), new byte[]{91, 91, 91}));
+
+        assertThat(mediaFiles.byId.get(result.mediaId()).smallObjectKey()).isNull();
+        assertThat(storage.objects).hasSize(1);
+    }
+
+    @Test
+    void theSmallCopyIsServedWhenAskedForAndTheOriginalOtherwise() {
+        UUID owner = UUID.randomUUID();
+        MediaFile media = mediaFiles.byId.get(service.upload(photo(owner, 900, 600)).mediaId());
+
+        MediaAccessUrl small = service.createAccessUrl(media.id(), owner, false, MediaVariant.SMALL);
+        MediaAccessUrl original = service.createAccessUrl(media.id(), owner, false);
+        MediaAccessUrl internalSmall = service.createAccessUrlForInternalCaller(media.id(), MediaVariant.SMALL);
+
+        assertThat(small.variant()).isEqualTo(MediaVariant.SMALL);
+        assertThat(original.variant()).isEqualTo(MediaVariant.ORIGINAL);
+        assertThat(internalSmall.variant()).isEqualTo(MediaVariant.SMALL);
+        assertThat(storage.presignedKeys).containsExactly(
+                media.smallObjectKey(), media.objectKey(), media.smallObjectKey());
+    }
+
+    /** Media stored before small copies existed have none: a request for one is answered with the original. */
+    @Test
+    void mediaWithoutASmallCopyServeTheOriginalWhenTheSmallOneIsAskedFor() {
+        UUID owner = UUID.randomUUID();
+        MediaFile earlier = MediaFile.create(owner, "bucket", "media/" + owner + "/earlier.jpg", "image/jpeg",
+                10, "checksum-of-an-earlier-upload", null, NOW);
+        earlier.markReady(NOW);
+        mediaFiles.save(earlier);
+
+        MediaAccessUrl url = service.createAccessUrl(earlier.id(), owner, false, MediaVariant.SMALL);
+        MediaAccessUrl internal = service.createAccessUrlForInternalCaller(earlier.id(), MediaVariant.SMALL);
+
+        assertThat(url.variant()).isEqualTo(MediaVariant.ORIGINAL);
+        assertThat(internal.variant()).isEqualTo(MediaVariant.ORIGINAL);
+        assertThat(storage.presignedKeys).containsExactly(earlier.objectKey(), earlier.objectKey());
+    }
+
+    /**
+     * Every request within a fifth of the ttl gets the URL signed at the start of that window, so
+     * a browser cache keyed by URL can hit; each URL still has at least four fifths of the ttl left.
+     */
+    @Test
+    void accessUrlsHandedOutWithinOneWindowAreTheSameAndStillLongValid() {
+        MutableClock clock = new MutableClock(NOW.plusSeconds(5));
+        MediaApplicationService service = serviceWith(0, clock);
+        UUID owner = UUID.randomUUID();
+        UUID mediaId = service.upload(photo(owner, 900, 600)).mediaId();
+
+        MediaAccessUrl first = service.createAccessUrl(mediaId, owner, false, MediaVariant.SMALL);
+        clock.advance(Duration.ofSeconds(50));
+        MediaAccessUrl later = service.createAccessUrl(mediaId, owner, false, MediaVariant.SMALL);
+        clock.advance(Duration.ofSeconds(10));
+        MediaAccessUrl nextWindow = service.createAccessUrl(mediaId, owner, false, MediaVariant.SMALL);
+
+        assertThat(later.url()).isEqualTo(first.url());
+        assertThat(later.expiresAt()).isEqualTo(first.expiresAt()).isEqualTo(NOW.plus(ACCESS_URL_TTL));
+        assertThat(Duration.between(NOW.plusSeconds(55), later.expiresAt()))
+                .isGreaterThanOrEqualTo(ACCESS_URL_TTL.multipliedBy(4).dividedBy(5));
+        assertThat(nextWindow.url()).isNotEqualTo(first.url());
+        assertThat(nextWindow.expiresAt()).isEqualTo(NOW.plusSeconds(60).plus(ACCESS_URL_TTL));
+    }
+
+    @Test
+    void deletingAPhotoRemovesItsSmallCopyToo() {
+        UUID owner = UUID.randomUUID();
+        MediaFile media = mediaFiles.byId.get(service.upload(photo(owner, 900, 600)).mediaId());
+
+        transactions.executeWithoutResult(status -> service.delete(media.id(), owner));
+
+        assertThat(storage.deleted).containsExactlyInAnyOrder(media.objectKey(), media.smallObjectKey());
+        assertThat(storage.objects).isEmpty();
+    }
+
+    @Test
+    void theCleanupOfAFailedUploadRemovesTheSmallCopyToo() {
+        UUID owner = UUID.randomUUID();
+        outbox.appendFailure = new IllegalStateException("outbox append failed");
+
+        assertThatThrownBy(() -> service.upload(photo(owner, 900, 600))).isSameAs(outbox.appendFailure);
+
+        assertThat(storage.objects).isEmpty();
+        assertThat(storage.deleted).hasSize(2).allMatch(key -> key.startsWith("media/" + owner + "/"));
+        assertThat(objectWrites.states).isEmpty();
+        assertThat(cleanupAttempts()).isEqualTo(1.0);
+        assertThat(cleanupFailures()).isZero();
+    }
+
+    @Test
+    void aSmallCopyThatCannotBeStoredFailsTheUploadAndKeepsAWriteOfUnknownOutcomeRecorded() {
+        UUID owner = UUID.randomUUID();
+        storage.smallStoreFailure = new IllegalStateException("timeout; the store may still apply it");
+
+        assertThatThrownBy(() -> service.upload(photo(owner, 900, 600))).isSameAs(storage.smallStoreFailure);
+
+        assertThat(mediaFiles.byId).isEmpty();
+        assertThat(storage.objects).isEmpty();
+        assertThat(storage.deleted).singleElement().satisfies(key -> assertThat(key).doesNotContain("-small"));
+        assertThat(objectWrites.states.values()).containsExactly("PENDING");
+    }
+
+    @Test
+    void aSmallCopyTheStoreRefusedLeavesNoWriteRecorded() {
+        UUID owner = UUID.randomUUID();
+        storage.smallStoreFailure = new MediaStoragePort.WriteNotAppliedException("rejected", null);
+
+        assertThatThrownBy(() -> service.upload(photo(owner, 900, 600))).isSameAs(storage.smallStoreFailure);
+
+        assertThat(storage.objects).isEmpty();
+        assertThat(objectWrites.states).isEmpty();
+    }
+
+    @Test
+    void aPhotoWriteOfUnknownOutcomeForgetsTheSmallCopyThatWasNeverSent() {
+        UUID owner = UUID.randomUUID();
+        storage.storeFailure = new IllegalStateException("timeout; the store may still apply it");
+
+        assertThatThrownBy(() -> service.upload(photo(owner, 900, 600))).isSameAs(storage.storeFailure);
+
+        assertThat(objectWrites.states.values()).containsExactly("PENDING");
+        assertThat(objectWrites.events).filteredOn(event -> event.startsWith("pending "))
+                .first().satisfies(event -> assertThat(event).doesNotContain("-small"));
+    }
+
+    private static UploadMediaCommand photo(UUID owner, int width, int height) {
+        return new UploadMediaCommand(owner, "image/jpeg", TestImages.photoJpeg(width, height));
+    }
+
     private void assertRejectedEvent(MediaValidationType expectedType) {
         assertThat(outbox.events).filteredOn(e -> e instanceof MediaRejectedEvent)
                 .singleElement()
@@ -1249,7 +1403,9 @@ class MediaApplicationServiceTest {
         private final Map<String, byte[]> objects = new HashMap<>();
         private final List<String> deleted = new ArrayList<>();
         private final List<String> presignedKeys = new ArrayList<>();
+        private final List<Instant> signedAt = new ArrayList<>();
         private RuntimeException storeFailure;
+        private RuntimeException smallStoreFailure;
         private RuntimeException deleteFailure;
         private int deleteAttempts;
 
@@ -1257,6 +1413,9 @@ class MediaApplicationServiceTest {
         public StoredObject store(String objectKey, byte[] content, String contentType) {
             if (storeFailure != null) {
                 throw storeFailure;
+            }
+            if (smallStoreFailure != null && objectKey.contains("-small")) {
+                throw smallStoreFailure;
             }
             objects.put(objectKey, content);
             return new StoredObject("test-bucket", objectKey);
@@ -1282,9 +1441,10 @@ class MediaApplicationServiceTest {
         }
 
         @Override
-        public String generatePresignedGetUrl(String objectKey, Duration ttl) {
+        public String generatePresignedGetUrl(String objectKey, Instant signedAt, Duration ttl) {
             presignedKeys.add(objectKey);
-            return "https://signed.example/" + objectKey + "?ttl=" + ttl;
+            this.signedAt.add(signedAt);
+            return "https://signed.example/" + objectKey + "?ttl=" + ttl + "&signedAt=" + signedAt;
         }
 
         // Account erasure only (MediaObjectErasureWorker); MediaApplicationService never calls these.

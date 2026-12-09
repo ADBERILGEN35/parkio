@@ -3,6 +3,7 @@ package com.parkio.media.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -19,6 +20,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.testsupport.TestImages;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,7 +68,7 @@ class MediaAccessControlTest {
         when(storage.store(anyString(), any(byte[].class), anyString()))
                 .thenAnswer(invocation -> new MediaStoragePort.StoredObject(
                         "test-bucket", invocation.getArgument(0)));
-        when(storage.generatePresignedGetUrl(anyString(), any(Duration.class)))
+        when(storage.generatePresignedGetUrl(anyString(), any(Instant.class), any(Duration.class)))
                 .thenAnswer(invocation ->
                         "http://minio.local/presigned/" + UUID.randomUUID() + "?X-Amz-Signature=test");
     }
@@ -155,6 +157,35 @@ class MediaAccessControlTest {
     }
 
     @Test
+    void theSmallCopyIsAskedForByVariantAndNamedInTheAnswer() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner, TestImages.photoJpeg(900, 600));
+
+        mockMvc.perform(authedGet("/api/v1/media/" + mediaId + "/access-url?variant=small", owner, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("small"));
+        verify(storage).generatePresignedGetUrl(endsWith("-small.jpg"), any(Instant.class), any(Duration.class));
+        mockMvc.perform(authedGet("/api/v1/media/" + mediaId + "/access-url", owner, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("original"));
+        // A photo too small for a copy answers with its original.
+        String smallPhoto = upload(owner);
+        mockMvc.perform(authedGet("/api/v1/media/" + smallPhoto + "/access-url?variant=small", owner, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variant").value("original"));
+    }
+
+    @Test
+    void anUnknownVariantIsAMalformedRequest() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner);
+
+        mockMvc.perform(authedGet("/api/v1/media/" + mediaId + "/access-url?variant=thumb", owner, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
     void nonOwnerCannotObtainSignedUrl() throws Exception {
         UUID owner = UUID.randomUUID();
         String mediaId = upload(owner);
@@ -236,7 +267,11 @@ class MediaAccessControlTest {
     }
 
     private String upload(UUID owner) throws Exception {
-        MockMultipartFile file = new MockMultipartFile("file", "spot.jpg", "image/jpeg", JPEG);
+        return upload(owner, JPEG);
+    }
+
+    private String upload(UUID owner, byte[] photo) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "spot.jpg", "image/jpeg", photo);
         MvcResult result = mockMvc.perform(multipart("/api/v1/media/upload")
                         .file(file)
                         .header("X-Gateway-Auth", GATEWAY_SECRET)

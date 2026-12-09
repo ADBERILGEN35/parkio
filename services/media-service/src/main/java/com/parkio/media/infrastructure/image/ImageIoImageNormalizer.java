@@ -35,7 +35,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>The heap one image takes does not grow with its pixel count: the source is decoded
  * subsampled into a fixed budget, drawn once (upright, scaled to the stored size) onto a
- * canvas of at most {@link #MAX_OUTPUT_EDGE} squared, and that canvas is encoded. What the JPEG
+ * canvas of at most {@link #MAX_OUTPUT_EDGE} squared, and that canvas is encoded, together with
+ * a small copy of it ({@link #SMALL_EDGE}) for lists and previews. What the JPEG
  * decoder takes outside the heap, and the passes it makes over an image, are bounded as well.
  */
 @Component
@@ -62,12 +63,21 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
      */
     static final int PASS_LIMIT = 32;
 
+    /** Longest edge of the small copy stored beside the image, for lists and previews. */
+    public static final int SMALL_EDGE = 512;
+
+    private static final float STORED_QUALITY = 0.90f;
+
+    private static final float SMALL_QUALITY = 0.80f;
+
     /** Three times the largest encoded output (a full canvas of noise): it is buffered, grown and copied. */
     private static final long ENCODE_BUDGET_BYTES = 12L * 1024 * 1024;
 
     /**
      * Most heap one {@link #normalize} call takes: decoded pixels, the canvas and the encoder's
      * output. The copy of the upload the decoder reads from is released before the last two exist.
+     * The small copy is drawn after the decoded pixels are released: the canvas, its halves (at
+     * most 5.3 MiB) and both encodings then take well under this bound.
      */
     public static final long WORST_CASE_HEAP_BYTES =
             DECODE_BUDGET_BYTES + 4L * MAX_OUTPUT_EDGE * MAX_OUTPUT_EDGE + ENCODE_BUDGET_BYTES;
@@ -91,9 +101,47 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
 
     @Override
     public NormalizedImage normalize(byte[] content, String detectedContentType) {
-        BufferedImage decoded = decode(content, detectedContentType);
+        BufferedImage stored = uprightCanvas(content, detectedContentType);
+        byte[] storedJpeg = writeJpeg(stored, STORED_QUALITY);
+        return new NormalizedImage(storedJpeg, OUTPUT_CONTENT_TYPE, smallCopy(stored));
+    }
+
+    /** The decoded pixels are unreachable once this returns: the small copy is drawn from the canvas. */
+    private BufferedImage uprightCanvas(byte[] content, String detectedContentType) {
         int orientation = "image/jpeg".equals(detectedContentType) ? JpegExifOrientationReader.readOrientation(content) : 1;
-        return new NormalizedImage(writeJpeg(render(decoded, orientation)), OUTPUT_CONTENT_TYPE);
+        return render(decode(content, detectedContentType), orientation);
+    }
+
+    /**
+     * The stored image scaled to a longest edge of {@link #SMALL_EDGE}, or null when it is no larger.
+     * It is halved first while it is more than twice that size: one bilinear pass blends only two by
+     * two pixels, so a single larger step would skip most of them.
+     */
+    static byte[] smallCopy(BufferedImage stored) {
+        if (Math.max(stored.getWidth(), stored.getHeight()) <= SMALL_EDGE) {
+            return null;
+        }
+        BufferedImage current = stored;
+        while (Math.max(current.getWidth(), current.getHeight()) > 2 * SMALL_EDGE) {
+            current = scaled(current, Math.ceilDiv(current.getWidth(), 2), Math.ceilDiv(current.getHeight(), 2));
+        }
+        double scale = (double) SMALL_EDGE / Math.max(current.getWidth(), current.getHeight());
+        BufferedImage small = scaled(current,
+                Math.max(1, (int) Math.round(current.getWidth() * scale)),
+                Math.max(1, (int) Math.round(current.getHeight() * scale)));
+        return writeJpeg(small, SMALL_QUALITY);
+    }
+
+    private static BufferedImage scaled(BufferedImage source, int width, int height) {
+        BufferedImage output = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = output.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+        return output;
     }
 
     private BufferedImage decode(byte[] content, String detectedContentType) {
@@ -246,7 +294,7 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
         }
     }
 
-    private static byte[] writeJpeg(BufferedImage image) {
+    private static byte[] writeJpeg(BufferedImage image, float quality) {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByMIMEType(OUTPUT_CONTENT_TYPE);
         if (!writers.hasNext()) {
             throw new ImageNormalizationException("No ImageIO writer for " + OUTPUT_CONTENT_TYPE);
@@ -258,7 +306,7 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
             ImageWriteParam param = writer.getDefaultWriteParam();
             if (param.canWriteCompressed()) {
                 param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-                param.setCompressionQuality(0.90f);
+                param.setCompressionQuality(quality);
             }
             writer.write(null, new IIOImage(image, null, null), param);
             imageOut.flush();

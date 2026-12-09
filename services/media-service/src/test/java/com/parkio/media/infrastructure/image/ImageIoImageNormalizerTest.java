@@ -55,6 +55,36 @@ class ImageIoImageNormalizerTest {
     }
 
     @Test
+    void aSmallCopyIsMadeUprightWithALongestEdgeOf512() throws IOException {
+        byte[] photo = TestImages.withExifOrientation(TestImages.photoJpeg(4000, 3000), 6);
+
+        BufferedImage small = decode(normalizer.normalize(photo, "image/jpeg").small());
+
+        assertThat(small.getWidth()).isEqualTo(384);
+        assertThat(small.getHeight()).isEqualTo(512);
+    }
+
+    @Test
+    void aSmallCopyKeepsTheColoursOfTheImage() throws IOException {
+        byte[] photo = TestImages.withExifOrientation(fourColourJpeg(1280, 640), 1);
+
+        BufferedImage small = decode(normalizer.normalize(photo, "image/jpeg").small());
+
+        assertThat(small.getWidth()).isEqualTo(512);
+        assertThat(small.getHeight()).isEqualTo(256);
+        assertColour(small, 128, 64, 'R');
+        assertColour(small, 384, 64, 'G');
+        assertColour(small, 128, 192, 'B');
+        assertColour(small, 384, 192, 'Y');
+    }
+
+    @Test
+    void aPhotoNoLargerThanTheSmallCopyGetsNone() {
+        assertThat(normalizer.normalize(TestImages.photoJpeg(512, 384), "image/jpeg").small()).isNull();
+        assertThat(normalizer.normalize(TestImages.photoJpeg(513, 384), "image/jpeg").small()).isNotNull();
+    }
+
+    @Test
     void decodedPixelsStayInsideTheBudgetWhateverTheSizeAndDepth() {
         assertThat(ImageIoImageNormalizer.subsampling(4080, 3060, 3)).isEqualTo(1);
         assertThat(ImageIoImageNormalizer.subsampling(7200, 5400, 3)).isEqualTo(2);
@@ -144,6 +174,30 @@ class ImageIoImageNormalizerTest {
         assertColour(stored, 3 * width / 4, 3 * height / 4, corners.charAt(3));
     }
 
+    /**
+     * One upload slot is given {@link ImageIoImageNormalizer#WORST_CASE_HEAP_BYTES} of heap: the
+     * largest photos of each kind, with their small copy, are stored in a JVM whose whole heap is
+     * that budget.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "large.jpg, image/jpeg, stored 1536x2048, small 384x512",
+            "deep.png, image/png, stored 2000x1500, small 512x384",
+            "progressive.jpg, image/jpeg, stored 2048x1536, small 512x384"})
+    void oneUploadSlotStoresThePhotoAndItsSmallCopyInsideItsHeapBudget(String name, String contentType,
+            String stored, String small, @TempDir Path directory) throws Exception {
+        byte[] content = switch (name) {
+            case "large.jpg" -> TestImages.withExifOrientation(TestImages.photoJpeg(7200, 5400), 6);
+            case "deep.png" -> TestImages.deepPng(2000, 1500);
+            default -> TestImages.progressivePhotoJpeg(4080, 3060);
+        };
+        Path photo = Files.write(directory.resolve(name), content);
+        long heapMiB = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES / (1024 * 1024);
+
+        assertThat(heapMiB).isEqualTo(64);
+        assertThat(normalizedInAFork(photo, contentType, heapMiB + "m", 1)).containsExactly(stored, small);
+    }
+
     /** Two 39-megapixel photos at once in a heap smaller than the decoded pixels of both. */
     @Test
     void largePhotosNormalizedAtOnceFitInASmallHeap(@TempDir Path directory) throws Exception {
@@ -172,31 +226,43 @@ class ImageIoImageNormalizerTest {
 
     /** What two threads stored of one photo at once in a JVM with a heap of 160 MiB. */
     private static List<String> storedByTwoAtOnceInASmallHeap(Path photo, String contentType) throws Exception {
+        List<String> stored = normalizedInAFork(photo, contentType, "160m", 2).stream()
+                .filter(line -> line.startsWith("stored ")).toList();
+        assertThat(stored).hasSize(2);
+        return stored;
+    }
+
+    /** What {@code threads} threads stored of one photo at once (image and small copy) in a JVM with that heap. */
+    private static List<String> normalizedInAFork(Path photo, String contentType, String heap, int threads)
+            throws Exception {
         String classpath = Path.of(ImageIoImageNormalizer.class.getProtectionDomain().getCodeSource()
                 .getLocation().toURI()) + System.getProperty("path.separator")
                 + Path.of(SmallHeapNormalization.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         Process fork = new ProcessBuilder(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx160m",
-                "-cp", classpath, SmallHeapNormalization.class.getName(), photo.toString(), contentType, "2")
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx" + heap,
+                "-cp", classpath, SmallHeapNormalization.class.getName(), photo.toString(), contentType,
+                String.valueOf(threads))
                 .redirectErrorStream(true)
                 .start();
         String output = new String(fork.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(fork.waitFor(2, TimeUnit.MINUTES)).isTrue();
         assertThat(fork.exitValue()).as(output).isZero();
-        List<String> stored = output.lines().filter(line -> line.startsWith("stored ")).toList();
-        assertThat(stored).hasSize(2);
-        return stored;
+        return output.lines().filter(line -> line.startsWith("stored ") || line.startsWith("small ")).toList();
     }
 
     private static byte[] fourColourJpeg() throws IOException {
-        BufferedImage image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB);
+        return fourColourJpeg(64, 32);
+    }
+
+    private static byte[] fourColourJpeg(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         try {
-            fill(graphics, 'R', 0, 0);
-            fill(graphics, 'G', 32, 0);
-            fill(graphics, 'B', 0, 16);
-            fill(graphics, 'Y', 32, 16);
+            fill(graphics, 'R', 0, 0, width / 2, height / 2);
+            fill(graphics, 'G', width / 2, 0, width / 2, height / 2);
+            fill(graphics, 'B', 0, height / 2, width / 2, height / 2);
+            fill(graphics, 'Y', width / 2, height / 2, width / 2, height / 2);
         } finally {
             graphics.dispose();
         }
@@ -205,9 +271,9 @@ class ImageIoImageNormalizerTest {
         return out.toByteArray();
     }
 
-    private static void fill(Graphics2D graphics, char colour, int x, int y) {
+    private static void fill(Graphics2D graphics, char colour, int x, int y, int width, int height) {
         graphics.setColor(COLOURS.get(colour));
-        graphics.fillRect(x, y, 32, 16);
+        graphics.fillRect(x, y, width, height);
     }
 
     private static void assertColour(BufferedImage image, int x, int y, char expected) {

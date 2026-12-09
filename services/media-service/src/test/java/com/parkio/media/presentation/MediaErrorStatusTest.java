@@ -18,6 +18,7 @@ import com.parkio.media.infrastructure.storage.MediaStorageException;
 import com.parkio.media.testsupport.TestImages;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -96,7 +97,7 @@ class MediaErrorStatusTest {
         MvcResult uploaded = mockMvc.perform(upload(owner)).andExpect(status().isCreated()).andReturn();
         String mediaId = com.jayway.jsonpath.JsonPath.read(
                 uploaded.getResponse().getContentAsString(), "$.mediaId");
-        when(storage.generatePresignedGetUrl(anyString(), any(Duration.class)))
+        when(storage.generatePresignedGetUrl(anyString(), any(Instant.class), any(Duration.class)))
                 .thenThrow(new MediaStorageException("cannot presign", new IOException("unreachable")));
 
         mockMvc.perform(authed(get("/api/v1/media/" + mediaId + "/access-url"), owner))

@@ -16,7 +16,8 @@ import javax.imageio.ImageIO;
 
 /**
  * Entry point of a JVM started by {@link ImageIoImageNormalizerTest} with a small heap: normalizes
- * one photo of the given content type on several threads at once and prints what was stored. An
+ * one photo of the given content type on several threads at once and prints what was stored (the
+ * image and its small copy). An
  * {@link OutOfMemoryError} ends it with a non-zero exit code.
  */
 public final class SmallHeapNormalization {
@@ -39,6 +40,10 @@ public final class SmallHeapNormalization {
             for (Future<NormalizedImage> result : results) {
                 BufferedImage stored = ImageIO.read(new ByteArrayInputStream(result.get().content()));
                 System.out.println("stored " + stored.getWidth() + "x" + stored.getHeight());
+                if (result.get().small() != null) {
+                    BufferedImage small = ImageIO.read(new ByteArrayInputStream(result.get().small()));
+                    System.out.println("small " + small.getWidth() + "x" + small.getHeight());
+                }
             }
         } finally {
             pool.shutdownNow();
