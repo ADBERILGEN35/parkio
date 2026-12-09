@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.Locale;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
@@ -25,6 +26,13 @@ public final class VisionImageRendition {
 
     public static final String OUTPUT_CONTENT_TYPE = "image/jpeg";
 
+    /**
+     * Most pixels a decode may produce. Larger photos are decoded with source subsampling, so
+     * the decoded raster (and the memory a validation needs) no longer depends on the stored
+     * size: a 40 MP photo decodes to at most this, not to a 117 MB raster.
+     */
+    static final long DECODE_PIXEL_BUDGET = 6_000_000L;
+
     private VisionImageRendition() {
     }
 
@@ -38,10 +46,13 @@ public final class VisionImageRendition {
         if (source == null || source.length == 0) {
             throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE, "empty image");
         }
-        BufferedImage decoded = decode(source, contentType, maxDecodedPixels, maxSourceEdge);
+        Decoded decoded = decode(source, contentType, maxDecodedPixels, maxSourceEdge, targetLongestEdge);
         int orientation = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("jpeg")
                 ? readJpegOrientation(source) : 1;
-        BufferedImage oriented = applyOrientation(decoded, orientation);
+        BufferedImage oriented = applyOrientation(decoded.image(), orientation);
+        boolean swapsEdges = orientation == 6 || orientation == 8;
+        int originalWidth = swapsEdges ? decoded.sourceHeight() : decoded.sourceWidth();
+        int originalHeight = swapsEdges ? decoded.sourceWidth() : decoded.sourceHeight();
         BufferedImage scaled = scaleToLongestEdge(oriented, targetLongestEdge);
         byte[] jpeg = writeJpeg(scaled, jpegQuality);
         if (jpeg.length > maxOutputBytes) {
@@ -52,11 +63,35 @@ public final class VisionImageRendition {
                     "vision rendition exceeds cap (" + jpeg.length + " bytes)");
         }
         return new Result(jpeg, OUTPUT_CONTENT_TYPE, scaled.getWidth(), scaled.getHeight(),
-                oriented.getWidth(), oriented.getHeight(), source.length);
+                originalWidth, originalHeight, source.length);
     }
 
-    private static BufferedImage decode(byte[] content, String contentType,
-                                        long maxDecodedPixels, int maxSourceEdge) {
+    private record Decoded(BufferedImage image, int sourceWidth, int sourceHeight) {
+    }
+
+    /**
+     * Smallest subsampling step that keeps the decoded raster within the pixel budget, but
+     * never so coarse that the longest decoded edge drops below the rendition target.
+     */
+    static int subsamplingFor(int width, int height, int targetLongestEdge) {
+        int step = 1;
+        while (decodedPixels(width, height, step) > DECODE_PIXEL_BUDGET) {
+            step++;
+        }
+        int coarsest = Math.max(1, Math.max(width, height) / Math.max(1, targetLongestEdge));
+        return Math.min(step, coarsest);
+    }
+
+    private static long decodedPixels(int width, int height, int step) {
+        return (long) ceilDiv(width, step) * (long) ceilDiv(height, step);
+    }
+
+    private static int ceilDiv(int value, int step) {
+        return (value + step - 1) / step;
+    }
+
+    private static Decoded decode(byte[] content, String contentType,
+                                  long maxDecodedPixels, int maxSourceEdge, int targetLongestEdge) {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
             if (input == null) {
                 throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
@@ -86,12 +121,17 @@ public final class VisionImageRendition {
                     throw new MediaContentException(MediaContentException.Reason.TOO_LARGE,
                             "image dimensions exceed vision decode limits");
                 }
-                BufferedImage image = reader.read(0);
+                ImageReadParam param = reader.getDefaultReadParam();
+                int step = subsamplingFor(width, height, targetLongestEdge);
+                if (step > 1) {
+                    param.setSourceSubsampling(step, step, 0, 0);
+                }
+                BufferedImage image = reader.read(0, param);
                 if (image == null) {
                     throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
                             "image decode returned null");
                 }
-                return image;
+                return new Decoded(image, width, height);
             } finally {
                 reader.dispose();
             }
