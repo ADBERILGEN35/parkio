@@ -945,6 +945,7 @@ export const tr = {
   'profile.about.title': 'Hakkında',
   'profile.about.version': 'Sürüm',
   'profile.about.stage': 'Kapalı beta',
+  'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
@@ -2096,6 +2097,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.title': 'About',
   'profile.about.version': 'Version',
   'profile.about.stage': 'Closed beta',
+  'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
   'legal.terms': 'Terms of Service',
