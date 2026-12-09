@@ -55,6 +55,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -74,6 +75,7 @@ import org.springframework.transaction.support.TransactionOperations;
 class AuthApplicationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
+    private static final Duration REFRESH_REUSE_GRACE = Duration.ofSeconds(10);
     private static final String VALID_PASSWORD = "StrongerPass123";
     /** Policy-valid, low-entropy new password for the change-password throttle tests (H-06). */
     private static final String NEW_PASSWORD = "Testtest-testtest-2B";
@@ -124,6 +126,13 @@ class AuthApplicationServiceTest {
         service = buildService(RegistrationMode.OPEN, false);
     }
 
+    private static RegistrationProperties openRegistration() {
+        RegistrationProperties properties = new RegistrationProperties();
+        properties.setMode(RegistrationMode.OPEN);
+        properties.setInviteTtl(Duration.ofDays(7));
+        return properties;
+    }
+
     private AuthApplicationService buildService(RegistrationMode mode, boolean priv001Bypass) {
         RegistrationProperties registrationProperties = new RegistrationProperties();
         registrationProperties.setMode(mode);
@@ -138,7 +147,7 @@ class AuthApplicationServiceTest {
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
                 new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
-                Duration.ofHours(24), Duration.ofHours(1));
+                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE);
     }
 
     @Test
@@ -1134,6 +1143,7 @@ class AuthApplicationServiceTest {
         String laptop = "192.0.2.77";
         String laptopKnown = loginFailures.knownKey(loginFailures.digest("user@example.com"), loginFailures.digest(laptop));
         String reused = second.refreshToken();
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(reused, laptop))).isInstanceOf(AuthException.class);
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand("not-a-token", laptop))).isInstanceOf(AuthException.class);
         assertThatThrownBy(() -> service.login(new LoginCommand("user@example.com", "wrong-password", laptop)))
@@ -1147,6 +1157,7 @@ class AuthApplicationServiceTest {
         AuthResult initial = registerVerifiedAndLogin("user@example.com");
         AuthResult refreshed = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
         String presentedToken = initial.refreshToken();
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presentedToken)))
                 .isInstanceOf(AuthException.class)
@@ -1166,7 +1177,117 @@ class AuthApplicationServiceTest {
         assertThat(reused.revokedReason()).isEqualTo(RefreshTokenRevocationReason.ROTATED);
         assertThat(activeChild.isRevoked()).isTrue();
         assertThat(activeChild.revokedReason()).isEqualTo(RefreshTokenRevocationReason.REUSE_DETECTED);
-        assertThat(activeChild.revokedAt()).isEqualTo(NOW);
+        assertThat(activeChild.revokedAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void aRotatedTokenPresentedAgainInsideTheWindowGetsTheSameUnusedSuccessorOnce() {
+        AuthResult initial = registerVerifiedAndLogin("grace@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE);
+
+        AuthResult replayed = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+
+        assertThat(replayed.refreshToken()).isEqualTo(rotated.refreshToken());
+        assertThat(replayed.refreshTokenExpiresAt()).isEqualTo(rotated.refreshTokenExpiresAt());
+        assertThat(replayed.accessToken()).isNotBlank();
+        assertThat(refreshTokens.countActiveForUser(userId, clock.instant())).isEqualTo(1);
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(initial.refreshToken())).orElseThrow()
+                .isReusedDetected()).isFalse();
+        // The successor works as usual afterwards.
+        assertThat(service.refresh(new RefreshTokenCommand(replayed.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    @Test
+    void aSecondReplayOfTheSameRotatedTokenIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-twice@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(rotated.refreshToken())).orElseThrow()
+                .revokedReason()).isEqualTo(RefreshTokenRevocationReason.REUSE_DETECTED);
+    }
+
+    @Test
+    void aReplayAfterTheWindowIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-late@example.com");
+        UUID userId = initial.user().id();
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE.plusMillis(1));
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void aReplayAfterTheSuccessorWasUsedIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-used@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.refresh(new RefreshTokenCommand(rotated.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void aReplayAfterTheSuccessorWasSignedOutIsReuse() {
+        AuthResult initial = registerVerifiedAndLogin("grace-out@example.com");
+        UUID userId = initial.user().id();
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        service.logout(new LogoutCommand(rotated.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void withTheWindowOffEveryReplayIsReuse() {
+        service = new AuthApplicationService(authUsers,
+                name -> name == RoleName.USER ? Optional.of(USER_ROLE) : Optional.empty(), refreshTokens,
+                passwordResetTokens, outbox, inbox, passwordHasher,
+                user -> new IssuedAccessToken("access-" + user.id(), NOW.plusSeconds(900)), refreshTokenHasher,
+                new FakeSecureTokenGenerator(), loginFailures, verificationResendLimiter, passwordResetLimiter,
+                emailVerificationSender, passwordResetEmailSender, new PasswordPolicy(),
+                new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
+                clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO);
+        AuthResult initial = registerVerifiedAndLogin("grace-off@example.com");
+        UUID userId = initial.user().id();
+        service.refresh(new RefreshTokenCommand(initial.refreshToken()));
+        long epoch = service.sessionEpoch(userId);
+
+        assertReuse(initial.refreshToken(), userId, epoch);
+    }
+
+    @Test
+    void aWindowLongerThanAMinuteStopsTheStart() {
+        assertThatThrownBy(() -> new AuthApplicationService(authUsers,
+                name -> Optional.empty(), refreshTokens, passwordResetTokens, outbox, inbox, passwordHasher,
+                user -> new IssuedAccessToken("access", NOW), refreshTokenHasher, new FakeSecureTokenGenerator(),
+                loginFailures, verificationResendLimiter, passwordResetLimiter, emailVerificationSender,
+                passwordResetEmailSender, new PasswordPolicy(),
+                new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
+                clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private void assertReuse(String presented, UUID userId, long epochBefore) {
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(presented)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(refreshTokens.findByTokenHash(refreshTokenHasher.hash(presented)).orElseThrow()
+                .isReusedDetected()).isTrue();
+        assertThat(refreshTokens.countActiveForUser(userId, clock.instant())).isZero();
+        assertThat(service.sessionEpoch(userId)).isEqualTo(epochBefore + 1);
     }
 
     /** A token its owner or an operator ended is no sign of theft: presenting it again changes nothing. */
@@ -1366,6 +1487,7 @@ class AuthApplicationServiceTest {
         UUID userId = initial.user().id();
         service.refresh(new RefreshTokenCommand(initial.refreshToken()));
         long before = service.sessionEpoch(userId);
+        clock.advance(REFRESH_REUSE_GRACE.plusSeconds(1));
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(initial.refreshToken())))
                 .isInstanceOf(AuthException.class)
@@ -1626,10 +1748,31 @@ class AuthApplicationServiceTest {
         public long countByRole(RoleName roleName) {
             return byId.values().stream().filter(u -> u.hasRole(roleName)).count();
         }
+
+        @Override
+        public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
+            return byId.values().stream().filter(u -> u.hasRole(roleName) && u.status() == status).count();
+        }
     }
 
     private static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
         private final Map<String, RefreshToken> byHash = new HashMap<>();
+        private final Set<UUID> replayed = new HashSet<>();
+
+        @Override
+        public boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan,
+                                            Instant now) {
+            RefreshToken parent = byHash.values().stream().filter(t -> t.id().equals(parentId)).findFirst()
+                    .orElse(null);
+            boolean successorUnused = byHash.values().stream().anyMatch(t -> t.id().equals(successorId)
+                    && parentId.equals(t.parentTokenId()) && t.isActive(now));
+            if (parent == null || replayed.contains(parentId) || !parent.isRevoked()
+                    || parent.revokedReason() != RefreshTokenRevocationReason.ROTATED
+                    || parent.revokedAt().isBefore(rotatedNoEarlierThan) || !successorUnused) {
+                return false;
+            }
+            return replayed.add(parentId);
+        }
 
         @Override
         public RefreshToken save(RefreshToken token) {

@@ -51,6 +51,11 @@ public class RefreshTokenEntity {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    // Written only by the conditional update that grants the one replay of a rotated token; an entity save
+    // must never clear it.
+    @Column(name = "grace_replayed_at", insertable = false, updatable = false)
+    private Instant graceReplayedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

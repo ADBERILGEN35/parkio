@@ -48,4 +48,6 @@ public interface AuthUserRepository {
     long countCreatedSince(Instant since);
 
     long countByRole(RoleName roleName);
+
+    long countByRoleAndStatus(RoleName roleName, AuthUserStatus status);
 }

@@ -26,7 +26,7 @@ public enum EmailLocale {
         if (raw == null || raw.isBlank()) {
             return TR;
         }
-        String normalized = raw.trim().toLowerCase();
+        String normalized = raw.trim().toLowerCase(java.util.Locale.ROOT);
         if ("en".equals(normalized)) {
             return EN;
         }

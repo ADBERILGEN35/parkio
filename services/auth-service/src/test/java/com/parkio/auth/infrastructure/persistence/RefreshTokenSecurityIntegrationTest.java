@@ -202,6 +202,9 @@ class RefreshTokenSecurityIntegrationTest {
         AuthResult refreshed = authService.refresh(new RefreshTokenCommand(initial.refreshToken()));
         String initialHash = refreshTokenHasher.hash(initial.refreshToken());
         String childHash = refreshTokenHasher.hash(refreshed.refreshToken());
+        // The one replay the grace window allows; the presentation below is the second, so it is reuse.
+        assertThat(authService.refresh(new RefreshTokenCommand(initial.refreshToken())).refreshToken())
+                .isEqualTo(refreshed.refreshToken());
 
         Csrf csrf = csrf();
         String response = mockMvc.perform(post("/api/v1/auth/refresh-token")

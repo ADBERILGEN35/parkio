@@ -22,6 +22,7 @@ import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenHasher;
 import com.parkio.auth.application.port.RefreshTokenRepository;
+import com.parkio.auth.application.port.RefreshTokenSuccessors;
 import com.parkio.auth.application.port.RoleRepository;
 import com.parkio.auth.application.port.SecureTokenGenerator;
 import com.parkio.auth.application.result.AuthResult;
@@ -70,6 +71,7 @@ import org.springframework.transaction.support.TransactionOperations;
 public class AuthApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthApplicationService.class);
+    private static final Duration MAX_REFRESH_REUSE_GRACE = Duration.ofSeconds(60);
 
     private final AuthUserRepository authUsers;
     private final RoleRepository roles;
@@ -81,6 +83,7 @@ public class AuthApplicationService {
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenHasher refreshTokenHasher;
     private final SecureTokenGenerator tokenGenerator;
+    private final RefreshTokenSuccessors successors;
     private final LoginFailureTracker loginFailures;
     private final VerificationResendLimiter verificationResendLimiter;
     private final PasswordResetLimiter passwordResetLimiter;
@@ -94,6 +97,7 @@ public class AuthApplicationService {
     private final Duration refreshAbsoluteTtl;
     private final Duration emailVerificationTtl;
     private final Duration passwordResetTtl;
+    private final Duration refreshReuseGrace;
 
     public AuthApplicationService(AuthUserRepository authUsers,
                                   RoleRepository roles,
@@ -120,7 +124,10 @@ public class AuthApplicationService {
                                   @Value("${parkio.security.email-verification.token-ttl:PT24H}")
                                           Duration emailVerificationTtl,
                                   @Value("${parkio.security.password-reset.token-ttl:PT1H}")
-                                          Duration passwordResetTtl) {
+                                          Duration passwordResetTtl,
+                                  RefreshTokenSuccessors successors,
+                                  @Value("${parkio.security.jwt.refresh-reuse-grace:PT10S}")
+                                          Duration refreshReuseGrace) {
         this.authUsers = authUsers;
         this.roles = roles;
         this.refreshTokens = refreshTokens;
@@ -144,6 +151,13 @@ public class AuthApplicationService {
         this.refreshAbsoluteTtl = refreshAbsoluteTtl;
         this.emailVerificationTtl = emailVerificationTtl;
         this.passwordResetTtl = passwordResetTtl;
+        this.successors = successors;
+        if (refreshReuseGrace.isNegative() || refreshReuseGrace.compareTo(MAX_REFRESH_REUSE_GRACE) > 0) {
+            // Every second of the window is a second in which a stolen rotated token is not seen as reuse.
+            throw new IllegalStateException("parkio.security.jwt.refresh-reuse-grace must be between PT0S and "
+                    + MAX_REFRESH_REUSE_GRACE);
+        }
+        this.refreshReuseGrace = refreshReuseGrace;
     }
 
     /**
@@ -255,7 +269,7 @@ public class AuthApplicationService {
         user.ensureCanAuthenticate();
         loginFailures.clearAfterSuccess(email, clientKey);
 
-        return transactions.execute(status -> issueTokens(lockForNewSession(user), null));
+        return transactions.execute(status -> issueTokens(lockForNewSession(user), null, null));
     }
 
     /**
@@ -564,6 +578,10 @@ public class AuthApplicationService {
         // is not read again, so two requests rotating one token still end in one winner and one plain refusal.
         AuthUser user = authUsers.findByIdForUpdate(existing.userId()).orElse(null);
         if (existing.isRevoked()) {
+            AuthResult replayed = replayUnusedSuccessor(command.rawRefreshToken(), existing, user, now);
+            if (replayed != null) {
+                return replayed;
+            }
             existing.markReuseDetected();
             refreshTokens.save(existing);
             int revokedCount = refreshTokens.revokeActiveFamily(
@@ -611,7 +629,34 @@ public class AuthApplicationService {
         // Rotate: the presented token is revoked and a fresh one is issued.
         existing.revoke(RefreshTokenRevocationReason.ROTATED, now);
         refreshTokens.save(existing);
-        return issueTokens(user, existing);
+        return issueTokens(user, existing, command.rawRefreshToken());
+    }
+
+    /**
+     * The one replay a rotated token is allowed: shortly after its rotation, while its successor has not been
+     * used, answered with that same successor (the client lost the answer of the rotation). Returns null
+     * whenever any condition fails; the caller then treats the presentation as reuse. Runs under the account
+     * lock, so the successor cannot be rotated meanwhile; the claim itself is one conditional update, so of
+     * two replays at most one is granted and the other is reuse.
+     */
+    private AuthResult replayUnusedSuccessor(String rawToken, RefreshToken rotated, AuthUser user, Instant now) {
+        if (refreshReuseGrace.isZero() || user == null || !user.emailVerified() || !user.status().canAuthenticate()
+                || rotated.revokedAt() == null || now.isAfter(rotated.revokedAt().plus(refreshReuseGrace))
+                || rotated.isFamilyAbsoluteLifetimeExceeded(now, refreshAbsoluteTtl)) {
+            return null;
+        }
+        String rawSuccessor = successors.successorOf(rawToken);
+        RefreshToken successor = refreshTokens.findByTokenHash(refreshTokenHasher.hash(rawSuccessor))
+                .filter(candidate -> rotated.id().equals(candidate.parentTokenId()) && candidate.isActive(now))
+                .orElse(null);
+        if (successor == null || !refreshTokens.claimSuccessorReplay(
+                rotated.id(), successor.id(), now.minus(refreshReuseGrace), now)) {
+            return null;
+        }
+        IssuedAccessToken access = accessTokenIssuer.issue(user);
+        log.info("Rotated refresh token replayed within its grace window; userId={}, tokenFamilyId={}",
+                user.id(), rotated.tokenFamilyId());
+        return new AuthResult(user, access.token(), access.expiresAt(), rawSuccessor, successor.expiresAt());
     }
 
     public void logout(LogoutCommand command) {
@@ -678,6 +723,13 @@ public class AuthApplicationService {
             return;
         }
         authUsers.findByIdForUpdate(event.userId()).ifPresentOrElse(user -> {
+            if (user.hasRole(RoleName.SUPER_ADMIN) && !actsAsSuperAdmin(event.moderatorId())) {
+                // The admin API lets only a SUPER_ADMIN act on a SUPER_ADMIN; a moderation decision may not
+                // go around that rule.
+                log.warn("Ignoring UserSuspended event {} for a SUPER_ADMIN account {}: the moderator is not one",
+                        event.eventId(), user.id());
+                return;
+            }
             if (user.suspend(event.occurredAt())) {
                 // Bump the session epoch in the same save so existing access tokens are
                 // rejected at the gateway right away, alongside revoking the refresh tokens.
@@ -717,6 +769,13 @@ public class AuthApplicationService {
                 event.eventId(), event.userId()));
     }
 
+    private boolean actsAsSuperAdmin(UUID moderatorId) {
+        return moderatorId != null && authUsers.findById(moderatorId)
+                .filter(moderator -> moderator.status() == com.parkio.auth.domain.AuthUserStatus.ACTIVE)
+                .map(moderator -> moderator.hasRole(RoleName.SUPER_ADMIN))
+                .orElse(false);
+    }
+
     private boolean claimEvent(UUID eventId, String eventType) {
         return inbox.tryClaim(eventId, eventType, clock.instant());
     }
@@ -727,10 +786,12 @@ public class AuthApplicationService {
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
     }
 
-    private AuthResult issueTokens(AuthUser user, RefreshToken parent) {
+    private AuthResult issueTokens(AuthUser user, RefreshToken parent, String parentRaw) {
         IssuedAccessToken access = accessTokenIssuer.issue(user);
 
-        String rawRefreshToken = tokenGenerator.generate();
+        // A rotated token's successor is derived from it, so a replay inside the grace window can be answered
+        // with the same successor. A login starts from a random token.
+        String rawRefreshToken = parent == null ? tokenGenerator.generate() : successors.successorOf(parentRaw);
         Instant now = clock.instant();
         Instant refreshExpiresAt = now.plus(refreshTokenTtl);
         String tokenHash = refreshTokenHasher.hash(rawRefreshToken);

@@ -113,6 +113,11 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
         return jpa.countByRoleName(roleName);
     }
 
+    @Override
+    public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
+        return jpa.countByRoleNameAndStatus(roleName, status);
+    }
+
     private static Specification<AuthUserEntity> buildSearchSpec(AdminUserSearchQuery query) {
         return (root, cq, cb) -> {
             List<Predicate> predicates = new ArrayList<>();

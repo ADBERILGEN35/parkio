@@ -249,6 +249,78 @@ class AdminApplicationServiceTest {
                 .extracting(e -> ((AuthException) e).errorCode()).isEqualTo(AuthErrorCode.SESSION_NOT_FOUND);
     }
 
+    /** Endpoints that take the reason from a query or an optional body are bounded here, before the audit insert. */
+    @Test
+    void aReasonLongerThanTheAuditColumnIsRefused() {
+        assertThatThrownBy(() -> adminService.revokeAllSessions(adminId, Set.of("ADMIN"), regularUserId, "r".repeat(513)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @Test
+    void anAdminCannotSuspendTheirOwnAccount() {
+        assertThatThrownBy(() -> adminService.suspendUser(adminId, Set.of("ADMIN"), adminId, "self"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThatThrownBy(() -> adminService.suspendUser(
+                        superAdminId, Set.of("SUPER_ADMIN"), superAdminId, "self"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(outbox.suspended).isEmpty();
+    }
+
+    @Test
+    void theLastActiveSuperAdminCannotBeSuspended() {
+        seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.SUSPENDED, true);
+
+        // An access token still naming a SUPER_ADMIN role the actor no longer holds.
+        assertThatThrownBy(() -> adminService.suspendUser(
+                        adminId, Set.of("SUPER_ADMIN"), superAdminId, "takeover"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.LAST_SUPER_ADMIN);
+        assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
+    void theLastActiveSuperAdminKeepsTheRoleWhileTheOtherHoldersAreSuspended() {
+        seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.SUSPENDED, true);
+
+        assertThatThrownBy(() -> adminService.revokeRole(
+                        superAdminId, Set.of("SUPER_ADMIN"), superAdminId, RoleName.SUPER_ADMIN, "demote"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.LAST_SUPER_ADMIN);
+        assertThat(authUsers.findById(superAdminId).orElseThrow().hasRole(RoleName.SUPER_ADMIN)).isTrue();
+    }
+
+    @Test
+    void aModerationSuspensionOfASuperAdminAppliesOnlyWhenASuperAdminDecidedIt() {
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, adminId, NOW));
+        assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+
+        UUID otherSuper = seedUser("other-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.ACTIVE, true);
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, otherSuper, NOW));
+        assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+    }
+
+    @Test
+    void aModerationRestoreDoesNotLiftABan() {
+        UUID banned = seedUser("banned@parkio.example", Set.of(USER_ROLE), AuthUserStatus.BANNED, true);
+
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), UUID.randomUUID(), banned, adminId, NOW.plusSeconds(60)));
+
+        assertThat(authUsers.findById(banned).orElseThrow().status()).isEqualTo(AuthUserStatus.BANNED);
+    }
+
     @Test
     void cannotRemoveLastSuperAdmin() {
         assertThatThrownBy(() -> adminService.revokeRole(
@@ -448,7 +520,9 @@ class AdminApplicationServiceTest {
                 Duration.ofDays(30),
                 Duration.ofDays(90),
                 Duration.ofHours(24),
-                Duration.ofHours(1));
+                Duration.ofHours(1),
+                raw -> "next-" + raw,
+                Duration.ZERO);
     }
 
     private static RegistrationGateService openRegistrationGate() {
@@ -551,6 +625,11 @@ class AdminApplicationServiceTest {
         public long countByRole(RoleName roleName) {
             return byId.values().stream().filter(u -> u.hasRole(roleName)).count();
         }
+
+        @Override
+        public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
+            return byId.values().stream().filter(u -> u.hasRole(roleName) && u.status() == status).count();
+        }
     }
 
     private static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
@@ -565,6 +644,12 @@ class AdminApplicationServiceTest {
         @Override
         public Optional<RefreshToken> findByTokenHash(String tokenHash) {
             return byId.values().stream().filter(token -> token.tokenHash().equals(tokenHash)).findFirst();
+        }
+
+        @Override
+        public boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan,
+                                            Instant now) {
+            return false;
         }
 
         @Override

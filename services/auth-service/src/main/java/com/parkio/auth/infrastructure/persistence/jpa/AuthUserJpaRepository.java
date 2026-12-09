@@ -35,4 +35,8 @@ public interface AuthUserJpaRepository
 
     @Query("SELECT COUNT(DISTINCT u.id) FROM AuthUserEntity u JOIN u.roles r WHERE r.name = :roleName")
     long countByRoleName(@Param("roleName") RoleName roleName);
+
+    @Query("SELECT COUNT(DISTINCT u.id) FROM AuthUserEntity u JOIN u.roles r "
+            + "WHERE r.name = :roleName AND u.status = :status")
+    long countByRoleNameAndStatus(@Param("roleName") RoleName roleName, @Param("status") AuthUserStatus status);
 }

@@ -52,6 +52,7 @@ public class AdminApplicationService {
 
     static final String TARGET_AUTH_USER = AdminAuditTargets.AUTH_USER;
     private static final UUID ZERO_CASE_ID = new UUID(0L, 0L);
+    private static final int MAX_REASON_LENGTH = 512;
     private static final int RECENT_AUDIT_LIMIT = 10;
 
     private final AuthUserRepository authUsers;
@@ -147,6 +148,11 @@ public class AdminApplicationService {
         AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
         ensureNotErasureLocked(target);
+        if (target.id().equals(actorId)) {
+            // Nothing in the admin API could undo it: a suspended admin cannot sign in to reactivate themselves.
+            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "Cannot suspend your own account.");
+        }
+        ensureNotLastActiveSuperAdmin(target);
         if (target.status() == AuthUserStatus.SUSPENDED) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already suspended.");
         }
@@ -281,6 +287,7 @@ public class AdminApplicationService {
         }
         if (roleName == RoleName.SUPER_ADMIN) {
             ensureNotLastSuperAdmin();
+            ensureNotLastActiveSuperAdmin(target);
         }
         target.revokeRole(roleName);
         target.bumpSessionEpoch();
@@ -390,6 +397,14 @@ public class AdminApplicationService {
         }
     }
 
+    /** A suspended holder cannot act, so the last holder who can sign in is the one that counts. */
+    private void ensureNotLastActiveSuperAdmin(AuthUser target) {
+        if (target.hasRole(RoleName.SUPER_ADMIN) && target.status() == AuthUserStatus.ACTIVE
+                && authUsers.countByRoleAndStatus(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE) <= 1) {
+            throw new AuthException(AuthErrorCode.LAST_SUPER_ADMIN);
+        }
+    }
+
     private void publishSuspended(UUID userId, UUID moderatorId) {
         UUID eventId = UUID.randomUUID();
         Instant occurredAt = clock.instant();
@@ -447,6 +462,12 @@ public class AdminApplicationService {
             UUID targetId,
             String reason,
             String metadataJson) {
+        if (reason != null && reason.length() > MAX_REASON_LENGTH) {
+            // The audit column holds 512 characters; refused here, the whole action rolls back with a clear
+            // answer instead of failing on the insert as a conflict.
+            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION,
+                    "Reason must be at most " + MAX_REASON_LENGTH + " characters.");
+        }
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         AdminAuditEvent event = new AdminAuditEvent(
                 UUID.randomUUID(),
