@@ -8,12 +8,19 @@ import { notificationsKeys } from '@/data/keys';
  */
 export const NOTIFICATIONS_POLL_MS = 60_000;
 
+/** After a failed poll the next one waits this long; a success returns to the normal interval. */
+export const NOTIFICATIONS_POLL_AFTER_ERROR_MS = 5 * 60_000;
+
+function notificationsPollInterval(query: { state: { status: string } }): number {
+  return query.state.status === 'error' ? NOTIFICATIONS_POLL_AFTER_ERROR_MS : NOTIFICATIONS_POLL_MS;
+}
+
 /** The notifications page's list: the 50 most recent. */
 export function myNotificationsQueryOptions(sdk: ParkioSdk) {
   return queryOptions({
     queryKey: notificationsKeys.all,
     queryFn: ({ signal }) => sdk.notificationsApi.getMyNotifications({ signal }),
-    refetchInterval: NOTIFICATIONS_POLL_MS,
+    refetchInterval: notificationsPollInterval,
   });
 }
 
@@ -26,6 +33,6 @@ export function unreadNotificationCountQueryOptions(sdk: ParkioSdk) {
     queryKey: notificationsKeys.unreadCount(),
     queryFn: ({ signal }) => sdk.notificationsApi.getMyUnreadCount({ signal }),
     select: (response) => response.count,
-    refetchInterval: NOTIFICATIONS_POLL_MS,
+    refetchInterval: notificationsPollInterval,
   });
 }

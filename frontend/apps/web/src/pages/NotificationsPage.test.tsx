@@ -298,6 +298,44 @@ describe('NotificationsPage and the nav badge', () => {
     expect(requests.list).toBe(1);
   });
 
+  it('asks for the unread count once per minute however many parts of the page show it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServerNotifications(unreadNotifications(2));
+    let countRequests = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith('/notifications/me/unread-count')) countRequests += 1;
+    });
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const afterLoad = countRequests;
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 1_000);
+
+    server.events.removeAllListeners();
+    expect(countRequests - afterLoad).toBe(3);
+  });
+
+  it('polls less often after the unread count failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServerNotifications(unreadNotifications(2));
+    renderInShell(['/notifications'], createWebQueryClient());
+    expect(await within(desktopHeader()).findByText('2')).toBeInTheDocument();
+
+    let countRequests = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me/unread-count`, () => {
+        countRequests += 1;
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 });
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    // One failed poll after a minute (with its retries), then nothing for the next four minutes.
+    expect(countRequests).toBeGreaterThan(0);
+    expect(countRequests).toBeLessThanOrEqual(4);
+  });
+
   it('brings the badge up to date with the list it loads', async () => {
     const all = unreadNotifications(3);
     useServerNotifications(all);
