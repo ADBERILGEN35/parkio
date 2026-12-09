@@ -78,7 +78,6 @@ export function ImpactHero() {
           aria-busy="true"
           className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4"
         >
-          <span className="sr-only">{t('impact.loading')}</span>
           {IMPACT_TILES.map(({ labelKey, icon }) => (
             <MetricCard
               key={labelKey}
