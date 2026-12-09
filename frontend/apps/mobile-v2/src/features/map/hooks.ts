@@ -168,6 +168,8 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
         // user's position to show. Reads started before this cannot bring it back.
         readCountRef.current += 1;
         stateReadRef.current = readCountRef.current;
+        // A grant given back soon after must read a new position, not wait out the throttle.
+        lastReadAtRef.current = 0;
         positionRef.current = null;
         setPosition(null);
         setAccuracy(null);

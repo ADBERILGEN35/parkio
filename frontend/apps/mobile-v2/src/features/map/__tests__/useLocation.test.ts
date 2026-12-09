@@ -246,6 +246,27 @@ describe('useLocation keeps the position and the permission current', () => {
     expect(result.current.position).toEqual({ lat: 38.45, lng: 27.14 });
   });
 
+  it('reads a new position when the permission comes back soon after a revoke', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.42, 27.14));
+    const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
+    await waitFor(() => expect(result.current.position).not.toBeNull());
+
+    jest.setSystemTime(1_000_000 + 2_000);
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: true } as never);
+    await resume();
+    await waitFor(() => expect(result.current.position).toBeNull());
+
+    // Granted again in Settings a few seconds later.
+    jest.setSystemTime(1_000_000 + 5_000);
+    mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValueOnce(fix(38.43, 27.14));
+    await resume();
+    await waitFor(() => expect(result.current.position).toEqual({ lat: 38.43, lng: 27.14 }));
+    expect(result.current.status).toBe('granted');
+  });
+
   it('does not bring back a position cleared by a revoke', async () => {
     jest.useFakeTimers({ now: 1_000_000 });
     mocked.getForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
