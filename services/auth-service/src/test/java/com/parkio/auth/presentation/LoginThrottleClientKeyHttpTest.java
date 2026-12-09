@@ -47,7 +47,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * change-password (H-06) and the password reset (where it becomes a known client), keyed by IPv6 /64; without the
  * header the shared unknown client is used.
  */
-@SpringBootTest
+// Replays here pin the rule without the grace window (RefreshReuseGracePostgresIT covers the window).
+@SpringBootTest(properties = "parkio.security.jwt.refresh-reuse-grace=PT0S")
 @AutoConfigureMockMvc
 class LoginThrottleClientKeyHttpTest {
 
