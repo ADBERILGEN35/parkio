@@ -36,7 +36,12 @@ public final class PathCanonicalization {
         if (decoded.contains("//")) {
             return true;
         }
-        return containsDotDotSegment(decoded);
+        // Path parameters: no route or client uses them, and a server behind the edge may drop
+        // them before it resolves the path, which turns "/..;x/" into "/../" and "/;x/" into "//".
+        if (decoded.indexOf(';') >= 0) {
+            return true;
+        }
+        return containsDotSegment(decoded);
     }
 
     private static String decodePath(String rawPath) {
@@ -55,9 +60,13 @@ public final class PathCanonicalization {
         return current;
     }
 
-    private static boolean containsDotDotSegment(String path) {
+    /**
+     * "." as well as "..": a server behind the edge may resolve either one, and would then
+     * serve another path than the one the edge rules were matched against.
+     */
+    private static boolean containsDotSegment(String path) {
         for (String segment : path.split("/", -1)) {
-            if ("..".equals(segment)) {
+            if (".".equals(segment) || "..".equals(segment)) {
                 return true;
             }
         }
