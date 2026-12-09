@@ -192,6 +192,34 @@ configured so the contracts above hold and evolve safely:
 - **Version:** 1.
 - **Compatibility:** append-only.
 
+## PreferredLocaleChangedEvent
+
+- **Producer:** `user-service`. It is written to the outbox in the same transaction as the change of
+  `preferredLocale` (`PATCH /api/v1/users/me/preferences`, which both apps call when the user picks a
+  language), and only when the value changes. The relay is `UserOutboxRelay` → `parkio.user.profile`.
+  Languages stored before this event existed are not re-sent.
+- **Consumers:** none yet. Planned: `auth-service`, so that `auth_users.preferred_locale` (the language of
+  the verification e-mail and its resend) follows the app language. A consumer dedupes by `eventId`,
+  keeps the latest `occurredAt`, and does nothing for an unknown or erased account. notification-service
+  already reads `parkio.user.profile` and ignores this type.
+- **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key, so one
+  user's changes stay in order), `eventType=PreferredLocaleChanged`.
+- **Shared fixture:** `docs/architecture/event-fixtures/PreferredLocaleChanged.json`. The producer test
+  (`PreferredLocaleEventContractTest`, user-service) checks the outbox payload against its field names
+  and JSON types; a consumer test should read the same file.
+
+### Payload schema
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `authUserId` | UUID (string) | yes | The platform-wide user id (partition key). |
+| `preferredLocale` | string (enum) | yes | The language after the change: `tr` or `en`. New values may be added; a consumer ignores one it does not support. |
+| `occurredAt` | timestamp (UTC, microseconds) | yes | When the language changed; the latest wins. |
+
+- **Version:** 1.
+- **Compatibility:** append-only.
+
 ---
 
 # Media

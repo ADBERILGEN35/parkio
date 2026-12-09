@@ -56,6 +56,9 @@ change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`
   the switch off. When notification-service's copy lags the switch, the operator command
   `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
   user (#721; `docs/operations/disaster-recovery-runbook.md`).
+- `PreferredLocaleChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
+  whenever `preferredLocale` changes (`PATCH /api/v1/users/me/preferences`), so the account
+  language outside this service can follow the app language. No consumer yet (auth-service planned).
 
 ## Moderation account status (suspend / restore)
 

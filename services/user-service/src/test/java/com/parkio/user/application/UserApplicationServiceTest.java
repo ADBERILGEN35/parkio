@@ -34,6 +34,7 @@ import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.VehicleType;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
+import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -416,6 +417,26 @@ class UserApplicationServiceTest {
             assertThat(event.authUserId()).isEqualTo(authUserId);
             assertThat(event.occurredAt()).isEqualTo(NOW);
             assertThat(event.eventId()).isNotNull();
+        });
+    }
+
+    /** The account language outside this service follows the app language: one event per change, none otherwise. */
+    @Test
+    void eachLanguageChangeIsQueuedForTheAccount() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.TR));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(2500, false, null));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+        service.updateMyPreferences(authUserId, new UpdatePreferencesCommand(null, null, PreferredLocale.TR));
+
+        assertThat(outbox.localeEvents).extracting(PreferredLocaleChangedEvent::preferredLocale)
+                .containsExactly("en", "tr");
+        assertThat(outbox.localeEvents).allSatisfy(event -> {
+            assertThat(event.authUserId()).isEqualTo(authUserId);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
         });
     }
 
@@ -1306,6 +1327,7 @@ class UserApplicationServiceTest {
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserProfileCreatedEvent> events = new ArrayList<>();
         private final List<NotificationsSwitchChangedEvent> switchEvents = new ArrayList<>();
+        private final List<PreferredLocaleChangedEvent> localeEvents = new ArrayList<>();
 
         @Override
         public void append(UserProfileCreatedEvent event) {
@@ -1315,6 +1337,11 @@ class UserApplicationServiceTest {
         @Override
         public void append(NotificationsSwitchChangedEvent event) {
             switchEvents.add(event);
+        }
+
+        @Override
+        public void append(PreferredLocaleChangedEvent event) {
+            localeEvents.add(event);
         }
     }
 
