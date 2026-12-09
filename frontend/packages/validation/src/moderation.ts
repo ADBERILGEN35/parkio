@@ -14,7 +14,7 @@ function emptyToUndefined(value: unknown) {
 
 /**
  * Full create-report request — mirrors `CreateReportRequest` (targetType,
- * targetId and reason required; description optional, max 2000 chars).
+ * targetId and reason required; description optional, max 1000 chars).
  */
 export const createReportSchema = z.object({
   targetType: z.enum(MODERATION_TARGET_TYPES),
@@ -43,7 +43,7 @@ export const reportSpotFormSchema = createReportSchema.pick({
 
 export type ReportSpotFormValues = z.infer<typeof reportSpotFormSchema>;
 
-/** Mirrors `CreateAppealRequest` — caseId required; note optional, max 2000 chars. */
+/** Mirrors `CreateAppealRequest` — caseId required; note optional, max 1000 chars. */
 export const createAppealSchema = z.object({
   caseId: z
     .string()
@@ -57,7 +57,7 @@ export const createAppealSchema = z.object({
 
 export type CreateAppealFormValues = z.infer<typeof createAppealSchema>;
 
-/** Mirrors `ResolveCaseRequest` — action required, note optional (max 2000). */
+/** Mirrors `ResolveCaseRequest` — action required, note optional (max 1000). */
 export const resolveCaseSchema = z.object({
   action: z.preprocess(
     emptyToUndefined,
