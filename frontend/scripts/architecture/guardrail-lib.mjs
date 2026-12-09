@@ -2150,19 +2150,41 @@ export function isBackendProtectedPath(filePath) {
   );
 }
 
-/** Paths the frontend owns: the backend-scope guard applies only to a change set with one of them. */
-export function isFrontendOwnedPath(filePath) {
-  return /^(?:frontend|web\/marketing)\//.test(normalizeRepositoryPath(filePath));
+/**
+ * Release inputs that start Frontend CI only so the mobile and web release checks see them (#679).
+ * A change set started solely by these is not a frontend change.
+ */
+const FRONTEND_CI_RELEASE_INPUTS = new Set([
+  'docker/.env.invite-production.example',
+  'docker/web-hosted-beta.release-bake.env',
+  'docs/operations/mobile-release-policy.md',
+]);
+
+export function isFrontendCiReleaseInputPath(filePath) {
+  return FRONTEND_CI_RELEASE_INPUTS.has(normalizeRepositoryPath(filePath));
+}
+
+/** Every other path that starts Frontend CI (its PATH_REGEX) keeps the backend-scope guard on. */
+export function isBackendScopeGuardTriggerPath(filePath) {
+  const normalized = normalizeRepositoryPath(filePath);
+  return (
+    /^(?:frontend|web\/marketing)\//.test(normalized) ||
+    normalized === 'scripts/serve-marketing-site.mjs' ||
+    normalized === 'scripts/validate-marketing-site.mjs' ||
+    normalized === '.github/workflows/frontend-ci.yml' ||
+    normalized === 'scripts/ci/detect_path_scope.sh' ||
+    normalized === 'scripts/ci/path_filtered_summary_gate.sh'
+  );
 }
 
 /**
- * The backend-scope guard keeps a frontend change from also changing protected backend files. A
- * change set without a frontend-owned path is not a frontend change (Frontend CI also runs for a few
- * trigger-only files such as docker/.env.invite-production.example), so the guard does not apply.
+ * The backend-scope guard keeps a frontend change from also changing protected backend files. It
+ * applies to every change set with a path that starts Frontend CI, except one started solely by the
+ * release inputs above; a change set with no such path at all is not a frontend change either.
  */
 export function evaluateBackendScope(filePaths) {
   const normalized = filePaths.map(normalizeRepositoryPath).filter(Boolean);
-  const applies = normalized.some(isFrontendOwnedPath);
+  const applies = normalized.some(isBackendScopeGuardTriggerPath);
   const backendChanges = applies ? [...new Set(normalized.filter(isBackendProtectedPath))].sort() : [];
   return { applies, backendChanges };
 }

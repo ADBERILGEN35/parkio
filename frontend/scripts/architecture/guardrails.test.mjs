@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   extractModuleSpecifiers,
@@ -13,7 +18,8 @@ import {
   findWebRuntimeOwnershipViolations,
   evaluateBackendScope,
   isBackendProtectedPath,
-  isFrontendOwnedPath,
+  isBackendScopeGuardTriggerPath,
+  isFrontendCiReleaseInputPath,
 } from './guardrail-lib.mjs';
 import { checkBackendScope } from './check-backend-scope.mjs';
 import { findWp04DataArchitectureViolations } from './wp04-data-architecture.mjs';
@@ -1312,30 +1318,48 @@ test('backend-change classifier distinguishes protected backend paths', () => {
   assert.equal(isBackendProtectedPath('docker/.env.azure-hosted-beta.example'), false);
 });
 
-test('backend-scope guard applies only to change sets with a frontend-owned path', () => {
-  assert.equal(isFrontendOwnedPath('frontend/apps/web/src/main.tsx'), true);
-  assert.equal(isFrontendOwnedPath('web/marketing/index.html'), true);
-  assert.equal(isFrontendOwnedPath('docker/.env.invite-production.example'), false);
-  assert.equal(isFrontendOwnedPath('scripts/serve-marketing-site.mjs'), false);
+test('backend-scope guard is skipped only for change sets started solely by release inputs', () => {
+  const protectedFile = 'docker/docker-compose.apps.yml';
+  const verdict = (files) => evaluateBackendScope(files);
+  const fails = { applies: true, backendChanges: [protectedFile] };
+  const notApplicable = { applies: false, backendChanges: [] };
 
-  // Frontend plus protected docker paths: the guard applies and names them.
+  // Every Frontend CI trigger other than a release input keeps the guard on.
+  for (const trigger of [
+    'frontend/apps/web/src/main.tsx',
+    'web/marketing/index.html',
+    'scripts/serve-marketing-site.mjs',
+    'scripts/validate-marketing-site.mjs',
+    '.github/workflows/frontend-ci.yml',
+    'scripts/ci/detect_path_scope.sh',
+    'scripts/ci/path_filtered_summary_gate.sh',
+  ]) {
+    assert.deepEqual(verdict([trigger, protectedFile]), fails, trigger);
+  }
+  // Each release input alone, with protected files, is not a frontend change.
+  for (const releaseInput of [
+    'docker/.env.invite-production.example',
+    'docker/web-hosted-beta.release-bake.env',
+    'docs/operations/mobile-release-policy.md',
+  ]) {
+    assert.equal(isFrontendCiReleaseInputPath(releaseInput), true);
+    assert.equal(isBackendScopeGuardTriggerPath(releaseInput), false);
+    assert.deepEqual(verdict([releaseInput, protectedFile]), notApplicable, releaseInput);
+  }
+  // A release input next to a frontend file: the guard applies, and the template itself is protected.
   assert.deepEqual(
-    evaluateBackendScope(['frontend/apps/web/src/main.tsx', 'docker/docker-compose.apps.yml']),
-    { applies: true, backendChanges: ['docker/docker-compose.apps.yml'] },
+    verdict(['docker/.env.invite-production.example', 'frontend/apps/web/src/main.tsx', protectedFile]),
+    { applies: true, backendChanges: ['docker/.env.invite-production.example', protectedFile] },
   );
-  // Docker only, including the trigger-only template: not a frontend change.
-  assert.deepEqual(
-    evaluateBackendScope(['docker/.env.invite-production.example', 'docker/docker-compose.apps.yml']),
-    { applies: false, backendChanges: [] },
-  );
-  // Frontend only.
-  assert.deepEqual(evaluateBackendScope(['frontend/packages/api-client/src/index.ts']), {
+  // No Frontend CI trigger at all (seen in the local mode).
+  assert.deepEqual(verdict([protectedFile, 'services/x/A.java']), notApplicable);
+  // Frontend only, and the web release config files next to frontend changes, pass as before.
+  assert.deepEqual(verdict(['frontend/packages/api-client/src/index.ts']), {
     applies: true,
     backendChanges: [],
   });
-  // The web release config files stay allowed next to frontend changes.
   assert.deepEqual(
-    evaluateBackendScope([
+    verdict([
       'frontend/apps/web/src/main.tsx',
       'docker/docker-compose.web-release-pin.yml',
       'docker/web-hosted-beta.release-bake.env',
@@ -1345,6 +1369,29 @@ test('backend-scope guard applies only to change sets with a frontend-owned path
     ]),
     { applies: true, backendChanges: [] },
   );
+  // A file moved from frontend/ to docker/ is collected at both paths (--no-renames).
+  assert.deepEqual(verdict(['frontend/x', 'docker/x']), { applies: true, backendChanges: ['docker/x'] });
+});
+
+test('every Frontend CI trigger path is classified for the backend-scope guard', () => {
+  const workflow = readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.github/workflows/frontend-ci.yml'),
+    'utf8',
+  );
+  const match = /^\s*PATH_REGEX:\s*'\^\((.+)\)'\s*$/m.exec(workflow);
+  assert.ok(match, 'PATH_REGEX not found in frontend-ci.yml');
+  const pathRule = new RegExp(`^(${match[1]})`);
+  const alternatives = match[1].split('|');
+  assert.ok(alternatives.length >= 10);
+  for (const alternative of alternatives) {
+    let sample = alternative.replace(/\$$/, '').replaceAll('\\.', '.');
+    if (sample.endsWith('/')) sample += 'x';
+    assert.ok(pathRule.test(sample), `${alternative} gives no sample path`);
+    assert.ok(
+      isBackendScopeGuardTriggerPath(sample) !== isFrontendCiReleaseInputPath(sample),
+      `${alternative}: decide in guardrail-lib.mjs whether it keeps the backend-scope guard on or is a release input`,
+    );
+  }
 });
 
 test('backend-scope check reports the same verdicts with and without --base', () => {
@@ -1366,10 +1413,10 @@ test('backend-scope check reports the same verdicts with and without --base', ()
       'error - docker/.env.invite-production.example',
     ]);
 
-    const dockerOnly = run(['docker/.env.invite-production.example'], base);
-    assert.equal(dockerOnly.code, 0);
-    assert.deepEqual(dockerOnly.lines, [
-      `log Backend-change detection not applicable ${where}: none of the 1 changed file(s) is frontend-owned (frontend/, web/marketing/).`,
+    const releaseOnly = run(['docker/.env.invite-production.example'], base);
+    assert.equal(releaseOnly.code, 0);
+    assert.deepEqual(releaseOnly.lines, [
+      `log Backend-change detection not applicable ${where}: none of the 1 changed file(s) starts Frontend CI other than as a release input.`,
     ]);
 
     const frontendOnly = run(['frontend/apps/web/src/main.tsx', 'docker/compose.production.files'], base);
@@ -1377,6 +1424,19 @@ test('backend-scope check reports the same verdicts with and without --base', ()
     assert.deepEqual(frontendOnly.lines, [
       `log Backend-change detection passed ${where} (2 changed file(s) inspected).`,
     ]);
+  }
+});
+
+test('backend-scope check fails closed when run under a path it cannot confirm', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'backend-scope-'));
+  try {
+    const stray = path.join(directory, 'check-backend-scope.mjs');
+    writeFileSync(stray, `import ${JSON.stringify(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'check-backend-scope.mjs')).href)};\n`);
+    const result = spawnSync(process.execPath, [stray], { encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /cannot confirm/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 
