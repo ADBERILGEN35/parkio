@@ -5,6 +5,7 @@ import type { PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Chip } from '@/components/ui/Chip';
 import { SpotCard } from '@/components/spots/SpotCard';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -59,7 +60,26 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
   return (
     <View style={styles.container}>
       <AppText variant="titleMd">{t('share.review.title')}</AppText>
-      <SpotCard spot={previewSpot} photoUri={draft.photo?.uri ?? null} preview />
+      <SpotCard
+        spot={previewSpot}
+        photoUri={draft.photo?.uri ?? null}
+        preview
+        footer={
+          // The card leaves these out, but they are published with the spot.
+          previewSpot.description || previewSpot.violationReasons.length > 0 ? (
+            <>
+              {previewSpot.description ? <AppText variant="bodyMd">{previewSpot.description}</AppText> : null}
+              {previewSpot.violationReasons.length > 0 ? (
+                <View style={styles.reasonChips}>
+                  {previewSpot.violationReasons.map((reason) => (
+                    <Chip key={reason} icon="alert-outline" label={t(`violation.${reason}`)} size="sm" />
+                  ))}
+                </View>
+              ) : null}
+            </>
+          ) : undefined
+        }
+      />
       <Card tone={1} padding={12}>
         <View style={styles.hintRow}>
           <MaterialCommunityIcons name="timer-outline" size={18} color={colors.primary} />
@@ -139,4 +159,5 @@ const styles = StyleSheet.create({
   hintRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hintText: { flex: 1 },
   uploadRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reasonChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });
