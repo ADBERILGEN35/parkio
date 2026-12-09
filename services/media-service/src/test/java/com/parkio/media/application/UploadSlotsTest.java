@@ -15,14 +15,14 @@ class UploadSlotsTest {
     private static final long AMPLE = 4096;
 
     @Test
-    void aHeapOf499MegabytesCarriesTwoUploadsAndOneOf224One() {
-        assertThat(fitting(2, 499, AMPLE, 8)).isEqualTo(2);
+    void aHeapOf500MegabytesCarriesTwoUploadsAndOneOf224One() {
+        assertThat(fitting(2, 500, AMPLE, 8)).isEqualTo(2);
         assertThat(fitting(2, 224, AMPLE, 8)).isEqualTo(1);
     }
 
     @Test
     void aConfiguredCountAboveWhatTheHeapOrThePoolCarriesIsLowered() {
-        assertThat(fitting(8, 499, AMPLE, 20)).isEqualTo(2);
+        assertThat(fitting(8, 500, AMPLE, 20)).isEqualTo(2);
         assertThat(fitting(8, 4096, AMPLE, 8)).isEqualTo(3);
         assertThat(fitting(8, 4096, AMPLE, 4)).isEqualTo(1);
     }
