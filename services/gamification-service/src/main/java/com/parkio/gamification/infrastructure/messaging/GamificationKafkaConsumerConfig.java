@@ -14,8 +14,6 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
-import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * Kafka consumer wiring for the parking events gamification subscribes to. The envelope
@@ -23,8 +21,8 @@ import org.springframework.util.backoff.FixedBackOff;
  * {@code StringDeserializer} is used here. Manual ack: the offset is committed only after
  * a successful transaction.
  *
- * <p>Error handling (kafka-transport.md): transient failures are retried with a short
- * backoff; exhausted/poison records are published to {@code parkio.dlt.gamification} so a
+ * <p>Error handling (kafka-transport.md): failures are retried as {@link ConsumerErrorHandling}
+ * describes; exhausted/poison records are published to {@code parkio.dlt.gamification} so a
  * single bad message never blocks the partition.
  */
 @Configuration
@@ -74,7 +72,7 @@ public class GamificationKafkaConsumerConfig {
 
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate, (record, ex) -> new TopicPartition(DLT_GAMIFICATION, -1));
-        factory.setCommonErrorHandler(new DefaultErrorHandler(recoverer, new FixedBackOff(500L, 2L)));
+        factory.setCommonErrorHandler(ConsumerErrorHandling.errorHandler(recoverer));
         return factory;
     }
 }

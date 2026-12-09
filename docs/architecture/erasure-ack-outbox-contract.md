@@ -209,6 +209,10 @@ Per participant subtask:
   `pending_reward_ledger`); anonymization rewrites the id there too. A trust
   snapshot's id is derived from its subject, so the user's snapshot is re-keyed
   to the sentinel-derived id, or deleted when the sentinel already has one.
+  The shadow jobs read an outcome's owner when they claim a batch and write
+  each row later; each row passes the owner write fence in its own transaction,
+  so an outcome claimed before an erasure is not written under the erased user
+  after it.
 - **analytics (V10):** analytics had the outbox table but no relay; it now has
   `AnalyticsOutboxRelay` (same shape as the other relays, DLQ columns via V10)
   and publishes only erasure ACKs.

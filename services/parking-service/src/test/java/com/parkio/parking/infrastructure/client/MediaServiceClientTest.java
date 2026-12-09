@@ -37,7 +37,7 @@ class MediaServiceClientTest {
     private volatile int responseStatus = 200;
     private volatile String responseBody = "{}";
 
-    private record RecordedRequest(String path, String gatewayAuth, String correlationId, String body) {
+    private record RecordedRequest(String path, String query, String gatewayAuth, String correlationId, String body) {
     }
 
     @BeforeEach
@@ -46,6 +46,7 @@ class MediaServiceClientTest {
         server.createContext("/", exchange -> {
             recorded.set(new RecordedRequest(
                     exchange.getRequestURI().getPath(),
+                    exchange.getRequestURI().getRawQuery(),
                     exchange.getRequestHeaders().getFirst("X-Gateway-Auth"),
                     exchange.getRequestHeaders().getFirst(CorrelationIdFilter.HEADER),
                     new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
@@ -81,17 +82,61 @@ class MediaServiceClientTest {
                 """.formatted(mediaId, expiresAt);
         MDC.put(CorrelationIdFilter.MDC_KEY, "trace-123");
 
-        MediaAccessPort.MediaAccessGrant grant = client().requestAccessUrl(mediaId, requester);
+        MediaAccessPort.MediaAccessGrant grant = client().requestAccessUrl(mediaId, requester, MediaAccessPort.Variant.ORIGINAL);
 
         assertThat(grant.mediaId()).isEqualTo(mediaId);
         assertThat(grant.accessUrl()).isEqualTo("https://minio.local/signed?sig=abc");
         assertThat(grant.expiresAt()).isEqualTo(expiresAt);
+        assertThat(grant.variant()).isEqualTo(MediaAccessPort.Variant.ORIGINAL);
 
         RecordedRequest request = recorded.get();
         assertThat(request.path()).isEqualTo("/internal/media/" + mediaId + "/access-url");
+        assertThat(request.query()).isNull();
         assertThat(request.gatewayAuth()).isEqualTo(SECRET);
         assertThat(request.correlationId()).isEqualTo("trace-123");
         assertThat(request.body()).contains(requester.toString(), MediaServiceClient.PURPOSE);
+    }
+
+    @Test
+    void asksForTheSmallCopyAndReportsTheCopyServed() {
+        UUID mediaId = UUID.randomUUID();
+        responseBody = """
+                {"mediaId":"%s","accessUrl":"https://minio.local/small","expiresAt":"2026-06-09T12:05:00Z","variant":"small"}
+                """.formatted(mediaId);
+
+        MediaAccessPort.MediaAccessGrant grant =
+                client().requestAccessUrl(mediaId, UUID.randomUUID(), MediaAccessPort.Variant.SMALL);
+
+        assertThat(recorded.get().path()).isEqualTo("/internal/media/" + mediaId + "/access-url");
+        assertThat(recorded.get().query()).isEqualTo("variant=small");
+        assertThat(grant.variant()).isEqualTo(MediaAccessPort.Variant.SMALL);
+    }
+
+    @Test
+    void aMediaServiceWithoutVariantsServesTheOriginal() {
+        UUID mediaId = UUID.randomUUID();
+        responseBody = """
+                {"mediaId":"%s","accessUrl":"https://minio.local/signed","expiresAt":"2026-06-09T12:05:00Z"}
+                """.formatted(mediaId);
+
+        MediaAccessPort.MediaAccessGrant grant =
+                client().requestAccessUrl(mediaId, UUID.randomUUID(), MediaAccessPort.Variant.SMALL);
+
+        assertThat(grant.accessUrl()).isEqualTo("https://minio.local/signed");
+        assertThat(grant.variant()).isEqualTo(MediaAccessPort.Variant.ORIGINAL);
+    }
+
+    @Test
+    void anUnknownServedVariantMapsToMediaAccessUnavailable() {
+        responseBody = """
+                {"mediaId":"%s","accessUrl":"https://minio.local/signed","expiresAt":"2026-06-09T12:05:00Z","variant":"medium"}
+                """.formatted(UUID.randomUUID());
+
+        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID(),
+                MediaAccessPort.Variant.SMALL))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE);
     }
 
     @Test
@@ -101,7 +146,7 @@ class MediaServiceClientTest {
                 {"mediaId":"%s","accessUrl":"https://minio.local/signed","expiresAt":"2026-06-09T12:05:00Z"}
                 """.formatted(mediaId);
 
-        client().requestAccessUrl(mediaId, UUID.randomUUID());
+        client().requestAccessUrl(mediaId, UUID.randomUUID(), MediaAccessPort.Variant.ORIGINAL);
 
         assertThat(recorded.get().correlationId()).isNull();
     }
@@ -111,7 +156,7 @@ class MediaServiceClientTest {
         responseStatus = 404;
         responseBody = "{\"code\":\"MEDIA_NOT_FOUND\"}";
 
-        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID()))
+        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID(), MediaAccessPort.Variant.ORIGINAL))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.SPOT_NOT_FOUND);
@@ -122,7 +167,7 @@ class MediaServiceClientTest {
         responseStatus = 500;
         responseBody = "{\"code\":\"INTERNAL_ERROR\"}";
 
-        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID()))
+        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID(), MediaAccessPort.Variant.ORIGINAL))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE);
@@ -135,7 +180,7 @@ class MediaServiceClientTest {
         MediaServiceClient client = new MediaServiceClient(Jackson2RestClientBuilder.builder(),
                 "http://localhost:" + port, SECRET, Duration.ofMillis(250), Duration.ofMillis(250));
 
-        assertThatThrownBy(() -> client.requestAccessUrl(UUID.randomUUID(), UUID.randomUUID()))
+        assertThatThrownBy(() -> client.requestAccessUrl(UUID.randomUUID(), UUID.randomUUID(), MediaAccessPort.Variant.ORIGINAL))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE);
@@ -145,7 +190,7 @@ class MediaServiceClientTest {
     void incompleteResponseBodyMapsToMediaAccessUnavailable() {
         responseBody = "{\"mediaId\":\"" + UUID.randomUUID() + "\"}";
 
-        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID()))
+        assertThatThrownBy(() -> client().requestAccessUrl(UUID.randomUUID(), UUID.randomUUID(), MediaAccessPort.Variant.ORIGINAL))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE);

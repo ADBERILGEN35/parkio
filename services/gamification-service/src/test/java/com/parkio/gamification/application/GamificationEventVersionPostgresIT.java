@@ -74,8 +74,9 @@ class GamificationEventVersionPostgresIT {
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), Instant.now()));
 
         assertThat(versions("TrustScoreUpdated", owner)).containsExactly(0L, 1L);
-        // The rejection's deduction and the claim's award are two changes to the points row too.
-        assertThat(versions("PointsDeducted", owner)).containsExactly(0L);
+        // The rejection and the claim are two changes to the points row too. The rejection found
+        // an empty balance, took nothing and announced nothing, but still used version 0.
+        assertThat(versions("PointsDeducted", owner)).isEmpty();
         assertThat(versions("PointsEarned", owner)).containsExactly(1L);
     }
 

@@ -1,5 +1,54 @@
-@import '@fontsource-variable/inter/wght.css';
-@import '@fontsource/material-symbols-outlined/400.css';
+/*
+ * Self-hosted fonts. Inter: the Latin and Latin Extended parts of the variable font, one file
+ * per part for every weight, plus the five Turkish letters that only Latin Extended has (ğ, Ğ,
+ * ş, Ş, İ; src/assets/inter-tr/README.md). Icons: only the icons the app uses
+ * (src/assets/icon-font/README.md); `block` keeps an icon's name from showing as text while the
+ * file loads. vite-plugins/bootAssets.ts preloads Inter's Latin part, the Turkish letters and
+ * the icons, so a Turkish screen paints in Inter without waiting for Latin Extended.
+ */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Declared last, so it is checked before Latin Extended for these letters. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../assets/inter-tr/inter-tr-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+011E-011F, U+0130, U+015E-015F;
+}
+/* Arial scaled to Inter's metrics, so text moves little when Inter replaces it. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-display: block;
+  font-weight: 400;
+  src: url('../assets/icon-font/material-symbols-subset.woff2') format('woff2');
+}
 
 @tailwind base;
 @tailwind components;
@@ -116,8 +165,14 @@
 
   /* Material Symbols defaults; add `.filled` for the active/filled state.
    * Ligatures break if an ancestor's text-transform uppercases the glyph name
-   * (visible tokens like ADD_LOCATION_ALT / SETTINGS). Keep transform none. */
+   * (visible tokens like ADD_LOCATION_ALT / SETTINGS). Keep transform none.
+   * Every glyph is 1em wide: the box keeps that size whether or not the font has arrived. */
   .material-symbols-outlined {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 1em;
+    overflow: clip;
+    white-space: nowrap;
     font-family: 'Material Symbols Outlined';
     font-variation-settings:
       'FILL' 0,

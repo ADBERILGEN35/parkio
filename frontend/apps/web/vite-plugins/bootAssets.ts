@@ -1,0 +1,143 @@
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import type { Logger, Plugin, Rollup } from 'vite';
+
+type OutputBundle = Rollup.OutputBundle;
+type OutputChunk = Rollup.OutputChunk;
+
+/**
+ * The limits in bundle-budget.json, in bytes (gzip level 9 for JavaScript and CSS) except
+ * bootFiles. They sit a little above the current output: raise one only together with the change
+ * that needs it, in the same pull request.
+ */
+export interface BundleBudget {
+  readonly bootJsGzip: number;
+  readonly bootFiles: number;
+  readonly totalJsGzip: number;
+  readonly largestJsGzip: number;
+  readonly cssGzip: number;
+  readonly bootFontBytes: number;
+}
+
+export type BundleMeasurement = { -readonly [K in keyof BundleBudget]: number };
+
+/** The fonts the first screen needs: Inter's Latin, Latin Extended and Turkish parts and the icon subset. */
+export const BOOT_FONT = /^assets\/(inter-(latin|latin-ext|tr)-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
+
+/**
+ * The fonts the entry HTML preloads: the icons, Inter's Latin part and the five Turkish letters
+ * that only Latin Extended has. Latin Extended itself (85 kB) is left to the stylesheet:
+ * preloaded too, it held back the start-up scripts by about 0.4 s on a slow phone connection.
+ */
+export const PRELOADED_FONT = /^assets\/(inter-(latin|tr)-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
+
+const isChunk = (item: OutputBundle[string] | undefined): item is OutputChunk => item?.type === 'chunk';
+
+/**
+ * Every chunk the app loads before it renders: the static imports of the HTML entry (main.tsx
+ * among them), and the modules those import dynamically, which main.tsx awaits during start-up,
+ * with their static imports. Route pages are dynamic imports one level further, so they stay out.
+ */
+export function bootChunks(bundle: OutputBundle, entry: OutputChunk): OutputChunk[] {
+  const boot = new Map<string, OutputChunk>();
+  const add = (fileName: string) => {
+    const chunk = bundle[fileName];
+    if (!isChunk(chunk) || boot.has(fileName)) return;
+    boot.set(fileName, chunk);
+    chunk.imports.forEach(add);
+  };
+  // The HTML entry's own chunk is an empty facade that Vite drops from the output.
+  entry.imports.forEach(add);
+  [...boot.values()].flatMap((chunk) => chunk.dynamicImports).forEach(add);
+  return [...boot.values()];
+}
+
+const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
+
+export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
+  const boot = bootChunks(bundle, entry);
+  const assets = Object.values(bundle).filter((item) => item.type === 'asset');
+  // Workers are emitted as assets.
+  const jsSizes = [
+    ...Object.values(bundle).filter(isChunk).map((chunk) => gzipSize(chunk.code)),
+    ...assets.filter((asset) => asset.fileName.endsWith('.js')).map((asset) => gzipSize(asset.source)),
+  ];
+  return {
+    bootJsGzip: boot.reduce((sum, chunk) => sum + gzipSize(chunk.code), 0),
+    bootFiles: boot.length,
+    totalJsGzip: jsSizes.reduce((sum, size) => sum + size, 0),
+    largestJsGzip: Math.max(0, ...jsSizes),
+    cssGzip: assets
+      .filter((asset) => asset.fileName.endsWith('.css'))
+      .reduce((sum, asset) => sum + gzipSize(asset.source), 0),
+    bootFontBytes: assets
+      .filter((asset) => BOOT_FONT.test(asset.fileName))
+      .reduce((sum, asset) => sum + Buffer.byteLength(asset.source), 0),
+  };
+}
+
+export function budgetViolations(measured: BundleMeasurement, budget: BundleBudget): string[] {
+  return (Object.keys(budget) as Array<keyof BundleBudget>)
+    .filter((key) => measured[key] > budget[key])
+    .map((key) => `${key}: ${measured[key]} > ${budget[key]}`);
+}
+
+/** The preload links for an entry HTML: every boot chunk and font, so none waits for another. */
+export function bootPreloadTags(bundle: OutputBundle, entry: OutputChunk, base: string) {
+  const modules = bootChunks(bundle, entry).map((chunk) => ({
+      tag: 'link',
+      attrs: { rel: 'modulepreload', crossorigin: true, href: `${base}${chunk.fileName}` },
+      injectTo: 'head' as const,
+    }));
+  const fonts = Object.keys(bundle)
+    .filter((fileName) => PRELOADED_FONT.test(fileName))
+    .sort()
+    .map((fileName) => ({
+      tag: 'link',
+      attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href: `${base}${fileName}` },
+      injectTo: 'head-prepend' as const,
+    }));
+  return [...fonts, ...modules];
+}
+
+/**
+ * Gives each entry HTML the full list of what the first screen needs, and fails the build when
+ * the output grows past bundle-budget.json.
+ */
+export function bootAssetsPlugin(budgetFile: string): Plugin {
+  let base = '/';
+  let logger: Logger | undefined;
+  let entry: OutputChunk | undefined;
+  return {
+    name: 'parkio-boot-assets',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base;
+      logger = config.logger;
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, chunk }) {
+        if (!bundle || !chunk) return [];
+        entry = chunk;
+        // Vite links the entry's static imports itself; a duplicate link would fetch nothing new.
+        const existing = new Set(chunk.imports.map((fileName) => `${base}${fileName}`));
+        return bootPreloadTags(bundle, chunk, base).filter((tag) => !existing.has(tag.attrs.href));
+      },
+    },
+    generateBundle: {
+      // After Vite's HTML plugin, whose transform above names the entry.
+      order: 'post',
+      handler(_options, bundle) {
+        if (!entry) this.error('no entry HTML was processed');
+        const budget = JSON.parse(readFileSync(budgetFile, 'utf8')) as BundleBudget;
+        const measured = measureBundle(bundle, entry);
+        logger?.info(`bundle budget: ${JSON.stringify(measured)}`);
+        const violations = budgetViolations(measured, budget);
+        if (violations.length > 0) {
+          this.error(`bundle budget exceeded (${budgetFile}): ${violations.join('; ')}`);
+        }
+      },
+    },
+  };
+}

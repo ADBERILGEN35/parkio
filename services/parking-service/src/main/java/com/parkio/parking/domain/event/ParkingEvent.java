@@ -18,6 +18,7 @@ public sealed interface ParkingEvent permits
         ParkingSpotExpiredEvent,
         ParkingSpotModerationRetryRequestedEvent,
         ParkingSpotReviewFailedEvent,
+        ParkingSpotRejectionAppliedEvent,
         ParkingSessionStartedEvent,
         ParkingSessionCompletedEvent,
         ParkingSessionCancelledEvent,

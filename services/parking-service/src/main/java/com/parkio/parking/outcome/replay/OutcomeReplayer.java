@@ -24,9 +24,11 @@ public final class OutcomeReplayer {
 
     public static OutcomeValidationEngine forPolicyVersion(OutcomePolicyVersion policyVersion) {
         Objects.requireNonNull(policyVersion, "policyVersion");
-        if (!OutcomePolicyConfig.POLICY_VERSION.equals(policyVersion)) {
+        if (!OutcomePolicyConfig.POLICY_VERSION.equals(policyVersion)
+                && !OutcomePolicyConfig.FIRST_POLICY_VERSION.equals(policyVersion)) {
             throw new UnsupportedOutcomePolicyVersionException(policyVersion);
         }
+        // One engine for both: the policy applies the rules of the version the snapshot's context names.
         return new OutcomeValidationEngine(new DefaultOutcomePolicy(OutcomePolicyConfig.referenceV1()));
     }
 }

@@ -12,7 +12,7 @@ const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
-  content: ['./index.html', './src/**/*.{ts,tsx}', '../../packages/ui/src/**/*.{ts,tsx}'],
+  content: ['./index.html', './explore/index.html', './src/**/*.{ts,tsx}', '../../packages/ui/src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
@@ -92,7 +92,9 @@ export default {
         'container-margin': '20px',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        // 'Inter Variable' is the self-hosted face and 'Inter Fallback' its metric-matched stand-in
+        // (src/styles/index.css); 'Inter' an installed copy.
+        sans: ['"Inter Variable"', 'Inter', '"Inter Fallback"', 'system-ui', '-apple-system', 'sans-serif'],
       },
       fontSize: {
         'display-lg': ['48px', { lineHeight: '1.1', letterSpacing: '-0.02em', fontWeight: '700' }],

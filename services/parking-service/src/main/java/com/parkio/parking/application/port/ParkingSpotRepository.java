@@ -1,6 +1,7 @@
 package com.parkio.parking.application.port;
 
 import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.ParkingSpotStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,25 @@ public interface ParkingSpotRepository {
     Optional<ParkingSpot> findById(UUID id);
 
     List<ParkingSpot> findByOwnerUserId(UUID ownerUserId);
+
+    /** The owner's newest spots, at most {@code limit} of them. */
+    List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit);
+
+    /**
+     * The owner's newest spot made from the photo {@code mediaId}. A photo is checked against its
+     * owner before a spot may use it, so no other owner's spot carries it.
+     */
+    Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId);
+
+    /** Whether a spot, of any owner, was made from the photo {@code mediaId} and is not in {@code status}. */
+    boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status);
+
+    /**
+     * Makes every other transaction that calls this for the same photo wait until the calling
+     * transaction ends, so a lookup made after this call sees each spot created from the photo
+     * before it. Must be called inside a transaction.
+     */
+    void lockMediaForSpotCreation(UUID mediaId);
 
     /**
      * Ids of published spots ({@code ACTIVE}, {@code VERIFIED}, {@code SUSPICIOUS}) whose expiry

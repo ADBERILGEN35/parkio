@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence.jpa;
 
 import com.parkio.parking.infrastructure.persistence.entity.OutcomeHistoryEntity;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,12 +31,19 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      * A second instance still skips claimed rows.
      */
 
+    /**
+     * {@code evidenceOutcomes} lists, as {@code CLASSIFICATION/PRIMARY_REASON}, the outcomes that
+     * become trust evidence. The others never get the ledger row that takes a row out of this
+     * claim, so without the filter the oldest {@code limit} of them would fill every batch. For
+     * the same reason an outcome whose runs keep failing waits for its next attempt.
+     */
     @Query(
             value = """
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE NOT EXISTS (
+                    WHERE (oh.classification || '/' || oh.primary_reason) IN (:evidenceOutcomes)
+                      AND NOT EXISTS (
                         SELECT 1
                         FROM trust_ledger tl
                         WHERE tl.source_outcome_record_id = oh.id
@@ -44,12 +52,19 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND tl.trust_domain = 'PARKING_REPORT_ACCURACY'
                           AND tl.trust_policy_version = 'trust-policy-v1'
                     )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM trust_shadow_outcome_attempts ta
+                        WHERE ta.outcome_history_id = oh.id
+                          AND ta.next_attempt_at > now()
+                    )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
                     FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
-    List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(@Param("limit") int limit);
+    List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(
+            @Param("evidenceOutcomes") Collection<String> evidenceOutcomes, @Param("limit") int limit);
 
     @Query(
             value = """

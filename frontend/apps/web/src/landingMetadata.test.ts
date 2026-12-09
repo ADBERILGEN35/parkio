@@ -52,11 +52,14 @@ describe('app metadata and crawler surface', () => {
     expect(html).toContain('<link rel="canonical" href="https://app.parkio.dev/explore" />');
     expect(html).toContain('<meta name="robots" content="index,follow" />');
     expect(html).toContain('<meta property="og:url" content="https://app.parkio.dev/explore" />');
+    // Painted before the app starts: in the product's first language, never an English block.
+    expect(html).toContain('<html lang="tr">');
+    const body = html.slice(html.indexOf('<body>'));
+    expect(body).toContain('Parkio — Herkese açık otopark keşfi');
+    expect(body).toContain('hesap');
+    expect(body).not.toMatch(/Public parking|No account required/);
+    // The structured data keeps the English name, which the image smoke test looks for.
     expect(html).toContain('Public parking explore');
-    expect(html).toContain('Municipal parking discovery');
-    expect(html).toContain('source-labelled availability');
-    expect(html).toContain('Controlled public beta');
-    expect(html).toContain('No account required');
     expect(html).not.toMatch(/read-only|salt okunur/i);
     expect(html).not.toMatch(/fixture|mock|snapshot/i);
 
