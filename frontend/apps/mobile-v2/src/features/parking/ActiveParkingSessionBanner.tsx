@@ -94,6 +94,27 @@ export function ActiveParkingSessionBanner() {
     }
   }, [confirmingActive, query.data, queryClient, t, terminal.busy, toast]);
 
+  // Started offline, the query waits paused: say so, it loads by itself on reconnect.
+  if (query.isPending && query.fetchStatus === 'paused') {
+    return (
+      <Glass radius={16}>
+        <View style={styles.row} accessibilityRole="summary" accessibilityLabel={t('parkingSession.error')}>
+          <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer2 }]}>
+            <MaterialCommunityIcons name="wifi-off" size={18} color={colors.tertiary} />
+          </View>
+          <View style={styles.labels}>
+            <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
+              {t('parkingSession.error')}
+            </AppText>
+            <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
+              {t('map.state.offline')}
+            </AppText>
+          </View>
+        </View>
+      </Glass>
+    );
+  }
+
   if (query.isPending) {
     return (
       <Glass radius={16}>
@@ -197,7 +218,8 @@ export function ActiveParkingSessionBanner() {
             </AppText>
             {(terminal.phase === 'ambiguousComplete' ||
               terminal.phase === 'ambiguousCancel' ||
-              terminal.phase === 'rejected') && (
+              terminal.phase === 'rejected' ||
+              terminal.phase === 'offline') && (
               <Button
                 label={t('parkingSession.terminal.retry')}
                 size="sm"
@@ -364,6 +386,8 @@ function terminalStatusCopy(
       return { body: t('parkingSession.cancel.ambiguousBody') };
     case 'rejected':
       return { body: t('parkingSession.terminal.rejectedBody') };
+    case 'offline':
+      return { body: t('parkingSession.terminal.offlineBody') };
     default:
       return null;
   }

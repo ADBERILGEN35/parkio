@@ -4,18 +4,16 @@ import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 let uploadPromiseResolve: () => void;
 let lastUploadSignal: AbortSignal | undefined;
 
-jest.mock('@/services/api', () => ({
-  mediaApi: {
-    uploadMedia: jest.fn(
-      (_file: unknown, _key: unknown, opts?: { signal?: AbortSignal }) => {
-        lastUploadSignal = opts?.signal;
-        return new Promise<{ mediaId: string; status: string }>((resolve) => {
-          uploadPromiseResolve = () =>
-            resolve({ mediaId: 'mid-1', status: 'READY' });
-        });
-      },
-    ),
-  },
+jest.mock('@/features/share/uploadDraftPhoto', () => ({
+  uploadDraftPhoto: jest.fn(
+    (_file: unknown, _key: unknown, opts?: { signal?: AbortSignal }) => {
+      lastUploadSignal = opts?.signal;
+      return new Promise<{ mediaId: string; status: string }>((resolve) => {
+        uploadPromiseResolve = () =>
+          resolve({ mediaId: 'mid-1', status: 'READY' });
+      });
+    },
+  ),
 }));
 
 jest.mock('@/hooks/useOnlineStatus', () => ({

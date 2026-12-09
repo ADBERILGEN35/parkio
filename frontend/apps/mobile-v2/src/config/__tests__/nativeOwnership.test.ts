@@ -43,6 +43,20 @@ describe('mobile-v2 native ownership', () => {
     expect(result.stdout).toContain('versionName=0.1.2-backnav');
   });
 
+  // The gallery uses the system photo picker, which needs no media permission; declaring one asks
+  // for the whole photo library and needs a store declaration.
+  it('declares no media library permission', () => {
+    const manifest = fs.readFileSync(
+      path.join(__dirname, '../../../android/app/src/main/AndroidManifest.xml'),
+      'utf8',
+    );
+    const declared = manifest
+      .split('\n')
+      .filter((line) => /android\.permission\.READ_MEDIA_/.test(line))
+      .filter((line) => !line.includes('tools:node="remove"'));
+    expect(declared).toEqual([]);
+  });
+
   it('fails when allowBackup is flipped on a copied tree', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parkio-native-'));
     const appRoot = path.join(__dirname, '../../..');

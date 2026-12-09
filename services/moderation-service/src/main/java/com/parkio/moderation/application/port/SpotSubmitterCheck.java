@@ -13,9 +13,21 @@ import java.util.UUID;
  */
 public interface SpotSubmitterCheck {
 
+    /** parking-service's answer about one spot and one user. */
+    enum Answer {
+        SUBMITTED,
+        NOT_SUBMITTED,
+        /** parking-service does not know the spot: never created, or erased since. */
+        UNKNOWN_SPOT
+    }
+
+    Answer check(UUID spotId, UUID userId);
+
     /**
      * True when {@code userId} submitted {@code spotId}. False for any other user, and for a spot
      * parking-service does not know (never created, or erased since): nobody submitted it.
      */
-    boolean isSubmittedBy(UUID spotId, UUID userId);
+    default boolean isSubmittedBy(UUID spotId, UUID userId) {
+        return check(spotId, userId) == Answer.SUBMITTED;
+    }
 }

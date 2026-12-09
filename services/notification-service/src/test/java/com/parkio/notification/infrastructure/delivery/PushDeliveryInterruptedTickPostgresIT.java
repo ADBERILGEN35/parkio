@@ -94,14 +94,15 @@ class PushDeliveryInterruptedTickPostgresIT {
     @Autowired private JdbcTemplate jdbc;
 
     @Test
-    void anInterruptedTickRecordsOnlyItsSendInFlightAndReleasesTheRestOfItsBatch() throws Exception {
+    void anInterruptedTickRecordsOnlyItsSendInFlightAndLeavesTheRestDue() throws Exception {
         List<UUID> batch = List.of(pendingPushAttempt(), pendingPushAttempt(), pendingPushAttempt());
         ExecutorService tickThread = Executors.newSingleThreadExecutor();
         try {
             Future<?> tick = tickThread.submit(worker::tick);
-            // The tick has claimed the whole batch and waits on Expo for its first send.
+            // The tick has claimed its first attempt and waits on Expo for its send. Each attempt is claimed in a
+            // transaction of its own, so only that one is held.
             assertThat(SILENT_EXPO.awaitRequestHead(WAIT)).isTrue();
-            assertThat(batch).as("claims while the first send waits").noneMatch(this::claimIsFree);
+            assertThat(batch).as("claims while the first send waits").filteredOn(id -> !claimIsFree(id)).hasSize(1);
 
             // What the scheduler's destroy() does once the lifecycle stop phase has ended.
             tickThread.shutdownNow();
