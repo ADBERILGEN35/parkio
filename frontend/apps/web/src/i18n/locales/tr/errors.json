@@ -10,6 +10,7 @@
   "auth": {
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
     "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
+    "connectionFailed": "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
     "loginFailed": "Giriş başarısız. Lütfen yeniden deneyin.",
     "registrationFailed": "Kayıt başarısız. Lütfen yeniden deneyin.",
     "forgotPasswordFailed": "İstek işlenemedi. Lütfen yeniden deneyin.",

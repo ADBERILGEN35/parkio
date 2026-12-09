@@ -8,7 +8,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { describeAuthError } from '@/api/error-messages';
+import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
@@ -19,7 +19,7 @@ import {
   createRegisterProfileSchema,
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
-import { showError, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { useRegistrationModeCheck } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -53,9 +53,15 @@ function storeInvite(token: string | null) {
 
 function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unknown' {
   if (isParkioApiError(error) && error.fieldErrors?.length) return 'validation';
-  if (error instanceof TypeError) return 'network';
+  if (isConnectionFailure(error) || error instanceof TypeError) return 'network';
   return 'unknown';
 }
+
+/** A success status whose body does not name the new account: nothing confirms the registration. */
+class UnreadableRegistrationAnswer extends Error {}
+
+/** Allowed in a phone number besides digits: the plus sign, spaces, dots, dashes and parentheses. */
+const PHONE_PATTERN = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
 
 export function RegisterPage() {
   const { authApi } = useParkioSdk();
@@ -121,6 +127,11 @@ export function RegisterPage() {
   }, [searchParams, setSearchParams, setLocale]);
 
   const onSubmit = handleSubmit(async (values) => {
+    const phone = values.phoneNumber?.trim();
+    if (phone && !PHONE_PATTERN.test(phone)) {
+      setError('phoneNumber', { message: t('auth:register.phoneInvalid') });
+      return;
+    }
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_signup_attempted');
@@ -131,14 +142,18 @@ export function RegisterPage() {
         locale: registrationLocale(linkLocale, i18n.language),
         inviteToken: inviteToken ?? undefined,
       });
+      const registeredId: unknown =
+        registered && typeof registered === 'object' ? registered.user?.id : undefined;
+      if (typeof registeredId !== 'string' || !registeredId) {
+        throw new UnreadableRegistrationAnswer();
+      }
       // Bind the deferred profile fields to the account the backend just created.
       setPendingProfile(
         {
           displayName: values.displayName.trim(),
           phoneNumber: values.phoneNumber?.trim() || undefined,
         },
-        // A response without an id stores nothing (fail closed).
-        registered.user?.id ?? '',
+        registeredId,
       );
       storeInvite(null);
       trackProductEvent('auth_signup_api_succeeded');
@@ -149,10 +164,12 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
       });
-      const friendly = describeAuthError(error, t('errors:auth.registrationFailed'), t);
+      const friendly = error instanceof UnreadableRegistrationAnswer
+        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
+        : describeAuthError(error, t('errors:auth.registrationFailed'), t);
+      // One announcement: the inline alert below the form.
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {
           setError(fe.field, { message: fe.message });
@@ -230,7 +247,7 @@ export function RegisterPage() {
 
   return (
     <AuthSplitLayout title={t('auth:register.title')} subtitle={t('auth:register.subtitle')}>
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:register.displayName')}
           autoComplete="name"

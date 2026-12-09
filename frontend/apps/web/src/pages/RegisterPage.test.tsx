@@ -319,6 +319,49 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
+  it('says that the connection failed when the registration gets no answer', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.error()));
+
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+  });
+
+  it('does not report success for an unreadable success answer', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () =>
+        new HttpResponse('{"user":', { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    );
+
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText(/We could not confirm that your registration went through/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Check your email')).not.toBeInTheDocument();
+    expect(getPendingProfile()).toBeNull();
+  });
+
+  it('refuses a phone number with letters before calling the API', async () => {
+    let registerCalls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () => {
+        registerCalls += 1;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+
+    await fillAndSubmit({ phoneNumber: 'not-a-phone' });
+
+    expect(
+      await screen.findByText('A phone number can contain only digits, spaces and + ( ) - .'),
+    ).toBeInTheDocument();
+    expect(registerCalls).toBe(0);
+  });
+
 
   it('sends locale=en from lang=en invite URL even when the browser was Turkish', async () => {
     let body: Record<string, unknown> | null = null;

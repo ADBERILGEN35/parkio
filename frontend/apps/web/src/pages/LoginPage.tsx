@@ -12,7 +12,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { describeAuthError } from '@/api/error-messages';
+import type { CheckEmailState } from '@/pages/CheckEmailPage';
+import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
 import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
@@ -24,14 +25,14 @@ import {
 import { useAuthStore } from '@/auth/store';
 import { useRegistrationMode } from '@/auth/useRegistrationMode';
 import { createLoginSchema } from '@/lib/validation/localized-schemas';
-import { showError, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 function mapLoginFailureReason(error: unknown): 'invalid_credentials' | 'not_verified' | 'validation' | 'network' | 'unknown' {
+  if (isConnectionFailure(error) || error instanceof TypeError) return 'network';
   if (error instanceof AccountNotVerifiedError) return 'not_verified';
   if (error instanceof UnauthorizedError) return 'invalid_credentials';
   if (isParkioApiError(error) && error.fieldErrors?.length) return 'validation';
-  if (error instanceof TypeError) return 'network';
   return 'unknown';
 }
 
@@ -55,6 +56,8 @@ export function LoginPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
+  /** The address of an account that still needs verifying, for the resend form; never in the URL. */
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const registrationMode = useRegistrationMode();
   // Aborted when the page goes (#768): a sign-in still waiting for its turn is cancelled, and one
   // whose login has gone out finishes without the page doing anything more.
@@ -81,6 +84,7 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setApiError(null);
     setTraceId(undefined);
+    setUnverifiedEmail(null);
     trackProductEvent('auth_login_attempted');
     const signal = pageGone.current?.signal;
     try {
@@ -135,9 +139,14 @@ export function LoginPage() {
         return;
       }
       const friendly = describeAuthError(error, t('errors:auth.loginFailed'), t);
+      // One announcement: the inline alert. A wrong password or an unverified address is the
+      // user's to fix, so it carries no diagnostic id.
+      const userCaused = error instanceof UnauthorizedError || error instanceof AccountNotVerifiedError;
       setApiError(friendly.message);
-      setTraceId(friendly.traceId);
-      showError(friendly.message);
+      setTraceId(userCaused ? undefined : friendly.traceId);
+      if (error instanceof AccountNotVerifiedError) {
+        setUnverifiedEmail(values.email.trim());
+      }
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {
           setError(fe.field, { message: fe.message });
@@ -160,7 +169,7 @@ export function LoginPage() {
           {t('auth:login.passwordResetSuccess')}
         </p>
       ) : null}
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:login.email')}
           type="email"
@@ -184,6 +193,15 @@ export function LoginPage() {
         </div>
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
+        {unverifiedEmail ? (
+          <Link
+            to="/check-email"
+            state={{ email: unverifiedEmail } satisfies CheckEmailState}
+            className="self-start text-label-md font-semibold text-primary hover:underline"
+          >
+            {t('auth:login.resendVerification')}
+          </Link>
+        ) : null}
 
         <div>
           <Button type="submit" disabled={isSubmitting} className="w-full">

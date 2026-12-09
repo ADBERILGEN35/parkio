@@ -4,6 +4,7 @@ import {
   NetworkError,
   RateLimitError,
   ServerError,
+  TimeoutError,
   UnauthorizedError,
   UserStatusUnavailableError,
   toParkioError,
@@ -110,8 +111,16 @@ describe('describeAuthError', () => {
     expect(described).toEqual({ message: 'Fallback.', traceId: 'trace-test' });
   });
 
-  it('returns the caller fallback for an error without an API response', () => {
-    expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
+  it('says that the connection failed when a request gets no answer', () => {
+    const connectionFailed = {
+      message: 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.',
+    };
+    expect(describeAuthError(new NetworkError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual(connectionFailed);
+    expect(describeAuthError(new TimeoutError(), 'Fallback.', i18n.getFixedT('tr'))).toEqual(connectionFailed);
+  });
+
+  it('returns the caller fallback for an error that is not an API error', () => {
+    expect(describeAuthError(new Error('boom'), 'Fallback.', i18n.getFixedT('tr'))).toEqual({
       message: 'Fallback.',
     });
   });

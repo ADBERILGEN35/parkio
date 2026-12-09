@@ -10,6 +10,7 @@
   "auth": {
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
     "serviceUnavailable": "Service is temporarily unavailable. Please try again.",
+    "connectionFailed": "We could not reach the server. Check your internet connection and try again.",
     "loginFailed": "Login failed. Please try again.",
     "registrationFailed": "Registration failed. Please try again.",
     "forgotPasswordFailed": "We could not process the request. Please try again.",
