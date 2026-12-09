@@ -104,7 +104,10 @@ export const ADMIN_MODERATION_ACTIONS: readonly ModerationAction[] = [
  */
 export const UNSUPPORTED_MODERATION_ACTIONS: readonly ModerationAction[] = ['MARK_FILLED'];
 
-/** Backend `@Size(max = 1000)` on report description and appeal/resolution notes. */
+/**
+ * Report description and appeal/resolution notes: moderation-service stores them in VARCHAR(1000)
+ * columns, so a longer one cannot be saved.
+ */
 export const REPORT_DESCRIPTION_MAX_LENGTH = 1000;
 export const APPEAL_NOTE_MAX_LENGTH = 1000;
 export const RESOLUTION_NOTE_MAX_LENGTH = 1000;
