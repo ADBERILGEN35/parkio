@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
+import { registrationErrorField } from '@/features/auth/registrationErrors';
 import { stashPendingProfile } from '@/features/auth/pendingProfile';
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
 import { LegalDocumentLink } from '@/features/legal/LegalDocumentLink';
@@ -22,6 +23,9 @@ import { authApi } from '@/services/api';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useTheme } from '@/theme/ThemeProvider';
 
+type FormField = 'displayName' | 'email' | 'password';
+type FieldError = { message: string; traceId: string | null };
+
 export default function RegisterScreen() {
   const theme = useTheme();
   const t = useT();
@@ -34,44 +38,52 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FormField, FieldError>>>({});
+  // A server answer that fits no field.
+  const [formError, setFormError] = useState<FieldError | null>(null);
   const [consentError, setConsentError] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const passwordTooLong = !isWithinPasswordByteLimit(password);
+
+  const editField = (fieldName: FormField, setValue: (value: string) => void) => (value: string) => {
+    setValue(value);
+    setFieldErrors((current) => (current[fieldName] ? { ...current, [fieldName]: undefined } : current));
+  };
 
   const submit = async () => {
     // Hard gate: never POST register while mode is CLOSED.
     if (!isRegistrationSignupAllowed(registrationMode)) {
       return;
     }
-    setError(null);
+    setFormError(null);
     setConsentError(false);
-    setNameError(null);
 
     const trimmedName = displayName.trim();
-    if (trimmedName.length < 2 || trimmedName.length > 50) {
-      trackProductEvent('auth_signup_attempted');
-      trackProductEvent('auth_signup_failed', { authFailureReason: 'validation' });
-      setNameError(t('common.requiredField'));
-      return;
-    }
-    if (passwordTooLong) {
-      trackProductEvent('auth_signup_attempted');
-      trackProductEvent('auth_signup_failed', { authFailureReason: 'validation' });
-      return;
-    }
     const parsed = registerSchema.safeParse({ email: email.trim(), password });
-    if (!parsed.success || !isStrongPassword(password)) {
-      trackProductEvent('auth_signup_attempted');
-      trackProductEvent('auth_signup_failed', { authFailureReason: 'validation' });
-      setError({ message: t('common.error.generic'), traceId: null });
-      return;
+    const invalidPaths = new Set(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]));
+    // Every field is checked at once; the rules are the server's (name: user-service, 2-50).
+    const nextErrors: Partial<Record<FormField, FieldError>> = {};
+    if (trimmedName.length === 0) {
+      nextErrors.displayName = { message: t('common.requiredField'), traceId: null };
+    } else if (trimmedName.length < 2 || trimmedName.length > 50) {
+      nextErrors.displayName = { message: t('auth.register.nameLength'), traceId: null };
     }
-    if (!consent) {
+    if (email.trim().length === 0) {
+      nextErrors.email = { message: t('common.requiredField'), traceId: null };
+    } else if (invalidPaths.has('email')) {
+      nextErrors.email = { message: t('auth.invalidEmail'), traceId: null };
+    }
+    if (password.length === 0) {
+      nextErrors.password = { message: t('common.requiredField'), traceId: null };
+    } else if (!passwordTooLong && (invalidPaths.has('password') || !isStrongPassword(password))) {
+      nextErrors.password = { message: t('auth.passwordRulesUnmet'), traceId: null };
+    }
+    const invalid = Object.keys(nextErrors).length > 0 || passwordTooLong || !consent;
+    setFieldErrors(nextErrors);
+    setConsentError(!consent);
+    if (invalid || !parsed.success) {
       trackProductEvent('auth_signup_attempted');
       trackProductEvent('auth_signup_failed', { authFailureReason: 'validation' });
-      setConsentError(true);
       return;
     }
 
@@ -86,7 +98,16 @@ export default function RegisterScreen() {
       router.replace({ pathname: '/(auth)/check-email', params: { email: parsed.data.email } });
     } catch (raw) {
       trackProductEvent('auth_signup_failed', { authFailureReason: 'unknown' });
-      setError(describeApiError(raw, t));
+      const described = describeApiError(raw, t);
+      const target = registrationErrorField(raw);
+      if (target) {
+        const message = !target.byPath
+          ? described.message
+          : t(target.field === 'email' ? 'auth.invalidEmail' : 'auth.passwordRulesUnmet');
+        setFieldErrors({ [target.field]: { message, traceId: described.traceId } });
+      } else {
+        setFormError(described);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -121,8 +142,8 @@ export default function RegisterScreen() {
         label={t('profile.account.displayName')}
         placeholder={t('profile.account.displayNamePlaceholder')}
         value={displayName}
-        onChangeText={setDisplayName}
-        error={nameError}
+        onChangeText={editField('displayName', setDisplayName)}
+        error={fieldErrors.displayName?.message ?? null}
         autoComplete="name"
       />
       <TextField
@@ -132,7 +153,9 @@ export default function RegisterScreen() {
         autoComplete="email"
         keyboardType="email-address"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={editField('email', setEmail)}
+        error={fieldErrors.email?.message ?? null}
+        traceId={fieldErrors.email?.traceId ?? null}
       />
       <View style={styles.passwordBlock}>
         <TextField
@@ -140,9 +163,9 @@ export default function RegisterScreen() {
           password
           autoComplete="new-password"
           value={password}
-          onChangeText={setPassword}
-          error={passwordTooLong ? t('auth.passwordTooLong') : (error?.message ?? null)}
-          traceId={passwordTooLong ? null : (error?.traceId ?? null)}
+          onChangeText={editField('password', setPassword)}
+          error={passwordTooLong ? t('auth.passwordTooLong') : (fieldErrors.password?.message ?? null)}
+          traceId={passwordTooLong ? null : (fieldErrors.password?.traceId ?? null)}
         />
         <PasswordChecklist password={password} />
       </View>
@@ -164,6 +187,18 @@ export default function RegisterScreen() {
           {t('auth.register.consentRequired')}
         </AppText>
       )}
+      {formError ? (
+        <View style={styles.formError}>
+          <AppText variant="bodyMd" color={theme.colors.error}>
+            {formError.message}
+          </AppText>
+          {formError.traceId ? (
+            <AppText variant="labelSm" color={theme.colors.outline} numberOfLines={1}>
+              {t('common.error.trace', { id: formError.traceId })}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
       <Button label={t('auth.register.cta')} onPress={submit} loading={submitting} />
       <View style={styles.footerRow}>
         <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
@@ -181,6 +216,7 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   passwordBlock: { gap: 10 },
+  formError: { gap: 4 },
   consentText: { flex: 1 },
   // Aligned with the consent text: the checkbox box (20) plus its gap (10).
   legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, paddingLeft: 30 },

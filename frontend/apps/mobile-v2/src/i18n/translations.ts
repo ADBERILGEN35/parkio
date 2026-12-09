@@ -196,6 +196,7 @@ export const tr = {
   // ── Auth ─────────────────────────────────────────────────────────────────
   'auth.email': 'E-posta',
   'auth.emailPlaceholder': 'ornek@eposta.com',
+  'auth.invalidEmail': 'Geçerli bir e-posta adresi girin.',
   'auth.password': 'Şifre',
   'auth.passwordShow': 'Şifreyi göster',
   'auth.passwordHide': 'Şifreyi gizle',
@@ -218,6 +219,7 @@ export const tr = {
   'auth.register.verifyNote': 'Devam etmek için e-postanızı doğrulamanız gerekecek.',
   'auth.register.consent': "Kullanım Koşulları'nı ve Gizlilik Politikası'nı kabul ediyorum.",
   'auth.register.consentRequired': 'Devam etmek için koşulları kabul etmelisiniz.',
+  'auth.register.nameLength': 'Ad 2 ile 50 karakter arasında olmalı.',
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
@@ -235,6 +237,7 @@ export const tr = {
     'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
   'auth.restorePending.signOut': 'Çıkış yapın',
   'auth.passwordTooLong': 'Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.',
+  'auth.passwordRulesUnmet': 'Şifre aşağıdaki kuralların hepsini karşılamalı.',
   'auth.checkEmail.title': 'E-postanızı kontrol edin',
   'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
   'auth.checkEmail.resend': 'Tekrar gönder',
@@ -1313,6 +1316,7 @@ export const en: Record<TranslationKey, string> = {
 
   'auth.email': 'Email',
   'auth.emailPlaceholder': 'you@example.com',
+  'auth.invalidEmail': 'Enter a valid email address.',
   'auth.password': 'Password',
   'auth.passwordShow': 'Show password',
   'auth.passwordHide': 'Hide password',
@@ -1335,6 +1339,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.verifyNote': "You'll need to verify your email to continue.",
   'auth.register.consent': 'I accept the terms of use and the privacy policy.',
   'auth.register.consentRequired': 'You must accept the terms to continue.',
+  'auth.register.nameLength': 'Name must be 2 to 50 characters.',
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
@@ -1352,6 +1357,7 @@ export const en: Record<TranslationKey, string> = {
     'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
   'auth.restorePending.signOut': 'Sign out',
   'auth.passwordTooLong': 'Password must be at most 72 bytes; letters such as ş, ğ or ü count as two.',
+  'auth.passwordRulesUnmet': 'The password must meet every rule below.',
   'auth.checkEmail.title': 'Check your email',
   'auth.checkEmail.body': 'We sent a verification link to {email}.',
   'auth.checkEmail.resend': 'Resend',

@@ -30,15 +30,17 @@ export default function ResetPasswordScreen() {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const passwordTooLong = !isWithinPasswordByteLimit(password);
 
   const submit = async () => {
     setError(null);
     setConfirmError(null);
+    setPasswordError(null);
     if (passwordTooLong) return;
     if (!isStrongPassword(password)) {
-      setError({ message: t('common.error.generic'), traceId: null });
+      setPasswordError(t('auth.passwordRulesUnmet'));
       return;
     }
     if (password !== confirm) {
@@ -93,8 +95,11 @@ export default function ResetPasswordScreen() {
           password
           autoComplete="new-password"
           value={password}
-          onChangeText={setPassword}
-          error={passwordTooLong ? t('auth.passwordTooLong') : null}
+          onChangeText={(value) => {
+            setPassword(value);
+            setPasswordError(null);
+          }}
+          error={passwordTooLong ? t('auth.passwordTooLong') : passwordError}
         />
         <PasswordChecklist password={password} />
       </View>

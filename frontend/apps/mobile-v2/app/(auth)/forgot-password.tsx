@@ -29,7 +29,8 @@ export default function ForgotPasswordScreen() {
     if (inFlight.current) return;
     const parsed = forgotPasswordSchema.safeParse({ email: email.trim() });
     if (!parsed.success) {
-      setError({ message: t('common.requiredField'), traceId: null });
+      const empty = email.trim().length === 0;
+      setError({ message: t(empty ? 'common.requiredField' : 'auth.invalidEmail'), traceId: null });
       return;
     }
     inFlight.current = true;
