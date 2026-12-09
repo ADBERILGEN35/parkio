@@ -145,6 +145,8 @@ public class ParkingApplicationService {
     private final ParkingOwnerFence ownerFence;
     /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
+    /** A read that gives its connection back when it ends, also where the caller has no transaction. */
+    private final TransactionTemplate shortReads;
     private final Clock clock;
 
     public ParkingApplicationService(ParkingSpotRepository spots,
@@ -181,6 +183,8 @@ public class ParkingApplicationService {
         this.ownerFence = ownerFence;
         this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.shortReads = new TransactionTemplate(transactionManager);
+        this.shortReads.setReadOnly(true);
         this.clock = clock;
     }
 
@@ -207,9 +211,12 @@ public class ParkingApplicationService {
         // A photo that a spot of this owner uses up was checked when that spot was made. Such a
         // request is a replay, answered from its stored response, or submitSpot refuses it:
         // neither depends on media-service.
-        boolean usedUpByOwner = spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId)
-                .filter(spot -> spot.status() != PHOTO_FREE_AGAIN)
-                .isPresent();
+        // Read in a transaction: a query run without one keeps its connection until this method
+        // returns, which is for as long as media-service takes.
+        boolean usedUpByOwner = Boolean.TRUE.equals(shortReads.execute(status ->
+                spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId)
+                        .filter(spot -> spot.status() != PHOTO_FREE_AGAIN)
+                        .isPresent()));
         if (!usedUpByOwner) {
             mediaReadiness.ensureMediaReady(mediaId, ownerUserId);
         }

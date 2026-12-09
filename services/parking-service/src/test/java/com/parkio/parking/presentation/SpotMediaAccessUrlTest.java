@@ -20,11 +20,14 @@ import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +62,9 @@ class SpotMediaAccessUrlTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private ParkingApplicationService parking;
@@ -189,12 +195,15 @@ class SpotMediaAccessUrlTest {
     @Test
     void mediaServiceIsAskedOutsideAnyTransaction() throws Exception {
         List<Boolean> inTransaction = new ArrayList<>();
+        List<Integer> connectionsHeld = new ArrayList<>();
         doAnswer(invocation -> {
             inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            connectionsHeld.add(connectionsOutOfThePool());
             return null;
         }).when(mediaReadiness).ensureMediaReady(any(UUID.class), any(UUID.class));
         when(mediaAccess.requestAccessUrl(any(UUID.class), any(UUID.class))).thenAnswer(invocation -> {
             inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            connectionsHeld.add(connectionsOutOfThePool());
             return new MediaAccessPort.MediaAccessGrant(invocation.getArgument(0),
                     "https://minio.local/signed/" + invocation.getArgument(0) + "?sig=test",
                     Instant.parse("2026-06-09T12:05:00Z"));
@@ -206,6 +215,21 @@ class SpotMediaAccessUrlTest {
                 .andExpect(status().isOk());
 
         assertThat(inTransaction).containsExactly(false, false);
+        assertThat(connectionsHeld).containsExactly(0, 0);
+    }
+
+    /**
+     * What the pool has lent out while the request waits. A connection the request holds stays
+     * out for the whole call; one a background job borrows comes back, so that is waited out.
+     */
+    private int connectionsOutOfThePool() throws Exception {
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        int out = pool.getActiveConnections();
+        for (int i = 0; out > 0 && i < 100; i++) {
+            Thread.sleep(20);
+            out = pool.getActiveConnections();
+        }
+        return out;
     }
 
     @Test
