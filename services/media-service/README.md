@@ -55,7 +55,7 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
 
 | Method & path                                | Purpose                                              |
 |----------------------------------------------|------------------------------------------------------|
-| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, rejects duplicates (409), stores the normalized object and returns `{ mediaId, status, contentType, fileSize }` with `status=READY`. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored). |
+| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 RATE_LIMITED`. |
 | `GET /api/v1/media/{mediaId}`                | Metadata — **owner or MODERATOR/ADMIN only**.        |
 | `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. |
 | `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. |
@@ -149,13 +149,19 @@ internal endpoint. See the parking-service README for the full flow.
 - Images are decoded, bounded by pixel limits, flattened to RGB, and re-encoded to
   server-generated **JPEG** bytes. This strips EXIF/GPS/device metadata and avoids
   storing user-supplied image structure. The original upload bytes are not stored.
+- The stored image is upright (the EXIF orientation is applied) and its longest edge
+  is at most 2048 px. A larger photo is scaled down while it is decoded, so the memory
+  one upload takes does not grow with the photo's pixel count (see Upload capacity).
 - Transparent PNG input is flattened onto a white background. ICC profiles are not
   preserved; stored bytes contain only the normalized image pixels.
 - Stored `contentType`, object-key extension, response `contentType`, and signed URL
   object metadata reflect the normalized output (`image/jpeg`, `.jpg`).
 - Duplicate detection uses the checksum of the normalized stored bytes, not the
   original upload bytes, so deduplication matches what is actually persisted.
-- Duplicate checksum → `409`, only for the same owner's file that is not deleted. Another owner's identical file and a deleted file do not count (CL-F38c).
+- An upload whose normalized bytes match a file of the same owner that is not deleted
+  returns that file (`200`, same `mediaId`) instead of storing a copy; a claimed region
+  sent with it replaces the stored one. Two such uploads at once take turns, so both get
+  the same media. Another owner's identical file and a deleted file do not count (CL-F38c).
 - **Malware scan** and **image normalization** (see below) are blocking checks before
   storage.
 
@@ -166,6 +172,30 @@ Image safety limits:
 | `parkio.media.max-image-width` | `PARKIO_MEDIA_MAX_IMAGE_WIDTH` | `8000` |
 | `parkio.media.max-image-height` | `PARKIO_MEDIA_MAX_IMAGE_HEIGHT` | `8000` |
 | `parkio.media.max-image-pixels` | `PARKIO_MEDIA_MAX_IMAGE_PIXELS` | `40000000` |
+
+### Upload capacity
+
+An upload takes an upload slot before its file is read into memory and before its
+transaction starts, and gives it back when the request ends. A request that gets no slot
+within `max-wait` answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 5`: nothing was
+read or stored, and the clients offer a retry. `parkio.media.busy.count` counts these.
+
+The number of slots is the smallest of `max-concurrent`, half the JVM heap divided by
+the worst case of one upload (84 MiB with the 10 MB file limit: 64 MiB to decode, draw
+and encode, plus two copies of the file), and half of the connection pool after one
+connection is left for other requests (an upload holds one connection and briefly needs
+a second). It is never below one and is logged at startup (`Upload slots: ...`): 2 with
+the hosted-beta container (768 MB, 65 % heap, pool of 8), 1 with a 224 MB heap.
+
+One account may make `daily-limit` uploads in any 24 hours. Deleted uploads count;
+uploads that returned a photo the owner already had do not. The next upload answers
+`429 RATE_LIMITED` before the scan.
+
+| Property | Env | Default |
+|----------|-----|---------|
+| `parkio.media.upload.max-concurrent` | `PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT` | `2` |
+| `parkio.media.upload.max-wait` | `PARKIO_MEDIA_UPLOAD_MAX_WAIT` | `5s` |
+| `parkio.media.upload.daily-limit` | `PARKIO_MEDIA_UPLOAD_DAILY_LIMIT` | `50` (`0` = off) |
 
 ### Media lifecycle & malware scanning
 
@@ -246,8 +276,9 @@ unexpectedly still marked in progress, the service returns
 ### Events (outbox)
 
 `MediaUploadedEvent` is written to the outbox in the same transaction as a successful
-upload; `MediaRejectedEvent` is recorded (in its own transaction) on rejection or
-duplicate. `MediaOutboxRelay` publishes relayable rows to Kafka using the local
+upload; `MediaRejectedEvent` is recorded (in its own transaction) on rejection.
+An upload that returned the owner's existing media writes neither. `MediaOutboxRelay`
+publishes relayable rows to Kafka using the local
 transport `EventEnvelope`; consumers must ignore unknown envelope fields for
 forward compatibility.
 
