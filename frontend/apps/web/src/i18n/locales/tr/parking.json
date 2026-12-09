@@ -288,7 +288,7 @@
     "yourStanding": "Sizin durumunuz",
     "podium": "Önde gelen katkıcılar",
     "level": "Seviye",
-    "notRanked": "Henüz güncel ilk N içinde değilsiniz. Sıralamada yükselmek için park yeri paylaşın ve doğrulayın.",
+    "notRanked": "Henüz güncel ilk {{limit}} içinde değilsiniz. Sıralamada yükselmek için park yeri paylaşın ve doğrulayın.",
     "showingTop": "İlk {{limit}} gösteriliyor",
     "footerNote": "Sıralama, şimdiye kadar kazanılan toplam puana dayanır.",
     "levelLabel": "Seviye {{level}}",

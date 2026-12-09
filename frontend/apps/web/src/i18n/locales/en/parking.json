@@ -288,7 +288,7 @@
     "yourStanding": "Your standing",
     "podium": "Top contributors",
     "level": "Level",
-    "notRanked": "You are not in the current Top N yet. Share and verify spots to climb the ranks.",
+    "notRanked": "You are not in the current top {{limit}} yet. Share and verify spots to climb the ranks.",
     "showingTop": "Showing top {{limit}}",
     "footerNote": "The leaderboard is based on lifetime points.",
     "levelLabel": "Level {{level}}",

@@ -8,7 +8,7 @@ import {
   Surface,
   cn,
 } from '@parkio/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -34,6 +34,16 @@ const PODIUM_RING: Record<number, string> = {
 };
 
 /**
+ * Whether a row is the caller's own. Older servers send the real user id, which matches the
+ * caller's own id from their progress; newer ones send a pseudonymous id and mark the caller's row
+ * with `isMe` instead. Either answer marks "you".
+ */
+function isOwnEntry(entry: LeaderboardEntry, myUserId: string | null): boolean {
+  if ('isMe' in entry && entry.isMe === true) return true;
+  return myUserId !== null && entry.userId === myUserId;
+}
+
+/**
  * Leaderboard ("Top Contributors") — P1 Stitch fidelity pass.
  *
  * Built on existing APIs only: `GET /gamification/leaderboard?limit=` (rank,
@@ -49,11 +59,12 @@ export function LeaderboardPage() {
   const { t } = useTranslation('parking');
   const [limitStep, setLimitStep] = useState(0);
   const limit = LIMIT_STEPS[limitStep]!;
-  const canShowMore = limitStep < LIMIT_STEPS.length - 1;
 
   const query = useQuery({
     queryKey: gamificationKeys.leaderboard(limit),
     queryFn: () => gamificationApi.getLeaderboard(limit),
+    // "Show more" keeps the loaded rows and the scroll position while the longer list loads.
+    placeholderData: keepPreviousData,
   });
 
   // Best-effort: match the caller's platform user id (from their own progress)
@@ -66,8 +77,12 @@ export function LeaderboardPage() {
   const myUserId = myProgress.data?.userId ?? null;
 
   const entries = query.data ?? [];
+  // A shorter answer than asked for means every ranked driver is already listed.
+  const canShowMore =
+    limitStep < LIMIT_STEPS.length - 1 && !query.isPlaceholderData && entries.length >= limit;
+  const loadingMore = query.isPlaceholderData;
 
-  const myEntry = myUserId ? entries.find((entry) => entry.userId === myUserId) ?? null : null;
+  const myEntry = entries.find((entry) => isOwnEntry(entry, myUserId)) ?? null;
   const podium = entries.slice(0, 3);
   const rest = entries.slice(3);
 
@@ -98,14 +113,18 @@ export function LeaderboardPage() {
         />
       ) : (
         <div className="flex flex-col gap-lg">
-          <YourStanding entry={myEntry} hasProgress={myProgress.data != null} />
+          <YourStanding
+            entry={myEntry}
+            hasProgress={myProgress.data != null}
+            shownCount={entries.length}
+          />
 
           <Podium entries={podium} myUserId={myUserId} />
 
           {rest.length > 0 ? <RankingTable rows={rest} myUserId={myUserId} /> : null}
 
           <div className="flex flex-col items-center gap-sm">
-            {canShowMore ? (
+            {canShowMore || loadingMore ? (
               <button
                 type="button"
                 onClick={() => setLimitStep((step) => Math.min(step + 1, LIMIT_STEPS.length - 1))}
@@ -113,11 +132,11 @@ export function LeaderboardPage() {
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-lg py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
               >
                 <Icon name="expand_more" className="text-[18px] leading-none" />
-                {query.isFetching ? t('notifications.loading') : t('leaderboard.showMore')}
+                {loadingMore ? t('leaderboard.loading') : t('leaderboard.showMore')}
               </button>
             ) : null}
             <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('leaderboard.showingTop', { limit })}
+              {t('leaderboard.showingTop', { limit: entries.length })}
             </p>
           </div>
         </div>
@@ -132,7 +151,15 @@ export function LeaderboardPage() {
 /* Your standing                                                             */
 /* ------------------------------------------------------------------------- */
 
-function YourStanding({ entry, hasProgress }: { entry: LeaderboardEntry | null; hasProgress: boolean }) {
+function YourStanding({
+  entry,
+  hasProgress,
+  shownCount,
+}: {
+  entry: LeaderboardEntry | null;
+  hasProgress: boolean;
+  shownCount: number;
+}) {
   const { t } = useTranslation('parking');
   if (entry) {
     return (
@@ -157,7 +184,7 @@ function YourStanding({ entry, hasProgress }: { entry: LeaderboardEntry | null; 
     <Surface level="flat" className="rounded-2xl p-md">
       <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant">
         <Icon name="info" className="text-[18px] leading-none text-primary" />
-        {t('leaderboard.notRanked')}
+        {t('leaderboard.notRanked', { limit: shownCount })}
       </p>
     </Surface>
   );
@@ -176,7 +203,7 @@ function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: 
   return (
     <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-md sm:gap-lg">
       {ordered.map((entry) => (
-        <PodiumCard key={entry.userId} entry={entry} isMe={entry.userId === myUserId} />
+        <PodiumCard key={entry.userId} entry={entry} isMe={isOwnEntry(entry, myUserId)} />
       ))}
     </section>
   );
@@ -248,7 +275,7 @@ function RankingTable({ rows, myUserId }: { rows: LeaderboardEntry[]; myUserId: 
     <Surface level="card" className="overflow-hidden rounded-3xl">
       <ol className="m-0 flex list-none flex-col p-0">
         {rows.map((entry) => (
-          <LeaderboardRow key={entry.userId} entry={entry} isMe={entry.userId === myUserId} />
+          <LeaderboardRow key={entry.userId} entry={entry} isMe={isOwnEntry(entry, myUserId)} />
         ))}
       </ol>
     </Surface>
