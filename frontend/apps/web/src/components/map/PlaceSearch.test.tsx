@@ -78,6 +78,18 @@ describe('PlaceSearch', () => {
     await waitFor(() => expect(calls.count).toBe(2));
   });
 
+  it('says that nothing was found after the search button is pressed', async () => {
+    serveSearch({ results: [] });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await typeKonak();
+    await screen.findByText('No places found');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search' }));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    expect(screen.getByText('No places found')).toBeInTheDocument();
+  });
+
   it('shows that the search failed when the search button is pressed while it is failing', async () => {
     server.use(http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({}, { status: 500 })));
     renderWithProviders(<PlaceSearch onSelect={() => undefined} />);

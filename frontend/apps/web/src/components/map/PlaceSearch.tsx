@@ -144,8 +144,9 @@ export function PlaceSearch({
     event.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
-    // The submit button took the focus. Back in the field, the blur timer no longer closes the
-    // list this search shows, and the arrow keys reach the matches.
+    // The submit button took the focus, which started the timer that closes the list. Stop it and
+    // go back to the field: the list this search shows stays open, with the arrow keys on it.
+    if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
     inputRef.current?.focus();
     setDropdownOpen(true);
     const results = await autocomplete.flush(trimmed);
