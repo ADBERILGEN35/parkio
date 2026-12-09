@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { freshnessColor } from '@/theme/tokens';
@@ -74,14 +74,22 @@ export function FreshnessRing({
 /** Second-resolution shared clock for countdown surfaces. Disabled, it keeps its last value. */
 export function useNowTick(intervalMs = 1000, enabled = true): number {
   const [now, setNow] = useState(() => Date.now());
+  const wasPaused = useRef(false);
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled) {
+      wasPaused.current = true;
+      return undefined;
+    }
+    // A clock that was paused is behind: read it now, not at the next tick.
+    const catchUp = wasPaused.current ? setTimeout(() => setNow(Date.now()), 0) : undefined;
+    wasPaused.current = false;
     const id = setInterval(() => setNow(Date.now()), intervalMs);
     // A backgrounded app runs no timers: re-read the clock when it is active again (#669).
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') setNow(Date.now());
     });
     return () => {
+      clearTimeout(catchUp);
       clearInterval(id);
       subscription.remove();
     };

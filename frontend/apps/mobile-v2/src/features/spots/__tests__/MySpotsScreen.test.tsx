@@ -4,7 +4,11 @@ import type { Spot } from '@parkio/types';
 import { parkingApi } from '@/services/api';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
-const mockFocus = { blurAfterFocus: false };
+const mockFocus: {
+  blurAfterFocus: boolean;
+  focus?: () => (() => void) | void;
+  blur?: (() => void) | void;
+} = { blurAfterFocus: false };
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -12,7 +16,9 @@ jest.mock('expo-router', () => {
     useRouter: () => ({ push: jest.fn() }),
     useFocusEffect: (effect: () => (() => void) | void) => {
       useEffect(() => {
+        mockFocus.focus = effect;
         const cleanup = effect();
+        mockFocus.blur = cleanup;
         if (mockFocus.blurAfterFocus) cleanup?.();
         return cleanup ?? undefined;
       }, [effect]);
@@ -94,6 +100,17 @@ describe('MySpotsScreen', () => {
       await Promise.resolve();
     });
     expect(getPhotoUrl).not.toHaveBeenCalled();
+  });
+
+  it('loads the list again when the tab is shown again', async () => {
+    renderWithProviders(<MySpotsScreen />);
+    await screen.findByText('Synthetic street 39');
+    expect(getMySpots).toHaveBeenCalledTimes(1);
+    act(() => mockFocus.blur?.());
+    act(() => {
+      mockFocus.blur = mockFocus.focus?.();
+    });
+    await waitFor(() => expect(getMySpots).toHaveBeenCalledTimes(2));
   });
 
   it('shows the pull spinner only for a pull', async () => {

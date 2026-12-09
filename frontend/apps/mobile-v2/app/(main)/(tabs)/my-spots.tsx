@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View, type ViewToken } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
@@ -33,11 +33,18 @@ export default function MySpotsScreen() {
   const { colors } = theme;
   // Tabs stay mounted: a hidden list neither polls, ticks nor loads photos.
   const [focused, setFocused] = useState(true);
+  const queryClient = useQueryClient();
+  const shownBefore = useRef(false);
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      // Nothing polled while hidden: a list that is shown again loads again when it is stale.
+      if (shownBefore.current) {
+        void queryClient.refetchQueries({ queryKey: mySpotsQueryOptions().queryKey, stale: true });
+      }
+      shownBefore.current = true;
       return () => setFocused(false);
-    }, []),
+    }, [queryClient]),
   );
   // Each photo link is a request from the shared parking rate limit: only rows on screen ask.
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
