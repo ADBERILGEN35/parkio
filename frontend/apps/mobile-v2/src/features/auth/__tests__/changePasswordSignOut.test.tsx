@@ -230,9 +230,8 @@ describe('change password errors next to the field they are about', () => {
 
     submit();
 
-    await waitFor(() =>
-      expect(hint(tr['profile.password.current'])).toBe(tr['apiError.INVALID_CREDENTIALS']),
-    );
+    // Not the sign-in sentence about e-mail and password: this screen has no e-mail field.
+    await waitFor(() => expect(hint(tr['profile.password.current'])).toBe('Mevcut şifre hatalı.'));
     expect(hint(tr['profile.password.new'])).toBeUndefined();
   });
 

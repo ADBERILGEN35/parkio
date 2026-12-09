@@ -936,6 +936,7 @@ export const tr = {
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
   'profile.password.title': 'Şifreyi değiştir',
   'profile.password.current': 'Mevcut şifre',
+  'profile.password.currentIncorrect': 'Mevcut şifre hatalı.',
   'profile.password.new': 'Yeni şifre',
   'profile.password.changed':
     'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
@@ -2100,6 +2101,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
   'profile.password.title': 'Change password',
   'profile.password.current': 'Current password',
+  'profile.password.currentIncorrect': 'The current password is incorrect.',
   'profile.password.new': 'New password',
   'profile.password.changed':
     'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',

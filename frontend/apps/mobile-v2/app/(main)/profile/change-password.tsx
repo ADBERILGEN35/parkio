@@ -26,13 +26,14 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type PasswordField = 'current' | 'new';
 
-/** The field a refusal is about; anything else (network, server, rate limit) is about the form. */
+/**
+ * The field a refusal is about; anything else (network, server, rate limit) is about the form.
+ * auth-service answers a wrong current password with INVALID_CREDENTIALS, the sign-in code.
+ */
 const FIELD_BY_CODE: Readonly<Record<string, PasswordField>> = {
   INVALID_CREDENTIALS: 'current',
-  CURRENT_PASSWORD_INCORRECT: 'current',
   WEAK_PASSWORD: 'new',
   PASSWORD_TOO_LONG: 'new',
-  PASSWORD_UNCHANGED: 'new',
 };
 
 function errorField(error: unknown): PasswordField | null {
@@ -86,7 +87,16 @@ export default function ChangePasswordScreen() {
       toast.show(t('profile.password.changed'), 'success');
       router.replace('/(auth)/login');
     },
-    onError: (raw) => setError({ ...describeApiError(raw, t), field: errorField(raw) }),
+    onError: (raw) => {
+      const field = errorField(raw);
+      const described = describeApiError(raw, t);
+      // The catalogue text names e-mail and password (sign-in); this screen has no e-mail field.
+      setError(
+        field === 'current'
+          ? { ...described, message: t('profile.password.currentIncorrect'), field }
+          : { ...described, field },
+      );
+    },
   });
 
   return (
