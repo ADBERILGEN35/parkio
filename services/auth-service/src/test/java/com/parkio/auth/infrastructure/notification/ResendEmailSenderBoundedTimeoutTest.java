@@ -103,7 +103,9 @@ class ResendEmailSenderBoundedTimeoutTest {
 
         long started = System.nanoTime();
         assertThatThrownBy(() -> sender.sendVerificationLink("user@example.com", "tok-timeout", EmailLocale.EN))
-                .isInstanceOf(EmailDeliveryException.class);
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        // The provider has the request and may still send the mail: this is no refusal.
+                        failure -> assertThat(failure.refusedByProvider()).isFalse());
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
 
         assertThat(accepted).as("server accepted the outbound connection").isTrue();

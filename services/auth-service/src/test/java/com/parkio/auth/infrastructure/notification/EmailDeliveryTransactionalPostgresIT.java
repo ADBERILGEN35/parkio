@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -200,7 +201,8 @@ class EmailDeliveryTransactionalPostgresIT {
                         new ResendVerificationCommand(email, EmailLocale.EN)))
                 .isInstanceOf(EmailDeliveryException.class);
 
-        verify(verificationResendLimiter).release(email);
+        // The mail may have gone out, so the cooldown stays.
+        verify(verificationResendLimiter, never()).release(anyString());
         AuthUser after = authUsers.findByEmail(email).orElseThrow();
         assertThat(after.emailVerificationTokenHash()).isEqualTo(originalHash);
         // The undelivered resend token must not verify; original still works.
@@ -226,7 +228,7 @@ class EmailDeliveryTransactionalPostgresIT {
                 .orElseThrow();
         assertThat(first.consumedAt()).isNull();
 
-        doThrow(new EmailDeliveryException("provider 403 (auth)", null))
+        doThrow(EmailDeliveryException.refused("provider 403 (auth)"))
                 .when(passwordResetEmailSender)
                 .sendResetLink(anyString(), anyString(), any(EmailLocale.class));
 

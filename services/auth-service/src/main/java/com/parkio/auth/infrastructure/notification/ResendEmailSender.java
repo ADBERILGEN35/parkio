@@ -122,13 +122,13 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, response) -> {
                         HttpStatusCode status = response.getStatusCode();
-                        throw new EmailDeliveryException(
+                        // An error status is the provider's own answer that it did not take the message.
+                        throw EmailDeliveryException.refused(
                                 "Resend rejected transactional email with status "
                                         + status.value()
                                         + " ("
                                         + statusClass(status)
-                                        + ")",
-                                null);
+                                        + ")");
                     })
                     .toBodilessEntity();
             metrics.emailSent();
@@ -143,6 +143,7 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
             metrics.emailFailed();
             log.warn("Transactional email failed; provider=resend, template={}, emailHash={}, exception={}",
                     template, emailHash(recipientEmail), ex.getClass().getSimpleName());
+            // No answer was read (time-out, broken connection): the provider may have taken the message.
             throw new EmailDeliveryException("Resend transactional email delivery failed", ex);
         }
     }

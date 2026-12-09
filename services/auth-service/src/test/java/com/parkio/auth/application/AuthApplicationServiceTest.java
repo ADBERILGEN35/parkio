@@ -46,6 +46,8 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
+import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
+import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -765,11 +767,11 @@ class AuthApplicationServiceTest {
         assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
     }
 
-    /** A delivery that failed gives the cooldown back, or the next request would be dropped unseen. */
+    /** A mail the provider refused went nowhere: the cooldown is given back, or the next request would be dropped. */
     @Test
-    void failedResetDeliveryGivesTheCooldownBackAndStoresNoToken() {
+    void refusedResetDeliveryGivesTheCooldownBackAndStoresNoToken() {
         registerVerified("reset@example.com");
-        passwordResetEmailSender.failure = new IllegalStateException("provider down");
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
 
         assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
                 .isSameAs(passwordResetEmailSender.failure);
@@ -779,10 +781,10 @@ class AuthApplicationServiceTest {
     }
 
     @Test
-    void failedVerificationResendGivesTheCooldownBackAndKeepsTheEarlierLink() {
+    void refusedVerificationResendGivesTheCooldownBackAndKeepsTheEarlierLink() {
         service.register(new RegisterCommand("resend@example.com", VALID_PASSWORD));
         String first = emailVerificationSender.tokenFor("resend@example.com");
-        emailVerificationSender.failure = new IllegalStateException("provider down");
+        emailVerificationSender.failure = EmailDeliveryException.refused("provider 429 (rate_limited)");
 
         assertThatThrownBy(() -> service.resendVerification(
                 new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
@@ -790,6 +792,45 @@ class AuthApplicationServiceTest {
 
         assertThat(verificationResendLimiter.released).containsExactly("resend@example.com");
         assertThat(service.verifyEmail(new VerifyEmailCommand(first)).emailVerified()).isTrue();
+    }
+
+    /** After a time-out or a broken connection the provider may still have sent the mail, so the cooldown stays. */
+    @Test
+    void resetDeliveryThatMayHaveGoneOutKeepsTheCooldown() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).isEmpty();
+        assertThat(passwordResetTokens.byHash).isEmpty();
+    }
+
+    @Test
+    void verificationResendThatMayHaveGoneOutKeepsTheCooldown() {
+        service.register(new RegisterCommand("resend@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        assertThatThrownBy(() -> service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                .isSameAs(emailVerificationSender.failure);
+
+        assertThat(verificationResendLimiter.released).isEmpty();
+    }
+
+    /** Anything that is not the provider's own refusal is treated the same way, whatever raised it. */
+    @Test
+    void anUnexplainedFailureOfAResetRequestKeepsTheCooldown() {
+        registerVerified("reset@example.com");
+        passwordResetEmailSender.failure = new IllegalStateException("connection pool exhausted");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+                .isSameAs(passwordResetEmailSender.failure);
+
+        assertThat(passwordResetLimiter.released).isEmpty();
     }
 
     /** The account commits before its e-mail goes out, so a failed delivery leaves it to be verified later. */

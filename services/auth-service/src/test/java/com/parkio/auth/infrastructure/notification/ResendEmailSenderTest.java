@@ -18,10 +18,13 @@ import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -268,7 +271,9 @@ class ResendEmailSenderTest {
                 .andRespond(withException(new SocketTimeoutException("Read timed out")));
 
         assertThatThrownBy(() -> sender.sendVerificationLink("user@example.com", TOKEN))
-                .isInstanceOf(EmailDeliveryException.class)
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        // No answer was read, so the provider may still have taken the message.
+                        failure -> assertThat(failure.refusedByProvider()).isFalse())
                 .hasMessageContaining("delivery failed");
 
         server.verify();
@@ -279,6 +284,18 @@ class ResendEmailSenderTest {
         // RestClient wraps transport timeouts as ResourceAccessException; we log that
         // simple class name only (never nested messages that might carry URLs).
         assertThat(output.getOut() + output.getErr()).contains("ResourceAccessException");
+    }
+
+    /** An error status is the provider's own answer that it did not take the message. */
+    @ParameterizedTest(name = "status {0} is a refusal")
+    @ValueSource(ints = {400, 401, 403, 422, 429, 500, 503})
+    void anErrorStatusSaysTheMessageWasNotTaken(int status) {
+        server.expect(requestTo("https://api.resend.test/emails"))
+                .andRespond(withStatus(HttpStatusCode.valueOf(status)));
+
+        assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        failure -> assertThat(failure.refusedByProvider()).isTrue());
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.application.port.AccessTokenIssuer;
 import com.parkio.auth.application.port.AuthUserRepository;
+import com.parkio.auth.application.port.EmailDeliveryFailure;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.InboxEventRepository;
 import com.parkio.auth.application.port.OutboxEventAppender;
@@ -295,23 +296,27 @@ public class AuthApplicationService {
                     Integer.toHexString(email.hashCode()));
             return;
         }
-        releasingOnFailure(() -> verificationResendLimiter.release(email), () -> transactions
+        releasingWhenRefused(() -> verificationResendLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::awaitsVerification))
                 .ifPresent(this::sendThenStoreVerificationToken));
     }
 
     /**
-     * Runs work for which a request cooldown was taken. When it fails nothing was delivered, so the cooldown
-     * is given back and the next request is not dropped; a failing release never hides the first failure.
+     * Runs work for which a request cooldown was taken. The cooldown is given back only when the mail provider
+     * answered that it did not take the message: nothing went out, and the next request must not be dropped.
+     * After any other failure the message may have been delivered, so the cooldown stays, or repeated requests
+     * could each send one. A failing release never hides the first failure.
      */
-    private static void releasingOnFailure(Runnable release, Runnable work) {
+    private static void releasingWhenRefused(Runnable release, Runnable work) {
         try {
             work.run();
         } catch (RuntimeException ex) {
-            try {
-                release.run();
-            } catch (RuntimeException releaseFailure) {
-                ex.addSuppressed(releaseFailure);
+            if (ex instanceof EmailDeliveryFailure failure && failure.refusedByProvider()) {
+                try {
+                    release.run();
+                } catch (RuntimeException releaseFailure) {
+                    ex.addSuppressed(releaseFailure);
+                }
             }
             throw ex;
         }
@@ -333,7 +338,7 @@ public class AuthApplicationService {
         if (!verificationResendLimiter.tryAcquire(user.email())) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "Verification resend is on cooldown.");
         }
-        releasingOnFailure(
+        releasingWhenRefused(
                 () -> verificationResendLimiter.release(user.email()), () -> sendThenStoreVerificationToken(user));
     }
 
@@ -364,7 +369,7 @@ public class AuthApplicationService {
             return;
         }
         // Written in the account's language, like the verification link: the page asking may be anyone's.
-        releasingOnFailure(() -> passwordResetLimiter.release(email), () -> transactions
+        releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::mayResetPassword))
                 .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale())));
     }
