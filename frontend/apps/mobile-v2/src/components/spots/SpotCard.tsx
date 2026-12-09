@@ -25,6 +25,8 @@ export interface SpotCardProps {
   footer?: ReactNode;
   /** Preview mode (share review): hides the live countdown machinery. */
   preview?: boolean;
+  /** Stops the card's clock, for a list that is not on screen. */
+  clockPaused?: boolean;
 }
 
 /**
@@ -39,14 +41,16 @@ export function SpotCard({
   onPress,
   footer,
   preview,
+  clockPaused,
 }: SpotCardProps) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const now = useNowTick(preview ? 60_000 : 1000);
+  const live = isLiveStatus(spot.status);
+  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
+  const now = useNowTick(preview || !live ? 60_000 : 1000, !clockPaused);
   const { colors } = theme;
 
-  const live = isLiveStatus(spot.status);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;

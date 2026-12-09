@@ -53,6 +53,9 @@ export const tr = {
   // The catalogue's RATE_LIMITED text (#674): a 429 reads the same with or without a body, on both apps.
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.tr,
   'common.error.trace': 'Hata kodu: {id}',
+  'common.crash.title': 'Bu ekran açılamadı',
+  'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
+  'common.crash.home': 'Başlangıca dön',
   'common.requiredField': 'Bu alan zorunlu',
   'common.copied': 'Kopyalandı',
 
@@ -123,7 +126,7 @@ export const tr = {
   'onboarding.language.en': 'English',
   'onboarding.slide1.title': 'Yakınınızdaki gerçek park yerlerini görün',
   'onboarding.slide1.body':
-    'Sürücüler az önce boşalan yerleri paylaşır. Siz de haritada dakikalar içinde kaybolmadan görürsünüz.',
+    'Sürücüler az önce boşalan yerleri paylaşır. Siz de bu yerleri dolmadan önce haritada görürsünüz.',
   'onboarding.slide2.title': 'Fotoğrafla paylaşın, topluluk doğrulasın',
   'onboarding.slide2.body':
     'Tek bir fotoğraf yeter. Konum verisi (EXIF) sunucuda silinir; topluluk doğruladıkça sinyal güçlenir.',
@@ -193,6 +196,7 @@ export const tr = {
   // ── Auth ─────────────────────────────────────────────────────────────────
   'auth.email': 'E-posta',
   'auth.emailPlaceholder': 'ornek@eposta.com',
+  'auth.invalidEmail': 'Geçerli bir e-posta adresi girin.',
   'auth.password': 'Şifre',
   'auth.passwordShow': 'Şifreyi göster',
   'auth.passwordHide': 'Şifreyi gizle',
@@ -207,6 +211,7 @@ export const tr = {
   'auth.login.notVerified': 'Önce e-postanızı doğrulamanız gerekiyor.',
   'auth.login.notVerifiedCta': 'Doğrulama e-postasını tekrar gönder',
   'auth.login.persistenceFailed': 'Oturum bu cihazda güvenle kaydedilemedi. Tekrar deneyin.',
+  'auth.login.sessionEnded': 'Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.',
   'auth.register.title': 'Hesap oluştur',
   'auth.register.cta': 'Hesap oluştur',
   'auth.register.haveAccount': 'Zaten hesabınız var mı?',
@@ -214,6 +219,7 @@ export const tr = {
   'auth.register.verifyNote': 'Devam etmek için e-postanızı doğrulamanız gerekecek.',
   'auth.register.consent': "Kullanım Koşulları'nı ve Gizlilik Politikası'nı kabul ediyorum.",
   'auth.register.consentRequired': 'Devam etmek için koşulları kabul etmelisiniz.',
+  'auth.register.nameLength': 'Ad 2 ile 50 karakter arasında olmalı.',
   'auth.register.closedTitle': 'Kayıt şu anda kapalı',
   'auth.register.closedBody':
     "Parkio'yu hesap oluşturmadan keşfedebilirsiniz. Yeni hesap kayıtları yakında açılacak.",
@@ -231,11 +237,13 @@ export const tr = {
     'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
   'auth.restorePending.signOut': 'Çıkış yapın',
   'auth.passwordTooLong': 'Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.',
+  'auth.passwordRulesUnmet': 'Şifre aşağıdaki kuralların hepsini karşılamalı.',
   'auth.checkEmail.title': 'E-postanızı kontrol edin',
   'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
   'auth.checkEmail.resend': 'Tekrar gönder',
-  'auth.checkEmail.resendIn': 'Tekrar gönder ({seconds} sn)',
-  'auth.checkEmail.resent': 'Doğrulama e-postası gönderildi.',
+  'auth.checkEmail.resendIn': 'Tekrar gönder ({time})',
+  'auth.checkEmail.resent':
+    'İsteğiniz alındı. Son birkaç dakikada bağlantı gönderilmediyse yenisi yolda.',
   'auth.checkEmail.wrongEmail': 'Yanlış adres mi? Değiştir',
   'auth.checkEmail.openLink':
     'E-postadaki bağlantıyı açarak hesabınızı doğrulayın, ardından bu uygulamada giriş yapın.',
@@ -519,6 +527,10 @@ export const tr = {
     'Yer "Dolu" olarak kapanır. Paylaşan +30, siz +10 puan kazanırsınız. Ücretsizdir — rezervasyon değildir.',
   'spot.claim.confirmCta': 'Buraya park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
+  'spot.claimed.title': 'Buraya park ettiniz.',
+  'spot.claimed.body':
+    'Park oturumunuz başladı. Arabanızın yerini haritada görebilir, ayrılırken oturumu bitirebilirsiniz.',
+  'spot.claimed.cta': 'Haritaya dön',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
@@ -557,6 +569,8 @@ export const tr = {
   'share.upload.scanning': 'Güvenlik taraması…',
   'share.upload.ready': 'Fotoğraf hazır',
   'share.upload.failed': 'Yükleme başarısız',
+  'share.upload.duplicate': 'Bu fotoğrafı daha önce yüklediniz. Yeni bir fotoğraf çekin veya seçin.',
+  'share.review.changePhoto': 'Fotoğrafı değiştir',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
   'share.upload.queued': 'Sırada',
   'share.upload.cancel': 'Yüklemeyi iptal et',
@@ -1007,6 +1021,7 @@ export const tr = {
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
   'parkingSession.terminal.rejectedTitle': 'İşlem yapılamadı',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
+  'parkingSession.terminal.offlineBody': 'İnternet bağlantınız yok, istek gönderilmedi. Bağlanınca tekrar deneyin.',
   'parkingSession.terminal.retry': 'Tekrar dene',
 
   // --- Return navigation + location share (S1-P0-10) ---
@@ -1176,6 +1191,9 @@ export const en: Record<TranslationKey, string> = {
   'common.error.timeout': 'The request timed out. Please try again.',
   'common.error.rateLimited': API_ERROR_CATALOGUE.RATE_LIMITED.en,
   'common.error.trace': 'Error code: {id}',
+  'common.crash.title': 'This screen could not open',
+  'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
+  'common.crash.home': 'Back to the start',
   'common.requiredField': 'This field is required',
   'common.copied': 'Copied',
 
@@ -1305,6 +1323,7 @@ export const en: Record<TranslationKey, string> = {
 
   'auth.email': 'Email',
   'auth.emailPlaceholder': 'you@example.com',
+  'auth.invalidEmail': 'Enter a valid email address.',
   'auth.password': 'Password',
   'auth.passwordShow': 'Show password',
   'auth.passwordHide': 'Hide password',
@@ -1319,6 +1338,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.login.notVerified': 'You need to verify your email first.',
   'auth.login.notVerifiedCta': 'Resend verification email',
   'auth.login.persistenceFailed': 'Your session could not be saved securely on this device. Try again.',
+  'auth.login.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'auth.register.title': 'Create account',
   'auth.register.cta': 'Create account',
   'auth.register.haveAccount': 'Already have an account?',
@@ -1326,6 +1346,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.verifyNote': "You'll need to verify your email to continue.",
   'auth.register.consent': 'I accept the terms of use and the privacy policy.',
   'auth.register.consentRequired': 'You must accept the terms to continue.',
+  'auth.register.nameLength': 'Name must be 2 to 50 characters.',
   'auth.register.closedTitle': 'Registration is currently closed',
   'auth.register.closedBody':
     'You can explore Parkio without creating an account. New account registration will open soon.',
@@ -1343,11 +1364,13 @@ export const en: Record<TranslationKey, string> = {
     'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
   'auth.restorePending.signOut': 'Sign out',
   'auth.passwordTooLong': 'Password must be at most 72 bytes; letters such as ş, ğ or ü count as two.',
+  'auth.passwordRulesUnmet': 'The password must meet every rule below.',
   'auth.checkEmail.title': 'Check your email',
   'auth.checkEmail.body': 'We sent a verification link to {email}.',
   'auth.checkEmail.resend': 'Resend',
-  'auth.checkEmail.resendIn': 'Resend ({seconds}s)',
-  'auth.checkEmail.resent': 'Verification email sent.',
+  'auth.checkEmail.resendIn': 'Resend ({time})',
+  'auth.checkEmail.resent':
+    'Request received. If no link was sent in the last few minutes, a new one is on its way.',
   'auth.checkEmail.wrongEmail': 'Wrong address? Change it',
   'auth.checkEmail.openLink': 'Open the link in the email to verify your account, then sign in in this app.',
   'auth.verify.title': 'Email verification',
@@ -1625,6 +1648,10 @@ export const en: Record<TranslationKey, string> = {
     'The spot closes as "Filled". The sharer earns +30 and you earn +10 points. Free — this is not a booking.',
   'spot.claim.confirmCta': 'I parked here',
   'spot.claim.success': 'Happy parking! +10 points',
+  'spot.claimed.title': 'You parked here.',
+  'spot.claimed.body':
+    'Your parking session has started. You can find your car on the map and end the session when you leave.',
+  'spot.claimed.cta': 'Back to map',
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
@@ -1661,6 +1688,8 @@ export const en: Record<TranslationKey, string> = {
   'share.upload.scanning': 'Security scan…',
   'share.upload.ready': 'Photo ready',
   'share.upload.failed': 'Upload failed',
+  'share.upload.duplicate': 'You already uploaded this photo. Take or choose a new one.',
+  'share.review.changePhoto': 'Change photo',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
   'share.upload.queued': 'Queued',
   'share.upload.cancel': 'Cancel upload',
@@ -2098,6 +2127,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.terminal.reconciling': 'Checking status…',
   'parkingSession.terminal.rejectedTitle': 'Could not update',
   'parkingSession.terminal.rejectedBody': 'The parking session could not be updated. Try again.',
+  'parkingSession.terminal.offlineBody': 'You are offline, so nothing was sent. Try again once you are connected.',
   'parkingSession.terminal.retry': 'Try again',
 
   // --- Return navigation + location share (S1-P0-10) ---

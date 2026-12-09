@@ -3,12 +3,15 @@ import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { clearRecentSearches } from '@/features/map/recentSearchesStorage';
 import { useAssistantDestinationStore } from '@/features/smart-parking-assistant/assistantStore';
+import { forgetAuthEmail } from '@/features/auth/knownEmail';
+import { forgetVerificationResends } from '@/features/auth/verificationResend';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 
 /**
  * Local state one account leaves on the device, which the next account on a shared phone must
  * never see (#685): the share draft (photo, location, text), recent searches, the assistant's
- * destination, the Smart Return prompt marker, and the share flow's open sheet and session.
+ * destination, the Smart Return prompt marker, the share flow's open sheet and session, and the
+ * address the auth forms remember (with its resend wait).
  *
  * Device preferences are not per user and stay: locale, appearance, onboarding and the
  * municipal map filters. The pending registration profile is already matched by email.
@@ -22,6 +25,8 @@ export async function clearPerUserState(): Promise<void> {
   useShareSheetStore.getState().close();
   useShareSessionStore.getState().end();
   useAssistantDestinationStore.getState().clearDestination();
+  forgetAuthEmail();
+  forgetVerificationResends();
   await Promise.all([
     useShareDraftStore.getState().cancelAndClear(),
     clearRecentSearches(),
