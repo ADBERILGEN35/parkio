@@ -87,7 +87,9 @@
       "created": "Oluşturulma"
     },
     "pagination": {
-      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam"
+      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam",
+      "beyondLast": "Bu sayfa sonuçların son sayfasından sonra geliyor.",
+      "lastPage": "Son sayfaya git"
     },
     "suspend": {
       "confirmationTitle": "Hesabı askıya al",
@@ -150,7 +152,8 @@
       "auditEmptyTitle": "Denetim olayı yok",
       "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
       "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.",
-      "ownAccountNote": "Bu sizin hesabınız. Panelden kendinizi askıya alamaz, kendi rollerinizi değiştiremezsiniz; gerekirse bunu başka bir yönetici yapar."
+      "ownAccountNote": "Bu sizin hesabınız. Panelden kendinizi askıya alamaz, kendi rollerinizi değiştiremezsiniz; gerekirse bunu başka bir yönetici yapar.",
+      "refusedRefreshed": "İşlem reddedildi. Sayfa hesabın şu anki durumunu gösteriyor."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",

@@ -3,7 +3,7 @@ import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/ty
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -12,7 +12,9 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useFollowServerValues } from './useFollowServerValues';
 
 const VEHICLE_ICONS: Record<VehicleType, string> = {
   MOTORCYCLE: 'two_wheeler',
@@ -35,13 +37,19 @@ export function VehicleCard() {
     >
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <VehicleForm vehicle={query.data} />
       )}
     </SettingsSectionCard>
   );
+}
+
+/** user-service stores the plate trimmed and upper-cased. */
+function normalizeVehicleValue(key: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return key === 'plate' ? value.trim().toUpperCase() : value.trim();
 }
 
 function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
@@ -57,18 +65,29 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
     onError: () => showError(t('vehicle.saveError')),
   });
 
+  const serverValues = useMemo<VehicleUpsertFormValues>(
+    () => ({ vehicleType: vehicle.vehicleType ?? '', plate: vehicle.plate ?? '' }),
+    [vehicle.vehicleType, vehicle.plate],
+  );
   const {
     register,
     handleSubmit,
     watch,
-    formState: { errors },
+    reset,
+    getValues,
+    setValue,
+    formState: { errors, isDirty },
   } = useForm<VehicleUpsertFormValues>({
     resolver: zodResolver(vehicleUpsertSchema),
-    defaultValues: {
-      vehicleType: vehicle.vehicleType ?? '',
-      plate: vehicle.plate ?? '',
-    },
+    defaultValues: serverValues,
   });
+
+  // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
+  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
+  const typeLabelId = useId();
+  const plateHintId = useId();
+  const typeErrorId = useId();
+  const plateError = fieldErrorMessage(t, errors.plate, { label: t('vehicle.plate'), max: 16 });
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
   const selectedType = watch('vehicleType');
@@ -107,8 +126,15 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
         )}
 
         <div className="flex flex-col gap-xs">
-          <span className="text-label-md font-semibold text-on-surface">{t('vehicle.type')}</span>
-          <div className="grid grid-cols-2 gap-sm sm:grid-cols-3">
+          <span id={typeLabelId} className="text-label-md font-semibold text-on-surface">
+            {t('vehicle.type')}
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby={typeLabelId}
+            aria-describedby={errors.vehicleType ? typeErrorId : undefined}
+            aria-invalid={errors.vehicleType ? true : undefined}
+            className="grid grid-cols-2 gap-sm sm:grid-cols-3">
             {VEHICLE_TYPES.map((type) => (
               <VehicleOption
                 key={type}
@@ -140,18 +166,28 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
             ) : null}
           </div>
           {errors.vehicleType ? (
-            <span className="text-label-sm text-error">{errors.vehicleType.message}</span>
+            <span id={typeErrorId} role="alert" className="text-label-sm text-error">
+              {fieldErrorMessage(t, errors.vehicleType, { label: t('vehicle.type') })}
+            </span>
           ) : null}
         </div>
 
-        <Input
-          label={t('vehicle.platePrivate')}
-          error={errors.plate?.message}
-          {...register('plate')}
-        />
+        <div className="flex flex-col gap-xs">
+          <Input
+            id="vehicle-plate"
+            label={t('vehicle.platePrivate')}
+            error={plateError}
+            autoCapitalize="characters"
+            aria-describedby={plateError ? `${plateHintId} vehicle-plate-error` : plateHintId}
+            {...register('plate')}
+          />
+          <p id={plateHintId} className="m-0 text-label-sm text-on-surface-variant">
+            {t('vehicle.plateHint')}
+          </p>
+        </div>
 
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
-        {mutation.isSuccess ? (
+        {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
             {t('vehicle.savedInline')}

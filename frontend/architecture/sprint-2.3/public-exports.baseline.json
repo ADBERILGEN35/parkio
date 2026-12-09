@@ -91,6 +91,21 @@
       "source": "./observability"
     },
     {
+      "name": "MEDIA_VARIANTS",
+      "kind": "value",
+      "source": "@parkio/types"
+    },
+    {
+      "name": "MY_SPOTS_MAX_LIMIT",
+      "kind": "value",
+      "source": "./parking"
+    },
+    {
+      "name": "MediaAccessUrlOptions",
+      "kind": "type",
+      "source": "./media"
+    },
+    {
       "name": "MediaApi",
       "kind": "type",
       "source": "./media"
@@ -99,6 +114,11 @@
       "name": "MediaFilePart",
       "kind": "type",
       "source": "./media"
+    },
+    {
+      "name": "MediaVariant",
+      "kind": "type",
+      "source": "@parkio/types"
     },
     {
       "name": "MemoryTokenStorage",
@@ -114,6 +134,11 @@
       "name": "ModerationApi",
       "kind": "type",
       "source": "./moderation"
+    },
+    {
+      "name": "MySpotsOptions",
+      "kind": "type",
+      "source": "./parking"
     },
     {
       "name": "NetworkError",
@@ -169,6 +194,11 @@
       "name": "PublicGeocodingApi",
       "kind": "type",
       "source": "./public-geocoding"
+    },
+    {
+      "name": "RETRY_AFTER_MAX_SECONDS",
+      "kind": "value",
+      "source": "./errors"
     },
     {
       "name": "RateLimitError",
@@ -461,6 +491,11 @@
       "source": "./errors"
     },
     {
+      "name": "effectiveMediaVariant",
+      "kind": "value",
+      "source": "@parkio/types"
+    },
+    {
       "name": "getAxiosParkioError",
       "kind": "value",
       "source": "./errors"
@@ -487,6 +522,11 @@
     },
     {
       "name": "parseApiError",
+      "kind": "value",
+      "source": "./errors"
+    },
+    {
+      "name": "parseRetryAfterSeconds",
       "kind": "value",
       "source": "./errors"
     },

@@ -13,6 +13,7 @@ import type {
 } from '@parkio/types';
 import { destinationSchema, destinationSourceSchema, placeIdentitySchema } from './destination';
 import { finiteNumberSchema } from './primitives';
+import type { UnknownEnumFallbacks } from './unknown-enum';
 
 const placeIdentityInputSchema = placeIdentitySchema
   .pick({ provider: true, providerPlaceId: true })
@@ -154,6 +155,18 @@ export const rankingEvaluationOutcomeResponseSchema = z
     status: z.string().min(1),
   })
   .strip() satisfies z.ZodType<RankingEvaluationOutcomeResponse>;
+
+/**
+ * Display-only recommendation fields a newer server may extend. Unknown reason codes, channels
+ * and availability kinds leave out the reason or candidate that carries them instead.
+ */
+export const recommendationResponseFallbacks = {
+  rankingVersion: null,
+  rankingStatus: null,
+  'inventoryStatus.community': 'DEGRADED',
+  'inventoryStatus.municipal': 'DEGRADED',
+  'candidates.*.availability.freshness': 'UNAVAILABLE',
+} as const satisfies UnknownEnumFallbacks;
 
 export const recommendationResponseSchema = z
   .object({

@@ -482,6 +482,81 @@ tests:
         alertname: ErasureEvidenceBucketCheckFailing
         exp_alerts: []
 
+  - name: set-aside trust outcomes fire after an hour, a passing set-aside does not
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_trust_outcome_set_aside_current{job="parkio-services",service="parking-service"}'
+        values: '0 2x70'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ParkioTrustOutcomesSetAside
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ParkioTrustOutcomesSetAside
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioTrustOutcomesSetAside
+              severity: warning
+              job: parkio-services
+              service: parking-service
+            exp_annotations:
+              summary: "Trust outcomes set aside after repeated failures"
+              description: "2 trust outcome(s) in parking-service failed 5 or more trust shadow runs in a row and are left out for a day at a time. Trust is a shadow computation and nothing a user sees depends on it, but these outcomes are not counted until the cause is fixed. Read last_failure in trust_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the update keeps failing (see the parking-service logs). Do not delete the rows by hand."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiotrustoutcomessetaside"
+
+  - name: a dead-lettered outcome trigger fires with its stage, and clears an hour later
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_outcome_trigger_dead_lettered_total{job="parkio-services",service="parking-service",stage="PERSISTENCE_FAILURE"}'
+        values: '0x10 1x130'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioOutcomeTriggerDeadLettered
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              stage: PERSISTENCE_FAILURE
+            exp_annotations:
+              summary: "Outcome triggers dead-lettered (PERSISTENCE_FAILURE)"
+              description: "1 outcome trigger(s) in parking-service were dead-lettered in the last hour with stage PERSISTENCE_FAILURE: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+      - eval_time: 135m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+
+  - name: a dead-lettered trigger series born at 1 fires, and clears an hour later
+    interval: 1m
+    input_series:
+      # A stage outside the series registered at start: the series appears with its first dead letter.
+      - series: 'parkio_parking_outcome_trigger_dead_lettered_total{job="parkio-services",service="parking-service",stage="UNKNOWN"}'
+        values: '_x10 1x130'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioOutcomeTriggerDeadLettered
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              stage: UNKNOWN
+            exp_annotations:
+              summary: "Outcome triggers dead-lettered (UNKNOWN)"
+              description: "1 outcome trigger(s) in parking-service were dead-lettered in the last hour with stage UNKNOWN: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+      - eval_time: 135m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+
   - name: account erasure stuck fires after SLA
     interval: 1m
     input_series:
@@ -498,3 +573,43 @@ tests:
               summary: "Account erasure incomplete beyond operational SLA"
               description: "1 erasure request(s) still incomplete after 1h SLA. Check auth-service erasure_requests and participant ACKs, then look for dead-lettered erasure messages (OutboxDeadlettered rows with event type UserErasure*, DLT records from parkio.privacy.erasure): retry them once the cause is fixed and never acknowledge them. Do not reverse completed deletions."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/dlq-redrive-runbook.md#erasure-messages"
+
+  - name: consumer lag alerts read the services' real group ids
+    interval: 1m
+    input_series:
+      # Every listener sets its own group id (parkio.<service>, parkio.<service>.erasure); the
+      # exporter's --group.filter keeps only those. A group outside that pattern is not counted.
+      - series: 'kafka_consumergroup_lag{consumergroup="parkio.aivalidation",topic="parkio.media.media",partition="0"}'
+        values: '2000x40'
+      - series: 'kafka_consumergroup_lag{consumergroup="parkio.user.erasure",topic="parkio.privacy.erasure",partition="0"}'
+        values: '0x40'
+      - series: 'kafka_consumergroup_lag{consumergroup="console-consumer-1",topic="parkio.media.media",partition="0"}'
+        values: '5000x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: KafkaConsumerLagHigh
+              severity: warning
+              consumergroup: parkio.aivalidation
+              topic: parkio.media.media
+            exp_annotations:
+              summary: "Kafka consumer lag is high for parkio.aivalidation on parkio.media.media"
+              description: "parkio.aivalidation has >100 messages of lag on parkio.media.media for >10m. Check the consumer logs before it becomes a sustained backlog."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#kafkaconsumerlaghigh"
+      - eval_time: 15m
+        alertname: KafkaConsumerLagSustained
+        exp_alerts:
+          - exp_labels:
+              alertname: KafkaConsumerLagSustained
+              severity: critical
+              consumergroup: parkio.aivalidation
+              topic: parkio.media.media
+            exp_annotations:
+              summary: "Kafka consumer lag sustained for parkio.aivalidation on parkio.media.media"
+              description: "parkio.aivalidation has averaged >1000 messages of lag on parkio.media.media for at least 30m. User-visible projections may be stale."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#kafkaconsumerlagsustained"

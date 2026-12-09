@@ -87,7 +87,11 @@ export function VerifyEmailPage() {
     <AuthSplitLayout
       title={state === 'success' ? t('auth:verifyEmail.titleSuccess') : t('auth:verifyEmail.title')}
       subtitle={
-        state === 'success' ? t('auth:verifyEmail.subtitleSuccess') : t('auth:verifyEmail.subtitle')
+        state === 'success'
+          ? t('auth:verifyEmail.subtitleSuccess')
+          : state === 'error'
+            ? t('auth:verifyEmail.subtitleError')
+            : t('auth:verifyEmail.subtitle')
       }
     >
       <div className="flex flex-col gap-md">

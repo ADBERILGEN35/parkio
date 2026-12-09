@@ -19,6 +19,10 @@
     "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
     "en": "Please verify your email before signing in."
   },
+  "ACCOUNT_SETUP_PENDING": {
+    "tr": "Hesabınız hazırlanıyor. Lütfen birkaç saniye sonra yeniden deneyin.",
+    "en": "Your account is being prepared. Please try again in a few seconds."
+  },
   "ACTIVE_PARKING_SESSION_EXISTS": {
     "tr": "Zaten etkin bir park oturumunuz var.",
     "en": "You already have an active parking session."
@@ -76,8 +80,8 @@
     "en": "This photo was already uploaded."
   },
   "DUPLICATE_REPORT": {
-    "tr": "Bu yeri aynı nedenle zaten bildirdiniz.",
-    "en": "You already reported this spot for the same reason."
+    "tr": "Bunu zaten bildirdiniz. Aynı nedenle ya da incelemesi sürerken yeniden bildiremezsiniz.",
+    "en": "You already reported this. You cannot report it again for the same reason or while its review is open."
   },
   "DURABLE_RECORDING_UNAVAILABLE": {
     "tr": "İsteğiniz şu anda güvenle kaydedilemiyor. Lütfen daha sonra yeniden deneyin.",
@@ -246,6 +250,10 @@
   "MEDIA_ACCESS_UNAVAILABLE": {
     "tr": "Fotoğraf şu anda kullanılamıyor. Lütfen yeniden deneyin.",
     "en": "The photo is not available right now. Please try again."
+  },
+  "MEDIA_ALREADY_USED": {
+    "tr": "Bu fotoğraf başka bir paylaşımda kullanıldı. Yeni bir paylaşım için yeni bir fotoğraf çekin.",
+    "en": "This photo was already used in another listing. Take a new photo for a new listing."
   },
   "MEDIA_INFECTED": {
     "tr": "Bu dosya güvenlik taramasından geçemedi ve yüklenmedi.",

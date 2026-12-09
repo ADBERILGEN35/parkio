@@ -20,7 +20,7 @@ export {
   SpotCardSkeleton,
   SpotDetailSkeleton,
 } from './components/Skeleton';
-export type { SkeletonBlockProps } from './components/Skeleton';
+export type { SkeletonBlockProps, SkeletonLabelProps } from './components/Skeleton';
 export { Icon } from './components/Icon';
 export type { IconProps } from './components/Icon';
 export { IconButton } from './components/IconButton';

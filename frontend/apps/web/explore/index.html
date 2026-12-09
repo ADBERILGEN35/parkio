@@ -1,44 +1,67 @@
 <!doctype html>
-<html lang="en">
+<html lang="tr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Parkio</title>
-    <meta name="description" content="Explore a controlled public beta of source-labelled municipal parking availability around Konak, Izmir. No account required." />
+    <meta
+      name="description"
+      content="Konak, İzmir çevresindeki belediye otoparklarının doluluk bilgisini kaynağıyla görün. Keşfet için hesap gerekmez."
+    />
     <meta name="robots" content="index,follow" />
     <meta name="theme-color" content="#0050CB" />
     <link rel="canonical" href="https://app.parkio.dev/explore" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32" />
     <meta property="og:title" content="Parkio" />
-    <meta property="og:description" content="Municipal parking discovery with source-labelled availability. No account required." />
+    <meta
+      property="og:description"
+      content="Belediye otoparklarını keşfedin. Keşfet için hesap gerekmez; giriş yalnızca kişisel özellikler için gerekir."
+    />
     <meta property="og:url" content="https://app.parkio.dev/explore" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://app.parkio.dev/og-parkio.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Parkio" />
-    <meta name="twitter:description" content="Controlled public beta for source-labelled municipal parking discovery." />
+    <meta
+      name="twitter:description"
+      content="Belediye otoparklarını keşfedin. Keşfet için hesap gerekmez; giriş yalnızca kişisel özellikler için gerekir."
+    />
     <meta name="twitter:image" content="https://app.parkio.dev/social-preview.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
-        "name": "Parkio Public Parking Explore",
+        "name": "Parkio — Herkese açık otopark keşfi",
+        "alternateName": "Parkio — Public parking explore",
+        "inLanguage": "tr",
         "url": "https://app.parkio.dev/explore",
         "applicationCategory": "TravelApplication",
         "operatingSystem": "Web",
         "isAccessibleForFree": true,
-        "description": "Controlled public beta for municipal parking discovery with source-labelled availability. No account required."
+        "description": "Belediye otoparklarının doluluk bilgisi, kaynağıyla birlikte. Kontrollü herkese açık beta; hesap gerekmez."
       }
     </script>
   </head>
   <body>
+    <!-- Shown until the app starts, in the markup of its own loading state; the app replaces it. -->
     <div id="root">
-      <main>
-        <h1>Parkio — Public parking explore</h1>
-        <p>Municipal parking discovery with source-labelled availability.</p>
-        <p>Controlled public beta. No account required.</p>
-      </main>
+      <section class="bg-background px-md py-lg text-on-background md:px-xl">
+        <div class="mx-auto w-full max-w-7xl">
+          <header class="mb-lg">
+            <h1 class="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
+              Parkio — Herkese açık otopark keşfi
+            </h1>
+          </header>
+          <div class="max-w-xl" role="status" aria-label="Yükleniyor…">
+            <p class="m-0 text-body-md text-on-surface-variant">
+              Belediye otoparklarının doluluk bilgisi, kaynağıyla birlikte. Kontrollü herkese açık beta; hesap
+              gerekmez.
+            </p>
+            <div aria-hidden="true" class="skeleton-shimmer mt-md h-28 w-full rounded-2xl bg-surface-container-high"></div>
+          </div>
+        </div>
+      </section>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

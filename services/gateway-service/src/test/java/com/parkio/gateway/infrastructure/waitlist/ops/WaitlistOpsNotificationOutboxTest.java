@@ -22,6 +22,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -105,6 +108,20 @@ class WaitlistOpsNotificationOutboxTest {
 
     @MockitoBean
     private JwtTokenValidator tokenValidator;
+
+    /**
+     * The database keeps microseconds and rounds the rest half up, while the system clock on
+     * Windows reads in steps of 100 ns and can repeat a value. An outbox row stored at
+     * {@code .9976539} became {@code .997654}; an export in the same clock step then asked for
+     * rows due by {@code .9976539} and found none. A clock in whole microseconds stores what it
+     * reads, as in production, where an export never follows within the same microsecond.
+     */
+    @TestBean(name = "clock", methodName = "microsecondClock")
+    private Clock clock;
+
+    static Clock microsecondClock() {
+        return Clock.tick(Clock.systemUTC(), Duration.ofNanos(1_000));
+    }
 
     private final AtomicReference<String> verificationToken = new AtomicReference<>();
     private final AtomicReference<String> withdrawToken = new AtomicReference<>();

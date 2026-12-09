@@ -188,6 +188,8 @@ export interface SpotMediaAccessUrl {
   mediaId: string;
   accessUrl: string;
   expiresAt: string;
+  /** Which copy `accessUrl` points at; read it with `effectiveMediaVariant`. */
+  variant?: string | null;
 }
 
 /**

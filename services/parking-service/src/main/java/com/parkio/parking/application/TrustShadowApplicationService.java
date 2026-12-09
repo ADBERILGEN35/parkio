@@ -28,7 +28,6 @@ import java.util.stream.Collectors;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 @Service
 public class TrustShadowApplicationService {
@@ -120,13 +119,11 @@ public class TrustShadowApplicationService {
             }
             return TrustShadowProcessingResult.duplicate(candidate.outcomeRecord().recordId());
         } catch (TrustShadowProjectionConflictException ex) {
-            markRollbackOnlyIfActive();
             if (evidence != null) {
                 observer.recordUpdateFailure(TrustShadowFailureStage.SNAPSHOT_CONFLICT, evidence);
             }
             return TrustShadowProcessingResult.failed(candidate.outcomeRecord().recordId(), TrustShadowFailureStage.SNAPSHOT_CONFLICT);
         } catch (RuntimeException ex) {
-            markRollbackOnlyIfActive();
             TrustShadowFailureStage stage = classifyFailure(ex);
             if (evidence != null) {
                 observer.recordUpdateFailure(stage, evidence);
@@ -228,14 +225,6 @@ public class TrustShadowApplicationService {
 
     private static UUID deterministicId(String material) {
         return UUID.nameUUIDFromBytes(material.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static void markRollbackOnlyIfActive() {
-        try {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-        } catch (RuntimeException ignored) {
-            // No active Spring transaction in direct unit tests.
-        }
     }
 }
 

@@ -81,6 +81,12 @@ export interface UpdateSmartReturnSettingsRequest {
   homeLabel?: string | null;
   defaultReturnTime?: string | null;
   reminderLeadMinutes?: number | null;
+  /**
+   * `true` removes the saved home (location and label). Not with `enabled: true` or home values
+   * in the same request. A user-service that predates it ignores the field (unknown properties
+   * are not refused), so the home is then kept.
+   */
+  clearHome?: boolean | null;
 }
 
 export interface SmartReturnTodayRequest {

@@ -8,7 +8,8 @@ import { Card } from '@/components/ui/Card';
 import { SpotCard } from '@/components/spots/SpotCard';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { useShareDraftStore } from '../state/shareDraftStore';
+import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface ReviewStepProps {
   onRetryUpload: () => void;
@@ -48,6 +49,9 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
 
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
   const uploadFailed = draft.uploadPhase === 'failed';
+  const failureCode = uploadFailed ? draft.uploadErrorCode : null;
+  // A refused picture needs another one; at the daily limit a retry later is what helps.
+  const refusedCode = failureCode === PHOTO_QUOTA_CODE ? null : failureCode;
   const uploadCancelled = draft.uploadPhase === 'cancelled';
   const uploadDuplicate = draft.uploadPhase === 'duplicate';
   const uploadOffline = draft.uploadPhase === 'offline';
@@ -87,9 +91,19 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
           <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
-            {t('share.upload.failed')}
+            {uploadFailureLabel(failureCode, draft.uploadRetryAt, t)}
           </AppText>
-          <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
+          {refusedCode ? (
+            <Button
+              label={t('share.review.changePhoto')}
+              variant="tonal"
+              size="sm"
+              block={false}
+              onPress={() => useShareDraftStore.getState().setStep('photo')}
+            />
+          ) : (
+            <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
+          )}
         </View>
       )}
       {uploadDuplicate && (

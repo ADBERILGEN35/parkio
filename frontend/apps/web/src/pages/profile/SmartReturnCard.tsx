@@ -52,7 +52,7 @@ export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps
     >
       {query.isPending ? (
         <SmartReturnSkeleton />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <SettingsLoadError onRetry={() => query.refetch()} retrying={query.isFetching} />
       ) : (
         <SmartReturnPanel settings={query.data} autoFocusToday={autoFocusToday} />
@@ -366,16 +366,20 @@ function ActivePlan({
 }) {
   const { t } = useTranslation('settings');
   const returnAt = settings.todayExpectedReturnAt ? formatClock(settings.todayExpectedReturnAt) : null;
-  const checkAt = settings.todayExpectedReturnAt
-    ? formatCheckTime(settings.todayExpectedReturnAt, settings.reminderLeadMinutes)
-    : null;
+  // Once the server ran today's check, the card says so instead of promising a check (E2E-WC-28).
+  const checkedAt = settings.todayReturnCheckCompletedAt;
+  const checkAt = checkedAt
+    ? formatClock(checkedAt)
+    : settings.todayExpectedReturnAt
+      ? formatCheckTime(settings.todayExpectedReturnAt, settings.reminderLeadMinutes)
+      : null;
 
   return (
     <div className="flex flex-col gap-md animate-fade-in-up">
       <div className="rounded-xl bg-primary/5 p-md">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-primary">
           <Icon name="check_circle" className="text-[18px] leading-none" />
-          {t('smartReturn.activeHeadline')}
+          {checkedAt ? t('smartReturn.checkedHeadline') : t('smartReturn.activeHeadline')}
         </p>
         <dl className="m-0 mt-sm grid grid-cols-2 gap-sm">
           <div>
@@ -383,10 +387,17 @@ function ActivePlan({
             <dd className="m-0 text-title-md text-on-surface">{returnAt ?? '—'}</dd>
           </div>
           <div>
-            <dt className="m-0 text-label-sm text-on-surface-variant">{t('smartReturn.wellCheckAround')}</dt>
+            <dt className="m-0 text-label-sm text-on-surface-variant">
+              {checkedAt ? t('smartReturn.checkedAt') : t('smartReturn.wellCheckAround')}
+            </dt>
             <dd className="m-0 text-title-md text-on-surface">{checkAt ?? '—'}</dd>
           </div>
         </dl>
+        {checkedAt && settings.todayNotificationSentAt ? (
+          <p className="m-0 mt-sm text-label-sm text-on-surface-variant">
+            {t('smartReturn.notificationSentAt', { time: formatClock(settings.todayNotificationSentAt) })}
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-col gap-sm sm:flex-row">
         <Button type="button" variant="secondary" disabled={busy} className="min-h-11 w-full sm:w-auto" onClick={onEdit}>
@@ -418,7 +429,9 @@ function NotDrivingState({ busy, onChangedMind }: { busy: boolean; onChangedMind
 
 function TodayStatusBadge({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
-  const { labelKey, tone, icon } = todayBadge(settings.todayStatus);
+  const { labelKey, tone, icon } = settings.todayReturnCheckCompletedAt
+    ? { labelKey: 'smartReturn.status.checked', tone: 'bg-on-surface-variant/10 text-on-surface-variant', icon: 'task_alt' }
+    : todayBadge(settings.todayStatus);
   return (
     <span
       className={cn(

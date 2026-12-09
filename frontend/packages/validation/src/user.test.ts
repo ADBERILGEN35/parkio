@@ -5,6 +5,7 @@ import {
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
   localDayKey,
+  normalizePlate,
   preferencesUpdateSchema,
   profileUpdateSchema,
   smartReturnSettingsOnDay,
@@ -75,6 +76,53 @@ describe('vehicleUpsertSchema', () => {
     expect(
       vehicleUpsertSchema.safeParse({ vehicleType: 'SEDAN', plate: 'P'.repeat(17) }).success,
     ).toBe(false);
+  });
+
+  it('checks the length of the upper-cased plate, as the server stores it', () => {
+    // 16 characters that become 17: the sharp s upper-cases to "SS".
+    const plate = `ß${'P'.repeat(15)}`;
+    expect(plate).toHaveLength(16);
+    const result = vehicleUpsertSchema.safeParse({ vehicleType: 'SEDAN', plate });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]).toMatchObject({ path: ['plate'], code: 'too_big', maximum: 16 });
+  });
+
+  it('ignores surrounding spaces for the length', () => {
+    const plate = `  ${'P'.repeat(16)}  `;
+    expect(vehicleUpsertSchema.safeParse({ vehicleType: 'SEDAN', plate }).success).toBe(true);
+  });
+});
+
+describe('normalizePlate', () => {
+  const realToLocaleUpperCase = String.prototype.toLocaleUpperCase;
+
+  it('upper-cases the dotless and the dotted i to "I" under a Turkish default locale', () => {
+    // Simulates a device whose language is Turkish: a locale-sensitive rule would give "İ".
+    String.prototype.toLocaleUpperCase = function toTurkishUpperCase(this: string) {
+      return realToLocaleUpperCase.call(this, 'tr-TR');
+    };
+    try {
+      expect(normalizePlate('34 ıi 123')).toBe('34 II 123');
+      expect(normalizePlate('izmir')).toBe('IZMIR');
+    } finally {
+      String.prototype.toLocaleUpperCase = realToLocaleUpperCase;
+    }
+  });
+
+  it('maps the sharp s to "SS" and trims surrounding spaces', () => {
+    expect(normalizePlate('  straße 1 ')).toBe('STRASSE 1');
+  });
+
+  it('keeps a leading or trailing no-break space, as Java trim does, and counts it', () => {
+    const nbsp = String.fromCharCode(0xa0);
+    expect(normalizePlate(`${nbsp}34 ab 12 `)).toBe(`${nbsp}34 AB 12`);
+    expect(normalizePlate(` 34 ab 12${nbsp}`)).toBe(`34 AB 12${nbsp}`);
+    expect(normalizePlate(`${nbsp}${'P'.repeat(16)}`)).toHaveLength(17);
+    expect(normalizePlate('\t 34 ab 12 \n')).toBe('34 AB 12');
+  });
+
+  it('keeps an empty plate empty', () => {
+    expect(normalizePlate('   ')).toBe('');
   });
 });
 

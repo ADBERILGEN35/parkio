@@ -21,6 +21,8 @@ import {
 } from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
+import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -59,6 +61,8 @@ function routeFor(notification: AppNotification): string {
     return '/(main)/(tabs)/map';
   }
   if (deeplink === '/reports') return '/(main)/reports';
+  const owned = ownedDeeplinkRoute(deeplink);
+  if (owned) return owned;
   switch (notification.type) {
     case 'LEVEL_UP':
     case 'POINT_EARNED':
@@ -143,9 +147,14 @@ export default function NotificationsScreen() {
     router.push(routeFor(notification));
   };
 
+  // The spinner is for the user's own pull only, not for the interval and focus refetches.
+  const [pulling, setPulling] = useState(false);
   const refresh = () => {
-    void query.refetch();
-    void queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() });
+    setPulling(true);
+    void Promise.allSettled([
+      query.refetch(),
+      queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() }),
+    ]).finally(() => setPulling(false));
   };
 
   const filters: { key: Filter; label: string }[] = [
@@ -218,22 +227,34 @@ export default function NotificationsScreen() {
           onRetry={() => void query.refetch()}
         />
       ) : filtered.length === 0 ? (
-        <EmptyState title={filter === 'unread' ? t('notifications.emptyUnread') : t('notifications.empty')} />
+        <EmptyState
+          title={
+            filter !== 'unread'
+              ? t('notifications.empty')
+              : (unreadCount ?? 0) > 0
+                ? // Unread ones older than the list's 50: the count says so, the list cannot show them.
+                  unreadCount === 1
+                  ? t('notifications.olderUnreadOne')
+                  : t('notifications.olderUnread', { count: unreadCount ?? 0 })
+                : t('notifications.emptyUnread')
+          }
+        />
       ) : (
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
-          refreshing={query.isRefetching}
+          refreshing={pulling}
           onRefresh={refresh}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);
+            const copy = localizeNotification(item, t);
             return (
               <PressableScale
                 scaleTo={0.98}
                 onPress={() => open(item)}
                 accessibilityRole="button"
-                accessibilityLabel={item.title}
+                accessibilityLabel={copy.title}
               >
                 <View
                   style={[
@@ -252,10 +273,10 @@ export default function NotificationsScreen() {
                       numberOfLines={1}
                       style={isUnread ? styles.unreadTitle : undefined}
                     >
-                      {item.title}
+                      {copy.title}
                     </AppText>
                     <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={2}>
-                      {item.body}
+                      {copy.body}
                     </AppText>
                     <AppText variant="labelSm" color={colors.outline}>
                       {formatRelative(item.createdAt, now, locale)}

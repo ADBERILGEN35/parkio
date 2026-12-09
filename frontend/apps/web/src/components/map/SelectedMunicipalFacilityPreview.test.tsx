@@ -71,19 +71,27 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
   });
 
-  it('passes discovery distance on the facility detail deep-link', () => {
+  it('hands the distance and the map query to the detail page without putting them in the link', () => {
     const facility = makeMunicipalFacility();
-    renderWithProviders(
+    const { router } = renderWithProviders(
       <SelectedMunicipalFacilityPreview
         facility={facility}
         distanceMeters={650.4}
         onClose={() => undefined}
       />,
+      { initialEntries: ['/map?lat=38.46&lng=27.21&place=Bornova'] },
     );
-    expect(screen.getByTestId('municipal-facility-view-details')).toHaveAttribute(
-      'href',
-      `/facilities/${facility.id}?d=650`,
-    );
+    const link = screen.getByTestId('municipal-facility-view-details');
+    // A copied link must not show its reader the sender's distance.
+    expect(link).toHaveAttribute('href', `/facilities/${facility.id}`);
+
+    fireEvent.click(link);
+
+    expect(router.state.location.pathname).toBe(`/facilities/${facility.id}`);
+    expect(router.state.location.state).toEqual({
+      mapSearch: '?lat=38.46&lng=27.21&place=Bornova',
+      distanceMeters: 650.4,
+    });
   });
 
   it('shows live İZUM availability distinctly from static OSM', () => {

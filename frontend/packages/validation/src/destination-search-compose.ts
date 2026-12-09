@@ -49,9 +49,28 @@ export function destinationDuplicateKey(
   return `coord:${roundCoord(latitude)}:${roundCoord(longitude)}`;
 }
 
-/** Locale-aware Turkish-safe case fold for matching (deterministic). */
+const TURKISH_LETTER_FOLD: Readonly<Record<string, string>> = {
+  ı: 'i',
+  ç: 'c',
+  ş: 's',
+  ğ: 'g',
+  ö: 'o',
+  ü: 'u',
+  â: 'a',
+  î: 'i',
+  û: 'u',
+};
+
+/**
+ * Case and letter fold for matching (deterministic). Labels and queries mix Turkish and ASCII
+ * spelling ("IKEA" / "ikea", "Çeşme" / "cesme"), so both sides fold to plain ASCII letters.
+ */
 export function normalizeSearchText(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+  return value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[ıçşğöüâîû]/g, (letter) => TURKISH_LETTER_FOLD[letter] ?? letter);
 }
 
 function matchesQuery(query: string, title: string, subtitle?: string | null): boolean {

@@ -165,8 +165,6 @@ services:
     depends_on: !override
       kafka:
         condition: service_healthy
-      redis:
-        condition: service_healthy
   notification-service:
     environment:
       <<: *managed-ssl

@@ -56,6 +56,8 @@ const SAME_POSITION_DEGREES = 1e-6;
 const ONLINE_WAIT_MS = 30_000;
 /** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
 const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
+/** The moderation service refuses a longer report description. */
+const REPORT_NOTE_MAX_LENGTH = 1000;
 
 /** No answer, or a gateway that gave up on the service: the claim may still have been made. */
 function isLostAnswer(error: unknown): boolean {
@@ -207,6 +209,20 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
       closeReport();
       onActionDone?.();
     },
+    onError: (error) => {
+      // A spot that is gone, or a report the server will not take from this user, gets the same
+      // answer on every try: say why and close instead of keeping a submit that cannot succeed.
+      if (!isParkioApiError(error) || (error.status !== 403 && error.status !== 404)) return;
+      // The catalogue's 403 sentence is about permissions in general; say it about this report.
+      toast.show(
+        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message,
+        'error',
+      );
+      closeReport();
+      if (error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
+      }
+    },
   });
 
   const closeReport = () => {
@@ -233,15 +249,8 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
       {isOwnSpot && variant === 'peek' ? (
         ownSpotNote
       ) : isOwnSpot ? (
-        <View style={styles.barRow}>
-          {ownSpotNote}
-          <IconButton
-            icon="flag-outline"
-            variant="destructiveGhost"
-            accessibilityLabel={t('spot.report')}
-            onPress={() => setReportOpen(true)}
-          />
-        </View>
+        // The server refuses a report of one's own spot.
+        <View style={styles.barRow}>{ownSpotNote}</View>
       ) : variant === 'peek' ? (
         <View style={styles.peekRow}>
           <Button
@@ -338,7 +347,7 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
           placeholder={t('spot.report.descriptionPlaceholder')}
           value={reportNote}
           onChangeText={setReportNote}
-          maxLength={2000}
+          maxLength={REPORT_NOTE_MAX_LENGTH}
           minHeight={88}
         />
         {reportMutation.isError ? (

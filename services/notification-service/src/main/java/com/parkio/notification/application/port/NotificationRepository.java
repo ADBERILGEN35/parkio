@@ -1,8 +1,10 @@
 package com.parkio.notification.application.port;
 
 import com.parkio.notification.domain.Notification;
+import com.parkio.notification.domain.NotificationType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,4 +25,11 @@ public interface NotificationRepository {
      * Returns how many it marked; notifications already READ are left as they are.
      */
     int markAllReadByUserId(UUID userId, Instant readAt);
+
+    /**
+     * Replaces what the user's notification says (type, title, body, metadata) and keeps its status, read time and
+     * creation time. Returns false when the user has no notification with that id.
+     */
+    boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
+                           Map<String, String> metadata);
 }

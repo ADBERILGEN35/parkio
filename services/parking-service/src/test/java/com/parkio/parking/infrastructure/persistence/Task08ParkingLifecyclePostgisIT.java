@@ -8,6 +8,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
+import com.parkio.parking.application.OutcomeValidationApplicationService;
+import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort;
+import com.parkio.parking.application.port.OutcomeOperationalizationObserverPort;
+import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.infrastructure.lifecycle.OutcomeValidationTriggerJob;
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,12 +33,16 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -87,6 +99,21 @@ class Task08ParkingLifecyclePostgisIT {
 
     @Autowired
     private ParkingApplicationService parking;
+
+    @Autowired
+    private OutcomeEvaluationTriggerPort triggerPort;
+
+    @Autowired
+    private OutcomeValidationApplicationService outcomeValidation;
+
+    @Autowired
+    private OutcomeOperationalizationObserverPort outcomeObserver;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MeterRegistry meters;
 
     @MockitoBean
     private MediaReadinessPort mediaReadiness;
@@ -193,6 +220,229 @@ class Task08ParkingLifecyclePostgisIT {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
 
         assertThat(count("parking_spots")).isEqualTo(1);
+    }
+
+    /** Spots created in the same instant: the limited list must start where the whole list starts. */
+    @Test
+    void mySpotsWithTheSameCreationTimeAreOrderedByIdBothWithAndWithoutALimit() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID first = createdSpotId(owner);
+        UUID second = createdSpotId(owner);
+        // PostgreSQL orders uuids by their bytes, as their text does; UUID.compareTo is signed.
+        UUID lower = first.toString().compareTo(second.toString()) < 0 ? first : second;
+        UUID higher = lower.equals(first) ? second : first;
+        for (UUID spot : List.of(higher, lower)) {
+            jdbc.update("UPDATE parking_spots SET created_at = TIMESTAMPTZ '2026-12-09 10:00:00+00' WHERE id = ?",
+                    spot);
+        }
+
+        assertThat(parking.listMySpots(owner, null)).extracting(ParkingSpot::id).containsExactly(higher, lower);
+        assertThat(parking.listMySpots(owner, 1)).extracting(ParkingSpot::id).containsExactly(higher);
+    }
+
+    /**
+     * A trigger type this build cannot read (written by a newer build, or by hand) used to fail
+     * the whole batch before any row was handled, on every run, and its failure count never moved.
+     */
+    @Test
+    void anUnreadableTriggerIsCountedAndDeadLetteredWhileTheRestOfTheBatchIsProcessed() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        jdbc.update("DELETE FROM outcome_evaluation_triggers");
+        UUID unreadable = insertTrigger(spotId, "A_TYPE_FROM_A_NEWER_BUILD", "2026-12-09 09:00:00+00");
+        UUID readable = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:01:00+00");
+        double unreadableDeadLetteredBefore = deadLettered("UNREADABLE_TRIGGER");
+        Runnable tick = triggerJobTick();
+
+        tick.run();
+
+        assertThat(jdbc.queryForObject("SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, readable)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Integer.class, unreadable)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT last_failure_stage FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                String.class, unreadable)).isEqualTo("UNREADABLE_TRIGGER");
+
+        for (int run = 1; run < 10; run++) {
+            tick.run();
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT dead_lettered FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, unreadable)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, unreadable)).isFalse();
+        assertThat(deadLettered("UNREADABLE_TRIGGER")).isEqualTo(unreadableDeadLetteredBefore + 1);
+    }
+
+    /**
+     * A database error while one trigger is handled (here: its "processed" update is refused) used
+     * to roll back the whole batch, its failure count with it, so the same batch came back every
+     * run. The other rows must go through, the failing one must count up to the dead-letter limit
+     * (3 in tests), and after that nothing holds the queue.
+     */
+    @Test
+    void aDatabaseErrorOnOneTriggerFailsOnlyThatTriggerUntilItIsDeadLettered() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        jdbc.update("DELETE FROM outcome_evaluation_triggers");
+        UUID failing = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:00:00+00");
+        UUID first = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:01:00+00");
+        UUID second = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:02:00+00");
+        jdbc.execute("""
+                CREATE FUNCTION task08_refuse_processed() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.processed AND NEW.evaluation_id = '%s' THEN
+                        RAISE EXCEPTION 'refused by the test';
+                    END IF;
+                    RETURN NEW;
+                END $$""".formatted(failing));
+        jdbc.execute("""
+                CREATE TRIGGER task08_refuse_processed BEFORE UPDATE ON outcome_evaluation_triggers
+                FOR EACH ROW EXECUTE FUNCTION task08_refuse_processed()""");
+        double persistenceDeadLetteredBefore = deadLettered("PERSISTENCE_FAILURE");
+        try {
+            Runnable tick = triggerJobTick();
+            for (int run = 1; run <= 3; run++) {
+                tick.run();
+                assertThat(processed(first)).as("run %d", run).isTrue();
+                assertThat(processed(second)).as("run %d", run).isTrue();
+                assertThat(jdbc.queryForObject(
+                        "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                        Integer.class, failing)).as("run %d", run).isEqualTo(run);
+            }
+            assertThat(jdbc.queryForObject(
+                    "SELECT dead_lettered FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                    Boolean.class, failing)).isTrue();
+            assertThat(deadLettered("PERSISTENCE_FAILURE")).isEqualTo(persistenceDeadLetteredBefore + 1);
+
+            UUID later = insertTrigger(spotId, "EXPIRATION", "2026-12-09 09:03:00+00");
+            tick.run();
+            assertThat(processed(later)).isTrue();
+            assertThat(jdbc.queryForObject(
+                    "SELECT failure_count FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                    Integer.class, failing)).isEqualTo(3);
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS task08_refuse_processed ON outcome_evaluation_triggers");
+            jdbc.execute("DROP FUNCTION IF EXISTS task08_refuse_processed()");
+        }
+    }
+
+    private boolean processed(UUID evaluationId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",
+                Boolean.class, evaluationId));
+    }
+
+    /** The job is off in tests; this is one run of it. */
+    private Runnable triggerJobTick() {
+        OutcomeValidationTriggerJob job = new OutcomeValidationTriggerJob(
+                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), transactionManager, 100);
+        return job::processPendingTriggers;
+    }
+
+    private double deadLettered(String stage) {
+        Counter counter = meters.find("parkio.parking.outcome.trigger.dead_lettered").tag("stage", stage).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private UUID insertTrigger(UUID spotId, String type, String createdAt) {
+        UUID evaluationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO outcome_evaluation_triggers (id, evaluation_id, parking_spot_id, trigger_type,
+                    trigger_reference, evidence_cutoff_at, created_at)
+                VALUES (?, ?, ?, ?, ?, TIMESTAMPTZ '2026-12-09 09:30:00+00', CAST(? AS TIMESTAMPTZ))
+                """,
+                UUID.nameUUIDFromBytes(("outcome-trigger|" + evaluationId).getBytes(StandardCharsets.UTF_8)),
+                evaluationId, spotId, type, UUID.randomUUID(), createdAt);
+        return evaluationId;
+    }
+
+    /** A create looks its photo up while it holds the photo's lock; that must not read every spot. */
+    @Test
+    void photoLookupOfACreateIsServedByAnIndex() {
+        assertThat(planOf("SELECT 1 FROM parking_spots WHERE media_id = " + NO_ONE
+                + " AND status <> 'REVIEW_FAILED'")).contains("idx_parking_spots_media_id");
+    }
+
+    /**
+     * What one account erasure looks up by the user alone, in tables that only grow. The older
+     * indexes of these tables lead with the subject type or cover only part of the rows.
+     */
+    @Test
+    void accountErasureLookupsAreServedByIndexes() {
+        assertThat(planOf("DELETE FROM parking_sessions WHERE user_id = " + NO_ONE))
+                .contains("idx_parking_sessions_user_id ");
+        assertThat(planOf("UPDATE trust_ledger SET subject_id = subject_id WHERE subject_id = " + NO_ONE))
+                .contains("idx_trust_ledger_subject_id ");
+        assertThat(planOf("SELECT id FROM trust_snapshot WHERE subject_id = " + NO_ONE))
+                .contains("idx_trust_snapshot_subject_id ");
+        assertThat(planOf("UPDATE fraud_evaluation_ledger SET subject_id = subject_id WHERE subject_id = " + NO_ONE))
+                .contains("idx_fraud_evaluation_ledger_subject_id ");
+        assertThat(planOf("UPDATE pending_reward_ledger SET reward_subject_id = reward_subject_id"
+                + " WHERE reward_subject_id = " + NO_ONE))
+                .contains("idx_pending_reward_ledger_subject_id ");
+    }
+
+    private static final String NO_ONE = "'00000000-0000-0000-0000-000000000000'";
+
+    /** The plan of a statement when a sequential scan is the last resort: what the planner can use. */
+    private String planOf(String sql) {
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                // An almost empty table is read as a whole otherwise.
+                statement.execute("SET LOCAL enable_seqscan = off");
+                StringBuilder lines = new StringBuilder();
+                try (ResultSet rows = statement.executeQuery("EXPLAIN " + sql)) {
+                    while (rows.next()) {
+                        lines.append(rows.getString(1)).append('\n');
+                    }
+                }
+                return lines.toString();
+            } finally {
+                connection.rollback();
+                connection.setAutoCommit(true);
+            }
+        });
+    }
+
+    @Test
+    void concurrentCreatesFromOnePhotoMakeOneSpot() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String body = createBody(UUID.randomUUID(), "task08-one-photo");
+        int requests = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CyclicBarrier start = new CyclicBarrier(requests);
+        try {
+            List<Future<MvcResult>> answers = new java.util.ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                answers.add(pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    // Each request carries its own key, so the idempotency record cannot merge them.
+                    return mockMvc.perform(authenticated(post("/api/v1/parking/spots"), owner)
+                                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(body))
+                            .andReturn();
+                }));
+            }
+            List<Integer> statuses = new java.util.ArrayList<>();
+            for (Future<MvcResult> answer : answers) {
+                org.springframework.mock.web.MockHttpServletResponse response =
+                        answer.get(30, TimeUnit.SECONDS).getResponse();
+                statuses.add(response.getStatus());
+                if (response.getStatus() != 201) {
+                    assertThat(response.getContentAsString()).contains("MEDIA_ALREADY_USED");
+                }
+            }
+
+            assertThat(statuses).containsExactlyInAnyOrder(201, 409, 409, 409);
+            assertThat(count("parking_spots")).isEqualTo(1);
+            assertThat(count("outbox_events")).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

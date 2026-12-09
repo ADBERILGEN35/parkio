@@ -92,3 +92,37 @@ describe('spot review queue API', () => {
     expect(requests).toEqual([]);
   });
 });
+
+describe('staff report reads', () => {
+  it('asks for the reports behind a case with its paging', async () => {
+    let query = '';
+    server.use(
+      http.get(`${BASE}/moderation/cases/:caseId/reports`, ({ request }) => {
+        query = new URL(request.url).search;
+        return HttpResponse.json([]);
+      }),
+    );
+
+    await expect(moderationApi.getCaseReports(CASE_ID, { page: 0, size: 50 })).resolves.toEqual([]);
+    expect(requests).toEqual([`GET /api/v1/moderation/cases/${CASE_ID}/reports`]);
+    expect(query).toBe('?page=0&size=50');
+  });
+
+  it('refuses a case id that is not a UUID before sending', async () => {
+    await expect(moderationApi.getCaseReports('../appeals')).rejects.toBeInstanceOf(ValidationError);
+    expect(requests).toEqual([]);
+  });
+
+  it('asks for the reports without a case', async () => {
+    let query = '';
+    server.use(
+      http.get(`${BASE}/moderation/reports`, ({ request }) => {
+        query = new URL(request.url).search;
+        return HttpResponse.json([]);
+      }),
+    );
+
+    await expect(moderationApi.getReportsWithoutCase({ size: 20 })).resolves.toEqual([]);
+    expect(query).toBe('?withoutCase=true&size=20');
+  });
+});

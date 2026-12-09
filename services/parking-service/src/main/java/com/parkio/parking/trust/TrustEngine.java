@@ -172,7 +172,7 @@ public final class TrustEngine {
     private static TrustScore score(int positiveMass, int negativeMass, TrustPolicyConfig policy) {
         int numerator = policy.priorPositiveMass() + positiveMass;
         int denominator = policy.priorPositiveMass() + policy.priorNegativeMass() + positiveMass + negativeMass;
-        return TrustScore.of(divideRounded(numerator * TrustPolicyConfig.BASIS_POINTS, denominator));
+        return TrustScore.of(divideRounded((long) numerator * TrustPolicyConfig.BASIS_POINTS, denominator));
     }
 
     private static TrustConfidence confidence(int totalMass, TrustPolicyConfig policy) {
@@ -181,7 +181,7 @@ public final class TrustEngine {
         }
         return TrustConfidence.of(Math.min(
                 TrustPolicyConfig.BASIS_POINTS,
-                divideRounded(totalMass * TrustPolicyConfig.BASIS_POINTS, policy.confidenceSaturationMass())));
+                divideRounded((long) totalMass * TrustPolicyConfig.BASIS_POINTS, policy.confidenceSaturationMass())));
     }
 
     private static TrustSnapshot.Level level(

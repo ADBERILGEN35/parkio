@@ -81,13 +81,17 @@ export interface LevelRule {
 
 /**
  * One ranked row (`GET /gamification/leaderboard`) — mirrors `LeaderboardEntryResponse`.
- * Only the platform user id is exposed — no display names in this response.
+ * No display names. A newer gamification-service sends, on every row, a short public `handle`
+ * and `isMe` (true only on the caller's own row), and a pseudonymous `userId` on other users'
+ * rows; an older one sends neither field.
  */
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
   totalPoints: number;
   currentLevel: number;
+  handle?: string | null;
+  isMe?: boolean;
 }
 
 /** Backend DTO name aliases. */

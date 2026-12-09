@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
 import com.parkio.parking.domain.ParkingSpot;
@@ -83,7 +84,11 @@ public class ParkingController {
         this.communityClaimMetrics = communityClaimMetrics;
     }
 
-    @Operation(summary = "Create a parking spot")
+    @Operation(
+            summary = "Create a parking spot",
+            description = "One photo makes one spot: a mediaId that a spot already uses is refused with 409 "
+                    + "MEDIA_ALREADY_USED, unless the review of that spot failed. A request repeated with its "
+                    + "Idempotency-Key gets the stored response.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @PostMapping("/spots")
@@ -94,13 +99,24 @@ public class ParkingController {
         UUID ownerUserId = requireUserId(userId);
         String path = "/api/v1/parking/spots";
         String fingerprint = RequestFingerprint.sha256(objectMapper, createFingerprint(path, request));
+        // A key that has its record is answered from it, or refused as reused, whatever
+        // media-service says about the photo by now. Only a first request has the photo checked,
+        // and before the idempotent transaction opens: no database connection waits for media-service.
+        ParkingApplicationService.CheckedSpotPhoto photo =
+                idempotencyService.hasRecord(ownerUserId, "POST", idempotencyKey)
+                        ? null
+                        : parkingService.checkSpotPhoto(ownerUserId, request.mediaId());
         IdempotentResponse<SpotResponse> response = idempotencyService.execute(
                 ownerUserId, "POST", path, idempotencyKey, fingerprint, SpotResponse.class, () -> {
                     CreateSpotCommand command = new CreateSpotCommand(ownerUserId, request.mediaId(),
                             request.latitude(), request.longitude(), request.addressText(), request.description(),
                             request.manualLocationEdited(), request.suitableVehicleTypes(), request.parkingContext(),
                             request.legalStatus(), request.violationReasons());
-                    ParkingSpot spot = parkingService.createSpot(command);
+                    // Without a checked photo only when the record expired after it was read. Then
+                    // media-service is asked inside this transaction: rare, and the answer is the same.
+                    ParkingSpot spot = photo != null
+                            ? parkingService.submitSpot(command, photo)
+                            : parkingService.createSpot(command);
                     return IdempotentResponse.first(201, SpotResponse.from(spot));
                 });
         return ResponseEntity.status(response.statusCode())
@@ -131,12 +147,16 @@ public class ParkingController {
                                       @RequestHeader(value = ROLES_HEADER, required = false) String roles,
                                       @PathVariable("spotId") UUID spotId) {
         UUID viewerUserId = requireUserId(userId);
-        return PublicSpotResponse.from(parkingService.getSpotForViewer(spotId, viewerUserId, hasModeratorRole(roles)));
+        boolean canModerate = hasModeratorRole(roles);
+        ParkingSpot spot = parkingService.getSpotForViewer(spotId, viewerUserId, canModerate);
+        // A moderator who owns the spot is its owner here, as in the rule against deciding one's own spot.
+        return PublicSpotResponse.from(spot, canModerate && !spot.isOwnedBy(viewerUserId));
     }
 
     /**
      * Short-lived signed URL for the spot's photo, on demand (detail view) rather
-     * than in list responses — one signed URL per explicit request.
+     * than in list responses — one signed URL per explicit request. {@code variant=small}
+     * asks for the small copy that list rows and thumbnails need.
      */
     @Operation(summary = "Get signed URL for spot media")
     @SecurityRequirement(name = "bearerAuth")
@@ -145,10 +165,18 @@ public class ParkingController {
     public SpotMediaAccessUrlResponse getSpotMediaAccessUrl(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @PathVariable("spotId") UUID spotId) {
+            @PathVariable("spotId") UUID spotId,
+            @Parameter(description = "Which copy of the photo: `original` (default) or `small` (lists, previews).",
+                    schema = @Schema(type = "string", allowableValues = {"original", "small"},
+                            defaultValue = "original"))
+            @RequestParam(value = "variant", required = false) String variant) {
         UUID requesterUserId = requireUserId(userId);
+        // Read before anything else: an unknown value is a 400 INVALID_REQUEST, not a call to media-service.
+        MediaAccessPort.Variant copy = variant == null || variant.isEmpty()
+                ? MediaAccessPort.Variant.ORIGINAL
+                : MediaAccessPort.Variant.fromWireName(variant);
         return SpotMediaAccessUrlResponse.from(
-                parkingService.getSpotMediaAccessUrl(spotId, requesterUserId, hasModeratorRole(roles)));
+                parkingService.getSpotMediaAccessUrl(spotId, requesterUserId, hasModeratorRole(roles), copy));
     }
 
     /**
@@ -296,14 +324,17 @@ public class ParkingController {
         }
     }
 
-    @Operation(summary = "List current user's parking spots")
+    @Operation(
+            summary = "List current user's parking spots",
+            description = "Newest first. With limit (1 to 200) only the newest spots; without it the whole list.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @GetMapping("/my-spots")
     public List<SpotResponse> listMySpots(
-            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestParam(value = "limit", required = false) Integer limit) {
         UUID ownerUserId = requireUserId(userId);
-        return parkingService.listMySpots(ownerUserId).stream().map(SpotResponse::from).toList();
+        return parkingService.listMySpots(ownerUserId, limit).stream().map(SpotResponse::from).toList();
     }
 
     @Operation(summary = "Get current user's parking spot by id")

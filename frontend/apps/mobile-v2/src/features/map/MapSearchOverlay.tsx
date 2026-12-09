@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { GeocodeResult } from '@parkio/types';
@@ -12,6 +12,7 @@ import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
 import { usePlaceSearch, useRecentSearches } from './hooks';
+import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
   /** Radius/level chip content, e.g. "1200 m · Sv 3". */
@@ -21,6 +22,16 @@ export interface MapSearchOverlayProps {
   onSearchArea: () => void;
   onLocate: () => void;
   onPickPlace: (place: GeocodeResult) => void;
+  /** The place last chosen from the results: named in the box until it is cleared. */
+  selectedPlace?: GeocodeResult | null;
+  onClearPlace?: () => void;
+  /** Android Back closes the open panel; false while the map is not on screen. */
+  closeOnBack?: boolean;
+  /**
+   * Height the open results panel adds to the overlay (0 when closed): the map frames a picked
+   * place without it, although the panel is still measured when the pick moves the map.
+   */
+  onPanelSpaceChange?: (space: number) => void;
 }
 
 /**
@@ -35,6 +46,10 @@ export function MapSearchOverlay({
   onSearchArea,
   onLocate,
   onPickPlace,
+  selectedPlace = null,
+  onClearPlace,
+  closeOnBack = true,
+  onPanelSpaceChange,
 }: MapSearchOverlayProps) {
   const theme = useTheme();
   const t = useT();
@@ -43,6 +58,13 @@ export function MapSearchOverlay({
   const [focused, setFocused] = useState(false);
   const places = usePlaceSearch(query);
   const { recent, push } = useRecentSearches();
+
+  const closePanel = () => {
+    setQuery('');
+    setFocused(false);
+    Keyboard.dismiss();
+  };
+  useCloseOnBack(focused && closeOnBack, closePanel);
 
   const pick = (place: GeocodeResult) => {
     push(place);
@@ -53,6 +75,9 @@ export function MapSearchOverlay({
   };
 
   const showPanel = focused;
+  useEffect(() => {
+    if (!showPanel) onPanelSpaceChange?.(0);
+  }, [showPanel, onPanelSpaceChange]);
   const showingRecent = query.trim().length < 3;
   const results = showingRecent ? recent : (places.data ?? []);
   // Only a successful empty answer is "no results" (#683): a failure says what went wrong.
@@ -64,7 +89,7 @@ export function MapSearchOverlay({
       <Glass radius={999} style={styles.pill} contentStyle={styles.pillContent}>
         <MaterialCommunityIcons name="magnify" size={20} color={colors.onSurfaceVariant} />
         <TextInput
-          value={query}
+          value={focused ? query : (selectedPlace?.primary ?? '')}
           onChangeText={setQuery}
           onFocus={() => setFocused(true)}
           placeholder={t('map.searchPlaceholder')}
@@ -79,11 +104,15 @@ export function MapSearchOverlay({
             size={32}
             variant="glassless"
             accessibilityLabel={t('common.close')}
-            onPress={() => {
-              setQuery('');
-              setFocused(false);
-              Keyboard.dismiss();
-            }}
+            onPress={closePanel}
+          />
+        ) : selectedPlace && onClearPlace ? (
+          <IconButton
+            icon="close"
+            size={32}
+            variant="glassless"
+            accessibilityLabel={t('map.search.clearPlace')}
+            onPress={onClearPlace}
           />
         ) : (
           <IconButton
@@ -122,63 +151,83 @@ export function MapSearchOverlay({
       )}
 
       {showPanel && (
-        <Glass radius={20} style={styles.panel} contentStyle={styles.panelContent}>
-          {showingRecent && results.length > 0 ? (
-            <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant} style={styles.panelHeading}>
-              {t('map.recentSearches')}
-            </AppText>
-          ) : null}
-          {!showingRecent && (places.isFetching || searchState === 'loading') ? (
-            <View style={styles.loadingBlock}>
-              <Skeleton height={18} width="80%" />
-              <Skeleton height={18} width="60%" />
-            </View>
-          ) : searchFailed ? (
-            <View style={styles.errorBlock} accessibilityLiveRegion="polite">
-              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                {t(discoveryFailureCopyKey(searchState, 'map.search.error'))}
+        <View
+          testID="map-search-panel"
+          onLayout={(event) =>
+            onPanelSpaceChange?.(event.nativeEvent.layout.height + styles.host.gap)
+          }
+        >
+          <Glass radius={20} style={styles.panel} contentStyle={styles.panelContent}>
+            {showingRecent && results.length > 0 ? (
+              <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant} style={styles.panelHeading}>
+                {t('map.recentSearches')}
               </AppText>
-              <Button
-                label={t('map.state.retry')}
-                size="sm"
-                variant="tonal"
-                onPress={() => void places.refetch()}
-              />
-            </View>
-          ) : results.length === 0 ? (
-            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.panelHeading}>
-              {showingRecent ? t('map.searchPlaceholder') : t('map.noPlaceResults')}
-            </AppText>
-          ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
-              {results.map((place) => (
-                <Pressable
-                  key={place.id}
-                  onPress={() => pick(place)}
-                  accessibilityRole="button"
-                  accessibilityLabel={place.primary}
-                  style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
-                >
-                  <MaterialCommunityIcons
-                    name={showingRecent ? 'history' : 'map-marker-outline'}
-                    size={18}
-                    color={colors.onSurfaceVariant}
-                  />
-                  <View style={styles.resultLabels}>
-                    <AppText variant="bodyMd" numberOfLines={1}>
-                      {place.primary}
-                    </AppText>
-                    {place.secondary ? (
-                      <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                        {place.secondary}
+            ) : null}
+            {!showingRecent && (places.isFetching || searchState === 'loading') ? (
+              <View style={styles.loadingBlock}>
+                <Skeleton height={18} width="80%" />
+                <Skeleton height={18} width="60%" />
+              </View>
+            ) : searchFailed ? (
+              <View style={styles.errorBlock} accessibilityLiveRegion="polite">
+                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                  {t(discoveryFailureCopyKey(searchState, 'map.search.error'))}
+                </AppText>
+                <Button
+                  label={t('map.state.retry')}
+                  size="sm"
+                  variant="tonal"
+                  onPress={() => void places.refetch()}
+                />
+              </View>
+            ) : results.length === 0 && showingRecent ? (
+              <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.panelHeading}>
+                {t('map.searchPlaceholder')}
+              </AppText>
+            ) : results.length === 0 ? (
+              // The server also answers "nothing" while its place provider is down: let the user ask again.
+              <View style={styles.errorBlock} accessibilityLiveRegion="polite">
+                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                  {t('map.noPlaceResults')}
+                </AppText>
+                <Button
+                  label={t('map.state.retry')}
+                  size="sm"
+                  variant="tonal"
+                  onPress={() => void places.refetch()}
+                />
+              </View>
+            ) : (
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
+                {results.map((place) => (
+                  <Pressable
+                    key={place.id}
+                    onPress={() => pick(place)}
+                    accessibilityRole="button"
+                    accessibilityLabel={[place.primary, place.secondary].filter(Boolean).join(', ')}
+                    style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
+                  >
+                    <MaterialCommunityIcons
+                      name={showingRecent ? 'history' : 'map-marker-outline'}
+                      size={18}
+                      color={colors.onSurfaceVariant}
+                    />
+                    <View style={styles.resultLabels}>
+                      <AppText variant="bodyMd" numberOfLines={1}>
+                        {place.primary}
                       </AppText>
-                    ) : null}
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-        </Glass>
+                      {place.secondary ? (
+                        <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                          {place.secondary}
+                        </AppText>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </Glass>
+        </View>
       )}
     </View>
   );

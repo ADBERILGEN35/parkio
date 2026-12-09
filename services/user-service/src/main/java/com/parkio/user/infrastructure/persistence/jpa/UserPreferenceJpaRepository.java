@@ -23,7 +23,8 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
      *   <li>no answer given that day ("left by car", "not by car" or a cancel), whatever the return time;</li>
      *   <li>no plan on its way back (its return check not completed) that returns that day or later.</li>
      * </ul>
-     * An answer saved without its day counts for {@code smart_return_today_date}.
+     * An answer saved without its day counts for {@code smart_return_today_date}. A suspended account is
+     * never due: it can no longer answer or switch the feature off. Only the preference rows are locked.
      */
     @Query(value = """
             SELECT * FROM user_preferences
@@ -31,6 +32,8 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
               AND notifications_enabled = true
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
+              AND EXISTS (SELECT 1 FROM user_profiles p
+                          WHERE p.id = user_preferences.user_profile_id AND p.status = 'ACTIVE')
               AND (last_smart_return_prompt_date IS NULL OR last_smart_return_prompt_date <> :promptDate)
               AND COALESCE(smart_return_answered_date, smart_return_today_date) IS DISTINCT FROM :promptDate
               AND NOT (smart_return_today_status IN ('LEFT_BY_CAR', 'RETURN_CHECK_IN_PROGRESS')
@@ -45,12 +48,15 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
             @Param("promptDate") LocalDate promptDate,
             @Param("limit") int limit);
 
+    /** Plans due their return check; as above, never for a suspended account. */
     @Query(value = """
             SELECT * FROM user_preferences
             WHERE smart_return_enabled = true
               AND notifications_enabled = true
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
+              AND EXISTS (SELECT 1 FROM user_profiles p
+                          WHERE p.id = user_preferences.user_profile_id AND p.status = 'ACTIVE')
               AND (smart_return_today_status = 'LEFT_BY_CAR'
                    OR (smart_return_today_status = 'RETURN_CHECK_IN_PROGRESS'
                        AND today_return_check_claim_expires_at <= :now))
