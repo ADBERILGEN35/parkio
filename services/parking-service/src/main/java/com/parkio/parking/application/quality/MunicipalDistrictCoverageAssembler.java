@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -87,7 +88,7 @@ public class MunicipalDistrictCoverageAssembler {
                 && !hit.expired(clock.instant(), cfg.getCacheTtlSeconds())) {
             metrics.recordRequest(
                     "cache_hit",
-                    hit.section().status().name().toLowerCase(),
+                    hit.section().status().name().toLowerCase(Locale.ROOT),
                     policyLabel(cfg),
                     elapsedMs(start),
                     hit.section().activeFacilityCountConsidered(),
@@ -101,7 +102,7 @@ public class MunicipalDistrictCoverageAssembler {
         cache.set(new CacheEntry(clock.instant(), cacheKey, section));
         metrics.recordRequest(
                 section.status() == DistrictCoverageStatus.AVAILABLE ? "success" : "unavailable",
-                section.status().name().toLowerCase(),
+                section.status().name().toLowerCase(Locale.ROOT),
                 policyLabel(cfg),
                 elapsedMs(start),
                 section.activeFacilityCountConsidered(),
