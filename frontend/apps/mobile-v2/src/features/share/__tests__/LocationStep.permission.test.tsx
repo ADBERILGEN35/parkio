@@ -23,9 +23,12 @@ jest.mock('@/features/map/hooks', () => ({
 
 describe('LocationStep after a permanent location denial', () => {
   beforeEach(() => {
+    // React Native's Linking.openSettings is a shared jest.fn: its calls outlive a restored spy.
+    jest.clearAllMocks();
     mockCanAskAgain.current = false;
     useShareDraftStore.getState().reset();
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('opens the system settings, where the permission can still be granted', () => {
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
