@@ -3,7 +3,7 @@ import type { AdminRoleName } from '@parkio/types';
 import { hasSuperAdminRole, isErasureLockedUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -38,6 +38,12 @@ export function AdminUserDetailPage() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   // A refusal that means the account changed meanwhile; shown above the refreshed account.
   const [refusal, setRefusal] = useState<unknown>(null);
+  // The dialog gives focus back to its opener, which the refetch may replace ("Suspend" becomes
+  // "Reactivate"): the keyboard goes to the refusal instead. Its alert role announces it.
+  const refusalRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusal) refusalRef.current?.focus();
+  }, [refusal]);
 
   const detail = useQuery({
     queryKey: adminKeys.userDetail(id),
@@ -203,7 +209,7 @@ export function AdminUserDetailPage() {
       </p>
       <div className="flex flex-col gap-lg">
         {refusal ? (
-          <div className="flex flex-col gap-xs">
+          <div ref={refusalRef} tabIndex={-1} className="flex flex-col gap-xs rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <FriendlyApiErrorMessage error={refusal} fallback={t('users.toast.actionFailed')} />
             <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
           </div>

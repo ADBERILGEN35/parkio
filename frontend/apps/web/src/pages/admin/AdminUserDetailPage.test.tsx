@@ -371,16 +371,22 @@ describe('AdminUserDetailPage action errors', () => {
     expect(await screen.findByRole('button', { name: 'Yeniden etkinleştir' })).toBeInTheDocument();
     expect(getUser).toHaveBeenCalledTimes(2);
     const block = screen.getByText(/İşlem reddedildi/).parentElement;
+    // The opener ("Askıya al") is gone after the refetch: the keyboard is on the refusal.
+    expect(screen.queryByRole('button', { name: 'Askıya al' })).not.toBeInTheDocument();
+    expect(block).toHaveFocus();
     expect(block).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
     expect(block).toHaveTextContent('INVALID_ADMIN_ACTION');
     expect(block).not.toHaveTextContent('Backend text that is never shown.');
 
     // A later dialog starts clean, and cancelling it does not bring the old refusal back.
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Yeniden etkinleştir' }));
+    const opener = screen.getByRole('button', { name: 'Yeniden etkinleştir' });
+    await user.click(opener);
     expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'İptal' }));
     expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    // A cancelled dialog still gives the focus back to the button that opened it.
+    expect(opener).toHaveFocus();
   });
 
   it.each([
