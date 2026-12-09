@@ -1,4 +1,5 @@
 import { ParkioApiError } from '@parkio/api-client';
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { apiErrorBody } from '@/test/server';
 import type { ParkioSdk } from '@/app/sdk';
@@ -25,6 +26,7 @@ function createSdkMock(): ParkioSdk {
     parkingApi: {
       getMySpots: vi.fn(async () => []),
       getNearbySpots: vi.fn(async () => []),
+      getNearbyRoadsideSegments: vi.fn(async () => []),
       getSpot: vi.fn(async () => ({ id: 's1' })),
       getSpotMediaAccessUrl: vi.fn(async () => ({ accessUrl: 'https://img.test/a' })),
     },
@@ -96,6 +98,20 @@ describe('me and parking query options', () => {
       expect((refetch as (query: never) => boolean)(after(notPublished))).toBe(false);
       expect((refetch as (query: never) => boolean)(after(null))).toBe(true);
     }
+  });
+
+  it('asks once for roadside segments across viewports while they are not published', async () => {
+    const sdk = createSdkMock();
+    const notPublished = new ParkioApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(notPublished);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const viewport = (lat: number) =>
+      nearbyRoadsideSegmentsQueryOptions(sdk, { lat, lng: 27.14, radiusMeters: 1000 } as never);
+
+    await expect(client.fetchQuery(viewport(38.42))).rejects.toBe(notPublished);
+    await expect(client.fetchQuery(viewport(38.43))).rejects.toBe(notPublished);
+
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
   });
 
   it('polls the own-spots list', () => {

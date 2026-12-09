@@ -84,8 +84,12 @@ function isNotFound(error: unknown): boolean {
 /**
  * İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. The server answers
  * 404 while roadside publication is off: that answer is final, so it is not fetched again on
- * focus, reconnect or remount (4xx answers are not retried anyway).
+ * focus, reconnect or remount (4xx answers are not retried anyway). Every pan is a new key, so the
+ * answer is also remembered across keys for a while instead of asking again for each viewport.
  */
+const ROADSIDE_UNAVAILABLE_MS = 10 * 60_000;
+let roadsideUnavailable: { error: unknown; until: number } | null = null;
+
 export function nearbyRoadsideSegmentsQueryOptions(
   sdk: ParkioSdk,
   filters: RoadsideSegmentNearbyParams,
@@ -93,7 +97,15 @@ export function nearbyRoadsideSegmentsQueryOptions(
   const unlessNotFound = (query: { state: { error: unknown } }) => !isNotFound(query.state.error);
   return queryOptions({
     queryKey: parkingKeys.roadsideNearby(filters),
-    queryFn: ({ signal }) => sdk.parkingApi.getNearbyRoadsideSegments(filters, signal),
+    queryFn: async ({ signal }) => {
+      if (roadsideUnavailable && Date.now() < roadsideUnavailable.until) throw roadsideUnavailable.error;
+      try {
+        return await sdk.parkingApi.getNearbyRoadsideSegments(filters, signal);
+      } catch (error) {
+        if (isNotFound(error)) roadsideUnavailable = { error, until: Date.now() + ROADSIDE_UNAVAILABLE_MS };
+        throw error;
+      }
+    },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchOnWindowFocus: unlessNotFound,
