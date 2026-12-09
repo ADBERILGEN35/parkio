@@ -212,6 +212,15 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     webViewRef.current?.injectJavaScript(script);
   }, []);
 
+  // The WebView's renderer died (Android) or its content process ended (iOS): the page is gone and
+  // a reload would boot the same document again. Start a new one, so the boot, queue and
+  // watchdog run as on first load; commands sent until it boots are queued for it.
+  const restartDocument = useCallback(() => {
+    readyRef.current = false;
+    setMapErrorCode(null);
+    setWebViewEpoch((epoch) => epoch + 1);
+  }, []);
+
   const retryMap = useCallback(() => {
     trackProductEvent('retry_attempted');
     retryPendingRef.current = true;
@@ -360,6 +369,8 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         ref={webViewRef}
         source={{ html }}
         onMessage={handleMessage}
+        onRenderProcessGone={restartDocument}
+        onContentProcessDidTerminate={restartDocument}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
         onOpenWindow={() => {
           // Block window.open / target=_blank from becoming an external browser.

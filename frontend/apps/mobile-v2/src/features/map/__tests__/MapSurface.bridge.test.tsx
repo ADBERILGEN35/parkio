@@ -9,6 +9,8 @@ const MAP_BOOT_TIMEOUT_MS = 10_000;
 interface WebViewStubProps {
   source: { html: string };
   onMessage: (event: { nativeEvent: { data: string } }) => void;
+  onRenderProcessGone?: () => void;
+  onContentProcessDidTerminate?: () => void;
 }
 
 const mockInject = jest.fn();
@@ -185,6 +187,30 @@ describe('MapSurface bridge readiness', () => {
     post('boot', oldDocument);
     expect(mockInject).not.toHaveBeenCalled();
     expect(onReady).toHaveBeenCalledTimes(1);
+
+    post('boot');
+    expect(injectedOps()).toEqual(['setSpots']);
+    expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the Android renderer is gone', 'onRenderProcessGone'],
+    ['the iOS content process ended', 'onContentProcessDidTerminate'],
+  ] as const)('starts a new map document when %s', (_reason, event) => {
+    const onReady = jest.fn();
+    const { ref } = renderSurface({ onReady });
+    const firstDocument = currentDocument();
+    post('boot');
+    mockInject.mockClear();
+
+    act(() => {
+      mockWebViewProps?.[event]?.();
+    });
+    expect(currentDocument()).not.toBe(firstDocument);
+    act(() => {
+      ref.current?.setSpots([]);
+    });
+    expect(mockInject).not.toHaveBeenCalled();
 
     post('boot');
     expect(injectedOps()).toEqual(['setSpots']);
