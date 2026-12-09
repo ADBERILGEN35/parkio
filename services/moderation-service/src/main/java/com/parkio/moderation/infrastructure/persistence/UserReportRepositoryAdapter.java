@@ -63,6 +63,34 @@ public class UserReportRepositoryAdapter implements UserReportRepository {
     @Override
     public List<Listed> findRecent(boolean withoutCaseOnly, UUID viewerId, boolean hideAboutViewerAccount,
                                    int page, int size) {
+        List<Object> args = new ArrayList<>(List.of(viewerId, viewerId, viewerId));
+        if (hideAboutViewerAccount) {
+            args.add(viewerId);
+        }
+        args.add(size);
+        args.add((long) page * size);
+        return jdbc.query(recentReportsSql(withoutCaseOnly, hideAboutViewerAccount), (rs, rowNum) -> {
+            ModerationTargetType targetType = ModerationTargetType.valueOf(rs.getString("target_type"));
+            boolean ownerUnknown = targetType != ModerationTargetType.USER
+                    && rs.getObject("spot_owner") == null && rs.getObject("photo_spot_owner") == null
+                    && rs.getObject("case_owner") == null;
+            return new Listed(new UserReport(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("reporter_user_id", UUID.class),
+                    targetType,
+                    rs.getObject("target_id", UUID.class),
+                    ModerationReason.valueOf(rs.getString("reason")),
+                    rs.getString("description"),
+                    rs.getObject("case_id", UUID.class),
+                    rs.getTimestamp("created_at").toInstant()), ownerUnknown);
+        }, args.toArray());
+    }
+
+    /**
+     * The staff report list. Parameters: the viewer three times, the viewer again when
+     * {@code hideAboutViewerAccount}, then the page size and the offset.
+     */
+    static String recentReportsSql(boolean withoutCaseOnly, boolean hideAboutViewerAccount) {
         // Each lookup is by primary key (spot_owners, media_spot_links, moderation_cases): one row at most.
         StringBuilder sql = new StringBuilder("""
                 SELECT * FROM (
@@ -78,31 +106,13 @@ public class UserReportRepositoryAdapter implements UserReportRepository {
                 ) x
                 WHERE NOT COALESCE(x.spot_owner = ? OR x.photo_spot_owner = ? OR x.case_owner = ?, false)
                 """);
-        List<Object> args = new ArrayList<>(List.of(viewerId, viewerId, viewerId));
         if (hideAboutViewerAccount) {
             sql.append(" AND NOT (x.target_type = 'USER' AND x.target_id = ?)");
-            args.add(viewerId);
         }
         if (withoutCaseOnly) {
             sql.append(" AND x.case_id IS NULL");
         }
         sql.append(" ORDER BY x.created_at DESC, x.id LIMIT ? OFFSET ?");
-        args.add(size);
-        args.add((long) page * size);
-        return jdbc.query(sql.toString(), (rs, rowNum) -> {
-            ModerationTargetType targetType = ModerationTargetType.valueOf(rs.getString("target_type"));
-            boolean ownerUnknown = targetType != ModerationTargetType.USER
-                    && rs.getObject("spot_owner") == null && rs.getObject("photo_spot_owner") == null
-                    && rs.getObject("case_owner") == null;
-            return new Listed(new UserReport(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("reporter_user_id", UUID.class),
-                    targetType,
-                    rs.getObject("target_id", UUID.class),
-                    ModerationReason.valueOf(rs.getString("reason")),
-                    rs.getString("description"),
-                    rs.getObject("case_id", UUID.class),
-                    rs.getTimestamp("created_at").toInstant()), ownerUnknown);
-        }, args.toArray());
+        return sql.toString();
     }
 }
