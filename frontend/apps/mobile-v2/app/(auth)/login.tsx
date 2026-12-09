@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { AccountNotVerifiedError } from '@parkio/api-client';
@@ -25,6 +25,7 @@ import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { adoptSession, SessionPersistenceFailure } from '@/services/auth';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useToast } from '@/providers/ToastProvider';
 
@@ -41,8 +42,17 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [notVerified, setNotVerified] = useState(false);
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
+  // The keyboard's submit key is not disabled like the button, and two presses can land in one
+  // frame: a second sign-in would open a second session.
+  const inFlight = useRef(false);
+  // Shown once: a session the server ended while the app was open (expired, revoked elsewhere).
+  const [sessionEnded] = useState(() => useAuthStore.getState().sessionEndReason !== null);
+  useEffect(() => {
+    useAuthStore.getState().consumeSessionEndReason();
+  }, []);
 
   const submit = async () => {
+    if (inFlight.current) return;
     const parsed = loginSchema.safeParse({ email: email.trim(), password });
     if (!parsed.success) {
       trackProductEvent('auth_login_attempted');
@@ -50,6 +60,7 @@ export default function LoginScreen() {
       setError({ message: t('auth.login.invalid'), traceId: null });
       return;
     }
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     setNotVerified(false);
@@ -82,6 +93,7 @@ export default function LoginScreen() {
         setError(describeApiError(raw, t));
       }
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -97,7 +109,10 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthScreen title={t('auth.login.title')}>
+    <AuthScreen
+      title={t('auth.login.title')}
+      subtitle={sessionEnded ? t('auth.login.sessionEnded') : undefined}
+    >
       <TextField
         label={t('auth.email')}
         placeholder={t('auth.emailPlaceholder')}
