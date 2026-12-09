@@ -224,6 +224,7 @@
       "disabledDescription": "Belediye otopark keşfi bu derlemede kapalı.",
       "invalidIdTitle": "Geçersiz tesis bağlantısı",
       "invalidIdDescription": "Bu tesis URL’si geçerli değil. Haritaya dönüp bir belediye tesisi seçin.",
+      "refreshFailed": "Bu otopark yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
       "notFoundTitle": "Tesis bulunamadı",
       "notFoundDescription": "Bu bağlantı için belediye otopark tesisi yok.",
       "occupancyTitle": "Doluluk",

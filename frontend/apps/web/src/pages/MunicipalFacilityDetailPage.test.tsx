@@ -154,7 +154,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     });
 
     expect(await screen.findByTestId('municipal-facility-refresh-failed')).toHaveTextContent(
-      "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
+      "Couldn't refresh this car park. The occupancy shown may be out of date.",
     );
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-detail-error')).not.toBeInTheDocument();

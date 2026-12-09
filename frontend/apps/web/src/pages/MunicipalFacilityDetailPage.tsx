@@ -442,7 +442,7 @@ export function MunicipalFacilityDetailPage({
           {detailQuery.isError ? (
             <RefreshFailedNotice
               testId="municipal-facility-refresh-failed"
-              message={t('municipal.refreshFailed')}
+              message={t('municipal.detail.refreshFailed')}
               retryLabel={t('discovery.refreshRetry')}
               onRetry={() => void detailQuery.refetch()}
               className="mb-md"

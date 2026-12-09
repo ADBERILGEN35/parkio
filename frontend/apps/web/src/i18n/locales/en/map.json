@@ -224,6 +224,7 @@
       "disabledDescription": "Municipal parking discovery is turned off in this build.",
       "invalidIdTitle": "Invalid facility link",
       "invalidIdDescription": "This facility URL is not valid. Return to the map and select a municipal facility.",
+      "refreshFailed": "Couldn't refresh this car park. The occupancy shown may be out of date.",
       "notFoundTitle": "Facility not found",
       "notFoundDescription": "No municipal parking facility exists for this link.",
       "occupancyTitle": "Occupancy",
