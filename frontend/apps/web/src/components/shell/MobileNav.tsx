@@ -91,6 +91,7 @@ export function MobileNav() {
       <nav
         ref={barRef}
         aria-label={t('primaryAria')}
+        onBlur={onFocusLeave}
         className="fixed inset-x-0 bottom-0 z-50 flex h-16 items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-container-margin pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
       >
         {primaryNav.map((item) => (
@@ -108,7 +109,6 @@ export function MobileNav() {
           aria-expanded={moreOpen}
           aria-controls="mobile-nav-more"
           onClick={moreOpen ? closeMenu : openMenu}
-          onBlur={onFocusLeave}
           className={cn(
             'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm transition-all duration-fast motion-safe:active:scale-90',
             moreOpen
