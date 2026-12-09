@@ -19,7 +19,7 @@ export function TrustProgressCard() {
     >
       {stats.isPending ? (
         <LoadingState label={t('trust.loading')} />
-      ) : stats.isError ? (
+      ) : stats.data === undefined ? (
         <FriendlyApiErrorMessage error={stats.error} />
       ) : (
         <div className="flex flex-col gap-md">

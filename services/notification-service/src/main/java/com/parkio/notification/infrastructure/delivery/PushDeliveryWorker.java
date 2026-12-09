@@ -69,6 +69,8 @@ public class PushDeliveryWorker {
     static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
     /** Recorded for an attempt older than {@code max-age}: a late push is worse than none. */
     static final String REASON_EXPIRED = "EXPIRED";
+    static final String REASON_MISSING_DEVICE_TOKEN = "MISSING_DEVICE_TOKEN";
+    static final String REASON_NOTIFICATION_NOT_FOUND = "NOTIFICATION_NOT_FOUND";
 
     private final NotificationDeliveryAttemptRepository attempts;
     private final DeviceTokenRepository deviceTokens;
@@ -233,7 +235,7 @@ public class PushDeliveryWorker {
             return true;
         }
         if (attempt.deviceTokenId() == null) {
-            fail(attempt, "MISSING_DEVICE_TOKEN");
+            fail(attempt, REASON_MISSING_DEVICE_TOKEN);
             return true;
         }
         Optional<DeviceToken> token = deviceTokens.findById(attempt.deviceTokenId());
@@ -243,7 +245,7 @@ public class PushDeliveryWorker {
         }
         Optional<Notification> notification = notifications.findById(attempt.notificationId());
         if (notification.isEmpty()) {
-            fail(attempt, "NOTIFICATION_NOT_FOUND");
+            fail(attempt, REASON_NOTIFICATION_NOT_FOUND);
             return true;
         }
         if (Thread.currentThread().isInterrupted()) {
@@ -289,7 +291,10 @@ public class PushDeliveryWorker {
         }
         // Unknown acceptance must not create another delivery. FAILED + this reason
         // means unresolved outcome, not proof that the provider rejected the message.
+        // A token or notification that is gone does not come back, so retrying those only delays the FAILED state.
         boolean terminal = ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN.equals(reason)
+                || REASON_MISSING_DEVICE_TOKEN.equals(reason)
+                || REASON_NOTIFICATION_NOT_FOUND.equals(reason)
                 || ExpoPushNotificationSender.FAILURE_CONFIGURATION.equals(reason)
                 || ExpoPushNotificationSender.FAILURE_INVALID_DEVICE_TOKEN.equals(reason);
         boolean willRetry = !terminal && attempt.attemptCount() + 1 < maxAttempts;

@@ -29,6 +29,24 @@ export function createGeocodingApi(client: AxiosInstance) {
         })
         .then((r) => r.data.results);
     },
+
+    /**
+     * The same search with its whole answer, for callers that tell "nothing matches" from
+     * "the provider did not answer" (`degraded`).
+     */
+    searchPlacesResponse(
+      query: string,
+      limit?: number,
+      signal?: AbortSignal,
+      near?: GeocodeNearPoint | null,
+    ): Promise<GeocodeSearchResponse> {
+      return client
+        .get<GeocodeSearchResponse>('/geocoding/search', {
+          params: geocodingSearchParams(query, limit, near),
+          signal,
+        })
+        .then((r) => r.data);
+    },
   };
 }
 

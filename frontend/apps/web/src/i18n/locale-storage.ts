@@ -20,8 +20,20 @@ export function writeStoredLocale(locale: ParkioLocale): void {
   }
 }
 
+/** The first language of the browser's list that Parkio offers, if any. */
+export function readBrowserLocale(): ParkioLocale | null {
+  if (typeof navigator === 'undefined') return null;
+  const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const tag of tags) {
+    const base = typeof tag === 'string' ? tag.trim().toLowerCase().split('-')[0] : '';
+    if (base === 'tr' || base === 'en') return base;
+  }
+  return null;
+}
+
+/** A link's language, then the visitor's own choice, then the browser's, then Turkish. */
 export function resolveInitialLocale(explicit?: ParkioLocale | null): ParkioLocale {
-  return explicit ?? readStoredLocale() ?? DEFAULT_LOCALE;
+  return explicit ?? readStoredLocale() ?? readBrowserLocale() ?? DEFAULT_LOCALE;
 }
 
 export function applyDocumentLocale(locale: ParkioLocale): void {

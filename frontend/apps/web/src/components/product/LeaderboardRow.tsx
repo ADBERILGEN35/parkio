@@ -37,7 +37,7 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
   return (
     <li
       className={cn(
-        'flex items-center gap-md border-b border-outline-variant/20 px-md py-sm last:border-b-0 transition-colors duration-std',
+        'flex items-center gap-sm border-b border-outline-variant/20 px-md py-sm last:border-b-0 transition-colors duration-std',
         isMe ? 'border-l-4 border-l-primary bg-primary/5' : 'hover:bg-surface-container-low',
       )}
     >
@@ -52,15 +52,17 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
         {initialsFor(label)}
       </span>
 
-      <span className="min-w-0 flex-1 truncate text-body-md text-on-surface" title={label}>
+      {/* The name wraps rather than truncates: on a phone the cut part is the suffix that tells rows apart (E2E-WE-36). */}
+      <span className="min-w-0 flex-1 break-words text-body-md text-on-surface">
         {label}
         {isMe ? <span className="ml-sm text-label-sm text-primary">{t('leaderboard.you')}</span> : null}
       </span>
 
-      <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
-
-      <span className="shrink-0 text-body-md font-semibold text-on-surface">
-        {t('leaderboard.pointsValue', { points: entry.totalPoints })}
+      <span className="flex shrink-0 flex-col items-end gap-xs sm:flex-row sm:items-center sm:gap-md">
+        <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
+        <span className="text-body-md font-semibold text-on-surface">
+          {t('leaderboard.pointsValue', { points: entry.totalPoints })}
+        </span>
       </span>
     </li>
   );
