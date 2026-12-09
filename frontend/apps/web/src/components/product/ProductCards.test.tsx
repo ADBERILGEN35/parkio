@@ -99,6 +99,41 @@ describe('product card components', () => {
     expect(screen.queryByText(/verifications/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the address', '12 Curb Lane'],
+    ['the details button', 'View details'],
+  ])('hands the map search to the spot page from %s of a map list card', (_, name) => {
+    const { router } = renderWithProviders(
+      <SpotResultCard
+        spot={publicSpot}
+        onSelect={() => undefined}
+        distanceMeters={420}
+        mapSearch="?lat=38.46&lng=27.21&place=Bornova&spot=x"
+      />,
+    );
+    const link = screen.getByRole('link', { name });
+    expect(link).toHaveAttribute('href', `/spots/${publicSpot.id}`);
+
+    fireEvent.click(link);
+
+    expect(router.state.location.pathname).toBe(`/spots/${publicSpot.id}`);
+    expect(router.state.location.state).toEqual({
+      mapSearch: '?lat=38.46&lng=27.21&place=Bornova&spot=x',
+      distanceMeters: 420,
+    });
+  });
+
+  it('hands no map search from a card outside the map lists', () => {
+    const { router } = renderWithProviders(<SpotResultCard spot={publicSpot} />, {
+      initialEntries: ['/my-spots?lat=1'],
+    });
+
+    fireEvent.click(screen.getByRole('link', { name: '12 Curb Lane' }));
+
+    expect(router.state.location.pathname).toBe(`/spots/${publicSpot.id}`);
+    expect(router.state.location.state ?? null).toBeNull();
+  });
+
   it('renders vehicle compatibility only from the saved vehicle profile and spot fit fields', () => {
     renderWithProviders(
       <div>

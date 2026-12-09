@@ -13,6 +13,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { frontendConfig } from '@/config/env';
 import { useAuthStore } from '@/auth/store';
 import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
@@ -394,6 +395,7 @@ export function MunicipalFacilityDetailPage({
   const detailQuery = useMunicipalFacilityDetailQuery(idValid ? facilityId! : null, {
     enabled: municipalDiscoveryEnabled && idValid,
   });
+  const facilityGone = isParkioApiError(detailQuery.error) && detailQuery.error.status === 404;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-md py-lg text-on-background md:px-xl">
@@ -434,12 +436,30 @@ export function MunicipalFacilityDetailPage({
             />
           </Surface>
         </div>
+      ) : detailQuery.data && !facilityGone ? (
+        // A failed refresh keeps the facility on screen, as the map lists do.
+        <>
+          {detailQuery.isError ? (
+            <RefreshFailedNotice
+              testId="municipal-facility-refresh-failed"
+              message={t('municipal.detail.refreshFailed')}
+              retryLabel={t('discovery.refreshRetry')}
+              onRetry={() => void detailQuery.refetch()}
+              className="mb-md"
+            />
+          ) : null}
+          <FacilityDetailBody
+            facility={detailQuery.data}
+            distanceMeters={distanceMeters}
+            receivedAtMs={detailQuery.dataUpdatedAt}
+          />
+        </>
       ) : detailQuery.isPending ? (
         <FacilityDetailSkeleton />
       ) : detailQuery.isError ? (
         <div data-testid="municipal-facility-detail-error">
           <Surface level="raised" className="rounded-3xl p-xl">
-            {isParkioApiError(detailQuery.error) && detailQuery.error.status === 404 ? (
+            {facilityGone ? (
               <div data-testid="municipal-facility-detail-not-found">
                 <EmptyState
                   icon="search_off"
@@ -452,12 +472,6 @@ export function MunicipalFacilityDetailPage({
             )}
           </Surface>
         </div>
-      ) : detailQuery.data ? (
-        <FacilityDetailBody
-          facility={detailQuery.data}
-          distanceMeters={distanceMeters}
-          receivedAtMs={detailQuery.dataUpdatedAt}
-        />
       ) : null}
     </div>
   );

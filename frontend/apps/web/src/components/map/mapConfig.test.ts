@@ -46,6 +46,8 @@ describe('getMapStyle (MapTiler integration)', () => {
     expect(source.tiles[0]).toContain('tile.openstreetmap.org');
     expect(source.attribution).toBe(OSM_ATTRIBUTION);
     expect(OSM_ATTRIBUTION).toContain('OpenStreetMap');
+    // The map compares the style by reference: a new object on each render rebuilds it.
+    expect(getMapStyle()).toBe(style);
   });
 
   it('expands a {s} subdomain template in the raster fallback override', async () => {

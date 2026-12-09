@@ -17,6 +17,12 @@
   "longitude": "Longitude",
   "radius": "Radius (m, default 1000)",
   "limit": "Limit (default 10)",
+  "advancedErrors": {
+    "coordinate": "{{label}}: enter a number with a decimal point, for example 38.42.",
+    "number": "{{label}}: enter a number.",
+    "required": "{{label}} is required.",
+    "radiusRange": "{{label}}: more than 0 and at most {{max}}."
+  },
   "searchNearby": "Search nearby",
   "searching": "Searching...",
   "searchThisArea": "Search this area",
@@ -130,11 +136,19 @@
   "placeSearchRateLimited": "Please wait a moment and try again.",
   "placeSearchBusy": "Search is busy right now. Try again in a moment.",
   "placeSearchEmpty": "No places found",
+  "placeSearchCount_one": "{{count}} place found",
+  "placeSearchCount_other": "{{count}} places found",
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",
     "parkingSpotNear": "Community parking spot near {{address}}, {{status}}",
     "recentlyUpdated": "Recently updated",
     "freshness": "Freshness {{freshness}}"
+  },
+  "maplibre": {
+    "mapTitle": "Map",
+    "markerTitle": "Map marker",
+    "toggleAttribution": "Show or hide the map credits",
+    "mapFeedback": "Improve this map"
   },
   "municipal": {
     "inventoryLabel": "Municipal parking",
@@ -210,6 +224,7 @@
       "disabledDescription": "Municipal parking discovery is turned off in this build.",
       "invalidIdTitle": "Invalid facility link",
       "invalidIdDescription": "This facility URL is not valid. Return to the map and select a municipal facility.",
+      "refreshFailed": "Couldn't refresh this car park. The occupancy shown may be out of date.",
       "notFoundTitle": "Facility not found",
       "notFoundDescription": "No municipal parking facility exists for this link.",
       "occupancyTitle": "Occupancy",
@@ -381,6 +396,7 @@
     "emptyTitle": "No suitable parking options near this destination.",
     "emptyDescription": "Try another destination or return to nearby map discovery.",
     "rankRecommended": "Recommended",
+    "full": "Full",
     "rankOption": "Option {{n}}",
     "channelMunicipal": "Municipal",
     "channelCommunity": "Community",

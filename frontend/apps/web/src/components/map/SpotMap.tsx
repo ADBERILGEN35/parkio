@@ -2,6 +2,7 @@ import './maplibreSetup';
 import { Icon, cn } from '@parkio/ui';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import { DETAIL_ZOOM, getMapStyle } from './mapConfig';
+import { useMapLibreLocale } from './useMapLibreLocale';
 
 export interface SpotMapProps {
   latitude: number;
@@ -27,6 +28,7 @@ export function SpotMap({
   markerPresentation = 'default',
   onError,
 }: SpotMapProps) {
+  const mapLibreLocale = useMapLibreLocale();
   return (
     <div
       role="region"
@@ -37,6 +39,7 @@ export function SpotMap({
       <Map
         initialViewState={{ longitude, latitude, zoom: DETAIL_ZOOM }}
         mapStyle={getMapStyle()}
+        locale={mapLibreLocale}
         scrollZoom={false}
         dragRotate={false}
         pitchWithRotate={false}

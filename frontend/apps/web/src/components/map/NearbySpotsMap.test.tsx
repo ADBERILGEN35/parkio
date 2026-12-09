@@ -4,7 +4,7 @@ import { axe } from 'jest-axe';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { NearbySpotsMap } from './NearbySpotsMap';
 
 // The props each render passed to the stubbed map, for the attribution checks.
@@ -84,6 +84,24 @@ describe('NearbySpotsMap', () => {
     ).toHaveAccessibleDescription('Use Tab to move to map markers. Selected community spot: First Spot');
     expect(screen.getByRole('status')).toHaveTextContent('Selected community spot: First Spot');
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('gives MapLibre its own words in the interface language', async () => {
+    await withLocale('tr');
+    try {
+      mapProps.length = 0;
+      renderWithProviders(
+        <NearbySpotsMap center={{ lat: 41, lng: 29 }} spots={spots} onPickCenter={() => undefined} />,
+      );
+      expect(mapProps.at(-1)?.locale).toEqual({
+        'Map.Title': 'Harita',
+        'Marker.Title': 'Harita işaretçisi',
+        'AttributionControl.ToggleAttribution': 'Harita kaynaklarını göster veya gizle',
+        'AttributionControl.MapFeedback': 'Bu haritayı iyileştir',
+      });
+    } finally {
+      await withLocale('en');
+    }
   });
 
   it('keeps the map its own attribution control unless the credits have a target (#258 review B1)', () => {

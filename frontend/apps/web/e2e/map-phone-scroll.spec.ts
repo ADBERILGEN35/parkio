@@ -81,10 +81,27 @@ async function viewPlacement(page: Page) {
   });
 }
 
-/** The sheet snaps in 280 ms and a smooth scroll takes about as long: read the settled layout. */
+/**
+ * The sheet snaps in 280 ms and a smooth scroll takes about as long: poll until the layout has not
+ * moved for longer than that, then read it once more to make sure it stayed there.
+ */
 async function settledPlacement(page: Page) {
-  await page.waitForTimeout(500);
-  return viewPlacement(page);
+  let previous: string | null = null;
+  let unchangedReads = 0;
+  await expect
+    .poll(
+      async () => {
+        const current = JSON.stringify(await viewPlacement(page));
+        unchangedReads = current === previous ? unchangedReads + 1 : 0;
+        previous = current;
+        return unchangedReads;
+      },
+      { intervals: [150], timeout: 5_000 },
+    )
+    .toBeGreaterThanOrEqual(2);
+  const settled = await viewPlacement(page);
+  expect(JSON.stringify(settled)).toBe(previous);
+  return settled;
 }
 
 test.describe('/map on a phone', () => {
