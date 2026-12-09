@@ -14,9 +14,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntity, UUID> {
 
-    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
+    /** The id breaks ties, so a limited list and the whole list agree on which spot comes first. */
+    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDescIdDesc(UUID ownerUserId);
 
-    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId, Pageable page);
+    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDescIdDesc(UUID ownerUserId, Pageable page);
 
     /** An owner's spots are few; the owner index or the one on {@code media_id} serves this. */
     Optional<ParkingSpotEntity> findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(

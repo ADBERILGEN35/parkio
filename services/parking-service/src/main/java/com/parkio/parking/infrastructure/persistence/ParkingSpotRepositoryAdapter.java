@@ -46,14 +46,14 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
 
     @Override
     public List<ParkingSpot> findByOwnerUserId(UUID ownerUserId) {
-        return jpa.findByOwnerUserIdOrderByCreatedAtDesc(ownerUserId).stream()
+        return jpa.findByOwnerUserIdOrderByCreatedAtDescIdDesc(ownerUserId).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
     }
 
     @Override
     public List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit) {
-        return jpa.findByOwnerUserIdOrderByCreatedAtDesc(ownerUserId, PageRequest.of(0, limit)).stream()
+        return jpa.findByOwnerUserIdOrderByCreatedAtDescIdDesc(ownerUserId, PageRequest.of(0, limit)).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
     }
