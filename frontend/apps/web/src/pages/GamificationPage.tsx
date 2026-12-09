@@ -96,7 +96,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-container text-headline-md text-on-primary-container">
           {level.currentLevel}
         </span>
-        <div className="min-w-0 flex-1">
+        {/* At least 10rem wide, so on a phone the badge moves to its own line instead of squeezing this one word per line (E2E-WE-37). */}
+        <div className="min-w-[10rem] flex-1">
           <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">
             {t('gamification.currentLevelLabel')}
           </p>
@@ -136,6 +137,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         />
         <MetricCard
           dense
+          // The full row on a phone: the longest label is cut in half a row.
+          className="col-span-2 sm:col-span-1"
           label={atMax ? t('gamification.status') : t('gamification.pointsToNext')}
           value={atMax ? t('gamification.topLevel') : (level.pointsToNextLevel as number)}
           icon={atMax ? 'workspace_premium' : 'flag'}
