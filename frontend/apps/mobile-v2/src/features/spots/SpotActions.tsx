@@ -213,7 +213,11 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
       // A spot that is gone, or a report the server will not take from this user, gets the same
       // answer on every try: say why and close instead of keeping a submit that cannot succeed.
       if (!isParkioApiError(error) || (error.status !== 403 && error.status !== 404)) return;
-      toast.show(describeApiError(error, t).message, 'error');
+      // The catalogue's 403 sentence is about permissions in general; say it about this report.
+      toast.show(
+        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message,
+        'error',
+      );
       closeReport();
       if (error.status === 404) {
         void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });

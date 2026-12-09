@@ -221,9 +221,9 @@ describe('SpotActions', () => {
   });
 
   it.each([
-    ['the spot is gone', new NotFoundError(reportBody('SPOT_NOT_FOUND'))],
-    ['the server refuses this report', new ForbiddenError(reportBody('FORBIDDEN'))],
-  ])('closes the report and says why when %s, without offering the same report again', async (_case, error) => {
+    ['the spot is gone', new NotFoundError(reportBody('SPOT_NOT_FOUND')), tr['apiError.SPOT_NOT_FOUND']],
+    ['the server refuses this report', new ForbiddenError(reportBody('FORBIDDEN')), tr['spot.report.forbidden']],
+  ])('closes the report and says why when %s, without offering the same report again', async (_case, error, message) => {
     createReport.mockRejectedValue(error);
     renderActions();
     fireEvent.press(await screen.findByLabelText('Bildir'));
@@ -232,7 +232,7 @@ describe('SpotActions', () => {
     fireEvent.press(screen.getByText('Bildir'));
     await waitFor(() => expect(screen.queryByPlaceholderText('Kısaca ne gördüğünüzü yazın…')).not.toBeOnTheScreen());
     expect(createReport).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(tr[`apiError.${error.code}` as keyof typeof tr])).toBeTruthy();
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 });
 
