@@ -27,12 +27,29 @@ export function Recenter({
   requestKey?: number;
 }) {
   const { current: map } = useMap();
-  const appliedRef = useRef<{ zoom?: number; requestKey?: number } | null>(null);
+  const appliedRef = useRef<{
+    map: unknown;
+    lat: number;
+    lng: number;
+    zoom?: number;
+    requestKey?: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!map) return;
-    const applied = appliedRef.current;
-    appliedRef.current = { zoom, requestKey };
+    const applied = appliedRef.current?.map === map ? appliedRef.current : null;
+    // React runs effects twice on mount in development. A second move with nothing new would
+    // read the zoom of the first one, which has only just begun, and cancel the closer view.
+    if (
+      applied &&
+      applied.lat === lat &&
+      applied.lng === lng &&
+      applied.zoom === zoom &&
+      applied.requestKey === requestKey
+    ) {
+      return;
+    }
+    appliedRef.current = { map, lat, lng, zoom, requestKey };
     let nextZoom = map.getZoom();
     if (zoom !== undefined) {
       if (applied === null) nextZoom = zoom;

@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Recenter } from './Recenter';
 
@@ -21,6 +22,21 @@ describe('Recenter', () => {
     // The map was created at the city view (zoom 12); the location fix arrived before this mounted.
     render(<Recenter lat={38.4192} lng={27.1287} zoom={15} />);
 
+    expect(map.easeTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ center: [27.1287, 38.4192], zoom: 15 }),
+    );
+  });
+
+  it('moves once when React runs the effect again with nothing new, as the app does in development', () => {
+    // The app renders in StrictMode. A second move would read the zoom of the first one, which
+    // has only just begun, and cancel the closer view.
+    render(
+      <StrictMode>
+        <Recenter lat={38.4192} lng={27.1287} zoom={15} />
+      </StrictMode>,
+    );
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenLastCalledWith(
       expect.objectContaining({ center: [27.1287, 38.4192], zoom: 15 }),
     );
