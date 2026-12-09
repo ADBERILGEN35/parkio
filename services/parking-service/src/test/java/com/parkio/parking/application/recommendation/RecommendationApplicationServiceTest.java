@@ -219,6 +219,57 @@ class RecommendationApplicationServiceTest {
     }
 
     @Test
+    void fullLiveFacilityIsNeitherFirstNorExplainedAsAvailable() {
+        rankingProperties.setEnabled(true);
+        rankingProperties.validate();
+        when(favourites.favouritedMunicipalFacilityIds(eq(USER), anyCollection())).thenReturn(Set.of());
+        when(community.searchNearby(any())).thenReturn(List.of());
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                facility("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "Full and near", 38.4509, 27.2,
+                        MunicipalOccupancyFreshness.LIVE, 0, 350),
+                facility("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "Free and farther", 38.4545, 27.2,
+                        MunicipalOccupancyFreshness.LIVE, 200, 400)));
+
+        RecommendationResult result = service.recommend(query(true, true, 10));
+
+        assertEquals(RankingStatus.APPLIED, result.rankingStatus());
+        assertEquals("Free and farther", result.candidates().getFirst().title());
+        ParkingCandidate full = result.candidates().getLast();
+        assertEquals("Full and near", full.title());
+        assertTrue(full.reasons().stream().noneMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY
+                || r.code() == RecommendationReasonCode.HIGH_CONFIDENCE
+                || r.code() == RecommendationReasonCode.HIGH_CAPACITY));
+    }
+
+    @Test
+    void rankingFallbackDoesNotCallFarCandidatesClose() {
+        RecommendationApplicationService failing = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                context -> {
+                    throw new IllegalStateException("ranker failed");
+                },
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                disabledShadowOrchestrator(),
+                null,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                Runnable::run);
+        when(community.searchNearby(any())).thenReturn(List.of(
+                spot("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 38.49, 27.2, "Far community")));
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        RecommendationResult result = failing.recommend(
+                new RecommendationQuery(USER, DEST, 5000, 10, true, true));
+
+        assertEquals(RankingStatus.FALLBACK, result.rankingStatus());
+        assertTrue(result.candidates().getFirst().reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+    }
+
+    @Test
     void favouriteLookupFailureDoesNotDegradeInventory() {
         rankingProperties.setEnabled(true);
         rankingProperties.validate();

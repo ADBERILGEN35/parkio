@@ -201,6 +201,152 @@ class DeterministicParkingCandidateRankerTest {
         assertEquals(first, second);
     }
 
+    @Test
+    void fullLiveLotRanksBelowLotWithFreeSpaces() {
+        ParkingCandidate fullNear = municipal(
+                UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                100, MunicipalOccupancyFreshness.LIVE, 0, 350);
+        ParkingCandidate freeFarther = municipal(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                500, MunicipalOccupancyFreshness.LIVE, 200, 400);
+
+        List<ParkingCandidate> ranked = ranker.rank(new RankingContext(
+                DEST, USER, 1500, List.of(fullNear, freeFarther), Set.of(), config)).ranked();
+
+        assertEquals(List.of(freeFarther.id(), fullNear.id()),
+                ranked.stream().map(ParkingCandidate::id).toList());
+    }
+
+    @Test
+    void fullLiveLotRanksBelowActiveCommunitySpot() {
+        ParkingCandidate fullLot = municipal(
+                UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                600, MunicipalOccupancyFreshness.LIVE, 0, 350);
+        ParkingCandidate spot = community(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), 100, "ACTIVE", NOW.plusSeconds(600));
+
+        List<ParkingCandidate> ranked = ranker.rank(new RankingContext(
+                DEST, USER, 1500, List.of(fullLot, spot), Set.of(), config)).ranked();
+
+        assertEquals(spot.id(), ranked.getFirst().id());
+        assertEquals(fullLot.id(), ranked.getLast().id());
+    }
+
+    @Test
+    void fullAgingLotRanksBelowLotWithFreeSpaces() {
+        ParkingCandidate fullNear = municipal(
+                UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                50, MunicipalOccupancyFreshness.AGING, 0, 200);
+        ParkingCandidate freeFarther = municipal(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                700, MunicipalOccupancyFreshness.AGING, 3, 200);
+
+        List<ParkingCandidate> ranked = ranker.rank(new RankingContext(
+                DEST, USER, 1500, List.of(fullNear, freeFarther), Set.of(), config)).ranked();
+
+        assertEquals(freeFarther.id(), ranked.getFirst().id());
+    }
+
+    @Test
+    void fullLotGetsNoPositiveAvailabilityReasons() {
+        ParkingCandidate fullNear = municipalWithReasons(
+                UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                100, MunicipalOccupancyFreshness.LIVE, 0, 350,
+                List.of(
+                        RecommendationReason.of(RecommendationReasonCode.LIVE_AVAILABILITY),
+                        RecommendationReason.of(RecommendationReasonCode.HIGH_CAPACITY)));
+        ParkingCandidate fullFar = municipalWithReasons(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                1100, MunicipalOccupancyFreshness.LIVE, 0, 350,
+                List.of(
+                        RecommendationReason.of(RecommendationReasonCode.CLOSE_TO_DESTINATION),
+                        RecommendationReason.of(RecommendationReasonCode.LIVE_AVAILABILITY)));
+
+        List<ParkingCandidate> ranked = ranker.rank(new RankingContext(
+                DEST, USER, 1500, List.of(fullNear, fullFar), Set.of(), config)).ranked();
+
+        Set<RecommendationReasonCode> praise = Set.of(
+                RecommendationReasonCode.LIVE_AVAILABILITY,
+                RecommendationReasonCode.HIGH_CONFIDENCE,
+                RecommendationReasonCode.HIGH_CAPACITY);
+        for (ParkingCandidate candidate : ranked) {
+            assertTrue(candidate.reasons().stream().noneMatch(r -> praise.contains(r.code())),
+                    () -> candidate.id() + " " + candidate.reasons());
+        }
+        ParkingCandidate far = ranked.stream().filter(c -> c.id().equals(fullFar.id())).findFirst().orElseThrow();
+        assertTrue(far.reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+    }
+
+    @Test
+    void lotWithFreeSpacesKeepsLiveAvailabilityReason() {
+        ParkingCandidate free = municipal(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                100, MunicipalOccupancyFreshness.LIVE, 1, 350);
+        List<RecommendationReason> reasons = ranker.rank(new RankingContext(
+                DEST, USER, 1500, List.of(free), Set.of(), config)).ranked().getFirst().reasons();
+        assertTrue(reasons.stream().anyMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY));
+    }
+
+    @Test
+    void disabledRankingExplainsOnlyWhatHolds() {
+        RankingProperties props = new RankingProperties();
+        props.setEnabled(false);
+        props.validate();
+        ParkingCandidate farSpot = new ParkingCandidate(
+                ParkingCandidate.communityId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                ParkingCandidateChannel.COMMUNITY_SPOT,
+                "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "Spot",
+                38.45,
+                27.2,
+                4800,
+                CandidateAvailability.community("ACTIVE", NOW.plusSeconds(600)),
+                null,
+                0,
+                List.of(
+                        RecommendationReason.of(RecommendationReasonCode.CLOSE_TO_DESTINATION),
+                        RecommendationReason.of(RecommendationReasonCode.COMMUNITY_FRESH)));
+        ParkingCandidate fullLot = municipalWithReasons(
+                UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                80, MunicipalOccupancyFreshness.LIVE, 0, 350,
+                List.of(RecommendationReason.of(RecommendationReasonCode.LIVE_AVAILABILITY)));
+
+        ParkingCandidateRanker.RankingOutcome outcome = ranker.rank(new RankingContext(
+                DEST, USER, 5000, List.of(farSpot, fullLot), Set.of(), props.snapshot()));
+
+        assertEquals(RankingStatus.DISABLED, outcome.status());
+        assertEquals(List.of(fullLot.id(), farSpot.id()),
+                outcome.ranked().stream().map(ParkingCandidate::id).toList());
+        assertTrue(outcome.ranked().getLast().reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.CLOSE_TO_DESTINATION));
+        assertTrue(outcome.ranked().getFirst().reasons().stream()
+                .noneMatch(r -> r.code() == RecommendationReasonCode.LIVE_AVAILABILITY
+                        || r.code() == RecommendationReasonCode.HIGH_CONFIDENCE));
+    }
+
+    private static ParkingCandidate municipalWithReasons(
+            UUID id,
+            int distance,
+            MunicipalOccupancyFreshness freshness,
+            Integer available,
+            Integer capacity,
+            List<RecommendationReason> reasons) {
+        ParkingCandidate base = municipal(id, distance, freshness, available, capacity);
+        return new ParkingCandidate(
+                base.id(),
+                base.channel(),
+                base.refId(),
+                base.title(),
+                base.latitude(),
+                base.longitude(),
+                base.distanceMeters(),
+                base.availability(),
+                base.sourceLabel(),
+                base.baselineOrder(),
+                reasons);
+    }
+
     private static ParkingCandidate municipal(
             UUID id,
             int distance,
