@@ -3,6 +3,7 @@ import {
   Navigate,
   createBrowserRouter,
   createMemoryRouter,
+  matchRoutes,
   type IndexRouteObject,
   type NonIndexRouteObject,
   type RouteObject,
@@ -122,10 +123,54 @@ export function compileAppRoutes(): RouteObject[] {
   }));
 }
 
+const LAZY_ROUTE_IDS: ReadonlySet<string> = new Set(
+  ROUTE_MANIFEST.filter((entry) => entry.load === 'lazy').map((entry) => entry.id),
+);
+
+/** Starts loading the page modules of the routes that match a path. */
+export function preloadRouteModules(
+  routes: RouteObject[],
+  pathname: string,
+): void {
+  for (const { route } of matchRoutes(routes, pathname) ?? []) {
+    const entry = route.id && LAZY_ROUTE_IDS.has(route.id)
+      ? ROUTE_MANIFEST.find((candidate) => candidate.id === route.id)
+      : undefined;
+    if (entry) {
+      ROUTE_ELEMENT_REGISTRY[entry.componentKey].preload?.();
+    }
+  }
+}
+
+let intentRoutes: RouteObject[] = [];
+
+/**
+ * A pressed or focused link starts loading its page, so the module is often there by the time the
+ * click navigates. One pair of listeners per document, reading the newest router's routes.
+ */
+function preloadOnLinkIntent(routes: RouteObject[]): void {
+  const listening = intentRoutes.length > 0;
+  intentRoutes = routes;
+  if (listening) return;
+  const onIntent = (event: Event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (link instanceof HTMLAnchorElement && link.origin === window.location.origin) {
+      preloadRouteModules(intentRoutes, link.pathname);
+    }
+  };
+  document.addEventListener('pointerdown', onIntent, { capture: true, passive: true });
+  document.addEventListener('focusin', onIntent, { capture: true });
+}
+
 export function createAppRouter(
   options?: AppBrowserRouterOptions,
 ): AppRouter {
-  return createBrowserRouter(compileAppRoutes(), options);
+  const routes = compileAppRoutes();
+  // The page module loads alongside the session restore instead of after it.
+  preloadRouteModules(routes, window.location.pathname);
+  preloadOnLinkIntent(routes);
+  return createBrowserRouter(routes, options);
 }
 
 export function createMemoryAppRouter(
