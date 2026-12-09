@@ -7,12 +7,27 @@ const FOLLOW_LOADING_PAGE_MS = 10_000;
 
 let stopFollowing: (() => void) | null = null;
 
-function findRouteTarget(): HTMLElement | null {
-  return (
-    document.querySelector<HTMLElement>('[data-route-focus]') ??
-    document.querySelector<HTMLElement>('h1') ??
-    document.querySelector<HTMLElement>('main')
-  );
+/** Candidates in order of preference: a lower index is a better target. */
+const ROUTE_TARGET_SELECTORS = ['[data-route-focus]', 'h1', 'main'] as const;
+
+/**
+ * Whether the element is rendered. While a lazy page loads, Suspense keeps the page being left in
+ * the DOM with `display: none`, and a hidden element cannot take focus.
+ */
+function isRendered(element: HTMLElement): boolean {
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    if (node.hidden || getComputedStyle(node).display === 'none') return false;
+  }
+  return true;
+}
+
+function findRouteTarget(): { element: HTMLElement; rank: number } | null {
+  for (const [rank, selector] of ROUTE_TARGET_SELECTORS.entries()) {
+    for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+      if (isRendered(element)) return { element, rank };
+    }
+  }
+  return null;
 }
 
 function focusTarget(target: HTMLElement) {
@@ -21,17 +36,25 @@ function focusTarget(target: HTMLElement) {
   if (!hadTabIndex) target.setAttribute('tabindex', '-1');
   target.classList.add('parkio-route-focus');
   target.focus({ preventScroll: true });
-  if (!hadTabIndex) {
-    target.addEventListener(
-      'blur',
-      () => {
-        target.classList.remove('parkio-route-focus');
-        if (previousTabIndex === null) target.removeAttribute('tabindex');
-        else target.setAttribute('tabindex', previousTabIndex);
-      },
-      { once: true },
-    );
-  }
+  target.addEventListener(
+    'blur',
+    () => {
+      target.classList.remove('parkio-route-focus');
+      if (hadTabIndex) return;
+      if (previousTabIndex === null) target.removeAttribute('tabindex');
+      else target.setAttribute('tabindex', previousTabIndex);
+    },
+    { once: true },
+  );
+}
+
+/**
+ * Moves focus to the main content of the page now shown, as {@link focusRouteTarget} does, without
+ * following the page afterwards: for the skip link.
+ */
+export function focusPageContent() {
+  const target = findRouteTarget();
+  if (target) focusTarget(target.element);
 }
 
 /** Stops following the page that {@link focusRouteTarget} focused last, if it still does. */
@@ -44,9 +67,13 @@ export function stopFollowingRouteFocus() {
  * first heading, else `<main>`. An element that takes focus only for this gets a temporary
  * `tabindex="-1"`, removed again on blur.
  *
+ * Hidden elements are skipped: during in-app navigation to a page that is not loaded yet, Suspense
+ * keeps the page being left in the DOM with `display: none`.
+ *
  * Then focus follows the page while it loads (#740): whenever the DOM changes and focus has fallen
- * to `<body>`, for example because the Suspense fallback it was on gave way to the loaded page, the
- * page's target takes it. Focus on any other element is never taken: following stops once focus is
+ * to `<body>`, or is still on the link that started the navigation because no target was rendered
+ * yet, the page's target takes it; and focus this follower put on `<main>` moves on to the page's
+ * heading once it renders. Focus on any other element is never taken: following stops once focus is
  * on an element other than the page's target, the user presses a pointer, another call takes over,
  * or after {@link FOLLOW_LOADING_PAGE_MS}.
  *
@@ -57,22 +84,35 @@ export function stopFollowingRouteFocus() {
 export function focusRouteTarget() {
   stopFollowingRouteFocus();
 
-  let focused = findRouteTarget();
-  if (focused) focusTarget(focused);
+  // The link or button that started the navigation keeps focus until a target takes it.
+  let origin: Element | null =
+    document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+  let focused: { element: HTMLElement; rank: number } | null = null;
+  const take = (target: { element: HTMLElement; rank: number }) => {
+    focusTarget(target.element);
+    if (document.activeElement !== target.element) return;
+    focused = target;
+    origin = null;
+  };
+
+  const first = findRouteTarget();
+  if (first) take(first);
 
   if (typeof MutationObserver === 'undefined') return;
 
   const observer = new MutationObserver(() => {
     const active = document.activeElement;
-    if (active && active !== document.body) {
-      if (active !== focused) stop();
+    const target = findRouteTarget();
+    if (active && active !== document.body && active !== origin) {
+      if (!focused || active !== focused.element) {
+        stop();
+        return;
+      }
+      // Focus is still where this follower put it: the main region gives way to the page's heading.
+      if (target && target.rank < focused.rank) take(target);
       return;
     }
-    const target = findRouteTarget();
-    if (target) {
-      focused = target;
-      focusTarget(target);
-    }
+    if (target) take(target);
   });
   const timer = window.setTimeout(() => stop(), FOLLOW_LOADING_PAGE_MS);
   const stop = () => {
