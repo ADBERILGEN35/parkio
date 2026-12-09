@@ -71,6 +71,8 @@ export const parkingKeys = {
   municipalFacility: (facilityId: string) =>
     [...parkingKeys.all, 'municipal-facility', facilityId] as const,
   mySpots: () => [...parkingKeys.all, 'my-spots'] as const,
+  /** Whether the viewer owns one spot (`/parking/my-spots/{id}`): independent of the capped list. */
+  ownSpot: (spotId: string) => [...parkingKeys.mySpots(), 'spot', spotId] as const,
   spot: (spotId: string) => [...parkingKeys.all, 'spot', spotId] as const,
   /** Prefix covering spot detail + nested media-access-url. */
   spotRoot: () => [...parkingKeys.all, 'spot'] as const,

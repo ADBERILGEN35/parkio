@@ -36,13 +36,21 @@ const spot: PublicSpot = {
   updatedAt: '2026-06-11T09:00:00Z',
 };
 
-/** The viewer's own spots (`/parking/my-spots`): by default, none — the spot is someone else's. */
-function useMySpots(mySpots: Spot[] = []) {
+/**
+ * The viewer's own spots (`/parking/my-spots` and the single read `/parking/my-spots/{id}`):
+ * by default, none — the spot is someone else's. `listed: false` leaves them out of the capped
+ * list, as for an owner with more spots than the list returns.
+ */
+function useMySpots(mySpots: Spot[] = [], { listed = true }: { listed?: boolean } = {}) {
   let calls = 0;
   server.use(
-    http.get(`${API_BASE}/parking/my-spots`, () => {
+    http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json(listed ? mySpots : [])),
+    http.get(`${API_BASE}/parking/my-spots/:spotId`, ({ params }) => {
       calls += 1;
-      return HttpResponse.json(mySpots);
+      const own = mySpots.find((candidate) => candidate.id === params.spotId);
+      return own
+        ? HttpResponse.json(own)
+        : HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 });
     }),
   );
   return { calls: () => calls };
@@ -185,6 +193,18 @@ describe('SpotDetailPage', () => {
     expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
     expect(verifyCalls).toBe(0);
     expect(claimCalls).toBe(0);
+  });
+
+  it('recognises the owner even when the spot is beyond the capped my-spots list', async () => {
+    useSpotHandlers();
+    const mySpots = useMySpots([ownSpot(spot)], { listed: false });
+
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
+    expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
   });
 
   it('keeps the verify form on a spot someone else shared (#810)', async () => {

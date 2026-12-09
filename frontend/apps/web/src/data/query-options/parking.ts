@@ -31,6 +31,25 @@ export function mySpotsQueryOptions(sdk: ParkioSdk) {
   });
 }
 
+/**
+ * Whether the viewer shared this spot, from the owner-only single read: a 404 means it is
+ * someone else's. The my-spots list is capped, so it cannot answer this for every owner.
+ */
+export function ownSpotQueryOptions(sdk: ParkioSdk, spotId: string) {
+  return queryOptions({
+    queryKey: parkingKeys.ownSpot(spotId),
+    queryFn: async ({ signal }) => {
+      try {
+        await sdk.parkingApi.getMySpot(spotId, { signal });
+        return true;
+      } catch (error) {
+        if (isParkioApiError(error) && error.status === 404) return false;
+        throw error;
+      }
+    },
+  });
+}
+
 export function nearbySpotsQueryOptions(sdk: ParkioSdk, filters: NearbyParkingFilters) {
   return queryOptions({
     queryKey: parkingKeys.nearby(filters),

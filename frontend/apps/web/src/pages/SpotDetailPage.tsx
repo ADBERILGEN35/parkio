@@ -36,7 +36,7 @@ import { SpotMap } from '@/components/map/SpotMap';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
-  useMySpotsQuery,
+  useOwnSpotQuery,
   useSpotDetailQuery,
   useSpotMediaAccessUrlQuery,
 } from '@/data/hooks/useParkingQueries';
@@ -577,15 +577,14 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
  * Premium sticky action card — verify, claim, and report grouped in one raised surface.
  * Owner restrictions stay backend-enforced (OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM). The
  * public spot payload carries no owner id, so the owner is recognised by the spot being one of
- * their own (`/parking/my-spots`, as mobile does) and is told why instead of offered verify and
+ * their own (`/parking/my-spots/{id}`, which does not depend on the capped list) and is told why instead of offered verify and
  * claim (#810). Until that list answers, the actions show and the backend guard still applies.
  */
 function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  const mySpots = useMySpotsQuery();
-  const isOwnSpot = mySpots.data?.some((own) => own.id === spot.id) ?? false;
+  const isOwnSpot = useOwnSpotQuery(spot.id).data ?? false;
   const [claimed, setClaimed] = useState(false);
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.

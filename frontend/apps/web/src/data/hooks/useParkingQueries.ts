@@ -12,6 +12,7 @@ import {
   nearbyMunicipalFacilitiesQueryOptions,
   nearbyRoadsideSegmentsQueryOptions,
   nearbySpotsQueryOptions,
+  ownSpotQueryOptions,
   spotDetailQueryOptions,
   spotMediaAccessUrlQueryOptions,
 } from '../query-options/parking';
@@ -19,6 +20,11 @@ import {
 export function useMySpotsQuery() {
   const sdk = useParkioSdk();
   return useQuery(mySpotsQueryOptions(sdk));
+}
+
+export function useOwnSpotQuery(spotId: string) {
+  const sdk = useParkioSdk();
+  return useQuery(ownSpotQueryOptions(sdk, spotId));
 }
 
 export function useNearbySpotsQuery(params: NearbySearchParams | null) {
