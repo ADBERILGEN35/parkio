@@ -69,9 +69,11 @@ export default function SmartReturnScreen() {
   const save = (
     body: Parameters<typeof mutations.updateSettings.mutate>[0],
     quiet = false,
+    onSaved?: () => void,
   ) => {
     mutations.updateSettings.mutate(body, {
       onSuccess: () => {
+        onSaved?.();
         if (!quiet) {
           toast.show(t('smartReturn.saved'), 'success');
         }
@@ -221,12 +223,18 @@ export default function SmartReturnScreen() {
         onCancel={() => setPickerOpen(false)}
         onConfirm={(center) => {
           setPickerOpen(false);
-          save({
-            homeLatitude: center.lat,
-            homeLongitude: center.lng,
-            homeLabel: homeLabel.trim() || null,
-            enabled: true,
-          });
+          save(
+            {
+              homeLatitude: center.lat,
+              homeLongitude: center.lng,
+              // The server leaves the label unchanged for null; an empty label clears it.
+              homeLabel: homeLabel.trim(),
+              enabled: true,
+            },
+            false,
+            // Show what the server stored from now on.
+            () => setHomeLabelEdit(null),
+          );
         }}
       />
     </SafeAreaView>
