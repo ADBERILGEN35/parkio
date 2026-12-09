@@ -371,6 +371,7 @@ function LevelsCard() {
               <LevelRuleItem
                 key={rule.level}
                 rule={rule}
+                standingKnown={currentLevel !== null}
                 current={currentLevel === rule.level}
                 completed={currentLevel !== null && rule.level < currentLevel}
               />
@@ -384,17 +385,20 @@ function LevelsCard() {
 
 function LevelRuleItem({
   rule,
+  standingKnown,
   current,
   completed,
 }: {
   rule: LevelRule;
+  /** False while the caller's level is loading or failed: then no level is called locked. */
+  standingKnown: boolean;
   current: boolean;
   completed: boolean;
 }) {
   const { t } = useTranslation('parking');
-  // Future (locked) levels are visually muted; completed levels get a subtle tick.
-  const locked = !current && !completed;
-  const statusIcon = current ? 'military_tech' : completed ? 'check_circle' : 'lock';
+  // Future (locked) levels carry a lock; completed levels get a subtle tick.
+  const locked = standingKnown && !current && !completed;
+  const statusIcon = current ? 'military_tech' : completed ? 'check_circle' : locked ? 'lock' : 'stairs';
   const statusTone = current ? 'text-primary' : completed ? 'text-secondary' : 'text-on-surface-variant';
 
   return (
@@ -405,7 +409,7 @@ function LevelRuleItem({
           ? 'border-l-4 border-primary bg-primary/5'
           : completed
             ? 'border-outline-variant/40 bg-surface-container-low'
-            : 'border-outline-variant/30 bg-surface-container-low opacity-70',
+            : 'border-outline-variant/30 bg-surface-container-low',
       )}
     >
       <div className="flex items-center justify-between gap-sm">
