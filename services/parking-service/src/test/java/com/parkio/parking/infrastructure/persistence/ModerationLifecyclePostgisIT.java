@@ -429,7 +429,7 @@ class ModerationLifecyclePostgisIT {
                         "ParkingSpotApprovedByModerator", null, ack);
         new AiValidationEventsKafkaConsumer(authority, jdbc, objectMapper, Clock.systemUTC(), decisionShadow)
                 .onMessage(lateVerdict(objectMapper, aiEventId, "AiValidationCompleted",
-                                aiPassedPayload(objectMapper, aiEventId, id)),
+                                aiPassedPayload(objectMapper, aiEventId, id, failed.mediaId())),
                         "AiValidationCompleted", null, ack);
 
         verify(ack, times(2)).acknowledge();
@@ -595,10 +595,11 @@ class ModerationLifecyclePostgisIT {
         return payload;
     }
 
-    private static ObjectNode aiPassedPayload(ObjectMapper objectMapper, UUID eventId, UUID spotId) {
+    private static ObjectNode aiPassedPayload(
+            ObjectMapper objectMapper, UUID eventId, UUID spotId, UUID mediaId) {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("eventId", eventId.toString());
-        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("mediaId", mediaId.toString());
         payload.put("parkingSpotId", spotId.toString());
         payload.put("status", "PASSED");
         payload.putArray("detectedRiskTypes");

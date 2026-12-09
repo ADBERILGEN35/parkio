@@ -101,6 +101,16 @@ public class DecisionAuthorityApplicationService {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
+    /**
+     * Whether a validation result for the photo {@code mediaId} judged the photo of this spot.
+     * A spot that is not found counts as a match: applying the result then reports it as before.
+     */
+    public boolean isAboutPhotoOf(UUID parkingSpotId, UUID mediaId) {
+        return spots.findById(parkingSpotId)
+                .map(spot -> mediaId != null && mediaId.equals(spot.mediaId()))
+                .orElse(true);
+    }
+
     public ControlledAuthorityApplyResult applyAiValidation(
             UUID parkingSpotId,
             String statusName,
