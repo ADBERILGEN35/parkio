@@ -43,11 +43,13 @@ export function redactErrorMessage(message: string): string {
 
 /**
  * The part of a message that redaction reads. A cut inside a word drops that word: half a token is
- * too short for the patterns to recognise.
+ * too short for the patterns to recognise. A message that is one long word keeps a marker, so that
+ * the record still shows that there was one.
  */
 function readablePart(message: string): string {
   if (message.length <= REDACTION_INPUT_LIMIT) return message;
-  return message.slice(0, REDACTION_INPUT_LIMIT).replace(/\S+$/, '');
+  const kept = message.slice(0, REDACTION_INPUT_LIMIT).replace(/\S+$/, '');
+  return kept.trim() ? kept : '[cut]';
 }
 
 function describe(error: unknown): { name: string; message: string } {
