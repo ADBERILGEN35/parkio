@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { enumLabel, humanizeEnum } from './format';
+import { enumLabel, formatRemaining, humanizeEnum } from './format';
 
 describe('enumLabel', () => {
   beforeAll(async () => {
@@ -37,5 +37,24 @@ describe('enumLabel Turkish', () => {
     expect(enumLabel('FILLED', i18n.t.bind(i18n), ['spotStatus'])).toBe('Dolu');
     expect(enumLabel('fresh', i18n.t.bind(i18n), ['freshness'])).toBe('Yeni');
     await i18n.changeLanguage('en');
+  });
+});
+
+describe('formatRemaining', () => {
+  const now = new Date('2026-12-09T10:00:00Z');
+  const inSeconds = (seconds: number) => new Date(now.getTime() + seconds * 1000).toISOString();
+
+  it('counts the last minute as time left, and says expired only once the moment has passed', () => {
+    expect(formatRemaining(inSeconds(59), 'en', now)).toBe('<1m left');
+    expect(formatRemaining(inSeconds(1), 'tr', now)).toBe("1 dk'dan az kaldı");
+    expect(formatRemaining(inSeconds(0), 'en', now)).toBe('Expired');
+    expect(formatRemaining(inSeconds(-30), 'tr', now)).toBe('Süresi doldu');
+  });
+
+  it('counts whole minutes, hours and days left', () => {
+    expect(formatRemaining(inSeconds(60), 'en', now)).toBe('1m left');
+    expect(formatRemaining(inSeconds(119), 'en', now)).toBe('1m left');
+    expect(formatRemaining(inSeconds(2 * 3600), 'tr', now)).toBe('2 sa kaldı');
+    expect(formatRemaining(inSeconds(3 * 86_400), 'en', now)).toBe('3d left');
   });
 });

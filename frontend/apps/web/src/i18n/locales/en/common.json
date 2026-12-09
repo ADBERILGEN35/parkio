@@ -18,6 +18,7 @@
   "relative": {
     "justNow": "just now",
     "expired": "Expired",
+    "lessThanMinuteLeft": "<1m left",
     "minutesLeft_one": "{{count}}m left",
     "minutesLeft_other": "{{count}}m left",
     "hoursLeft_one": "{{count}}h left",

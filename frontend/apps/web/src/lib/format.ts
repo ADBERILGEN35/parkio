@@ -84,9 +84,14 @@ export function formatRemaining(
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const lng = resolveLocale(locale);
-  const minutes = Math.floor((date.getTime() - now.getTime()) / 60_000);
-  if (minutes <= 0) {
+  const remainingMs = date.getTime() - now.getTime();
+  if (remainingMs <= 0) {
     return i18n.t('common:relative.expired', { lng });
+  }
+  const minutes = Math.floor(remainingMs / 60_000);
+  // The last minute is still time left: "expired" here once labelled live spots early.
+  if (minutes < 1) {
+    return i18n.t('common:relative.lessThanMinuteLeft', { lng });
   }
   if (minutes < 60) {
     return i18n.t('common:relative.minutesLeft', { lng, count: minutes });

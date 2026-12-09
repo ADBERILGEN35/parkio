@@ -18,6 +18,7 @@
   "relative": {
     "justNow": "az önce",
     "expired": "Süresi doldu",
+    "lessThanMinuteLeft": "1 dk'dan az kaldı",
     "minutesLeft_one": "{{count}} dk kaldı",
     "minutesLeft_other": "{{count}} dk kaldı",
     "hoursLeft_one": "{{count}} sa kaldı",
