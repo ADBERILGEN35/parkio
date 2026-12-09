@@ -120,21 +120,6 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
           />
         </View>
       )}
-      {uploadDuplicate && (
-        <View style={styles.uploadRow}>
-          <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
-          <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
-            {t('share.upload.duplicate')}
-          </AppText>
-          <Button
-            label={t('share.review.changePhoto')}
-            variant="tonal"
-            size="sm"
-            block={false}
-            onPress={() => useShareDraftStore.getState().setStep('photo')}
-          />
-        </View>
-      )}
       {uploadCancelled && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="close-circle-outline" size={16} color={colors.onSurfaceVariant} />
