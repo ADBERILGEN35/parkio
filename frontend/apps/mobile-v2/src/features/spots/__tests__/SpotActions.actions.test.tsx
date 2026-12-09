@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { NetworkError, ServerError, TimeoutError } from '@parkio/api-client';
 import { createMobileQueryClient } from '@/providers/query-client';
 import { ToastProvider } from '@/providers/ToastProvider';
@@ -58,42 +58,82 @@ describe('SpotActions', () => {
   });
 
   describe('when the claim answer is lost', () => {
+    afterEach(() => act(() => onlineManager.setOnline(true)));
+
     async function confirmClaim(onClaimed: jest.Mock) {
       renderActions(onClaimed);
       fireEvent.press(await screen.findByText('Park ettim'));
       fireEvent.press(screen.getByText('Buraya park ettim'));
     }
 
-    it('reports success when the server started the session at this spot', async () => {
+    const apiBody = (code: string) => ({
+      code,
+      message: code,
+      traceId: 'trace-test',
+      timestamp: '2026-12-09T10:00:00Z',
+    });
+
+    it('reports success when the server started a new session at this spot', async () => {
       claimSpot.mockRejectedValue(new TimeoutError('slow'));
-      getActive.mockResolvedValue(session());
+      getActive.mockResolvedValueOnce(null).mockResolvedValueOnce(session());
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(onClaimed).toHaveBeenCalledTimes(1));
       expect(await screen.findByText('İyi park etmeler! +10 puan')).toBeTruthy();
     });
 
-    it('reports the error when the active session is somewhere else', async () => {
-      claimSpot.mockRejectedValue(new NetworkError());
-      getActive.mockResolvedValue(session({ latitude: 38.5, parkingSource: 'MANUAL' }));
+    it('does not count a session that was already active before the claim', async () => {
+      claimSpot.mockRejectedValue(new TimeoutError('slow'));
+      getActive.mockResolvedValue(session());
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
-      await waitFor(() => expect(getActive).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
-    it('does not look for a session after a refusal', async () => {
-      claimSpot.mockRejectedValue(new ServerError(503, {
-        code: 'SERVICE_UNAVAILABLE',
-        message: 'x',
-        traceId: 'trace-test',
-        timestamp: '2026-12-09T10:00:00Z',
-      }));
+    it('reports the error when the new session is somewhere else', async () => {
+      claimSpot.mockRejectedValue(new NetworkError());
+      getActive
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(session({ latitude: 38.5, parkingSource: 'MANUAL' }));
+      const onClaimed = jest.fn();
+      await confirmClaim(onClaimed);
+      await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      expect(onClaimed).not.toHaveBeenCalled();
+    });
+
+    it('checks after a gateway that gave up on the service', async () => {
+      claimSpot.mockRejectedValue(new ServerError(504, apiBody('GATEWAY_TIMEOUT')));
+      getActive.mockResolvedValueOnce(null).mockResolvedValueOnce(session());
+      const onClaimed = jest.fn();
+      await confirmClaim(onClaimed);
+      await waitFor(() => expect(onClaimed).toHaveBeenCalledTimes(1));
+    });
+
+    it('checks once the phone is back online when the connection dropped during the claim', async () => {
+      claimSpot.mockImplementation(async () => {
+        onlineManager.setOnline(false);
+        throw new NetworkError();
+      });
+      getActive.mockResolvedValueOnce(null).mockResolvedValueOnce(session());
+      const onClaimed = jest.fn();
+      await confirmClaim(onClaimed);
+      await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
+      expect(getActive).toHaveBeenCalledTimes(1);
+      act(() => onlineManager.setOnline(true));
+      await waitFor(() => expect(onClaimed).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not look for a new session after a refusal', async () => {
+      claimSpot.mockRejectedValue(new ServerError(503, apiBody('SERVICE_UNAVAILABLE')));
+      getActive.mockResolvedValue(null);
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
-      expect(getActive).not.toHaveBeenCalled();
+      // Only the reading taken before the claim was sent.
+      expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();
     });
   });

@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NetworkError, TimeoutError, createIdempotencyKey } from '@parkio/api-client';
-import type { ModerationReason, VerificationResult } from '@parkio/types';
+import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
+import type { ModerationReason, ParkingSessionResponse, VerificationResult } from '@parkio/types';
 import { MODERATION_REASONS, VERIFICATION_RESULTS } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -52,6 +52,37 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
  */
 // A claim starts a COMMUNITY session at the spot's exact coordinates (parking-service).
 const SAME_POSITION_DEGREES = 1e-6;
+/** How long a claim whose answer was lost offline waits for the connection before it gives up. */
+const ONLINE_WAIT_MS = 30_000;
+
+/** No answer, or a gateway that gave up on the service: the claim may still have been made. */
+function isLostAnswer(error: unknown): boolean {
+  return (
+    error instanceof NetworkError ||
+    error instanceof TimeoutError ||
+    (isParkioApiError(error) && (error.status === 502 || error.status === 504))
+  );
+}
+
+function waitForOnline(timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (onlineManager.isOnline()) {
+      resolve(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      unsubscribe();
+      resolve(false);
+    }, timeoutMs);
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (online) {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(true);
+      }
+    });
+  });
+}
 
 export function SpotActions({ spotId, variant, onActionDone, onClaimed, position }: SpotActionsProps) {
   const t = useT();
@@ -98,11 +129,14 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
 
   const claimMutation = useMutation({
     mutationFn: async () => {
+      const beforeClaim = await sessionBeforeClaim();
       try {
         await parkingApi.claimSpot(spotId, createIdempotencyKey());
       } catch (error) {
-        // A lost answer may hide a claim the server made: its session is the proof.
-        if (await claimLandedAfter(error)) return;
+        // A lost answer may hide a claim the server made: a new session at the spot is the proof.
+        if (beforeClaim !== undefined && isLostAnswer(error) && (await claimLandedAfter(beforeClaim))) {
+          return;
+        }
         throw error;
       }
     },
@@ -120,13 +154,30 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
     },
   });
 
-  async function claimLandedAfter(error: unknown): Promise<boolean> {
-    const lostAnswer = error instanceof NetworkError || error instanceof TimeoutError;
-    if (!lostAnswer || !position || !onlineManager.isOnline()) return false;
+  /**
+   * The id of the active session before the claim (null: none), or undefined when the claim
+   * cannot be checked afterwards: no spot position, offline before sending, or unknown session.
+   */
+  async function sessionBeforeClaim(): Promise<string | null | undefined> {
+    if (!position || !onlineManager.isOnline()) return undefined;
+    const cached = queryClient.getQueryData<ParkingSessionResponse | null>(parkingKeys.activeSession());
+    if (cached !== undefined) return cached?.id ?? null;
+    try {
+      return (await parkingApi.getActiveParkingSession())?.id ?? null;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function claimLandedAfter(beforeId: string | null): Promise<boolean> {
+    if (!position || !(await waitForOnline(ONLINE_WAIT_MS))) return false;
     try {
       const active = await parkingApi.getActiveParkingSession();
+      // The server refuses a claim while a session is active, so only a new session can be this claim.
       return (
-        active?.status === 'ACTIVE' &&
+        active != null &&
+        active.id !== beforeId &&
+        active.status === 'ACTIVE' &&
         active.parkingSource === 'COMMUNITY' &&
         Math.abs(active.latitude - position.latitude) < SAME_POSITION_DEGREES &&
         Math.abs(active.longitude - position.longitude) < SAME_POSITION_DEGREES
