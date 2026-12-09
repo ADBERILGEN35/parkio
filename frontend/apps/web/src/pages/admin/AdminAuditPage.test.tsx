@@ -27,7 +27,7 @@ function auditEvent(id: string, actionType: AdminAuditEvent['actionType'], corre
     actorUserId: 'aaaaaaaa-0000-0000-0000-000000000001',
     actorRoles: 'ADMIN',
     actionType,
-    targetResourceType: 'AUTH_USER',
+    targetResourceType: 'AuthUser',
     targetResourceId: null,
     result: 'SUCCESS',
     reason: null,
@@ -74,8 +74,8 @@ describe('AdminAuditPage correlation search', () => {
   it('asks the server for the correlation id instead of filtering the loaded page', async () => {
     renderPage(`/admin/audit?correlationId=${MATCHING_ID}`);
 
-    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
-    expect(screen.queryByText('ADMIN_USER_REACTIVATED')).not.toBeInTheDocument();
+    expect(await screen.findByText('Account suspended')).toBeInTheDocument();
+    expect(screen.queryByText('Account reactivated')).not.toBeInTheDocument();
     expect(listAuditEvents).toHaveBeenLastCalledWith(
       expect.objectContaining({ correlationId: MATCHING_ID, page: 0 }),
     );
@@ -84,11 +84,11 @@ describe('AdminAuditPage correlation search', () => {
   it('starts the search from the first page', async () => {
     const user = userEvent.setup();
     renderPage('/admin/audit?page=2');
-    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
 
-    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(await screen.findByText('Account suspended')).toBeInTheDocument();
     expect(listAuditEvents).toHaveBeenLastCalledWith(
       expect.objectContaining({ correlationId: MATCHING_ID, page: 0 }),
     );
@@ -97,11 +97,11 @@ describe('AdminAuditPage correlation search', () => {
   it('waits for typing to pause before it searches', async () => {
     const user = userEvent.setup();
     renderPage('/admin/audit');
-    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
 
-    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(await screen.findByText('Account suspended')).toBeInTheDocument();
     // One exact-match search for the whole id, not one for every prefix typed on the way.
     const searched = listAuditEvents.mock.calls
       .map(([params]) => (params as AdminAuditListParams).correlationId)
@@ -112,7 +112,7 @@ describe('AdminAuditPage correlation search', () => {
   it('keeps a result filter chosen while the search waits for typing to pause', async () => {
     const user = userEvent.setup();
     renderPage('/admin/audit');
-    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
     // Within the debounce window: the delayed search must not write the URL it saw when scheduled.
@@ -142,7 +142,7 @@ describe('AdminAuditPage correlation search', () => {
       </Routes>,
       { authRoles: ['ADMIN'], initialEntries: ['/admin/audit', '/admin/audit?result=FAILURE'] },
     );
-    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Correlation id' }), MATCHING_ID);
     await user.click(screen.getByRole('button', { name: 'Go back' }));
@@ -172,11 +172,11 @@ describe('AdminAuditPage correlation search', () => {
       </Routes>,
       { authRoles: ['ADMIN'], initialEntries: ['/admin/audit'] },
     );
-    expect(await screen.findByText('ADMIN_USER_REACTIVATED')).toBeInTheDocument();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Open the older event' }));
 
-    expect(await screen.findByText('ADMIN_USER_SUSPENDED')).toBeInTheDocument();
+    expect(await screen.findByText('Account suspended')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Correlation id' })).toHaveValue(MATCHING_ID);
   });
 
@@ -189,6 +189,52 @@ describe('AdminAuditPage correlation search', () => {
         expect.objectContaining({ correlationId: 'corr-unknown' }),
       ),
     );
-    expect(screen.queryByText('ADMIN_USER_REACTIVATED')).not.toBeInTheDocument();
+    expect(screen.queryByText('Account reactivated')).not.toBeInTheDocument();
+  });
+});
+
+describe('AdminAuditPage rows', () => {
+  beforeEach(() => {
+    listAuditEvents.mockReset();
+  });
+
+  it('names the action and links the accounts instead of printing stored constants', async () => {
+    const targetId = 'bbbbbbbb-0000-0000-0000-000000000002';
+    listAuditEvents.mockResolvedValue(
+      pageOf([
+        {
+          ...auditEvent('event-role', 'ADMIN_USER_ROLE_GRANTED', 'corr-role'),
+          actorRoles: 'ADMIN,USER',
+          targetResourceId: targetId,
+          result: 'FAILURE',
+        },
+      ]),
+    );
+    renderPage('/admin/audit');
+
+    expect(await screen.findByText('Role granted')).toBeInTheDocument();
+    expect(screen.queryByText('ADMIN_USER_ROLE_GRANTED')).not.toBeInTheDocument();
+    expect(screen.queryByText(/AuthUser/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'aaaaaaaa-0000-0000-0000-000000000001' })).toHaveAttribute(
+      'href',
+      '/admin/users/aaaaaaaa-0000-0000-0000-000000000001',
+    );
+    expect(screen.getByRole('link', { name: targetId })).toHaveAttribute('href', `/admin/users/${targetId}`);
+  });
+
+  it('offers the last page on a page past the end', async () => {
+    const user = userEvent.setup();
+    listAuditEvents.mockImplementation(async ({ page }: AdminAuditListParams) => ({
+      ...pageOf(page === 1 ? [recentEvent] : []),
+      page: page ?? 0,
+      totalElements: 26,
+      totalPages: 2,
+    }));
+    renderPage('/admin/audit?page=98');
+
+    await user.click(await screen.findByRole('button', { name: 'Go to the last page' }));
+
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
+    expect(listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
   });
 });

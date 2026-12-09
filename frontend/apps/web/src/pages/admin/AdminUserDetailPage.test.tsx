@@ -419,3 +419,61 @@ describe('AdminUserDetailPage action errors', () => {
     expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
   });
 });
+
+describe('AdminUserDetailPage after an action', () => {
+  beforeEach(() => {
+    getUser.mockReset().mockResolvedValue(detail);
+    suspendUser.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('leads back to the users list the admin came from', async () => {
+    renderWithProviders(
+      <Routes>
+        <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['ADMIN'],
+        initialEntries: [
+          { pathname: `/admin/users/${USER_ID}`, state: { usersSearch: '?q=driver&status=ACTIVE&page=2' } },
+        ],
+      },
+    );
+
+    expect(await screen.findByRole('link', { name: 'Users' })).toHaveAttribute(
+      'href',
+      '/admin/users?q=driver&status=ACTIVE&page=2',
+    );
+  });
+
+  it('marks the users list, the counts and the audit trail out of date', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderPage();
+    for (const key of [
+      ['admin', 'users', '', '', 0],
+      ['admin', 'security'],
+      ['admin', 'audit', 0, '', ''],
+    ]) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(['admin', 'users', '', '', 0])?.isInvalidated).toBe(true),
+    );
+    expect(queryClient.getQueryState(['admin', 'security'])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(['admin', 'audit', 0, '', ''])?.isInvalidated).toBe(true);
+  });
+
+  it('asks again for an account that failed to load', async () => {
+    const user = userEvent.setup();
+    getUser.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(detail);
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+  });
+});

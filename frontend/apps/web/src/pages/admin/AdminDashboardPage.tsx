@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Card, LoadingState, MetricCard, PageShell } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys, analyticsKeys } from '@/data/keys';
+import { StaffQueryError } from './StaffQueryError';
 
 export function AdminDashboardPage() {
   const { adminApi, analyticsApi } = useParkioSdk();
@@ -26,7 +26,11 @@ export function AdminDashboardPage() {
           {dashboard.isPending ? (
             <LoadingState label={t('common:actions.loading')} />
           ) : dashboard.isError ? (
-            <FriendlyApiErrorMessage error={dashboard.error} />
+            <StaffQueryError
+              error={dashboard.error}
+              onRetry={dashboard.refetch}
+              retrying={dashboard.isFetching}
+            />
           ) : (
             <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
               <MetricCard label={t('dashboard.metrics.totalUsers')} value={dashboard.data.totalUsers} icon="group" />

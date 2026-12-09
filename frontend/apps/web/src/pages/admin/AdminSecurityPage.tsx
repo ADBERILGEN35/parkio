@@ -2,8 +2,8 @@ import { Card, LoadingState, MetricCard, PageShell } from '@parkio/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { StaffQueryError } from './StaffQueryError';
 
 export function AdminSecurityPage() {
   const { adminApi } = useParkioSdk();
@@ -20,7 +20,7 @@ export function AdminSecurityPage() {
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
-          <FriendlyApiErrorMessage error={query.error} />
+          <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : (
           <div className="grid grid-cols-2 gap-md md:grid-cols-4">
             <MetricCard label={t('security.metrics.suspended')} value={query.data.suspendedUsers} icon="block" />

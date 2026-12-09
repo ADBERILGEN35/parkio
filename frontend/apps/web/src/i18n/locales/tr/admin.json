@@ -57,7 +57,7 @@
       "verified": "Doğrulanmış",
       "unverified": "Doğrulanmamış",
       "activeSessions": "Aktif oturumlar",
-      "registeredToday": "Bugün kayıt olan",
+      "registeredToday": "Son 24 saatte kayıt olan",
       "last7Days": "Son 7 gün",
       "last30Days": "Son 30 gün",
       "verificationRate": "Doğrulama oranı",
@@ -186,8 +186,21 @@
     "emptyDescription": "Yönetim işlemleri burada görünecek.",
     "noMatchTitle": "Eşleşen denetim olayı yok",
     "noMatchDescription": "Filtreleri değiştirmeyi veya temizlemeyi deneyin.",
-    "eventActor": "aktör {{actorId}} ({{roles}})",
-    "eventTarget": "hedef {{type}}{{id}}"
+    "actorLabel": "aktör",
+    "targetLabel": "hedef",
+    "actions": {
+      "ADMIN_USER_SUSPENDED": "Hesap askıya alındı",
+      "ADMIN_USER_REACTIVATED": "Hesap yeniden etkinleştirildi",
+      "ADMIN_USER_SESSIONS_REVOKED": "Tüm oturumlar iptal edildi",
+      "ADMIN_USER_ROLE_GRANTED": "Rol verildi",
+      "ADMIN_USER_ROLE_REVOKED": "Rol kaldırıldı",
+      "ADMIN_VERIFICATION_RESENT": "Doğrulama e-postası yeniden gönderildi",
+      "ADMIN_SESSION_REVOKED": "Oturum iptal edildi",
+      "ADMIN_BOOTSTRAP_SUPER_ADMIN": "İlk süper yönetici oluşturuldu"
+    },
+    "targets": {
+      "AuthUser": "hesap"
+    }
   },
   "waitlist": {
     "title": "Bildirim bekleme listesi",
@@ -210,6 +223,8 @@
     "exportTruncated": "{{matching}} onaylı abonelikten yalnızca ilk {{limit}} tanesi dışa aktarıldı. Geri kalanını dışa aktarmak için onay tarihi aralığını daraltın.",
     "exportConfirmed": "Onaylıları CSV olarak dışa aktar",
     "exporting": "Dışa aktarılıyor…",
+    "exportEmpty": "Dışa aktarılacak kayıt yok: bu aralıkta onaylı abonelik bulunmuyor. Dosya kaydedilmedi.",
+    "rangeInvalid": "Aralığın başlangıcı bitişinden sonra; hiçbir kayıt eşleşemez. Tarihlerden birini değiştirin.",
     "exportNote": "Dışa aktarım yalnızca onaylı abonelikleri içerir. Jetonlar ve kötüye kullanım karmaları asla dışa aktarılmaz.",
     "subscriptions": "Abonelikler",
     "emptyTitle": "Eşleşen abonelik yok",

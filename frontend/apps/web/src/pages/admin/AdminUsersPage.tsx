@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
+import { StaffQueryError } from './StaffQueryError';
 
 /** The search waits for a pause in typing before it asks auth-service. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -131,7 +131,7 @@ export function AdminUsersPage() {
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
-          <FriendlyApiErrorMessage error={query.error} />
+          <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.
           <EmptyState
@@ -166,7 +166,12 @@ export function AdminUsersPage() {
                   {query.data.content.map((user) => (
                     <tr key={user.id} className="border-b border-outline-variant/30">
                       <td className="px-sm py-sm">
-                        <Link className="font-medium text-primary no-underline hover:underline" to={`/admin/users/${user.id}`}>
+                        <Link
+                          className="font-medium text-primary no-underline hover:underline"
+                          to={`/admin/users/${user.id}`}
+                          // The user page's way back keeps this search, filter and page.
+                          state={{ usersSearch: `?${params.toString()}` }}
+                        >
                           {user.email}
                         </Link>
                         <div className="font-mono text-body-md text-on-surface-variant">{user.id}</div>
