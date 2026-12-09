@@ -162,10 +162,12 @@
               predicates:
                 - Path=/api/v1/media/**
               metadata:
-                # Milliseconds. The response timeout also covers sending the request body, and
-                # the apps give a photo upload 120 s on a slow uplink. On the route, not on a
-                # second one for the upload: a route has its own rate-limit bucket.
-                response-timeout: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT_MS:120000}
+                # The response timeout also covers sending the request body, and the apps give
+                # a photo upload 120 s on a slow uplink. On this route, not on a second one for
+                # the upload: the rate limiter's Redis key holds the route id next to the client
+                # key, so a second route would give uploads a bucket of their own. Written like
+                # the global timeout above (RouteResponseTimeoutMetadata).
+                response-timeout: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:120s}
               filters:
                 - name: RequestRateLimiter
                   args:
