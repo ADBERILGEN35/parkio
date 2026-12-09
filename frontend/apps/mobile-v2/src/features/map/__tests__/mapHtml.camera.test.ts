@@ -24,8 +24,14 @@ function loadPage({ reducedMotion = false }: { reducedMotion?: boolean } = {}) {
       communityGlyph: '#FFFFFF',
     },
   });
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
-  const pageScript = scripts.at(-1) ?? '';
+  // The page script is the document's last script block (the MapLibre bundle comes first).
+  const open = '<script>';
+  const start = html.lastIndexOf(open);
+  const end = html.lastIndexOf('</script>');
+  if (start < 0 || end < start) {
+    throw new Error('The map document has no page script block between <script> and </script>.');
+  }
+  const pageScript = html.slice(start + open.length, end);
 
   const handlers: Record<string, Handler[]> = {};
   const calls: { op: string; options: Record<string, unknown>; eventData?: unknown }[] = [];
