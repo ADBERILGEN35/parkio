@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { productionBuildsPlugin } from './vite-plugins/productionBuilds';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
 
@@ -13,6 +14,7 @@ const packagesRoot = path.resolve(__dirname, '../../packages');
 export default defineConfig({
   plugins: [
     react(),
+    productionBuildsPlugin(),
     serviceWorkerVersionPlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
   ],
