@@ -297,6 +297,10 @@ parkio:
       failure-window-seconds: ${PARKIO_MUNICIPAL_SLA_FAILURE_WINDOW_SECONDS:86400}
     # MUNI-SYNC-RESILIENCE-01: actionable stale RUNNING recovery (≠ SLA observe-only threshold).
     sync:
+      # Startup recovery ends every run that was RUNNING before this process started (FAILED,
+      # stale_run_recovered), whatever its age: it assumes one parking-service instance. With two, a
+      # starting instance ends the other's run; that run can then neither reconcile nor complete
+      # (ownership is checked at both steps), so the source is synced twice and nothing is lost.
       stale-run-recovery-enabled: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_RECOVERY_ENABLED:true}
       stale-running-threshold: ${PARKIO_MUNICIPAL_SYNC_STALE_RUNNING_THRESHOLD:20m}
       stale-run-watchdog-enabled: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_WATCHDOG_ENABLED:true}
