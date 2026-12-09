@@ -46,6 +46,14 @@ function buildFixtureImage(scenario) {
     ? `  location = /map { ${csp} ${noCache} try_files /map-unmounted.html =404; }`
     : '';
   const exploreCache = scenario === 'explore-without-cache-policy' ? '' : noCache;
+  // The stock nginx log line records the query string and the referrer; the image must not.
+  const quietLog = scenario === 'query-in-access-log'
+    ? []
+    : [
+        'map $request_uri $smoke_request_path { ~^(?<path>[^?]*) $path; default "-"; }',
+        `log_format no_query '$remote_addr "$request_method $smoke_request_path" $status';`,
+      ];
+  const accessLog = scenario === 'query-in-access-log' ? '' : '  access_log /var/log/nginx/access.log no_query;';
   const manifestLocation = scenario === 'untyped-manifest'
     ? ''
     : '  location = /manifest.webmanifest { types { } default_type application/manifest+json; }';
@@ -56,9 +64,11 @@ function buildFixtureImage(scenario) {
   writeFileSync(
     join(context, 'default.conf'),
     [
+      ...quietLog,
       'server {',
       '  listen 80;',
       '  root /usr/share/nginx/html;',
+      accessLog,
       `  ${csp}`,
       '  location = /privacy { return 302 https://parkio.dev/privacy/; }',
       '  location = /terms { return 302 https://parkio.dev/terms/; }',
@@ -131,6 +141,7 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['white-screen', false, /SPA white-screen|uncaught page error/],
     ['explore-without-cache-policy', false, /\/explore must be served with Cache-Control: no-cache/],
     ['untyped-manifest', false, /\/manifest\.webmanifest must be application\/manifest\+json/],
+    ['query-in-access-log', false, /access log must not record the query string or the referrer/],
   ];
 
   try {

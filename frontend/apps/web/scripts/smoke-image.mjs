@@ -192,6 +192,31 @@ async function checkPublicStaticSurface() {
   }
 }
 
+// Reset, verification and invite links carry a one-time token in the query string, and the pages
+// they open send it again as the referrer of their asset requests. The container log is collected
+// and kept, so neither the query nor the referrer may be written to it.
+async function checkAccessLogPrivacy() {
+  const canary = 'smoke-log-canary';
+  await fetch(`${baseUrl}/reset-password?token=${canary}`, {
+    headers: { referer: `${baseUrl}/verify-email?token=${canary}` },
+  });
+  let logs = '';
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const result = spawnSync(docker, ['logs', containerName], { encoding: 'utf8' });
+    if (result.status !== 0) {
+      failures.push('could not read the container log to check that it records no query string');
+      return;
+    }
+    logs = `${result.stdout}${result.stderr}`;
+    if (logs.includes('/reset-password')) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  console.log(`smoke-image: access log query/referrer = ${logs.includes(canary) ? 'RECORDED' : 'absent'}`);
+  if (logs.includes(canary)) {
+    failures.push('the access log must not record the query string or the referrer (one-time tokens travel there)');
+  }
+}
+
 async function checkMount() {
   let chromium;
   try {
@@ -314,6 +339,8 @@ async function main() {
 
     // ---- 4: crawler/static files and legal redirects must be readable in the image ----
     await checkPublicStaticSurface();
+
+    await checkAccessLogPrivacy();
 
     // ---- 5: the SPA must actually mount ----
     const mount = await checkMount();
