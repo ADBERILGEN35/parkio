@@ -1,5 +1,8 @@
 import { moderationActionsFor, type ModerationAction, type ModerationTargetType } from '@parkio/types';
 
+/** moderation-service stores at most this many characters of an appeal or resolution note. */
+export const MODERATION_NOTE_MAX_LENGTH = 1000;
+
 /**
  * Whether an action has an effect on a case about `targetType`, mirroring moderation-service's
  * `ModerationAction.appliesTo`: the service refuses any other pair with 409 INVALID_CASE_STATE.

@@ -25,7 +25,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
-import { caseActionsFor } from '@/features/moderation/caseActions';
+import { MODERATION_NOTE_MAX_LENGTH, caseActionsFor } from '@/features/moderation/caseActions';
 import { describeResolutionError } from '@/features/moderation/moderationError';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -269,7 +269,7 @@ export default function ModerationCaseScreen() {
                   placeholder={t('mod.case.notePlaceholder')}
                   value={note}
                   onChangeText={setNote}
-                  maxLength={1000}
+                  maxLength={MODERATION_NOTE_MAX_LENGTH}
                   minHeight={72}
                 />
                 <Button label={t('mod.case.resolution')} onPress={() => setActionSheet(true)} />
