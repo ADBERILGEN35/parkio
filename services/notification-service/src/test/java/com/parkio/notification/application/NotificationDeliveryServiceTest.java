@@ -242,6 +242,15 @@ class NotificationDeliveryServiceTest {
         }
 
         @Override
+        public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            List<NotificationDeliveryAttempt> stale = byId.values().stream()
+                    .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
+                    .toList();
+            stale.forEach(a -> a.markSkipped(reason, now));
+            return stale.size();
+        }
+
+        @Override
         public boolean existsByNotificationIdAndChannel(UUID notificationId, NotificationChannel channel) {
             return byId.values().stream()
                     .anyMatch(a -> a.notificationId().equals(notificationId) && a.channel() == channel);

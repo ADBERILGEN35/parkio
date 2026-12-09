@@ -92,7 +92,10 @@ class PushDeliveryWorkerTest {
         assertThat(worker.processPendingBatch()).isZero();
     }
 
-    /** A push queued while delivery was off or stalled is not sent hours late. */
+    /**
+     * A push queued while delivery was off or stalled is not sent hours late. The tick expires it in bulk before it
+     * claims anything, so it takes no claim and no place in the batch.
+     */
     @Test
     void anAttemptOlderThanTheMaximumAgeIsExpiredNotSent() {
         UUID user = UUID.randomUUID();
@@ -108,9 +111,11 @@ class PushDeliveryWorkerTest {
             return PushSendResult.sent("ticket");
         }, 5);
 
-        assertThat(worker.processPendingBatch()).isEqualTo(2);
+        assertThat(worker.processPendingBatch()).as("only the recent attempt is claimed").isEqualTo(1);
 
         assertThat(sends.get()).isEqualTo(1);
+        assertThat(meterRegistry.counter("parkio.notification.delivery.worker.expired.count").count())
+                .isEqualTo(1.0);
         assertThat(attempts.byId.get(old.id()).status()).isEqualTo(DeliveryStatus.SKIPPED);
         assertThat(attempts.byId.get(old.id()).failureReason()).isEqualTo(PushDeliveryWorker.REASON_EXPIRED);
         assertThat(attempts.byId.get(recent.id()).status()).isEqualTo(DeliveryStatus.SENT);
@@ -133,7 +138,8 @@ class PushDeliveryWorkerTest {
                 Map<UUID, NotificationDeliveryAttempt> before = new HashMap<>();
                 attempts.byId.forEach((id, a) -> before.put(id, copy(a)));
                 T result = action.doInTransaction(null);
-                if (transactionsRun.incrementAndGet() == 2) {
+                // The first transaction expires the stale backlog, then one per attempt: the third is the second send.
+                if (transactionsRun.incrementAndGet() == 3) {
                     attempts.byId.clear();
                     attempts.byId.putAll(before);
                     attempts.endTransaction();
@@ -655,6 +661,15 @@ class PushDeliveryWorkerTest {
                     .toList();
             due.forEach(a -> claimed.add(a.id()));
             return due;
+        }
+
+        @Override
+        public synchronized int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            List<NotificationDeliveryAttempt> stale = byId.values().stream()
+                    .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
+                    .toList();
+            stale.forEach(a -> a.markSkipped(reason, now));
+            return stale.size();
         }
 
         @Override

@@ -85,6 +85,7 @@ public class PushDeliveryWorker {
     private final Counter workerSuccess;
     private final Counter workerFailure;
     private final Counter deliveryRetry;
+    private final Counter deliveryExpired;
 
     public PushDeliveryWorker(
             NotificationDeliveryAttemptRepository attempts,
@@ -125,6 +126,9 @@ public class PushDeliveryWorker {
         this.deliveryRetry = Counter.builder("parkio.notification.delivery.retry.count")
                 .description("Push delivery attempts scheduled for retry after a transient failure")
                 .register(meterRegistry);
+        this.deliveryExpired = Counter.builder("parkio.notification.delivery.worker.expired.count")
+                .description("Push delivery attempts skipped unsent because they were older than max-age")
+                .register(meterRegistry);
     }
 
     @Scheduled(fixedDelayString = "${parkio.notification.delivery.push.fixed-delay-ms:30000}",
@@ -155,6 +159,7 @@ public class PushDeliveryWorker {
         if (!enabled) {
             return 0;
         }
+        expireStaleBacklog();
         Set<UUID> seen = new HashSet<>();
         int handled = 0;
         while (handled < batchSize) {
@@ -189,6 +194,25 @@ public class PushDeliveryWorker {
     }
 
     /**
+     * Expires the whole stale backlog in one statement before the tick claims anything. Claimed one at a time,
+     * oldest first, a large backlog (delivery switched on after a long pause) would fill every batch, and the fresh
+     * pushes queued behind it would grow stale themselves before their turn.
+     */
+    private void expireStaleBacklog() {
+        try {
+            Integer expired = transactions.execute(status -> attempts.expirePendingCreatedBefore(
+                    clock.instant().minus(maxAge), REASON_EXPIRED, clock.instant()));
+            if (expired != null && expired > 0) {
+                deliveryExpired.increment(expired);
+                log.info("Push delivery expired {} attempt(s) older than {}", expired, maxAge);
+            }
+        } catch (RuntimeException ex) {
+            // The per-attempt age check still holds; the next tick tries the bulk expiry again.
+            log.warn("Push delivery could not expire the stale backlog", ex);
+        }
+    }
+
+    /**
      * Delivers one claimed attempt and records its outcome. Returns false, and leaves the
      * attempt untouched, when the tick was interrupted before the send started.
      */
@@ -197,6 +221,7 @@ public class PushDeliveryWorker {
             // Queued while delivery was off or stalled: a session reminder or "spots near home" hours late misleads.
             attempt.markSkipped(REASON_EXPIRED, clock.instant());
             attempts.save(attempt);
+            deliveryExpired.increment();
             log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
             return true;
         }

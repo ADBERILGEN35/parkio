@@ -187,6 +187,11 @@ class PushDeliveryShutdownPostgresIT {
         }
 
         @Override
+        public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            return delegate.expirePendingCreatedBefore(cutoff, reason, now);
+        }
+
+        @Override
         public boolean existsByNotificationIdAndChannel(UUID notificationId, NotificationChannel channel) {
             return delegate.existsByNotificationIdAndChannel(notificationId, channel);
         }
