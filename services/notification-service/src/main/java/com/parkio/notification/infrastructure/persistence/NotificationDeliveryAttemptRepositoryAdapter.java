@@ -33,6 +33,11 @@ public class NotificationDeliveryAttemptRepositoryAdapter implements Notificatio
     }
 
     @Override
+    public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+        return jpa.expirePendingCreatedBefore(cutoff, reason, now);
+    }
+
+    @Override
     public boolean existsByNotificationIdAndChannel(UUID notificationId, NotificationChannel channel) {
         return jpa.existsByNotificationIdAndChannel(notificationId, channel);
     }
