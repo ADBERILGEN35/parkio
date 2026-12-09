@@ -841,13 +841,13 @@ test.describe('WP-03 canonical routing acceptance', () => {
       .toBe(true);
 
     await spaGoto(page, '/profile');
-    await expect(page).toHaveTitle('Parkio — Settings');
+    await expect(page).toHaveTitle('Parkio — Profile');
     await page
       .getByRole('tab', { name: 'Notifications' })
       .click();
     await page.getByRole('radio', { name: 'Türkçe' }).click();
     await expect(page).toHaveURL(/\/profile$/);
-    await expect(page).toHaveTitle('Parkio — Ayarlar');
+    await expect(page).toHaveTitle('Parkio — Profil');
   });
 
   test('dirty upload blocks ordinary navigation but an authentication teardown reaches the manifest bypass', async ({
