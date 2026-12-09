@@ -1,8 +1,9 @@
 import { ProfileSkeleton } from '@parkio/ui';
 import {
+  createElement,
   lazy,
+  useState,
   type ComponentType,
-  type LazyExoticComponent,
   type ReactElement,
 } from 'react';
 import { Outlet } from 'react-router-dom';
@@ -27,21 +28,52 @@ import {
 import { RoutePolicyBoundary } from './RoutePolicyBoundary';
 import { RuntimeRouteRoot } from './RuntimeRouteRoot';
 
-type LazyRouteComponent = LazyExoticComponent<ComponentType>;
-
 interface RouteElementRegistration {
   readonly eagerComponent?: ComponentType;
-  readonly lazyComponent?: LazyRouteComponent;
+  /** Suspends until its page module is loaded, unless it was loaded before. */
+  readonly lazyComponent?: ComponentType;
+  /** Starts loading the page module; a failed load is tried again by the next render or preload. */
+  readonly preload?: () => void;
 }
 
 function eager(component: ComponentType): RouteElementRegistration {
   return Object.freeze({ eagerComponent: component });
 }
 
+/**
+ * A page whose module loads on demand. A module that has already arrived (preloaded with the
+ * start-up files or on the visitor's intent) renders at once: no fallback is committed, so React
+ * does not hold the page back for its fallback throttle and the page's queries start in the same
+ * commit. Otherwise it is an ordinary React.lazy page.
+ */
 function lazyComponent(
   loader: () => Promise<{ default: ComponentType }>,
 ): RouteElementRegistration {
-  return Object.freeze({ lazyComponent: lazy(loader) });
+  let loaded: ComponentType | undefined;
+  let pending: Promise<ComponentType> | undefined;
+  const load = () => {
+    pending ??= loader().then(
+      (module) => (loaded = module.default),
+      (error: unknown) => {
+        pending = undefined;
+        throw error;
+      },
+    );
+    return pending;
+  };
+  const LazyPage = lazy(() => load().then((component) => ({ default: component })));
+  function LazyRoute(props: object) {
+    // Chosen once per mount: switching from LazyPage to the module would remount the page.
+    const [component] = useState(() => loaded ?? LazyPage);
+    return createElement(component, props);
+  }
+  return Object.freeze({
+    lazyComponent: LazyRoute,
+    preload: () => {
+      // A failure here is not the visitor's: the render that needs the page reports it.
+      load().catch(() => undefined);
+    },
+  });
 }
 
 function RouteGroupOutlet() {
