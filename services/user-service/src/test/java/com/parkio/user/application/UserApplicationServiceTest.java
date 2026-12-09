@@ -460,6 +460,28 @@ class UserApplicationServiceTest {
     }
 
     @Test
+    void clearHomeEndsTodaysPlanSoACheckInFlightRecordsNothingAndNoCheckFollows() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(true, 38.4237, 27.1428, "Konak", LocalTime.of(18, 30), 15));
+        service.markSmartReturnLeftByCar(authUserId, new SmartReturnReturnTimeCommand(NOW.plusSeconds(60)));
+        Instant claimedAt = service.claimDueSmartReturnChecks(NOW, 10).get(0).claimedAt();
+
+        UserPreference cleared = service.updateMySmartReturnSettings(authUserId,
+                new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null, true));
+        service.completeSmartReturnCheck(authUserId, claimedAt, true, NOW.plusSeconds(5));
+
+        assertThat(cleared.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(cleared.todayExpectedReturnAt()).isNull();
+        UserPreference after = service.getMySmartReturn(authUserId);
+        assertThat(after.smartReturnTodayStatus()).isEqualTo(SmartReturnTodayStatus.UNKNOWN);
+        assertThat(after.todayNotificationSentAt()).isNull();
+        assertThat(after.todayReturnCheckCompletedAt()).isNull();
+        assertThat(service.claimDueSmartReturnChecks(NOW.plusSeconds(301), 10)).isEmpty();
+    }
+
+    @Test
     void turningSmartReturnOffStillKeepsTheHome() {
         UUID authUserId = UUID.randomUUID();
         service.createProfile(command(authUserId));

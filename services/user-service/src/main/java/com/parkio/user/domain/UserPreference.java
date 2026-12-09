@@ -333,6 +333,21 @@ public final class UserPreference {
         }
     }
 
+    /**
+     * Ends today's answer or plan, with its return check, when the user removes the home: a check that was
+     * claimed with the old coordinates no longer matches the plan's claim, so its completion records nothing.
+     */
+    public void clearTodayPlan() {
+        this.smartReturnTodayStatus = SmartReturnTodayStatus.UNKNOWN;
+        this.todayExpectedReturnAt = null;
+        this.todayReturnCheckClaimedAt = null;
+        this.todayReturnCheckClaimExpiresAt = null;
+        this.todayReturnCheckCompletedAt = null;
+        this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = null;
+        this.smartReturnAnsweredDate = null;
+    }
+
     /** Mirrors SavedPlace(HOME) into legacy columns without toggling enablement. */
     public void mirrorHomeLocation(double latitude, double longitude, String homeLabel) {
         this.homeLatitude = requireValidLatitude(latitude);

@@ -448,6 +448,7 @@ public class UserApplicationService {
         }
         if (command.clearHome()) {
             preference.clearHomeLocation();
+            preference.clearTodayPlan();
             if (savedPlaces != null) {
                 // The saved HOME place is read before the legacy columns, so it goes in the same transaction.
                 savedPlaces.deleteHomeOf(profile.id());
