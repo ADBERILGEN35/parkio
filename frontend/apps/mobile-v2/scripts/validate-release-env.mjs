@@ -122,9 +122,36 @@ try {
 }
 
 // Release builds allow no cleartext traffic: an http API would fail every request.
+// The one exception is a local end-to-end build (a manifest overlay that allows cleartext, an API on
+// the emulator's host loopback). It must be asked for by name, never applies to production and never
+// to a host other than the emulator's or this machine's loopback.
+const CLEARTEXT_OPT_IN = 'PARKIO_ALLOW_CLEARTEXT_API';
+const LOCAL_API_HOSTS = new Set(['10.0.2.2', '10.0.3.2', 'localhost', '127.0.0.1']);
 if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'https:') {
-  fail(
-    `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+  const optedIn = process.env[CLEARTEXT_OPT_IN] === '1';
+  if (!optedIn) {
+    fail(
+      `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${process.env.EXPO_PUBLIC_API_BASE_URL}". ` +
+        `A local end-to-end build against the emulator's host may set ${CLEARTEXT_OPT_IN}=1.`,
+    );
+  }
+  if (profile === 'production' || process.env.EXPO_PUBLIC_APP_ENV === 'production') {
+    fail(`${CLEARTEXT_OPT_IN} is never honoured for a production build.`);
+  }
+  if (apiUrl.protocol !== 'http:' || !LOCAL_API_HOSTS.has(apiUrl.hostname)) {
+    fail(
+      `${CLEARTEXT_OPT_IN} only allows http to ${[...LOCAL_API_HOSTS].join(', ')}; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+    );
+  }
+  console.warn(
+    [
+      '',
+      '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!',
+      `!!! [validate-release-env] ${CLEARTEXT_OPT_IN}=1: this release build talks cleartext`,
+      `!!! HTTP to ${apiUrl.host}. Local end-to-end testing only: never distribute it.`,
+      '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!',
+      '',
+    ].join('\n'),
   );
 }
 

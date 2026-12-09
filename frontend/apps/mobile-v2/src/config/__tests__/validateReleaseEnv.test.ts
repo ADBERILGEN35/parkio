@@ -20,7 +20,9 @@ const RELEASE_VALUES: Record<string, string> = {
  */
 function validate(profile: string, overrides: Record<string, string> = {}) {
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('EXPO_PUBLIC_')),
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith('EXPO_PUBLIC_') && key !== 'PARKIO_ALLOW_CLEARTEXT_API',
+    ),
   );
   return spawnSync(process.execPath, [script, profile], {
     encoding: 'utf8',
@@ -62,6 +64,47 @@ describe('validate-release-env', () => {
         EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:8080/api/v1',
       }).status,
     ).toBe(0);
+  });
+
+  describe('local end-to-end cleartext opt-in', () => {
+    const emulatorApi = { EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:18080/api/v1' };
+    const optIn = { PARKIO_ALLOW_CLEARTEXT_API: '1' };
+
+    it('passes with the opt-in and an emulator or loopback host, and warns', () => {
+      const result = validate('hosted-beta', { ...emulatorApi, ...optIn });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('PARKIO_ALLOW_CLEARTEXT_API=1');
+      for (const host of ['10.0.3.2', 'localhost', '127.0.0.1']) {
+        expect(
+          validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: `http://${host}:18080/api/v1`, ...optIn }).status,
+        ).toBe(0);
+      }
+    });
+
+    it('refuses the emulator host without the opt-in', () => {
+      const result = validate('hosted-beta', emulatorApi);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('must use https');
+    });
+
+    it('refuses the opt-in with a public http host', () => {
+      const result = validate('hosted-beta', {
+        EXPO_PUBLIC_API_BASE_URL: 'http://api.example.test/api/v1',
+        ...optIn,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('only allows http to');
+    });
+
+    it('never honours the opt-in for production', () => {
+      const result = validate('production', {
+        EXPO_PUBLIC_APP_ENV: 'production',
+        ...emulatorApi,
+        ...optIn,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('never honoured for a production build');
+    });
   });
 
   it('refuses a profile it does not know', () => {
