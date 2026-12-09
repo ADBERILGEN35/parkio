@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { afterEach, describe, expect, it, beforeAll, vi } from 'vitest';
 import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY } from '@parkio/types';
 import { initI18n } from '@/i18n';
 import { readStoredLocale, resolveInitialLocale, writeStoredLocale } from '@/i18n/locale-storage';
@@ -11,9 +11,27 @@ describe('i18n locale resolution', () => {
     await initI18n('tr');
   });
 
-  it('defaults to Turkish when no preference exists', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('defaults to Turkish when neither the visitor nor the browser names a language Parkio offers', () => {
     localStorage.clear();
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE', 'fr']);
     expect(resolveInitialLocale()).toBe('tr');
+  });
+
+  it('takes the first language of the browser that Parkio offers when none is stored', () => {
+    localStorage.clear();
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE', 'en-GB', 'tr-TR']);
+    expect(resolveInitialLocale()).toBe('en');
+  });
+
+  it('keeps a stored choice over the browser language', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'tr');
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    expect(resolveInitialLocale()).toBe('tr');
+    localStorage.clear();
   });
 
   it('persists explicit locale in localStorage', () => {

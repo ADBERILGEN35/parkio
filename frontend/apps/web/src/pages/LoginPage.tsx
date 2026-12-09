@@ -15,7 +15,6 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
-import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
 import {
@@ -48,8 +47,6 @@ export function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  // A login link with &lang= renders in that language, as register and verify links do (CL-F21).
-  useLinkLocale();
   const passwordResetSuccess = searchParams.get('passwordReset') === 'success';
   const beginProvisioning = useAuthStore((s) => s.beginProvisioning);
   const signedOutForAnotherAccount = useAuthStore((s) => s.signedOutForAnotherAccount);

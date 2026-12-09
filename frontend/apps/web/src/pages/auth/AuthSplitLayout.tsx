@@ -1,6 +1,9 @@
+import type { ParkioLocale } from '@parkio/types';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { useLocaleStore } from '@/i18n/localeStore';
+import { useLinkLocale } from '@/i18n/useLinkLocale';
 import { AuthHeroIllustration } from '@/pages/auth/AuthHeroIllustration';
 
 /**
@@ -21,6 +24,8 @@ export function AuthSplitLayout({
   subtitle: string;
   children: ReactNode;
 }) {
+  // Every signed-out page honours a link's `?lang=`, as the e-mail links set it.
+  useLinkLocale();
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-md py-xl text-on-background">
       <div
@@ -37,6 +42,7 @@ export function AuthSplitLayout({
 
         <section className="flex items-center justify-center p-lg sm:p-xl">
           <div className="w-full max-w-md">
+            <LanguageSwitch />
             <header className="mb-lg">
               <h1 className="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
                 {title}
@@ -48,6 +54,41 @@ export function AuthSplitLayout({
         </section>
       </div>
     </main>
+  );
+}
+
+const LANGUAGES: ReadonlyArray<{ locale: ParkioLocale; name: string }> = [
+  { locale: 'tr', name: 'Türkçe' },
+  { locale: 'en', name: 'English' },
+];
+
+/**
+ * A signed-out visitor's only way to pick the language. After sign-in the account's language
+ * still wins (LocaleBootstrap). Each name is written in its own language.
+ */
+function LanguageSwitch() {
+  const { t } = useTranslation('auth');
+  const locale = useLocaleStore((s) => s.locale);
+  const setLocale = useLocaleStore((s) => s.setLocale);
+  return (
+    <div role="group" aria-label={t('auth:layout.language')} className="mb-md flex justify-end gap-xs">
+      {LANGUAGES.map((language) => (
+        <button
+          key={language.locale}
+          type="button"
+          lang={language.locale}
+          aria-pressed={locale === language.locale}
+          onClick={() => setLocale(language.locale)}
+          className={
+            locale === language.locale
+              ? 'min-h-11 rounded-full bg-primary-container px-md text-label-md font-semibold text-on-primary-container'
+              : 'min-h-11 rounded-full px-md text-label-md font-medium text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+          }
+        >
+          {language.name}
+        </button>
+      ))}
+    </div>
   );
 }
 

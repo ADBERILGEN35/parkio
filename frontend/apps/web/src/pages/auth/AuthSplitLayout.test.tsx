@@ -1,6 +1,8 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderWithProviders } from '@/test/utils';
+import { useLocaleStore } from '@/i18n/localeStore';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { AuthSplitLayout } from './AuthSplitLayout';
 
 describe('AuthSplitLayout', () => {
@@ -20,5 +22,40 @@ describe('AuthSplitLayout', () => {
     expect(hero).toHaveAttribute('aria-hidden', 'true');
     expect(container.innerHTML).not.toMatch(/(?:src|href|srcset)="https?:|url\(\s*['"]?https?:/i);
     expect(container.innerHTML).not.toContain('unsplash');
+  });
+
+  it('lets a signed-out visitor switch the language', async () => {
+    await withLocale('tr');
+    useLocaleStore.setState({ locale: 'tr' });
+    renderWithProviders(
+      <AuthSplitLayout title="Giriş" subtitle="Hoş geldiniz">
+        <p>Form</p>
+      </AuthSplitLayout>,
+    );
+
+    const group = await screen.findByRole('group', { name: 'Dil' });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Türkçe' })).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'English' }));
+
+    expect(await screen.findByRole('group', { name: 'Language' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.lang).toBe('en');
+    expect(useLocaleStore.getState().locale).toBe('en');
+  });
+
+  it('applies a link language on any signed-out page', async () => {
+    await withLocale('tr');
+    useLocaleStore.setState({ locale: 'tr' });
+    renderWithProviders(
+      <AuthSplitLayout title="Şifre" subtitle="Sıfırla">
+        <p>Form</p>
+      </AuthSplitLayout>,
+      { initialEntries: ['/forgot-password?lang=en'] },
+    );
+
+    expect(await screen.findByRole('group', { name: 'Language' })).toBeInTheDocument();
+    expect(useLocaleStore.getState().locale).toBe('en');
   });
 });
