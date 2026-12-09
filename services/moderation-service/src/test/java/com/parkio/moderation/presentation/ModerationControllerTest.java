@@ -74,12 +74,32 @@ class ModerationControllerTest {
 
     @Test
     void moderatorEndpointWithModeratorRoleIsAllowed() throws Exception {
-        when(service.listCases(null)).thenReturn(List.of());
+        when(service.listCases(null, null, null)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/moderation/cases")
                         .header("X-User-Id", UUID.randomUUID().toString())
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void staffListsTakeOptionalPagingAndStayPlainArrays() throws Exception {
+        when(service.listCases(ModerationStatus.RESOLVED, 1, 50)).thenReturn(List.of());
+        when(service.listAppeals(2, 10)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/moderation/cases").param("status", "RESOLVED").param("page", "1")
+                        .param("size", "50")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("page", "2").param("size", "10")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        verify(service).listCases(ModerationStatus.RESOLVED, 1, 50);
+        verify(service).listAppeals(2, 10);
     }
 
     // --- #667: the decisions about the caller are user-facing ---

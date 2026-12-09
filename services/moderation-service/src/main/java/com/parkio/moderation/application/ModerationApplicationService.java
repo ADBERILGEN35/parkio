@@ -238,8 +238,19 @@ public class ModerationApplicationService {
 
     // --- Moderator/admin use cases ---
 
-    public List<ModerationCase> listCases(ModerationStatus status) {
-        return status == null ? cases.findRecent() : cases.findByStatus(status);
+    /**
+     * A page of cases for staff. Without a status, still-open cases come first. A still-open status
+     * asked without paging returns every such case, so no waiting case is cut off; any other list is
+     * paged ({@link ModerationCaseRepository#STAFF_LIST_DEFAULT_SIZE} per page by default and at most).
+     */
+    @Transactional(readOnly = true)
+    public List<ModerationCase> listCases(ModerationStatus status, Integer page, Integer size) {
+        if (status != null && !status.isTerminal() && page == null && size == null) {
+            return cases.findByStatus(status);
+        }
+        int pageIndex = pageIndex(page);
+        int pageSize = pageSize(size);
+        return status == null ? cases.findRecent(pageIndex, pageSize) : cases.findByStatus(status, pageIndex, pageSize);
     }
 
     public ModerationCase getCase(UUID caseId) {
@@ -410,8 +421,19 @@ public class ModerationApplicationService {
         return moderationCase;
     }
 
-    public List<Appeal> listAppeals() {
-        return appeals.findRecent();
+    /** A page of appeals for staff: the OPEN ones first, then the rest, newest first within each. */
+    @Transactional(readOnly = true)
+    public List<Appeal> listAppeals(Integer page, Integer size) {
+        return appeals.findRecent(pageIndex(page), pageSize(size));
+    }
+
+    private static int pageIndex(Integer page) {
+        return page == null ? 0 : Math.max(0, page);
+    }
+
+    private static int pageSize(Integer size) {
+        int max = ModerationCaseRepository.STAFF_LIST_DEFAULT_SIZE;
+        return size == null ? max : Math.min(Math.max(1, size), max);
     }
 
     /**

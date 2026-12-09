@@ -1619,8 +1619,13 @@ class ModerationApplicationServiceTest {
         }
 
         @Override
-        public List<ModerationCase> findRecent() {
+        public List<ModerationCase> findRecent(int page, int size) {
             return new ArrayList<>(byId.values());
+        }
+
+        @Override
+        public List<ModerationCase> findByStatus(ModerationStatus status, int page, int size) {
+            return findByStatus(status);
         }
 
         @Override
@@ -1687,7 +1692,7 @@ class ModerationApplicationServiceTest {
         }
 
         @Override
-        public List<Appeal> findRecent() {
+        public List<Appeal> findRecent(int page, int size) {
             return new ArrayList<>(byId.values());
         }
 

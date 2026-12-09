@@ -117,15 +117,20 @@ public class ModerationController {
 
     // --- Moderator/admin endpoints ---
 
-    @Operation(summary = "List moderation cases (moderator)")
+    @Operation(summary = "List moderation cases (moderator)",
+            description = "Without status: still-open cases first, then the rest, newest first. "
+                    + "OPEN or IN_REVIEW without page/size: every such case. Otherwise paged: page from 0, "
+                    + "size 1-200 (default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/cases")
     public List<CaseResponse> listCases(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @RequestParam(value = "status", required = false) ModerationStatus status) {
+            @RequestParam(value = "status", required = false) ModerationStatus status,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
-        return moderationService.listCases(status).stream()
+        return moderationService.listCases(status, page, size).stream()
                 .map(CaseResponse::from)
                 .toList();
     }
@@ -188,14 +193,18 @@ public class ModerationController {
                 spotId, moderatorId, request.decision().action(), request.note())));
     }
 
-    @Operation(summary = "List appeals (moderator)")
+    @Operation(summary = "List appeals (moderator)",
+            description = "OPEN appeals first, then the rest, newest first. Paged: page from 0, size 1-200 "
+                    + "(default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/appeals")
     public List<AppealResponse> listAppeals(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
-            @RequestHeader(value = ROLES_HEADER, required = false) String roles) {
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
-        return moderationService.listAppeals().stream()
+        return moderationService.listAppeals(page, size).stream()
                 .map(AppealResponse::from)
                 .toList();
     }
