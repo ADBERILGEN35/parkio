@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       ({@code NotificationsSwitchChanged}, #666), so it is read from this service's own table and
  *       delivery never waits on user-service. Switch off → no attempt is created for any type.</li>
  *   <li>Explicit PUSH preference disabled → no attempt is created.</li>
- *   <li>PUSH allowed + active device tokens → one {@code PENDING} attempt per token.</li>
+ *   <li>PUSH allowed + active device tokens → one {@code PENDING} attempt per token, or a single
+ *       {@code SKIPPED} attempt (reason {@code PUSH_DELIVERY_DISABLED}) while the delivery worker is off.</li>
  *   <li>Explicit PUSH preference enabled + no active token → a single {@code SKIPPED}
  *       attempt is recorded (reason {@code NO_ACTIVE_DEVICE_TOKEN}) for auditability.</li>
  *   <li><b>No preference row (privacy-safe default):</b> push is allowed only if the
@@ -42,20 +44,26 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationDeliveryService {
 
     static final String REASON_NO_ACTIVE_DEVICE_TOKEN = "NO_ACTIVE_DEVICE_TOKEN";
+    /** Recorded instead of pending attempts while the delivery worker is off, so no backlog builds up. */
+    static final String REASON_PUSH_DELIVERY_DISABLED = "PUSH_DELIVERY_DISABLED";
 
     private final NotificationPreferenceRepository preferences;
     private final DeviceTokenRepository deviceTokens;
     private final NotificationDeliveryAttemptRepository attempts;
     private final Clock clock;
+    private final boolean pushDeliveryEnabled;
 
     public NotificationDeliveryService(NotificationPreferenceRepository preferences,
                                        DeviceTokenRepository deviceTokens,
                                        NotificationDeliveryAttemptRepository attempts,
-                                       Clock clock) {
+                                       Clock clock,
+                                       @Value("${parkio.notification.delivery.push.enabled:true}")
+                                               boolean pushDeliveryEnabled) {
         this.preferences = preferences;
         this.deviceTokens = deviceTokens;
         this.attempts = attempts;
         this.clock = clock;
+        this.pushDeliveryEnabled = pushDeliveryEnabled;
     }
 
     /**
@@ -80,6 +88,11 @@ public class NotificationDeliveryService {
         if (activeTokens.isEmpty()) {
             return List.of(attempts.save(NotificationDeliveryAttempt.skipped(
                     notification.id(), userId, NotificationChannel.PUSH, REASON_NO_ACTIVE_DEVICE_TOKEN, now)));
+        }
+        if (!pushDeliveryEnabled) {
+            // Nothing would send them; queued, they would all go out at once, however old, when delivery is turned on.
+            return List.of(attempts.save(NotificationDeliveryAttempt.skipped(
+                    notification.id(), userId, NotificationChannel.PUSH, REASON_PUSH_DELIVERY_DISABLED, now)));
         }
         List<NotificationDeliveryAttempt> created = new ArrayList<>(activeTokens.size());
         for (DeviceToken token : activeTokens) {

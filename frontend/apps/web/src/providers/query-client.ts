@@ -25,6 +25,9 @@ export const WEB_QUERY_CLIENT_POLICY = {
   },
   mutations: {
     retry: 0 as const,
+    // Fail at once while offline. The default would hold a tap (a claim, a report) and send it
+    // when the connection returns, after the user has moved on.
+    networkMode: 'always' as const,
   },
 } as const;
 

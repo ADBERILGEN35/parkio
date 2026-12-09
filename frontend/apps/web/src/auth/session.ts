@@ -14,6 +14,7 @@ import {
   type CrossTabSessionSync,
 } from './crossTabSync';
 import { getPendingProfileFor, prunePendingProfile } from './pendingProfile';
+import { forgetSessionHint, readSessionHint, writeSessionHint } from './sessionHint';
 
 export interface LogoutResult {
   readonly backendSucceeded: boolean;
@@ -109,17 +110,30 @@ function markSignOutPending(): string | null {
   }
 }
 
-/** Ends the pending sign-out `value`, unless a newer sign-out has taken its place. */
-function endSignOutPending(value: string | null) {
+/**
+ * Ends the pending sign-out `value`, unless a newer sign-out has taken its place or a sign-in has
+ * ended it. Returns whether it was still pending: the server then confirmed this sign-out, and the
+ * browser's cookie holds no session.
+ */
+function endSignOutPending(value: string | null): boolean {
   if (value === null) {
-    return;
+    return false;
   }
   try {
     if (window.localStorage.getItem(SIGN_OUT_PENDING_KEY) === value) {
       window.localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+      return true;
     }
   } catch {
     // Storage unavailable: there is no flag to end.
+  }
+  return false;
+}
+
+/** Ends the sign-out `value` that the server confirmed, and remembers that no session is left. */
+function confirmSignOut(value: string | null) {
+  if (endSignOutPending(value)) {
+    writeSessionHint('none');
   }
 }
 
@@ -240,7 +254,7 @@ async function oneTabAtATime<T>(
 }
 
 interface AuthSessionOptions {
-  readonly authApi: Pick<AuthApi, 'logout' | 'refresh'>;
+  readonly authApi: Pick<AuthApi, 'csrf' | 'logout' | 'refresh'>;
   readonly authStore: AuthStore;
   readonly crossTabSync?: CrossTabSessionSync;
 }
@@ -271,6 +285,11 @@ export function createAuthSession({
   let generation = 0;
   /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
   let logoutSignIns = -1;
+  /**
+   * Whether this page has been given the CSRF token: by a sign-in or a refresh, whose answers carry
+   * it, or by fetching it. The client keeps it in memory, so a page load starts without it.
+   */
+  let csrfTokenHeld = false;
 
   const preserveCurrentSessionFromSdkTeardown = () => {
     preservedRefreshEpoch = authStore.getState().sessionEpoch;
@@ -310,6 +329,8 @@ export function createAuthSession({
     if (state.accessToken && !previous.accessToken) {
       signIns += 1;
       clearSignOutPending();
+      csrfTokenHeld = true;
+      writeSessionHint('session');
     }
   });
 
@@ -419,12 +440,12 @@ export function createAuthSession({
       .logout()
       .then(
         () => {
-          endSignOutPending(signOut);
+          confirmSignOut(signOut);
         },
         (error: unknown) => {
           if (error instanceof UnauthorizedError) {
             // The cookie no longer holds a session: nothing is left to revoke.
-            endSignOutPending(signOut);
+            confirmSignOut(signOut);
           }
         },
       )
@@ -484,6 +505,15 @@ export function createAuthSession({
     }
 
     try {
+      if (!csrfTokenHeld && readSessionHint() === 'session') {
+        // The server refuses a refresh that presents the cookie without the CSRF token, and the
+        // client would fetch the token only then. Where a session is expected, fetch it first. A
+        // failure changes nothing: the refresh goes out as it did before.
+        csrfTokenHeld = await authApi.csrf().then(
+          () => true,
+          () => false,
+        );
+      }
       const result = await authApi.refresh();
       if (!result.accessToken) {
         throw new Error('Refresh response did not include an access token.');
@@ -569,6 +599,13 @@ export function createAuthSession({
         throw error;
       }
 
+      // The server holds no session for this browser's cookie. Without the lock another tab's
+      // sign-in may have set a new cookie since this refresh went out, so nothing is known.
+      if (holdsLock) {
+        writeSessionHint('none');
+      } else {
+        forgetSessionHint();
+      }
       teardown(true);
       return null;
     }
@@ -584,6 +621,13 @@ export function createAuthSession({
       prunePendingProfile();
 
       if (entry === 'public') {
+        authStore.getState().endBootstrap();
+        return Promise.resolve(authStore.getState().lifecycle);
+      }
+
+      if (readSessionHint() === 'none' && !isSignOutPending()) {
+        // The server has said that this browser holds no session, and no sign-in has followed: a
+        // refresh could only be answered 401. A pending sign-out still goes on to retry its revoke.
         authStore.getState().endBootstrap();
         return Promise.resolve(authStore.getState().lifecycle);
       }
@@ -609,6 +653,9 @@ export function createAuthSession({
             authStore.getState().setSession(result.accessToken, result.user);
             // A sign-in starts a session, even over one this tab already had (#777).
             generation += 1;
+            // No token appears over a session this tab still held, so it is recorded here too: the
+            // server may have refused another tab's refresh since.
+            writeSessionHint('session');
           }
           return result;
         },
@@ -687,14 +734,14 @@ export function createAuthSession({
           });
           // Only this sign-out ends: its answer may arrive after a newer one (#751).
           if (revoked) {
-            endSignOutPending(signOut);
+            confirmSignOut(signOut);
           }
           return Object.freeze({ backendSucceeded: true });
         } catch (error) {
           if (error instanceof UnauthorizedError) {
             // No refresh cookie, or one the server no longer accepts (e.g. after a refused
             // login): there is no session to revoke, so the sign-out is complete.
-            endSignOutPending(signOut);
+            confirmSignOut(signOut);
             return Object.freeze({ backendSucceeded: true });
           }
           return Object.freeze({ backendSucceeded: false });

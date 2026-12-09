@@ -17,6 +17,7 @@ import {
   ROUTE_ELEMENT_REGISTRY,
   ROUTE_FALLBACK_REGISTRY,
 } from './route-elements';
+import { RouteErrorEscalation } from './RuntimeRouteRoot';
 
 export type AppRouter = ReturnType<typeof createBrowserRouter>;
 export type AppBrowserRouterOptions = Parameters<
@@ -115,9 +116,10 @@ function compileRoute(
 
 export function compileAppRoutes(): RouteObject[] {
   const childrenByParent = groupChildrenByParent();
-  return (childrenByParent.get(null) ?? []).map((entry) =>
-    compileRoute(entry, childrenByParent),
-  );
+  return (childrenByParent.get(null) ?? []).map((entry) => ({
+    ...compileRoute(entry, childrenByParent),
+    errorElement: <RouteErrorEscalation />,
+  }));
 }
 
 export function createAppRouter(
