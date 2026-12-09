@@ -13,7 +13,7 @@
     "connectionFailed": "We could not reach the server. Check your internet connection and try again.",
     "timedOut": "The server did not answer in time. Please try again.",
     "timedOutMailMaySend": "The server did not answer in time. It may have gone through: check your email, or try again in a moment.",
-    "timedOutPasswordMayChange": "The server did not answer in time. Your password may have changed: try signing in with the new password first.",
+    "timedOutPasswordMayChange": "The server did not answer in time. Your password may have changed: try signing in with the new password first. If the reset did not go through, your old password still works and you can submit this form again.",
     "loginFailed": "Login failed. Please try again.",
     "registrationFailed": "Registration failed. Please try again.",
     "forgotPasswordFailed": "We could not process the request. Please try again.",
