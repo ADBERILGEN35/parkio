@@ -602,6 +602,36 @@ describe('SpotDetailPage', () => {
     expect(linkCalls).toBe(2);
   });
 
+  it('asks for a reason in the app language and reloads a spot that is gone when reported', async () => {
+    useMySpots();
+    let spotReads = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+        spotReads += 1;
+        return HttpResponse.json(spot);
+      }),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 }),
+      ),
+      http.post(`${API_BASE}/moderation/reports`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 }),
+      ),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+    const submit = await screen.findByRole('button', { name: 'Report this spot' });
+
+    await user.click(submit);
+    expect(await screen.findByText('Select a reason…', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Select a reason')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('What is wrong with this spot?'), 'WRONG_LOCATION');
+    const readsBefore = spotReads;
+    await user.click(submit);
+    await waitFor(() => expect(spotReads).toBeGreaterThan(readsBefore));
+  });
+
   it('limits a report description to what the server stores and shows the count', async () => {
     useSpotHandlers();
 

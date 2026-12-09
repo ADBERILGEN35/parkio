@@ -51,6 +51,7 @@ import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -673,6 +674,7 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         showSuccess(t('spotDetail.reportSubmitted'));
       },
       onError: (error) => {
+        refreshAfterRefusal(error);
         showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
       },
     });
@@ -827,7 +829,12 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
             </select>
           </label>
           {reportErrors.reason ? (
-            <p className="m-0 text-label-sm text-error">{reportErrors.reason.message}</p>
+            <p className="m-0 text-label-sm text-error">
+              {fieldErrorMessage(t, reportErrors.reason, {
+                label: t('spotDetail.reportWhatWrong'),
+                issues: { invalid_type: 'spotDetail.selectReason', invalid_enum_value: 'spotDetail.selectReason' },
+              })}
+            </p>
           ) : null}
 
           <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
@@ -847,7 +854,12 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
             })}
           </p>
           {reportErrors.description ? (
-            <p className="m-0 text-label-sm text-error">{reportErrors.description.message}</p>
+            <p className="m-0 text-label-sm text-error">
+              {fieldErrorMessage(t, reportErrors.description, {
+                label: t('spotDetail.detailsOptional'),
+                max: REPORT_DESCRIPTION_MAX,
+              })}
+            </p>
           ) : null}
 
           <Button
