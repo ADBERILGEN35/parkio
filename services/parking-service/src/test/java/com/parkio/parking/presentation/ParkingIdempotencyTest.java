@@ -1,6 +1,8 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -9,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
+import com.parkio.parking.domain.exception.ParkingErrorCode;
+import com.parkio.parking.domain.exception.ParkingException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -173,6 +177,46 @@ class ParkingIdempotencyTest {
                         .content(createBody(mediaId, "third")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEDIA_ALREADY_USED"));
+    }
+
+    /** A stored answer does not depend on media-service, which may no longer vouch for the photo. */
+    @Test
+    void replayIsAnsweredFromItsRecordWithoutAskingMediaService() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        String body = createBody(UUID.randomUUID(), "stored");
+        MvcResult first = create(userId, key, body);
+        String spotId = com.jayway.jsonpath.JsonPath.read(first.getResponse().getContentAsString(), "$.id");
+        jdbc.update("UPDATE parking_spots SET status = 'REVIEW_FAILED'");
+        mediaServiceIsDown();
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(spotId));
+    }
+
+    /** The key's own conflict is reported, not what media-service says about the other photo. */
+    @Test
+    void usedKeyWithAnotherPhotoIsAKeyConflictWithoutAskingMediaService() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        create(userId, key, createBody(UUID.randomUUID(), "first"));
+        mediaServiceIsDown();
+
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(UUID.randomUUID(), "other photo")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
+    }
+
+    private void mediaServiceIsDown() {
+        doThrow(new ParkingException(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE))
+                .when(mediaReadiness).ensureMediaReady(any(), any());
     }
 
     /** The JSON mapper reads the string "NaN" as a number. */

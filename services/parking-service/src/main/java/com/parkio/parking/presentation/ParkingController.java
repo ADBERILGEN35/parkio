@@ -98,16 +98,23 @@ public class ParkingController {
         UUID ownerUserId = requireUserId(userId);
         String path = "/api/v1/parking/spots";
         String fingerprint = RequestFingerprint.sha256(objectMapper, createFingerprint(path, request));
-        // Before the idempotent transaction opens: no database connection waits for media-service.
+        // A key that has its record is answered from it, or refused as reused, whatever
+        // media-service says about the photo by now. Only a first request has the photo checked,
+        // and before the idempotent transaction opens: no database connection waits for media-service.
         ParkingApplicationService.CheckedSpotPhoto photo =
-                parkingService.checkSpotPhoto(ownerUserId, request.mediaId());
+                idempotencyService.hasRecord(ownerUserId, "POST", idempotencyKey)
+                        ? null
+                        : parkingService.checkSpotPhoto(ownerUserId, request.mediaId());
         IdempotentResponse<SpotResponse> response = idempotencyService.execute(
                 ownerUserId, "POST", path, idempotencyKey, fingerprint, SpotResponse.class, () -> {
                     CreateSpotCommand command = new CreateSpotCommand(ownerUserId, request.mediaId(),
                             request.latitude(), request.longitude(), request.addressText(), request.description(),
                             request.manualLocationEdited(), request.suitableVehicleTypes(), request.parkingContext(),
                             request.legalStatus(), request.violationReasons());
-                    ParkingSpot spot = parkingService.submitSpot(command, photo);
+                    // Without a checked photo only when the record expired after it was read.
+                    ParkingSpot spot = photo != null
+                            ? parkingService.submitSpot(command, photo)
+                            : parkingService.createSpot(command);
                     return IdempotentResponse.first(201, SpotResponse.from(spot));
                 });
         return ResponseEntity.status(response.statusCode())
