@@ -1,14 +1,35 @@
-import { createIdempotencyKey } from '@parkio/api-client';
+import { createIdempotencyKey, isParkioSdkError } from '@parkio/api-client';
 import type { CreateReportRequest, CreateSpotRequest, PublicSpot, Spot, VerificationResult } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ParkioSdk } from '@/app/sdk';
-import { reportsKeys } from '@/data/keys';
+import { parkingKeys, reportsKeys } from '@/data/keys';
 import {
   applyParkingSpotUpdate,
   syncAfterSpotCreate,
   syncAfterSpotLifecycleMutation,
 } from '@/data/parking/spotCache';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
+
+/** Answers that leave open whether the command ran: a retry must be recognised as the same one. */
+const UNSETTLED_KINDS = new Set(['network', 'timeout', 'server', 'rate-limit', 'cancellation']);
+const intentKeys = new Map<string, string>();
+
+/**
+ * One `Idempotency-Key` per user intent (spot + action), kept until the server gives a definitive
+ * answer, so a retry after a lost answer replays the first command instead of running a new one.
+ */
+async function withIntentKey<T>(intent: string, send: (key: string) => Promise<T>): Promise<T> {
+  const key = intentKeys.get(intent) ?? createIdempotencyKey();
+  intentKeys.set(intent, key);
+  try {
+    const result = await send(key);
+    intentKeys.delete(intent);
+    return result;
+  } catch (error) {
+    if (!isParkioSdkError(error) || !UNSETTLED_KINDS.has(error.kind)) intentKeys.delete(intent);
+    throw error;
+  }
+}
 
 export type VerifySpotMutationInput = {
   result: VerificationResult;
@@ -23,7 +44,9 @@ export function createVerifySpotMutationOptions(
 ) {
   return {
     mutationFn: (input: VerifySpotMutationInput): Promise<PublicSpot> =>
-      sdk.parkingApi.verifySpot(spotId, { result: input.result }, createIdempotencyKey()),
+      withIntentKey(`verify:${spotId}:${input.result}`, (key) =>
+        sdk.parkingApi.verifySpot(spotId, { result: input.result }, key),
+      ),
     onSuccess: async (updated: PublicSpot) => {
       applyParkingSpotUpdate(queryClient, updated);
       await syncAfterSpotLifecycleMutation(queryClient);
@@ -38,14 +61,18 @@ export function createClaimSpotMutationOptions(
 ) {
   return {
     mutationFn: (): Promise<PublicSpot> =>
-      sdk.parkingApi.claimSpot(spotId, createIdempotencyKey()),
+      withIntentKey(`claim:${spotId}`, (key) => sdk.parkingApi.claimSpot(spotId, key)),
     onSuccess: async (updated: PublicSpot) => {
       applyParkingSpotUpdate(queryClient, updated);
       await syncAfterSpotLifecycleMutation(queryClient);
       // Backend claim atomically creates an ACTIVE COMMUNITY ParkingSession; the claim
       // response is still PublicSpot-only, so restore via the canonical active query
       // (same intent as mobile-v2 SpotActions — never synthesize a session from the spot).
-      await refetchActiveParkingSession(queryClient, sdk);
+      // The claim stands even if this read fails: the session query is marked stale instead,
+      // so the next mount or focus reads it again.
+      await refetchActiveParkingSession(queryClient, sdk).catch(() =>
+        queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession(), refetchType: 'none' }),
+      );
     },
   };
 }

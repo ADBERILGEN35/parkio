@@ -1,9 +1,11 @@
+import { ConflictError, NetworkError } from '@parkio/api-client';
 import type { CreateSpotRequest, ParkingSessionResponse, PublicSpot, Spot } from '@parkio/types';
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, reportsKeys } from '@/data/keys';
 import { WEB_QUERY_CLIENT_POLICY } from '@/providers/query-client';
 import { QueryClient } from '@tanstack/react-query';
+import { apiErrorBody } from '@/test/server';
 import { createTestQueryClient } from '@/test/utils';
 import {
   createClaimSpotMutationOptions,
@@ -108,6 +110,50 @@ describe('parking mutation options', () => {
     expect(sdk.parkingApi.getActiveParkingSession).toHaveBeenCalledOnce();
     expect(client.getQueryData(parkingKeys.activeSession())).toEqual(communityActiveSession);
     client.clear();
+  });
+
+  it('claim retries an unanswered attempt with the same key and a new claim with a new one', async () => {
+    const sdk = createSdk();
+    const claimSpot = vi.mocked(sdk.parkingApi.claimSpot);
+    claimSpot.mockRejectedValueOnce(new NetworkError());
+    const options = createClaimSpotMutationOptions(sdk, createTestQueryClient(), spotId);
+
+    await expect(options.mutationFn()).rejects.toBeInstanceOf(NetworkError);
+    await options.mutationFn();
+    await options.mutationFn();
+
+    const keys = claimSpot.mock.calls.map((call) => call[1]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('verify takes a new key after a definitive refusal', async () => {
+    const sdk = createSdk();
+    const verifySpot = vi.mocked(sdk.parkingApi.verifySpot);
+    verifySpot.mockRejectedValueOnce(
+      new ConflictError(apiErrorBody('ALREADY_VERIFIED', 'Already verified')),
+    );
+    const options = createVerifySpotMutationOptions(sdk, createTestQueryClient(), spotId);
+
+    await expect(options.mutationFn({ result: 'AVAILABLE' })).rejects.toBeInstanceOf(ConflictError);
+    await options.mutationFn({ result: 'AVAILABLE' });
+
+    const keys = verifySpot.mock.calls.map((call) => call[2]);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('keeps a successful claim when the session read after it fails', async () => {
+    const sdk = createSdk();
+    vi.mocked(sdk.parkingApi.getActiveParkingSession).mockRejectedValueOnce(new NetworkError());
+    const client = createTestQueryClient();
+    client.setQueryData(parkingKeys.activeSession(), null);
+    const options = createClaimSpotMutationOptions(sdk, client, spotId);
+
+    const updated = await options.mutationFn();
+    await expect(options.onSuccess(updated)).resolves.not.toThrow();
+
+    expect(client.getQueryData<PublicSpot>(parkingKeys.spot(spotId))?.status).toBe('FILLED');
+    expect(client.getQueryState(parkingKeys.activeSession())?.isInvalidated).toBe(true);
   });
 
   it('create invalidates my-spots and nearby roots', async () => {
