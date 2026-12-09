@@ -73,6 +73,17 @@ export interface MapSurfaceHandle {
  */
 export const MAP_BOOT_TIMEOUT_MS = 10_000;
 
+/** Renderer deaths restarted silently before the map shows its error state with the retry. */
+const MAX_DOCUMENT_RESTARTS = 2;
+
+/** Camera commands: a fresh document must not replay a move that was meant for the old view. */
+const CAMERA_OPS = new Set(['flyTo', 'jumpTo', 'fitBounds']);
+
+interface QueuedCommand {
+  op: unknown;
+  script: string;
+}
+
 /** Ids of the map documents built by this app run; messages name the document that sent them. */
 let nextMapDocumentId = 1;
 
@@ -132,8 +143,9 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const loadedRef = useRef(false);
   // The current document has booted or reported an error.
   const reportedRef = useRef(false);
-  const queueRef = useRef<string[]>([]);
+  const queueRef = useRef<QueuedCommand[]>([]);
   const retryPendingRef = useRef(false);
+  const restartCountRef = useRef(0);
   const [webViewEpoch, setWebViewEpoch] = useState(0);
   const [mapErrorCode, setMapErrorCode] = useState<string | null>(null);
   const onErrorRef = useRef(onError);
@@ -206,7 +218,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const dispatch = useCallback((payload: Record<string, unknown>) => {
     const script = buildParkioDispatchScript(payload);
     if (!readyRef.current) {
-      queueRef.current.push(script);
+      queueRef.current.push({ op: payload.op, script });
       return;
     }
     webViewRef.current?.injectJavaScript(script);
@@ -214,9 +226,22 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
 
   // The WebView's renderer died (Android) or its content process ended (iOS): the page is gone and
   // a reload would boot the same document again. Start a new one, so the boot, queue and
-  // watchdog run as on first load; commands sent until it boots are queued for it.
+  // watchdog run as on first load; commands sent until it boots are queued for it. A renderer that
+  // keeps dying ends in the error state, so the owner can offer its list fallback.
   const restartDocument = useCallback(() => {
     readyRef.current = false;
+    if (restartCountRef.current >= MAX_DOCUMENT_RESTARTS) {
+      reportedRef.current = true;
+      setMapErrorCode('renderer-gone');
+      if (retryPendingRef.current) {
+        retryPendingRef.current = false;
+        trackProductEvent('retry_outcome', { retryOutcome: 'failed' });
+      }
+      onErrorRef.current?.('renderer-gone');
+      return;
+    }
+    restartCountRef.current += 1;
+    queueRef.current = queueRef.current.filter((command) => !CAMERA_OPS.has(String(command.op)));
     setMapErrorCode(null);
     setWebViewEpoch((epoch) => epoch + 1);
   }, []);
@@ -224,6 +249,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   const retryMap = useCallback(() => {
     trackProductEvent('retry_attempted');
     retryPendingRef.current = true;
+    restartCountRef.current = 0;
     readyRef.current = false;
     queueRef.current = [];
     setMapErrorCode(null);
@@ -286,7 +312,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
               setMapErrorCode(null);
               const queued = queueRef.current;
               queueRef.current = [];
-              for (const script of queued) {
+              for (const { script } of queued) {
                 webViewRef.current?.injectJavaScript(script);
               }
               if (retryPendingRef.current) {

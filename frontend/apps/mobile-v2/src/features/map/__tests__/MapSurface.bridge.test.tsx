@@ -1,5 +1,5 @@
 import React, { createRef } from 'react';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { MapSurface, type MapSurfaceHandle } from '../MapSurface';
 
@@ -215,6 +215,63 @@ describe('MapSurface bridge readiness', () => {
     post('boot');
     expect(injectedOps()).toEqual(['setSpots']);
     expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  function rendererGone() {
+    act(() => {
+      mockWebViewProps?.onRenderProcessGone?.();
+    });
+  }
+
+  it('does not replay a camera move queued for the document that died', () => {
+    const { ref } = renderSurface();
+    act(() => {
+      ref.current?.flyTo({ lat: 38.5, lng: 27.2, zoom: 15 });
+      ref.current?.setSpots([]);
+    });
+
+    rendererGone();
+    post('boot');
+    expect(injectedOps()).toEqual(['setSpots']);
+  });
+
+  it('shows the error state when the renderer dies a third time in a row, and retries from it', () => {
+    const onError = jest.fn();
+    const onReady = jest.fn();
+    const { ref, view } = renderSurface({ onError, onReady });
+    post('boot');
+    rendererGone();
+    post('boot');
+    rendererGone();
+    post('boot');
+    expect(onError).not.toHaveBeenCalled();
+
+    const lastDocument = currentDocument();
+    rendererGone();
+    expect(onError.mock.calls).toEqual([['renderer-gone']]);
+    expect(view.getByTestId('map-init-error')).toBeTruthy();
+    expect(currentDocument()).toBe(lastDocument);
+    // The watchdog does not report the same failure again.
+    act(() => {
+      jest.advanceTimersByTime(MAP_BOOT_TIMEOUT_MS);
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // The retry starts a new document and a new count of silent restarts.
+    fireEvent.press(view.getByTestId('map-init-retry'));
+    expect(currentDocument()).not.toBe(lastDocument);
+    post('boot');
+    expect(view.queryByTestId('map-init-error')).toBeNull();
+    expect(onReady).toHaveBeenCalledTimes(4);
+
+    mockInject.mockClear();
+    rendererGone();
+    act(() => {
+      ref.current?.setSpots([]);
+    });
+    post('boot');
+    expect(injectedOps()).toEqual(['setSpots']);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('reports the finished first load separately from the earlier readiness', () => {
