@@ -8,6 +8,11 @@ package com.parkio.auth.domain.exception;
 public class LoginLockedException extends AuthException {
 
     public LoginLockedException() {
-        super(AuthErrorCode.INVALID_CREDENTIALS);
+        this(AuthErrorCode.INVALID_CREDENTIALS);
+    }
+
+    /** For an endpoint whose wrong-password answer is not the login's. */
+    public LoginLockedException(AuthErrorCode wrongPasswordCode) {
+        super(wrongPasswordCode);
     }
 }

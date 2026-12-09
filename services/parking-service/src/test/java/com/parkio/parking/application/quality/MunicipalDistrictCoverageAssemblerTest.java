@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ class MunicipalDistrictCoverageAssemblerTest {
     private MunicipalSourceProperties properties;
     private MunicipalQualityReportQueryPort queries;
     private MunicipalDistrictCoverageAssembler assembler;
+    private SimpleMeterRegistry registry;
     private byte[] miniatureBytes;
     private String miniatureSha;
 
@@ -53,7 +55,7 @@ class MunicipalDistrictCoverageAssemblerTest {
     void setUp() throws Exception {
         properties = new MunicipalSourceProperties();
         queries = mock(MunicipalQualityReportQueryPort.class);
-        var registry = new SimpleMeterRegistry();
+        registry = new SimpleMeterRegistry();
         var metrics = new MunicipalDistrictCoverageMetrics(registry);
         var loader = new MunicipalDistrictAssetLoader(new ObjectMapper());
         assembler = new MunicipalDistrictCoverageAssembler(
@@ -114,6 +116,28 @@ class MunicipalDistrictCoverageAssemblerTest {
         assertThat(konak.availabilityExposedIzumFacilities()).isEqualTo(1);
         assertThat(konak.realNameOsmFacilities()).isEqualTo(1);
         assertThat(konak.provenanceCoveredFacilities()).isEqualTo(1);
+    }
+
+    /** Under a Turkish default locale "AVAILABLE".toLowerCase() has a dotless ı and the label breaks. */
+    @Test
+    void theAssetStatusLabelDoesNotDependOnTheDefaultLocale() throws Exception {
+        enableWithMiniatureAsset();
+        when(queries.listActiveFacilityProjections(eq(10_000), eq(AGING), eq(STALE), eq(NOW))).thenReturn(List.of());
+        Locale previous = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            assembler.assemble(NOW, AGING, STALE);
+            assembler.assemble(NOW, AGING, STALE);
+        } finally {
+            Locale.setDefault(previous);
+        }
+
+        assertThat(registry.find("parkio.municipal.ops.district_coverage.requests").counters())
+                .extracting(counter -> counter.getId().getTag("asset_status"))
+                .containsOnly("available");
+        assertThat(registry.find("parkio.municipal.ops.district_coverage.requests")
+                        .tag("outcome", "cache_hit").tag("asset_status", "available").counter())
+                .isNotNull();
     }
 
     @Test

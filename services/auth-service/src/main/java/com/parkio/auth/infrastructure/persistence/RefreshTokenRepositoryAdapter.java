@@ -34,6 +34,11 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     }
 
     @Override
+    public boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan, Instant now) {
+        return jpa.claimSuccessorReplay(parentId, successorId, rotatedNoEarlierThan, now) == 1;
+    }
+
+    @Override
     public int revokeActiveFamily(
             UUID tokenFamilyId,
             RefreshTokenRevocationReason reason,

@@ -158,13 +158,35 @@ limit it hit. This stops a single login from being silently rotated forever and 
 a fresh authentication after the maximum session age. Absolute expiry is a *natural*
 expiry and never triggers reuse detection.
 
-Presenting an unexpired token that was already revoked is treated as refresh-token
+Presenting an unexpired token that was already rotated away is treated as refresh-token
 reuse. auth-service marks the replayed token, revokes every active token in that
 family with reason `REUSE_DETECTED`, and writes a security warning containing only
 the user ID and family ID. The client still receives the generic
 `401 INVALID_REFRESH_TOKEN` response; token theft or family state is not disclosed.
-Expired or unknown tokens receive the same generic response without triggering
-family revocation.
+Expired or unknown tokens, and tokens ended by sign-out, a password change, an
+operator or an earlier reuse detection, receive the same generic response without
+triggering family revocation or a new session epoch. A refused cookie refresh also
+expires the refresh cookies, so the browser does not present the token again.
+
+**Grace replay.** A rotated token presented again within
+`parkio.security.jwt.refresh-reuse-grace` (default `PT10S`, `PT0S` turns it off, more than `PT60S`
+stops the start) while its successor is unused is answered once with that same successor and a new
+access token: a lost answer, an immediate retry or a second tab does not end the session. A second
+replay, a replay after the window, after the successor was used or ended, or of a token whose account can
+no longer sign in is reuse as above. Two rotations of one token at the same moment end the same way: the
+second gets the first one's successor through this replay (with the window off it gets the plain
+`401 INVALID_REFRESH_TOKEN` and the cookie stays). The successor is derived from the presented token with
+HMAC-SHA256 under a key derived from the JWT signing key (HKDF-SHA256), so every instance finds the same
+one. During a signing-key rollout an honest replay that reaches an instance holding the other key derives
+another successor and ends the family as reuse: it fails closed. The grace is one replay per token: if a
+client that already got it presents the same old token again, or the winner of a race loses its own answer
+and retries with the old token, the grace is spent, so that is reuse and the family ends. This is the
+intended limit of the one-replay rule. Each granted replay counts in
+`auth_refresh_grace_replay_total` at `/actuator/prometheus`; the log line names only the user and family ID.
+
+A rotated token of a family that has no active token any more (its owner signed out, it already ended as
+reuse, it expired) is refused like an ended token, with nothing written: replaying an old token cannot end
+the account's other sessions again and again.
 
 Optimistic locking prevents two concurrent refreshes of the same token from
 creating two valid children. `logout` remains idempotent and revokes only the
@@ -231,9 +253,12 @@ the raw token and hash are not included in responses or production logs.
 
 `POST /api/v1/auth/change-password` is authenticated. It verifies the current
 password through the login throttle (the same per-client and per-account budget as
-login; a throttled attempt is answered like a wrong password, see
+login; a wrong current password is answered `400 CURRENT_PASSWORD_INCORRECT`, not
+the login's 401 that clients read as an ended session, and a throttled attempt
+exactly like it, see
 `docs/architecture/login-throttling.md`), applies the same password policy to the
-new password, then performs the
+new password, refuses one equal to the current password (`400 PASSWORD_UNCHANGED`,
+nothing is revoked), then performs the
 same session invalidation as reset-password: all refresh families are revoked,
 `session_epoch` is bumped, and refresh cookies are cleared. The current browser
 must sign in again after a successful change; this intentionally avoids leaving a
@@ -300,7 +325,8 @@ are exported at `/actuator/prometheus` as `email_sent_total`,
 `email_failed_total`, and `email_verification_sent_total`.
 
 **Send failure / ambiguous acceptance semantics:** Auth sends transactional email
-synchronously inside the request `@Transactional` boundary. There is **no** application
+synchronously, outside any database transaction, so no pooled connection is held during
+the provider call. There is **no** application
 retry loop (avoids duplicate sends). `ResendEmailSender` sets Resend's
 `Idempotency-Key` header (`auth/<template>/<emailHash>/<tokenFingerprint>`, ≤256 chars,
 24h retention per Resend docs). That key only deduplicates **retries of the same**
@@ -312,16 +338,23 @@ Finite Resend HTTP timeouts default to connect **2s** and read **5s**
 (`parkio.email.resend.connect-timeout` / `read-timeout`).
 
 Public `POST /resend-verification` and `POST /forgot-password` absorb
-`EmailDeliveryException` **after** the service method exits (so the transaction has
-already rolled back) and always return `202` / `200` respectively — eligible,
-unknown and ineligible accounts stay indistinguishable. Register and admin resend
-still map delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
+`EmailDeliveryException` **after** the service method exits and always return
+`202` / `200` respectively — eligible, unknown and ineligible accounts stay
+indistinguishable. Both send first and store the new token only once the provider has
+taken the message. The request cooldown is given back only when the provider answered
+with an error status, which says it did not take the message. After a time-out, a
+broken connection or a `502`, `504` or `524` (sent by a proxy in front of the provider)
+the message may still have gone out, so the cooldown stays and a repeated request
+cannot send a second one.
+Admin resend still maps delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
+Register commits the account first and sends afterwards: a failed delivery is logged,
+the answer stays `201`, and the link can be requested again.
 
 | Outcome | Account / token state |
 |---|---|
-| Provider 4xx/5xx or transport error before commit | `EmailDeliveryException` rolls back the request transaction: register creates no account / outbox row; resend keeps the previous verification hash; forgot-password keeps prior active reset token |
-| Provider HTTP 2xx | Token hash (and new pending account on register) is committed; inbox delivery is separate |
-| Ambiguous timeout after provider may have accepted | Transaction rolls back (no committed new token/account). A delivered message, if any, carries a rolled-back token and cannot verify; operator should treat as failed send and use a fresh register/resend |
+| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered |
+| Provider HTTP 2xx | Token hash is stored (on register it was committed with the new pending account before the send); inbox delivery is separate |
+| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed link works if the message arrived |
 
 **Retry / outbox plan (R5.4):** If delivery volume or reliability requirements grow,
 introduce an `email_outbox` table (same pattern as notification-service push attempts):

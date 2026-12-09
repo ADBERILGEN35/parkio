@@ -82,10 +82,47 @@ class RetentionCleanupJobPostgresIT {
         assertThat(inboxIds()).containsExactlyInAnyOrder(secondOldest, recent).doesNotContain(oldest);
     }
 
+    @Test
+    void refreshTokensLongExpiredAreDeletedAndTheirLiveSuccessorsKept() {
+        UUID user = UUID.randomUUID();
+        jdbc.update("INSERT INTO auth_users (id, email, password_hash, status) VALUES (?, ?, 'synthetic-hash', 'ACTIVE')",
+                user, "retention-" + user + "@example.test");
+        UUID family = UUID.randomUUID();
+        UUID longExpired = insertRefreshToken(user, family, null, NOW.minus(Duration.ofDays(31)), true);
+        UUID liveSuccessor = insertRefreshToken(user, family, longExpired, NOW.plus(Duration.ofDays(20)), false);
+        UUID recentlyExpired = insertRefreshToken(user, UUID.randomUUID(), null, NOW.minus(Duration.ofDays(29)), false);
+        UUID revokedNotExpired = insertRefreshToken(user, UUID.randomUUID(), null, NOW.plus(Duration.ofDays(1)), true);
+        UUID alsoLongExpired = insertRefreshToken(user, UUID.randomUUID(), null, NOW.minus(Duration.ofDays(40)), false);
+
+        int deleted = job(1).cleanupRefreshTokens();
+
+        assertThat(deleted).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT id FROM refresh_tokens WHERE user_id = ?", UUID.class, user))
+                .containsExactlyInAnyOrder(liveSuccessor, recentlyExpired, revokedNotExpired)
+                .doesNotContain(longExpired, alsoLongExpired);
+        assertThat(jdbc.queryForObject("SELECT parent_token_id FROM refresh_tokens WHERE id = ?", UUID.class,
+                liveSuccessor)).isNull();
+        // A rotation that read the successor before the purge must fail its version check, not write the link
+        // back to a deleted row.
+        assertThat(jdbc.queryForObject("SELECT version FROM refresh_tokens WHERE id = ?", Long.class,
+                liveSuccessor)).isEqualTo(1L);
+    }
+
+    private UUID insertRefreshToken(UUID user, UUID family, UUID parent, Instant expiresAt, boolean revoked) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO refresh_tokens (
+                    id, user_id, token_hash, expires_at, revoked, token_family_id, parent_token_id, family_started_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, user, "hash-" + id, Timestamp.from(expiresAt), revoked, family, parent,
+                Timestamp.from(NOW.minus(Duration.ofDays(60))));
+        return id;
+    }
+
     private RetentionCleanupJob job(int batchSize) {
         return new RetentionCleanupJob(
                 jdbc, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
-                Duration.ofDays(7), Duration.ofDays(30), batchSize);
+                Duration.ofDays(7), Duration.ofDays(30), batchSize, true, Duration.ofDays(30));
     }
 
     private UUID insertOutbox(boolean published, boolean deadLettered, Instant createdAt) {

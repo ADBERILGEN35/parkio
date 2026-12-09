@@ -21,7 +21,7 @@ class RetentionCleanupJobBindingTest {
         CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate();
         RetentionCleanupJob job = new RetentionCleanupJob(
                 jdbc, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
-                Duration.ofDays(7), Duration.ofDays(30), 37);
+                Duration.ofDays(7), Duration.ofDays(30), 37, false, Duration.ofDays(30));
 
         job.cleanup();
 

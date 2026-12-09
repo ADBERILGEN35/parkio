@@ -1,5 +1,6 @@
 package com.parkio.media.application;
 
+import java.time.Duration;
 import java.util.Set;
 
 /**
@@ -12,7 +13,11 @@ public record MediaUploadConstraints(
         long maxFileSizeBytes,
         int maxImageWidth,
         int maxImageHeight,
-        long maxImagePixels) {
+        long maxImagePixels,
+        int dailyUploadLimit) {
+
+    /** The time span {@link #dailyUploadLimit} is counted over. */
+    public static final Duration UPLOAD_LIMIT_WINDOW = Duration.ofHours(24);
 
     public boolean allows(String contentType) {
         return contentType != null && allowedContentTypes.contains(contentType);
@@ -20,6 +25,11 @@ public record MediaUploadConstraints(
 
     public boolean exceedsMaxSize(long size) {
         return size > maxFileSizeBytes;
+    }
+
+    /** Whether the daily limit is on; zero or less switches it off. */
+    public boolean limitsDailyUploads() {
+        return dailyUploadLimit > 0;
     }
 
     public boolean exceedsImageLimits(int width, int height) {

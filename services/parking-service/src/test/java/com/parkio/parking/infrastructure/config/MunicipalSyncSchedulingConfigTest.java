@@ -8,6 +8,7 @@ import com.parkio.parking.infrastructure.lifecycle.IsparkMunicipalSyncJob;
 import com.parkio.parking.infrastructure.lifecycle.IzumMunicipalSyncJob;
 import com.parkio.parking.infrastructure.lifecycle.KayseriMunicipalSyncJob;
 import com.parkio.parking.infrastructure.lifecycle.KonyaMunicipalSyncJob;
+import com.parkio.parking.infrastructure.lifecycle.MunicipalOccupancyRetentionJob;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -65,6 +66,21 @@ class MunicipalSyncSchedulingConfigTest {
                 .filter(MunicipalSyncSchedulingConfigTest::takesTheSyncService)
                 .count();
         assertThat(MunicipalSyncSchedulingConfig.POOL_SIZE).isEqualTo(syncJobs);
+    }
+
+    /** A retention run can take minutes; on the default thread the outbox relay would wait for it. */
+    @Test
+    void theOccupancyRetentionJobAndNoOtherJobRunsOnTheRetentionScheduler() {
+        Map<Class<?>, List<Scheduled>> scheduledJobs = scheduledComponents();
+        Set<Class<?>> onRetentionScheduler = scheduledJobs.entrySet().stream()
+                .filter(job -> job.getValue().stream().anyMatch(scheduled ->
+                        MunicipalSyncSchedulingConfig.MUNICIPAL_RETENTION_SCHEDULER.equals(scheduled.scheduler())))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+
+        assertThat(onRetentionScheduler).containsExactly(MunicipalOccupancyRetentionJob.class);
+        assertThat(scheduledJobs.get(MunicipalOccupancyRetentionJob.class)).allMatch(scheduled ->
+                MunicipalSyncSchedulingConfig.MUNICIPAL_RETENTION_SCHEDULER.equals(scheduled.scheduler()));
     }
 
     private static boolean onMunicipalScheduler(Scheduled scheduled) {

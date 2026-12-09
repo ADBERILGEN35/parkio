@@ -9,6 +9,8 @@ import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
 import com.parkio.parking.infrastructure.metrics.ProvenancePublicationMetrics;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -85,12 +87,51 @@ public class RegistryPublicationService {
                 .list()
                 .forEach(rows::add);
 
+        return publish(rows);
+    }
+
+    /** {@link #forFacility} for a list of facilities, read with one query. Every id gets an entry. */
+    @Transactional(readOnly = true)
+    public Map<UUID, Enrichment> forFacilities(Collection<UUID> facilityIds) {
+        Map<UUID, Enrichment> enrichments = new HashMap<>();
+        if (facilityIds.isEmpty()) {
+            return enrichments;
+        }
+        if (!properties.isProvenancePublicationEnabled()) {
+            for (UUID facilityId : facilityIds) {
+                metrics.recordHidden();
+                enrichments.put(facilityId, Enrichment.hidden());
+            }
+            return enrichments;
+        }
+        Map<UUID, List<FieldSource>> rows = new HashMap<>();
+        jdbc.sql("""
+                SELECT facility_id, field_name, source_key
+                FROM municipal_facility_field_provenance
+                WHERE facility_id IN (:facilities)
+                  AND field_name IN (:fields)
+                ORDER BY facility_id, field_name
+                """)
+                .param("facilities", facilityIds)
+                .param("fields", List.copyOf(PublicProvenancePublicationPolicy.PUBLIC_FIELD_ALLOWLIST))
+                .query((rs, rowNum) -> Map.entry(
+                        rs.getObject("facility_id", UUID.class),
+                        new FieldSource(rs.getString("field_name"), rs.getString("source_key"))))
+                .list()
+                .forEach(row -> rows.computeIfAbsent(row.getKey(), id -> new ArrayList<>()).add(row.getValue()));
+        for (UUID facilityId : facilityIds) {
+            enrichments.computeIfAbsent(facilityId, id -> publish(rows.getOrDefault(id, List.of())));
+        }
+        return enrichments;
+    }
+
+    private Enrichment publish(List<FieldSource> rows) {
         BoundedProvenance projected = policy.project(rows);
         if (projected.isEmpty()) {
             metrics.recordEmpty();
-            return Enrichment.of(projected);
+        } else {
+            metrics.recordEnriched(projected);
         }
-        metrics.recordEnriched(projected);
         return Enrichment.of(projected);
     }
 }

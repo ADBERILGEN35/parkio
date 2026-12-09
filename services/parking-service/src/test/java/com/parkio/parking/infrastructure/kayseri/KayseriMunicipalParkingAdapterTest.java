@@ -11,13 +11,22 @@ import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.infrastructure.client.KayseriParkingClient;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class KayseriMunicipalParkingAdapterTest {
+    private static final String METRIC = "parkio.municipal.kayseri.rejected_records";
+    private static final String SOURCE = "kayseri-bb-otoparklar";
     private final ObjectMapper mapper = new ObjectMapper();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private KayseriParkingClient client;
     private KayseriMunicipalParkingAdapter adapter;
 
@@ -28,7 +37,35 @@ class KayseriMunicipalParkingAdapterTest {
                 client,
                 mapper,
                 new KayseriRecordValidator(new KayseriGeoValidator()),
-                new KayseriNormalizer(mapper));
+                new KayseriNormalizer(mapper),
+                registry);
+    }
+
+    @Test
+    void aRunNamesAndCountsTheRecordsItRejectsOnce(CapturedOutput output) throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"CBNO":2723,"ADI":"A","lat_DD":38.72,"lon_DD":35.49},
+                  {"CBNO":2723,"ADI":"Dup","lat_DD":38.72,"lon_DD":35.49},
+                  {"CBNO":null,"ADI":"NoId","lat_DD":38.72,"lon_DD":35.49},
+                  {"CBNO":2725,"ADI":"Far","lat_DD":0,"lon_DD":0}
+                ]
+                """);
+        Instant now = Instant.parse("2026-08-12T18:00:00Z");
+
+        adapter.normalizeFacilities(payload, now);
+        adapter.normalizeFacilities(payload, now);
+        assertThat(adapter.normalizeOccupancy(payload, now)).isEmpty();
+
+        String log = output.getOut();
+        String line = "municipal_sync_record_rejected sourceKey=" + SOURCE + " ";
+        assertThat(log).contains(line + "CBNO=\"2723\" reasons=id_repeated");
+        assertThat(log).contains(line + "CBNO=\"\" reasons=id_missing");
+        assertThat(log).contains(line + "CBNO=\"2725\" reasons=coordinates_invalid");
+        assertThat(occurrences(log, line)).isEqualTo(3);
+        assertThat(rejected("id_repeated")).isEqualTo(1.0);
+        assertThat(rejected("id_missing")).isEqualTo(1.0);
+        assertThat(rejected("coordinates_invalid")).isEqualTo(1.0);
     }
 
     @Test
@@ -103,5 +140,14 @@ class KayseriMunicipalParkingAdapterTest {
         assertThatThrownBy(() -> adapter.validateContract(payload))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Kayseri contract");
+    }
+
+    private double rejected(String reason) {
+        Counter counter = registry.find(METRIC).tag("source_key", SOURCE).tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private static int occurrences(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 }

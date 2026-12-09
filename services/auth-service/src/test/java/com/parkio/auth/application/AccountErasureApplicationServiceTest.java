@@ -3,7 +3,9 @@ package com.parkio.auth.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -52,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -144,6 +147,45 @@ class AccountErasureApplicationServiceTest {
                 eq(user.id()), eq(RefreshTokenRevocationReason.ACCOUNT_ERASURE), eq(NOW));
         verify(outbox).append(any(UserErasureRequestedEvent.class));
         verify(tombstones).save(any());
+    }
+
+    /**
+     * Ending the sessions has two halves: the refresh tokens are revoked, and the session epoch moves so that
+     * the gateway refuses the access tokens already issued. The account is written first: that write waits for
+     * a sign-in or refresh in flight, which holds the account's row lock, so the revocation sees its token.
+     */
+    @Test
+    void requestMovesTheSessionEpochAndWritesTheAccountBeforeItRevokesTheSessions() {
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.matches("pw", "hash")).thenReturn(true);
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.empty());
+        long epochOfIssuedTokens = user.sessionEpoch();
+
+        service.requestDeletion(user.id(), "pw");
+
+        assertThat(user.sessionEpoch()).isGreaterThan(epochOfIssuedTokens);
+        InOrder order = inOrder(users, refreshTokens);
+        order.verify(users).save(user);
+        order.verify(refreshTokens).revokeAllActiveForUser(
+                user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, NOW);
+    }
+
+    /** A repeated request answers with the erasure already running: the epoch moved once, with the first. */
+    @Test
+    void aRepeatedRequestDoesNotMoveTheSessionEpochAgain() {
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.matches("pw", "hash")).thenReturn(true);
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.empty());
+        UUID requestId = service.requestDeletion(user.id(), "pw").erasureRequestId();
+        long epochAfterTheRequest = user.sessionEpoch();
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id()))
+                .thenReturn(Optional.of(new ErasureRequestEntity(requestId, user.id(), "IN_PROGRESS", NOW)));
+
+        var repeated = service.requestDeletion(user.id(), "pw");
+
+        assertThat(repeated.erasureRequestId()).isEqualTo(requestId);
+        assertThat(user.sessionEpoch()).isEqualTo(epochAfterTheRequest);
+        verify(users, times(1)).save(user);
     }
 
     /** CL-F15 v2: the erasure request removes what the login throttle keeps for the account (known clients too). */
@@ -759,6 +801,59 @@ class AccountErasureApplicationServiceTest {
         verify(requests, never()).save(any());
         verify(outbox, never()).append(any(UserErasureRequestedEvent.class));
         assertThat(user.status()).isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
+    }
+
+    /** A replay locks a restored account once: its epoch moves with the lock, a second replay changes nothing. */
+    @Test
+    void replayMovesTheSessionEpochOfARestoredAccountOnce() {
+        long epochInTheBackup = user.sessionEpoch();
+        when(tombstones.findAll()).thenReturn(List.of(new ErasedUserTombstoneEntity(user.id(), NOW)));
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.empty());
+
+        assertThat(service.replayTombstones()).isEqualTo(1);
+        long epochAfterTheReplay = user.sessionEpoch();
+        when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.of(
+                new ErasureRequestEntity(UUID.randomUUID(), user.id(), "IN_PROGRESS", NOW)));
+        assertThat(service.replayTombstones()).isZero();
+
+        assertThat(epochAfterTheReplay).isGreaterThan(epochInTheBackup);
+        assertThat(user.sessionEpoch()).isEqualTo(epochAfterTheReplay);
+    }
+
+    /** The restore replay ends at the erased state with the epoch moved; replayed again it finds nothing to do. */
+    @Test
+    void restoreReplayMovesTheSessionEpochAndASecondReplayChangesNothing() {
+        long epochInTheBackup = user.sessionEpoch();
+        when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.hash(anyString())).thenReturn("replacement-hash");
+
+        service.replayLocalErasureForRestore(user.id(), NOW);
+        long epochAfterTheReplay = user.sessionEpoch();
+        service.replayLocalErasureForRestore(user.id(), NOW);
+
+        assertThat(user.status()).isEqualTo(AuthUserStatus.ERASED);
+        assertThat(epochAfterTheReplay).isGreaterThan(epochInTheBackup);
+        assertThat(user.sessionEpoch()).isEqualTo(epochAfterTheReplay);
+        verify(users, times(1)).save(user);
+    }
+
+    /**
+     * A refresh locks the account row and then writes its token. The replay takes them in the same order, or
+     * it could miss the token a refresh is writing, or the two could wait for each other until PostgreSQL
+     * ends one of them.
+     */
+    @Test
+    void restoreReplayLocksTheAccountBeforeItEndsTheSessions() {
+        when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.hash(anyString())).thenReturn("replacement-hash");
+
+        service.replayLocalErasureForRestore(user.id(), NOW);
+
+        InOrder order = inOrder(users, refreshTokens);
+        order.verify(users).findByIdForUpdate(user.id());
+        order.verify(refreshTokens).revokeAllActiveForUser(
+                eq(user.id()), eq(RefreshTokenRevocationReason.ACCOUNT_ERASURE), any(Instant.class));
     }
 
     private AccountErasureApplicationService serviceWithClock(Clock clock) {

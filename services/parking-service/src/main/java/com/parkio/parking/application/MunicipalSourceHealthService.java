@@ -9,7 +9,6 @@ import com.parkio.parking.externalsource.MunicipalSourceOperatingMode;
 import com.parkio.parking.externalsource.MunicipalSourceOperationalState;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -150,7 +149,7 @@ public class MunicipalSourceHealthService {
             lastSuccess = runs.findLatestSuccessAt(value.id()).orElse(null);
         }
 
-        Instant windowStart = now.minus(Duration.ofHours(24));
+        Instant windowStart = now.minusSeconds(properties.getSla().getFailureWindowSeconds());
         int failuresInWindow = runs.countFailuresSince(value.id(), windowStart);
         Instant staleCutoff = now.minusSeconds(thresholds.staleRunningAfterSeconds());
         int staleRunning = runs.countStaleRunning(value.id(), staleCutoff);

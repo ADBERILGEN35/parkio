@@ -154,6 +154,17 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
+      # Refresh tokens are deleted this long after they expired (an expired token is refused anyway).
+      refresh-token-enabled: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:true}
+      refresh-token-retention: ${PARKIO_REFRESH_TOKEN_RETENTION:P30D}
+  auth:
+    # One-shot re-sending of UserSuspended for every suspended account (ADMIN-PANEL.md, "Re-sending
+    # suspensions"): runs only under the suspension-reemission profile, in its own small context, and is a
+    # dry run unless told otherwise. Never part of a running service.
+    suspension-reemission:
+      dry-run: ${PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN:true}
+      batch-size: ${PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE:200}
+      max-batches: ${PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES:50}
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.
@@ -198,6 +209,11 @@ parkio:
       # refresh is rejected and the family is revoked, forcing a fresh login. Must be
       # >= refresh-token-ttl to be meaningful.
       refresh-absolute-ttl: ${PARKIO_JWT_REFRESH_ABSOLUTE_TTL:P90D}
+      # A rotated refresh token presented again this soon after its rotation, while its successor is unused,
+      # is answered once with that same successor (a lost answer, an immediate retry, two tabs) instead of
+      # ending the session as reuse. Every second here is a second in which a stolen rotated token is not
+      # seen as reuse: keep it short. PT0S turns it off; more than PT60S stops the start.
+      refresh-reuse-grace: ${PARKIO_JWT_REFRESH_REUSE_GRACE:PT10S}
     refresh-cookie:
       name: ${PARKIO_REFRESH_COOKIE_NAME:parkio_refresh}
       path: /api/v1/auth/refresh-token

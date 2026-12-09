@@ -205,7 +205,8 @@ public final class AuthUser {
      */
     private boolean applyModerationStatus(AuthUserStatus target, Instant occurredAt) {
         Objects.requireNonNull(occurredAt, "occurredAt");
-        if (status.isErasureLocked()) {
+        // A ban is not a moderation outcome: a later restore or suspension must not quietly lift it.
+        if (status.isErasureLocked() || status == AuthUserStatus.BANNED) {
             return false;
         }
         if (statusChangedAt != null && occurredAt.isBefore(statusChangedAt)) {
@@ -265,7 +266,8 @@ public final class AuthUser {
     }
 
     public static String normalizeEmail(String email) {
-        return email.trim().toLowerCase();
+        // Locale.ROOT: under a Turkish default locale "I" would become a dotless "ı".
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     public UUID id() {

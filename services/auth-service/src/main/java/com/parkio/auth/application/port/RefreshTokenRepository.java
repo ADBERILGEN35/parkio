@@ -14,6 +14,13 @@ public interface RefreshTokenRepository {
 
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
+    /**
+     * Grants the one replay of a rotated token: true only when {@code parentId} was rotated at or after
+     * {@code rotatedNoEarlierThan}, has not been replayed before, and {@code successorId} is its child and still
+     * unused and unexpired. Atomic, so of two concurrent replays at most one is granted.
+     */
+    boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan, Instant now);
+
     int revokeActiveFamily(UUID tokenFamilyId, RefreshTokenRevocationReason reason, Instant revokedAt);
 
     /** Revokes every active token across all of the user's families (e.g. on suspension). */

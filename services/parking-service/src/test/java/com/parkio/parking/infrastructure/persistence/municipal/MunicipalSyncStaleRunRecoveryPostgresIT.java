@@ -7,9 +7,12 @@ import com.parkio.parking.application.port.MunicipalSourceSyncRunRepository;
 import com.parkio.parking.externalsource.MunicipalSourceFailureCategory;
 import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
+import com.parkio.parking.infrastructure.lifecycle.MunicipalSyncStaleRunRecoveryStartup;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +42,8 @@ class MunicipalSyncStaleRunRecoveryPostgresIT {
 
     @Autowired MunicipalSourceSyncRunRepository runs;
     @Autowired MunicipalSyncRunRecoveryService recovery;
+    @Autowired MunicipalSourceProperties municipalProperties;
+    @Autowired Clock clock;
     @Autowired JdbcTemplate jdbc;
 
     @DynamicPropertySource
@@ -106,6 +111,24 @@ class MunicipalSyncStaleRunRecoveryPostgresIT {
         assertThat(recovery.recoverStaleRunning()).isZero();
         assertThat(status(fresh)).isEqualTo("RUNNING");
         assertThat(runs.tryStart(izum, "blocked", Instant.now())).isEmpty();
+    }
+
+    @Test
+    void aRunLeftRunningByAnEarlierProcessIsRecoveredWhenTheServiceStarts() {
+        UUID izum = sourceId(IzumMunicipalParkingAdapter.SOURCE_KEY);
+        UUID ispark = sourceId(IsparkMunicipalParkingAdapter.SOURCE_KEY);
+        UUID orphan = insertRunning(izum, Instant.now().minusSeconds(30), "orphan-of-earlier-process");
+
+        MunicipalSyncStaleRunRecoveryStartup startup =
+                new MunicipalSyncStaleRunRecoveryStartup(recovery, municipalProperties, clock);
+        UUID own = insertRunning(ispark, Instant.now().plusSeconds(5), "started-by-this-process");
+        startup.run(null);
+
+        assertThat(status(orphan)).isEqualTo("FAILED");
+        assertThat(category(orphan)).isEqualTo(
+                MunicipalSourceFailureCategory.STALE_RUN_RECOVERED.wireValue());
+        assertThat(runs.tryStart(izum, "first-run-after-restart", Instant.now())).isPresent();
+        assertThat(status(own)).isEqualTo("RUNNING");
     }
 
     @Test
