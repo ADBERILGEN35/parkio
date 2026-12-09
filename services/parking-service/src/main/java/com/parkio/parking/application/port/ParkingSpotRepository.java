@@ -16,6 +16,9 @@ public interface ParkingSpotRepository {
 
     List<ParkingSpot> findByOwnerUserId(UUID ownerUserId);
 
+    /** The owner's newest spots, at most {@code limit} of them. */
+    List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit);
+
     /**
      * The owner's newest spot made from the photo {@code mediaId}. A photo is checked against its
      * owner before a spot may use it, so no other owner's spot carries it.

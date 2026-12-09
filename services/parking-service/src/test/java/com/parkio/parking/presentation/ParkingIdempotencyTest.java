@@ -3,6 +3,7 @@ package com.parkio.parking.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -232,6 +233,33 @@ class ParkingIdempotencyTest {
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
         assertThat(count("parking_spots")).isZero();
+    }
+
+    /** Without a limit the list is the whole history, which is what the released apps ask for. */
+    @Test
+    void mySpotsWithALimitReturnsTheNewestAndWithoutOneTheWholeList() throws Exception {
+        UUID owner = UUID.randomUUID();
+        for (int i = 0; i < 3; i++) {
+            create(owner, UUID.randomUUID().toString(), createBody(UUID.randomUUID(), "spot " + i));
+        }
+
+        List<String> all = mySpotIds(owner, "");
+        assertThat(all).hasSize(3);
+        assertThat(mySpotIds(owner, "?limit=2")).containsExactlyElementsOf(all.subList(0, 2));
+        assertThat(mySpotIds(owner, "?limit=200")).containsExactlyElementsOf(all);
+        for (String outOfRange : List.of("0", "201", "-1")) {
+            mockMvc.perform(authenticated(get("/api/v1/parking/my-spots?limit=" + outOfRange), owner))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+    }
+
+    private List<String> mySpotIds(UUID owner, String query) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(
+                mockMvc.perform(authenticated(get("/api/v1/parking/my-spots" + query), owner))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(),
+                "$[*].id");
     }
 
     @Test

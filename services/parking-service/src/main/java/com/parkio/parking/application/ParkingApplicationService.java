@@ -129,6 +129,9 @@ public class ParkingApplicationService {
      */
     static final int REVIEW_QUEUE_LIMIT = 100;
 
+    /** The most spots one my-spots request with a limit may ask for. */
+    static final int MAX_MY_SPOTS_LIMIT = 200;
+
     /**
      * The one state in which a spot does not use up its photo. Its review did not finish in time,
      * it was never published or rewarded, and its owner is invited to share again.
@@ -359,9 +362,19 @@ public class ParkingApplicationService {
         return requireSpot(spotId).isOwnedBy(userId);
     }
 
+    /**
+     * The owner's spots, newest first: all of them without a limit, as before the parameter
+     * existed, and with one only the newest {@code limit}.
+     */
     @Transactional(readOnly = true)
-    public List<ParkingSpot> listMySpots(UUID ownerUserId) {
-        return spots.findByOwnerUserId(ownerUserId);
+    public List<ParkingSpot> listMySpots(UUID ownerUserId, Integer limit) {
+        if (limit == null) {
+            return spots.findByOwnerUserId(ownerUserId);
+        }
+        if (limit < 1 || limit > MAX_MY_SPOTS_LIMIT) {
+            throw new IllegalArgumentException("limit must be between 1 and " + MAX_MY_SPOTS_LIMIT);
+        }
+        return spots.findNewestByOwnerUserId(ownerUserId, limit);
     }
 
     public ParkingSpot getMySpot(UUID ownerUserId, UUID spotId) {

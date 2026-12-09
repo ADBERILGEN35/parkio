@@ -16,6 +16,8 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
 
     List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
 
+    List<ParkingSpotEntity> findByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId, Pageable page);
+
     /** An owner's spots are few; the owner index or the one on {@code media_id} serves this. */
     Optional<ParkingSpotEntity> findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(
             UUID ownerUserId, UUID mediaId);

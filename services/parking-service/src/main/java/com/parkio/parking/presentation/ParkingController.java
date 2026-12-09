@@ -314,14 +314,17 @@ public class ParkingController {
         }
     }
 
-    @Operation(summary = "List current user's parking spots")
+    @Operation(
+            summary = "List current user's parking spots",
+            description = "Newest first. With limit (1 to 200) only the newest spots; without it the whole list.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @GetMapping("/my-spots")
     public List<SpotResponse> listMySpots(
-            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestParam(value = "limit", required = false) Integer limit) {
         UUID ownerUserId = requireUserId(userId);
-        return parkingService.listMySpots(ownerUserId).stream().map(SpotResponse::from).toList();
+        return parkingService.listMySpots(ownerUserId, limit).stream().map(SpotResponse::from).toList();
     }
 
     @Operation(summary = "Get current user's parking spot by id")

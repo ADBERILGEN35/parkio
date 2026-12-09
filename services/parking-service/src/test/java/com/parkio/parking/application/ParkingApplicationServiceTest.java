@@ -2092,6 +2092,11 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
+        public List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit) {
+            return findByOwnerUserId(ownerUserId).stream().limit(limit).toList();
+        }
+
+        @Override
         public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
             return byId.values().stream()
                     .filter(s -> s.isOwnedBy(ownerUserId) && mediaId.equals(s.mediaId()))

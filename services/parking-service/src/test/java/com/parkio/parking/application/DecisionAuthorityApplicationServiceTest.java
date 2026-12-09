@@ -338,6 +338,11 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
+        public List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit) {
+            return List.of();
+        }
+
+        @Override
         public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
             return Optional.empty();
         }
