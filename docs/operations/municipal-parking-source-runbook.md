@@ -75,9 +75,11 @@ starts to apply, so `max-response-time` does not cut off a feed that sends its h
 byte only has to arrive within `read-timeout`, so such an attempt has no upper bound. Bounding it
 would need a second thread that closes the connection, or another HTTP client; that is not a small,
 safe change, so it is not done. A source caught in a header drip holds only its own sync thread (see
-below), and its next runs wait. No run completes, so its SLA gauges keep their last values until the
-stale-run watchdog marks the run `FAILED` after `sync.stale-running-threshold` (20m) and refreshes
-them. A restart ends the attempt; set the source's `scheduler-enabled=false` first if the feed keeps
+below), and its next runs wait. No run completes, but `parkio_municipal_source_seconds_since_success`
+is read against the clock and the stale-run watchdog refreshes the SLA gauges on every pass (every 2
+minutes), so the age warning (600 s) and critical (1,800 s) alerts fire while it hangs. The watchdog
+marks the run `FAILED` after `sync.stale-running-threshold` (20m). A restart ends the attempt, and
+the starting process ends every run left RUNNING by the previous one, whatever its age; set the source's `scheduler-enabled=false` first if the feed keeps
 doing it.
 
 İZUM `read-timeout` has been 27s since #523. On 2026-11-23 the feed sent its first byte 11.6-24.9 s
@@ -434,6 +436,10 @@ nothing that is published. They are made visible instead:
 ### Alert meanings
 
 - **ConsecutiveFailuresWarning/Critical** — trailing FAILED sync/import runs (SKIPPED ignored). Applies to İZUM and OSM.
+  A run that received records but stored none is FAILED too: it logs
+  `municipal_sync_no_record_stored sourceKey=… runId=… received=… refusedByDatabase=…` and records
+  `error_category` `invalid_source_data` (every record was rejected) or `database` (the database
+  refused them). The facilities that were active before the run stay active.
 - **SecondsSinceSuccessWarning/Critical** — SCHEDULED (İZUM) only; no OSM age-only page.
 - **StaleRunningOperation** — a RUNNING row older than the stale-running threshold (İZUM and OSM).
 - **MunicipalSourceRecovered / MunicipalOsmRecovered** — info after a success resets a failure streak.
@@ -450,6 +456,14 @@ nothing that is published. They are made visible instead:
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
     truncated, which needs no action, or the facilities really closed, which needs a manual
     deactivation.
+  - **Which records:** a rejected İZUM record is named in
+    `municipal_sync_record_rejected sourceKey=… ufid="…" reasons=…` (at most 10 lines a run, then one
+    `municipal_sync_records_rejected_not_logged … rejected=… logged=…`) and counted in
+    `parkio_municipal_izum_rejected_records_total{source_key,reason}`, where `reason` is a validator
+    code or `ufid_repeated`. A record the database refused is logged as
+    `municipal_sync_record_refused sourceKey=… runId=… externalId="…" reason=…` (also capped at 10,
+    then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
+    the runs at PARTIAL_SUCCESS and stops removals until it is fixed at the source.
 - **MunicipalFeedUnchangedTooLong** (CL-F22, owner option C) — warning, operator only.
   - **Trigger:** an İZUM or İSPARK feed has returned exactly its previous run's records for at least
     the source's `unchanged-feed-alert-after` (default 4h), for 1 minute. A threshold of 0 or a

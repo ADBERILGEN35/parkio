@@ -120,7 +120,7 @@ groups:
         annotations:
           summary: İZUM art arda eksik tesis listesi döndürüyor
           description: İZUM art arda {{ $value }} senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı.
-          operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_incomplete_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin.
+          operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
       # --- Unchanged feed (CL-F22, owner option C), operator only: a feed without source timestamps

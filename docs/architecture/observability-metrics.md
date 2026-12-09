@@ -124,6 +124,7 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.sync.runs` | counter | Sync runs by status/error category. |
 | `parkio.municipal.sync.duration` | timer | Sync wall time. |
 | `parkio.municipal.sync.records` | counter | Records received/accepted/rejected. |
+| `parkio.municipal.izum.rejected_records` | counter | İZUM records a run rejected, by `reason` (a validator code or `ufid_repeated`; a record with several reasons counts once for each). Never carries the record id. |
 | `parkio.municipal.sync.facilities` | counter | Facilities inserted/updated/unchanged. |
 | `parkio.municipal.sync.occupancy` | counter | Occupancy snapshots inserted. |
 | `parkio.municipal.sync.schema_mismatch` | counter | Schema-contract failures (`schema_contract` or legacy `contract`). |

@@ -68,14 +68,20 @@ Provider adapters never implement stale recovery.
 
 ## Startup recovery
 
-`MunicipalSyncStaleRunRecoveryStartup` (`ApplicationRunner`, high order)
-calls `recoverStaleRunning()` before schedulers matter. Zero rows is fine.
+`MunicipalSyncStaleRunRecoveryStartup` (`ApplicationRunner`, high order) takes the
+process start instant when it is created and ends every run that was RUNNING before it
+(`FAILED`, `stale_run_recovered`), whatever its age: parking-service runs as one instance, so
+nothing is left to finish such a run, and waiting for the 20-minute threshold would keep its
+source locked for longer than its readings stay fresh. Zero rows is fine. With two instances a
+starting one would end the other's run; that run can then neither reconcile nor complete
+(ownership is checked at both steps), so the source is synced twice and nothing is lost.
 
 ## Runtime watchdog
 
 `MunicipalSyncStaleRunWatchdogJob` every
 `parkio.municipal.sync.stale-run-watchdog-fixed-delay-ms` (default 120s),
-overlap-guarded.
+overlap-guarded. Each pass also refreshes the source SLA gauges, which no run refreshes
+while a job is gone or hangs.
 
 ## Self-healing tryStart
 
