@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MunicipalMapErrorBoundary } from '@/components/map/MunicipalMapErrorBoundary';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
-import { SpotMap } from '@/components/map/SpotMap';
+import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { showError } from '@/lib/toast';

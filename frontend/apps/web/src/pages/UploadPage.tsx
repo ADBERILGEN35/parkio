@@ -51,7 +51,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import { MapPicker } from '@/components/map/MapPicker';
+import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';

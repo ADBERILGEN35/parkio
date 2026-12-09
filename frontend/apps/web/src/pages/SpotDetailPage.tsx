@@ -32,7 +32,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import { SpotMap } from '@/components/map/SpotMap';
+import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
