@@ -233,9 +233,12 @@ the raw token and hash are not included in responses or production logs.
 
 `POST /api/v1/auth/change-password` is authenticated. It verifies the current
 password through the login throttle (the same per-client and per-account budget as
-login; a throttled attempt is answered like a wrong password, see
+login; a wrong current password is answered `400 CURRENT_PASSWORD_INCORRECT`, not
+the login's 401 that clients read as an ended session, and a throttled attempt
+exactly like it, see
 `docs/architecture/login-throttling.md`), applies the same password policy to the
-new password, then performs the
+new password, refuses one equal to the current password (`400 PASSWORD_UNCHANGED`,
+nothing is revoked), then performs the
 same session invalidation as reset-password: all refresh families are revoked,
 `session_epoch` is bumped, and refresh cookies are cleared. The current browser
 must sign in again after a successful change; this intentionally avoids leaving a
