@@ -1,4 +1,4 @@
-export { type LatLng, isValidLatLng, clampLatitude } from './latlng';
+export { type LatLng, isValidLatLng, clampLatitude, wrapLongitude } from './latlng';
 export {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,

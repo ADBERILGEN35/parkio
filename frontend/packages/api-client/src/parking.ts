@@ -27,6 +27,7 @@ import {
   rankingEvaluationOutcomeResponseSchema,
   recommendationResponseSchema,
 } from '@parkio/validation';
+import { wrapLongitude } from './coordinates';
 import { ContractValidationError } from './errors';
 import { IDEMPOTENCY_HEADER } from './idempotency';
 import { withUuidPathId } from './pathId';
@@ -64,7 +65,10 @@ export function createParkingApi(client: AxiosInstance) {
   return {
     getNearbySpots(params: NearbySearchParams, signal?: AbortSignal): Promise<PublicSpot[]> {
       return client
-        .get<PublicSpot[]>('/parking/spots/nearby', { params, signal })
+        .get<PublicSpot[]>('/parking/spots/nearby', {
+          params: { ...params, lng: wrapLongitude(params.lng) },
+          signal,
+        })
         .then((r) => r.data);
     },
 
@@ -85,7 +89,7 @@ export function createParkingApi(client: AxiosInstance) {
         radiusMeters?: number;
       } = {
         lat: params.lat,
-        lng: params.lng,
+        lng: wrapLongitude(params.lng),
         ...(params.limit !== undefined ? { limit: params.limit } : {}),
         ...(resolvedRadius !== undefined ? { radiusMeters: resolvedRadius } : {}),
       };
@@ -109,7 +113,7 @@ export function createParkingApi(client: AxiosInstance) {
         radiusMeters?: number;
       } = {
         lat: params.lat,
-        lng: params.lng,
+        lng: wrapLongitude(params.lng),
         ...(params.limit !== undefined ? { limit: params.limit } : {}),
         ...(params.radiusMeters !== undefined ? { radiusMeters: params.radiusMeters } : {}),
       };
