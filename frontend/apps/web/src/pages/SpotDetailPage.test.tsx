@@ -1,9 +1,9 @@
 import type { PublicSpot, Spot } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
@@ -14,6 +14,9 @@ vi.mock('@/components/map/SpotMap', () => ({
 }));
 
 const SPOT_ID = '0b8f6c3a-0000-0000-0000-000000000001';
+
+/** A live spot must expire in the future, or the page rightly treats it as over. */
+const inTwoHours = () => new Date(Date.now() + 2 * 3_600_000).toISOString();
 
 const spot: PublicSpot = {
   id: SPOT_ID,
@@ -28,7 +31,7 @@ const spot: PublicSpot = {
   legalStatus: 'LEGAL',
   violationReasons: [],
   status: 'ACTIVE',
-  expiresAt: '2026-06-11T12:00:00Z',
+  expiresAt: inTwoHours(),
   createdAt: '2026-06-11T09:00:00Z',
   updatedAt: '2026-06-11T09:00:00Z',
 };
@@ -80,6 +83,10 @@ function renderSpotDetail() {
 }
 
 describe('SpotDetailPage', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('shows a friendly message when the spot is not found', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
@@ -144,8 +151,8 @@ describe('SpotDetailPage', () => {
     expect(screen.queryByLabelText(/Verify — what did you observe/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'I parked here' })).not.toBeInTheDocument();
-    // Reporting is not an owner restriction; it stays available.
-    expect(screen.getByRole('button', { name: 'Report this spot' })).toBeInTheDocument();
+    // Reporting one's own spot makes no sense, so the owner is not offered it.
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
     expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
     expect(verifyCalls).toBe(0);
     expect(claimCalls).toBe(0);
@@ -283,6 +290,144 @@ describe('SpotDetailPage', () => {
     expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
     // The spot details (summary header) must still render alongside the photo error.
     expect(screen.getByRole('heading', { name: 'Test Street 1' })).toBeInTheDocument();
+  });
+
+  it('counts down while open and closes the actions when the lifetime runs out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useMySpots();
+    const almostOver = { ...spot, expiresAt: new Date(Date.now() + 20_000).toISOString() };
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(almostOver)),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findAllByText(/Less than a minute left/)).not.toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeEnabled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    expect(screen.getAllByText(/Expired/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeDisabled();
+  });
+
+  it('does not show a filled spot as counting down', async () => {
+    useMySpots();
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        HttpResponse.json({ ...spot, status: 'FILLED' }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findAllByText(/^Ended/)).not.toHaveLength(0);
+    expect(screen.queryByText(/hours? left/)).not.toBeInTheDocument();
+  });
+
+  it('reloads the spot after a refused claim so the page shows that it was taken', async () => {
+    useMySpots();
+    let spotReads = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+        spotReads += 1;
+        return HttpResponse.json(spotReads === 1 ? spot : { ...spot, status: 'FILLED' });
+      }),
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_CLAIMABLE', 'Not claimable'), { status: 409 }),
+      ),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+
+    expect(await screen.findByText(/This spot can no longer be verified or claimed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeDisabled();
+  });
+
+  it('sends one claim for a double click on the confirmation', async () => {
+    useSpotHandlers();
+    let claimCalls = 0;
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        claimCalls += 1;
+        return HttpResponse.json({ ...spot, status: 'FILLED' });
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    const confirm = screen.getByRole('button', { name: 'Yes, I parked here' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    expect(
+      await screen.findByText('Parked — your session is active and the spot is marked filled.'),
+    ).toBeInTheDocument();
+    expect(claimCalls).toBe(1);
+  });
+
+  it('tells a visitor that a spot which disappeared is gone, without repeating the title', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+    expect(
+      screen.getByText('This spot was not found — it may have expired or been removed.'),
+    ).toBeInTheDocument();
+  });
+
+  it('never shows the owner which moderator account rejected the spot', async () => {
+    const moderatorId = '0b8f6c3a-0000-0000-0000-0000000000bb';
+    const rejected = {
+      ...spot,
+      status: 'REJECTED',
+      rejection: {
+        code: 'MANUAL_MODERATOR_REJECTION',
+        source: 'MODERATOR',
+        message: null,
+        moderatorNote: null,
+        rejectedAt: '2026-06-11T09:30:00Z',
+        policyVersion: null,
+        rejectedBy: moderatorId,
+      },
+    } as unknown as PublicSpot;
+    useMySpots([ownSpot(rejected)]);
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(rejected)),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByTestId('moderation-decision-card')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(moderatorId);
+  });
+
+  it('shows the photo placeholder instead of a broken image when the photo fails to load', async () => {
+    useSpotHandlers();
+
+    renderSpotDetail();
+
+    fireEvent.error(await screen.findByRole('img', { name: 'Parking spot' }));
+
+    expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
   });
 
   it('re-requests the signed URL when "Refresh photo URL" is clicked', async () => {

@@ -92,6 +92,8 @@
     "expires": "Expires",
     "lifetimeNotStarted": "Starts after review",
     "notPublished": "Not published",
+    "lifetimeEnded": "Ended",
+    "lessThanMinuteLeft": "Less than a minute left",
     "reviewFailedTitle": "Review could not be completed",
     "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
     "parkingContext": "Parking context",

@@ -8,6 +8,7 @@ import {
   nearbyMunicipalFacilitiesQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
+  spotMediaAccessUrlQueryOptions,
 } from './parking';
 import { myReportsQueryOptions } from './reports';
 
@@ -75,6 +76,16 @@ describe('me and parking query options', () => {
     // Polling pauses in a hidden tab (TanStack's default); refetchOnWindowFocus catches up.
     expect(spots.refetchIntervalInBackground).not.toBe(true);
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
+  });
+
+  it('keeps an open spot page and the own-spots list current, but not the signed photo link', () => {
+    const sdk = createSdkMock();
+    expect(spotDetailQueryOptions(sdk, 'spot-1').refetchInterval).toBe(30_000);
+    expect(mySpotsQueryOptions(sdk).refetchInterval).toBe(30_000);
+    const photo = spotMediaAccessUrlQueryOptions(sdk, 'spot-1');
+    // A new signature changes the image URL and downloads the photo again.
+    expect(photo.refetchOnWindowFocus).toBe(false);
+    expect(photo.staleTime).toBeGreaterThanOrEqual(60_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

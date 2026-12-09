@@ -18,10 +18,12 @@ export const PARKING_SESSION_HISTORY_PAGE_SIZE = 20;
  */
 export const DISCOVERY_REFETCH_INTERVAL_MS = 30_000;
 
+/** Polled while visible: a spot in review is decided, published and expires within minutes. */
 export function mySpotsQueryOptions(sdk: ParkioSdk) {
   return queryOptions({
     queryKey: parkingKeys.mySpots(),
     queryFn: ({ signal }) => sdk.parkingApi.getMySpots({ signal }),
+    refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 
@@ -70,10 +72,12 @@ export function municipalFacilityDetailQueryOptions(sdk: ParkioSdk, facilityId: 
   });
 }
 
+/** Polled like the map list, so an open detail page sees expiry and other drivers' actions. */
 export function spotDetailQueryOptions(sdk: ParkioSdk, spotId: string) {
   return queryOptions({
     queryKey: parkingKeys.spot(spotId),
     queryFn: ({ signal }) => sdk.parkingApi.getSpot(spotId, { signal }),
+    refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 
@@ -125,11 +129,18 @@ export function parkingSessionHistoryInfiniteQueryOptions(
   });
 }
 
+/**
+ * A signed photo link lives for hours; a new one changes the image URL and downloads the photo
+ * again, so a tab switch must not fetch one. The page asks again when the image fails to load.
+ */
+export const SPOT_MEDIA_URL_STALE_MS = 10 * 60_000;
+
 export function spotMediaAccessUrlQueryOptions(sdk: ParkioSdk, spotId: string) {
   return queryOptions({
     queryKey: parkingKeys.spotMediaAccessUrl(spotId),
     queryFn: ({ signal }) => sdk.parkingApi.getSpotMediaAccessUrl(spotId, { signal }),
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: SPOT_MEDIA_URL_STALE_MS,
+    gcTime: SPOT_MEDIA_URL_STALE_MS,
+    refetchOnWindowFocus: false,
   });
 }

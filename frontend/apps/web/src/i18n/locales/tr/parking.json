@@ -92,6 +92,8 @@
     "expires": "Bitiş",
     "lifetimeNotStarted": "İnceleme sonrası başlar",
     "notPublished": "Yayınlanmadı",
+    "lifetimeEnded": "Sona erdi",
+    "lessThanMinuteLeft": "1 dakikadan az kaldı",
     "reviewFailedTitle": "İnceleme tamamlanamadı",
     "reviewFailedBody": "Bu paylaşım süresi içinde incelenemediği için yayınlanmadı. Puanınız etkilenmedi; yeniden paylaşabilirsiniz.",
     "parkingContext": "Park bağlamı",
