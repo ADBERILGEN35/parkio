@@ -1,4 +1,4 @@
-import { ParkioApiError } from '@parkio/api-client';
+import { NetworkError, ParkioApiError } from '@parkio/api-client';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { apiErrorBody } from '@/test/server';
@@ -111,6 +111,26 @@ describe('me and parking query options', () => {
     await expect(client.fetchQuery(viewport(38.43))).rejects.toBe(notPublished);
 
     expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for roadside segments after a server or connection failure', async () => {
+    // Past the memory of an earlier "not published" answer in this file.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000);
+    const sdk = createSdkMock();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments)
+      .mockRejectedValueOnce(new ParkioApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable')))
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const viewport = (lat: number) =>
+      nearbyRoadsideSegmentsQueryOptions(sdk, { lat, lng: 27.2, radiusMeters: 1000 } as never);
+
+    await expect(client.fetchQuery(viewport(38.5))).rejects.toBeInstanceOf(ParkioApiError);
+    await expect(client.fetchQuery(viewport(38.51))).rejects.toBeInstanceOf(NetworkError);
+    await expect(client.fetchQuery(viewport(38.52))).resolves.toEqual([]);
+
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(3);
+    later.mockRestore();
   });
 
   it('polls the own-spots list', () => {
