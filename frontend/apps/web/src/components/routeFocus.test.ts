@@ -183,3 +183,43 @@ describe('focusRouteTarget after in-app navigation to a page that loads late', (
     expect(link).not.toHaveFocus();
   });
 });
+
+/** E2E-WE-38: a full page load focuses the heading for screen readers without painting a ring. */
+describe('focus ring of the route target', () => {
+  // jsdom has no user activation; browsers since 2023 do (Chromium 72, Firefox 120, Safari 16.4).
+  const withActivation = (hasBeenActive: boolean) =>
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { hasBeenActive, isActive: false },
+    });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'userActivation');
+  });
+
+  it('focuses the heading quietly on a full page load, before any input', () => {
+    withActivation(false);
+    const heading = showPage('Spots');
+    focusRouteTarget();
+    expect(document.activeElement).toBe(heading);
+    expect(heading).toHaveClass('parkio-route-focus', 'parkio-route-focus-quiet');
+  });
+
+  it('keeps the ring after an in-app navigation that a click or key press started', () => {
+    withActivation(true);
+    const heading = showPage('Spots');
+    focusRouteTarget();
+    expect(document.activeElement).toBe(heading);
+    expect(heading).toHaveClass('parkio-route-focus');
+    expect(heading).not.toHaveClass('parkio-route-focus-quiet');
+  });
+
+  it('drops both classes when focus leaves the heading', () => {
+    withActivation(false);
+    const heading = showPage('Spots');
+    focusRouteTarget();
+    heading.blur();
+    expect(heading).not.toHaveClass('parkio-route-focus');
+    expect(heading).not.toHaveClass('parkio-route-focus-quiet');
+  });
+});
