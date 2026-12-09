@@ -3,7 +3,10 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
+import { isParkioApiError } from '@parkio/api-client';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
+import { useAnnounceOnIos } from '@/components/ui/announce';
+import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextField } from '@/components/ui/TextField';
@@ -18,7 +21,23 @@ import {
   unregisterPushToken,
 } from '@/services/pushNotifications';
 import { useToast } from '@/providers/ToastProvider';
+import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
+
+type PasswordField = 'current' | 'new';
+
+/** The field a refusal is about; anything else (network, server, rate limit) is about the form. */
+const FIELD_BY_CODE: Readonly<Record<string, PasswordField>> = {
+  INVALID_CREDENTIALS: 'current',
+  CURRENT_PASSWORD_INCORRECT: 'current',
+  WEAK_PASSWORD: 'new',
+  PASSWORD_TOO_LONG: 'new',
+  PASSWORD_UNCHANGED: 'new',
+};
+
+function errorField(error: unknown): PasswordField | null {
+  return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
+}
 
 export default function ChangePasswordScreen() {
   const theme = useTheme();
@@ -28,33 +47,46 @@ export default function ChangePasswordScreen() {
   const insets = useSafeAreaInsets();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    traceId: string | null;
+    field: PasswordField | null;
+  } | null>(null);
+  const formError = error && !error.field ? error : null;
+  useAnnounceOnIos(formError?.message);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
   const newPasswordTooLong = !isWithinPasswordByteLimit(newPassword);
 
   // A successful change revokes every session on the server, this one included (#672). Like
   // web, the app then signs out and says why. This device's push token is released first, while
   // the session can still authorize that; a failed change takes back a registration it released
-  // (only that one: registering anew could show the OS permission dialog after a typo).
+  // (only that one: registering anew could show the OS permission dialog after a typo). The
+  // change ends this session on the server, so from the first step to the local sign-out this is
+  // the user's own sign-out: a request refused in between must not add "your session ended".
   const change = useMutation({
     mutationFn: async () => {
-      const released = hasPushRegistration();
-      await unregisterPushToken();
+      const release = useAuthStore.getState().beginUserSignOut();
       try {
-        await authApi.changePassword({ currentPassword, newPassword });
-      } catch (error) {
-        if (released) {
-          void registerForPushNotifications();
+        const released = hasPushRegistration();
+        await unregisterPushToken();
+        try {
+          await authApi.changePassword({ currentPassword, newPassword });
+        } catch (error) {
+          if (released) {
+            void registerForPushNotifications();
+          }
+          throw error;
         }
-        throw error;
+        await signOut();
+      } finally {
+        release();
       }
     },
-    onSuccess: async () => {
-      await signOut();
+    onSuccess: () => {
       toast.show(t('profile.password.changed'), 'success');
       router.replace('/(auth)/login');
     },
-    onError: (raw) => setError(describeApiError(raw, t)),
+    onError: (raw) => setError({ ...describeApiError(raw, t), field: errorField(raw) }),
   });
 
   return (
@@ -71,8 +103,8 @@ export default function ChangePasswordScreen() {
           autoComplete="current-password"
           value={currentPassword}
           onChangeText={setCurrentPassword}
-          error={error?.message ?? null}
-          traceId={error?.traceId ?? null}
+          error={error?.field === 'current' ? error.message : null}
+          traceId={error?.field === 'current' ? error.traceId : null}
         />
         <View style={styles.newBlock}>
           <TextField
@@ -81,10 +113,29 @@ export default function ChangePasswordScreen() {
             autoComplete="new-password"
             value={newPassword}
             onChangeText={setNewPassword}
-            error={newPasswordTooLong ? t('auth.passwordTooLong') : null}
+            error={
+              newPasswordTooLong
+                ? t('auth.passwordTooLong')
+                : error?.field === 'new'
+                  ? error.message
+                  : null
+            }
+            traceId={!newPasswordTooLong && error?.field === 'new' ? error.traceId : null}
           />
           <PasswordChecklist password={newPassword} />
         </View>
+        {formError ? (
+          <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
+            <AppText variant="bodyMd" color={theme.colors.error}>
+              {formError.message}
+            </AppText>
+            {formError.traceId ? (
+              <AppText variant="labelSm" color={theme.colors.onSurfaceVariant} numberOfLines={1}>
+                {t('common.error.trace', { id: formError.traceId })}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         <Button
           label={t('common.save')}
           onPress={() => {
@@ -103,4 +154,5 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: 20, paddingTop: 8, gap: 16 },
   newBlock: { gap: 10 },
+  formError: { gap: 4 },
 });
