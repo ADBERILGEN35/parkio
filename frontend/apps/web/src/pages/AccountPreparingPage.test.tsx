@@ -310,7 +310,7 @@ describe('AccountPreparingPage', () => {
 
     expect(
       await screen.findByText(
-        'For security, your phone number was not kept across the page reload. Please add it again from Profile when you are ready.',
+        'For security, we keep your phone number only in the tab where you registered, so we could not save it. You can add it from Profile.',
       ),
     ).toBeInTheDocument();
     expect(patchBody).toEqual({
