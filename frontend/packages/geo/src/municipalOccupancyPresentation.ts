@@ -46,8 +46,9 @@ export const MUNICIPAL_LIVE_STALE_AFTER_MS = 900_000;
 
 /**
  * Device-clock anchors for aging a cached answer: `nowMs` is the device time now, and
- * `receivedAtMs` the device time the response arrived (TanStack Query's `dataUpdatedAt`; 0 while
- * none is known, as for placeholder data).
+ * `receivedAtMs` the device time the response that is shown arrived. For placeholder data that is
+ * the earlier answer's receive time, not the placeholder query's `dataUpdatedAt` (0); with 0 the
+ * age falls back to the device clock alone.
  */
 export interface MunicipalFreshnessClock {
   nowMs: number;
@@ -92,7 +93,10 @@ export function municipalObservationAgeMs(
   const freshness = effectiveFreshness(facility);
   const range = freshness ? CLASS_AGE_RANGE_MS[freshness] : undefined;
   if (!range) return Math.max(0, deviceAgeMs);
-  const elapsedMs = clock.receivedAtMs > 0 ? Math.max(0, clock.nowMs - clock.receivedAtMs) : 0;
+  // Without a receive time (placeholder data) the class cannot be shifted by elapsed time, so it
+  // only sets a floor: the answer can age on the device clock but is never held inside its class.
+  if (!(clock.receivedAtMs > 0)) return Math.max(deviceAgeMs, range[0]);
+  const elapsedMs = Math.max(0, clock.nowMs - clock.receivedAtMs);
   const lowMs = range[0] + elapsedMs;
   const highMs = range[1] + elapsedMs;
   return Math.min(Math.max(deviceAgeMs, lowMs), highMs - 1);
