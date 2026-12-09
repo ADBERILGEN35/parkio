@@ -363,7 +363,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     setLocation: (location, options) =>
       update({
         location,
-        manualLocationEdited: options?.manual ? true : get().manualLocationEdited,
+        // A pin put back on the phone's fix is no longer corrected by hand.
+        manualLocationEdited: options?.manual ? true : options?.source === 'gps' ? false : get().manualLocationEdited,
         pinSource: options?.source ?? (options?.manual ? 'manual' : 'gps'),
       }),
 
