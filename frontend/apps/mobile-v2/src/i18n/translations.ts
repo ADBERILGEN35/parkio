@@ -126,7 +126,7 @@ export const tr = {
   'onboarding.language.en': 'English',
   'onboarding.slide1.title': 'Yakınınızdaki gerçek park yerlerini görün',
   'onboarding.slide1.body':
-    'Sürücüler az önce boşalan yerleri paylaşır. Siz de haritada dakikalar içinde kaybolmadan görürsünüz.',
+    'Sürücüler az önce boşalan yerleri paylaşır. Siz de bu yerleri dolmadan önce haritada görürsünüz.',
   'onboarding.slide2.title': 'Fotoğrafla paylaşın, topluluk doğrulasın',
   'onboarding.slide2.body':
     'Tek bir fotoğraf yeter. Konum verisi (EXIF) sunucuda silinir; topluluk doğruladıkça sinyal güçlenir.',
