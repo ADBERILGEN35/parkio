@@ -354,6 +354,29 @@ test.describe('Mobile layout integrity', () => {
     await assertNoIconTokenLeak(page);
   });
 
+  // Right after sign-in, sonner stretched "Signed in successfully." across the top at phone widths:
+  // for 4.5 s it covered the map's search and filter row, and a tap there hit the toast (a hovered
+  // toast never closes). In CI the first click on the filter button was lost that way (muni09-360).
+  test('the sign-in toast leaves the map top controls free at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await login(page);
+
+    const toast = page.locator('[data-sonner-toast][data-type="success"]');
+    const filters = page.getByRole('button', {
+      name: /Filters and search options|Filtreler ve arama seçenekleri/i,
+    });
+    await expect(filters).toBeVisible({ timeout: 15_000 });
+    await expect(toast).toBeVisible();
+
+    const toastBox = (await toast.boundingBox())!;
+    const filtersBox = (await filters.boundingBox())!;
+    expect(toastBox.y).toBeGreaterThanOrEqual(filtersBox.y + filtersBox.height);
+
+    await filters.click({ timeout: 3_000 });
+    await expect(filters).toHaveAttribute('aria-expanded', 'true');
+    await expect(toast).toBeVisible();
+  });
+
   test('map uses full-bleed top on mobile (no desktop-header inset)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page);
