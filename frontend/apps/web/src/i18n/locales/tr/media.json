@@ -41,6 +41,10 @@
     "privacyNote": "Fotoğrafınız gizli kalır — yalnızca park yerinin sayfasında gösterilir.",
     "choosePhoto": "Yüklemek için bir fotoğraf seçin",
     "invalidFile": "Geçersiz dosya",
+    "photoUnreadable": "Bu fotoğraf okunamadı. Başka bir JPEG veya PNG fotoğraf seçin.",
+    "preparingPhoto": "Fotoğraf hazırlanıyor…",
+    "duplicatePhoto": "Bu fotoğraf hesabınıza daha önce yüklendi ve yeniden kullanılamıyor. Bu park yerinin yeni bir fotoğrafını çekip seçin.",
+    "chooseAnotherPhoto": "Başka fotoğraf seç",
     "unsupportedType": "Yalnızca JPEG ve PNG görselleri yüklenebilir",
     "fileTooLarge": "Fotoğraf en fazla 10 MB olabilir",
     "validation": {

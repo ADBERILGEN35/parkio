@@ -10,7 +10,12 @@ import {
   type SpotVehicleType,
   type UploadMediaResponse,
 } from '@parkio/types';
-import { CancellationError, createIdempotencyKey } from '@parkio/api-client';
+import {
+  CancellationError,
+  createIdempotencyKey,
+  isParkioApiError,
+  type ParkioApiError,
+} from '@parkio/api-client';
 import {
   Button,
   Icon,
@@ -22,7 +27,11 @@ import {
   cn,
   type BadgeTone,
 } from '@parkio/ui';
-import { ALLOWED_IMAGE_TYPES, type CreateSpotFormValues } from '@parkio/validation';
+import {
+  ALLOWED_IMAGE_TYPES,
+  isAllowedImageType,
+  type CreateSpotFormValues,
+} from '@parkio/validation';
 import {
   useEffect,
   useMemo,
@@ -33,6 +42,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useForm, type DefaultValues, type UseFormRegisterReturn } from 'react-hook-form';
+import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -49,6 +59,7 @@ import { showError, showSuccess } from '@/lib/toast';
 import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
+import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -114,6 +125,18 @@ const LEGAL_STATUS_META: Record<
   },
 };
 
+/**
+ * Media-service refuses a photo this account already uploaded. Newer servers answer such an
+ * upload with the existing media instead, which needs no special handling here.
+ */
+function isDuplicatePhoto(error: unknown): boolean {
+  return isParkioApiError(error) && error.code === 'DUPLICATE_MEDIA';
+}
+
+function mapUploadError(error: ParkioApiError): string | null {
+  return error.code === 'DUPLICATE_MEDIA' ? i18n.t('media:upload.duplicatePhoto') : null;
+}
+
 /** A Turkish keypad offers a decimal comma: `38,42` is read as `38.42`. */
 function acceptDecimalComma(value: unknown): unknown {
   return typeof value === 'string' ? value.trim().replace(',', '.') : value;
@@ -161,6 +184,10 @@ export function UploadPage() {
 
   const [step, setStep] = useState(STEP_PHOTO);
   const [file, setFile] = useState<File | null>(null);
+  // The reduced JPEG that is actually uploaded; null while it is prepared or when it failed.
+  const [preparedPhoto, setPreparedPhoto] = useState<PreparedSpotPhoto | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const photoTokenRef = useRef(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -298,17 +325,34 @@ export function UploadPage() {
   }, [createdSpot, navigate]);
 
   const acceptFile = (selected: File | null) => {
+    const token = ++photoTokenRef.current;
     setFile(selected);
+    setPreparedPhoto(null);
     // A new file invalidates any previously uploaded media (forces a re-upload).
     setUploadedMedia(null);
     setSubmitError(null);
     setFileError(null);
-    if (selected) {
-      const check = photoSchema.safeParse({ file: selected });
-      if (!check.success) {
-        setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
-      }
+    setPreparingPhoto(false);
+    if (!selected) return;
+    if (!isAllowedImageType(selected.type)) {
+      setFileError(t('upload.unsupportedType'));
+      return;
     }
+    setPreparingPhoto(true);
+    // The size rule applies to what is uploaded: the reduced photo, not the camera original.
+    prepareSpotPhoto(selected)
+      .then((prepared) => {
+        if (token !== photoTokenRef.current) return;
+        const check = photoSchema.safeParse({ file: prepared.file });
+        if (check.success) setPreparedPhoto(prepared);
+        else setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+      })
+      .catch(() => {
+        if (token === photoTokenRef.current) setFileError(t('upload.photoUnreadable'));
+      })
+      .finally(() => {
+        if (token === photoTokenRef.current) setPreparingPhoto(false);
+      });
   };
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -334,14 +378,7 @@ export function UploadPage() {
         setFileError(t('upload.choosePhoto'));
         return false;
       }
-      if (file) {
-        const check = photoSchema.safeParse({ file });
-        if (!check.success) {
-          setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
-          return false;
-        }
-      }
-      return true;
+      return uploadedMedia !== null || (preparedPhoto !== null && !preparingPhoto);
     }
     if (current === STEP_LOCATION) {
       const valid = await trigger(['latitude', 'longitude', 'addressText']);
@@ -368,20 +405,10 @@ export function UploadPage() {
   const submitCreate = handleSubmit(async (formValues) => {
     setSubmitError(null);
 
-    if (!uploadedMedia) {
-      if (!file) {
-        setFileError(t('upload.choosePhoto'));
-        setStep(STEP_PHOTO);
-        return;
-      }
-      const check = photoSchema.safeParse({ file });
-      if (!check.success) {
-        const message = check.error.issues[0]?.message ?? t('upload.invalidFile');
-        setFileError(message);
-        showError(message);
-        setStep(STEP_PHOTO);
-        return;
-      }
+    if (!uploadedMedia && !preparedPhoto) {
+      if (!file) setFileError(t('upload.choosePhoto'));
+      setStep(STEP_PHOTO);
+      return;
     }
 
     try {
@@ -390,7 +417,7 @@ export function UploadPage() {
         setPhase('uploading');
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        media = await mediaApi.uploadMedia(file as File, createIdempotencyKey(), {
+        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, createIdempotencyKey(), {
           signal: controller.signal,
         });
         uploadAbortRef.current = null;
@@ -504,14 +531,18 @@ export function UploadPage() {
                       {file.name}
                     </p>
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-                      {formatFileSize(file.size)}
+                      {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
                     <div className="mt-sm flex flex-wrap items-center gap-sm">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
                         </SoftBadge>
-                      ) : !fileError ? (
+                      ) : preparingPhoto ? (
+                        <SoftBadge tone="neutral" icon="hourglass_top">
+                          {t('upload.preparingPhoto')}
+                        </SoftBadge>
+                      ) : preparedPhoto && !fileError ? (
                         <SoftBadge tone="primary" icon="check">
                           {t('upload.readyToUpload')}
                         </SoftBadge>
@@ -771,7 +802,7 @@ export function UploadPage() {
             <ReviewSummary
               previewUrl={previewUrl}
               fileName={file?.name ?? null}
-              fileSize={file?.size ?? null}
+              fileSize={preparedPhoto?.file.size ?? file?.size ?? null}
               uploaded={uploadedMedia !== null}
               values={values}
               hasCoords={hasCoords}
@@ -781,7 +812,13 @@ export function UploadPage() {
 
             {submitError !== null ? (
               <div className="mt-md flex flex-col gap-sm">
-                <FriendlyApiErrorMessage error={submitError} />
+                <FriendlyApiErrorMessage error={submitError} mapper={mapUploadError} />
+                {isDuplicatePhoto(submitError) ? (
+                  <Button type="button" variant="secondary" onClick={() => setStep(STEP_PHOTO)}>
+                    <Icon name="add_a_photo" className="text-[16px] leading-none" />
+                    {t('upload.chooseAnotherPhoto')}
+                  </Button>
+                ) : null}
                 {uploadedMedia ? (
                   <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant">
                     <Icon name="cloud_done" className="text-[18px] leading-none text-secondary" />
@@ -811,7 +848,7 @@ export function UploadPage() {
             </Button>
 
             {step < STEP_REVIEW ? (
-              <Button type="button" onClick={() => void goNext()}>
+              <Button type="button" onClick={() => void goNext()} disabled={preparingPhoto}>
                 {t('upload.next')}
                 <Icon name="arrow_forward" className="text-[16px] leading-none" />
               </Button>

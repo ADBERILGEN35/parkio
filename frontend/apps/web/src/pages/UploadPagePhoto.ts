@@ -1,0 +1,80 @@
+/** Longest edge of a shared spot photo; larger camera images are reduced in the browser. */
+export const SPOT_PHOTO_MAX_EDGE = 2048;
+const JPEG_QUALITY = 0.85;
+
+export interface PreparedSpotPhoto {
+  file: File;
+  width: number;
+  height: number;
+}
+
+/** The browser could not decode the chosen file as an image. */
+export class UnreadablePhotoError extends Error {
+  constructor() {
+    super('The photo could not be read');
+    this.name = 'UnreadablePhotoError';
+  }
+}
+
+/** Size that fits `maxEdge` on the longer side, keeping the aspect ratio; never enlarges. */
+export function fitWithinEdge(
+  width: number,
+  height: number,
+  maxEdge: number = SPOT_PHOTO_MAX_EDGE,
+): { width: number; height: number } {
+  const longest = Math.max(width, height);
+  if (longest <= maxEdge) return { width, height };
+  const scale = maxEdge / longest;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+function jpegName(name: string): string {
+  const base = name.replace(/\.[^./\\]+$/, '');
+  return `${base || 'photo'}.jpg`;
+}
+
+/**
+ * Decodes the photo with its orientation applied, reduces it to at most
+ * {@link SPOT_PHOTO_MAX_EDGE} px on the longer side and re-encodes it as JPEG. Large camera
+ * and panorama images then upload quickly and stay inside the server's pixel limits, and a
+ * file the browser cannot read is refused before anything is sent.
+ */
+export async function prepareSpotPhoto(file: File): Promise<PreparedSpotPhoto> {
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    throw new UnreadablePhotoError();
+  }
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    throw new UnreadablePhotoError();
+  }
+  try {
+    if (bitmap.width < 1 || bitmap.height < 1) throw new UnreadablePhotoError();
+    const { width, height } = fitWithinEdge(bitmap.width, bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new UnreadablePhotoError();
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY),
+    );
+    if (!blob) throw new UnreadablePhotoError();
+    return {
+      file: new File([blob], jpegName(file.name), {
+        type: 'image/jpeg',
+        lastModified: file.lastModified,
+      }),
+      width,
+      height,
+    };
+  } finally {
+    bitmap.close();
+  }
+}

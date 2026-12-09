@@ -41,6 +41,10 @@
     "privacyNote": "Your photo stays private — it's only shown on the spot's page.",
     "choosePhoto": "Choose a photo to upload",
     "invalidFile": "Invalid file",
+    "photoUnreadable": "This photo could not be read. Choose another JPEG or PNG photo.",
+    "preparingPhoto": "Preparing photo…",
+    "duplicatePhoto": "This photo was already uploaded to your account and cannot be used again. Take a new photo of this spot and choose it.",
+    "chooseAnotherPhoto": "Choose another photo",
     "unsupportedType": "Only JPEG and PNG images are allowed",
     "fileTooLarge": "Photo must be at most 10MB",
     "validation": {

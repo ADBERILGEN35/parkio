@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders,
@@ -15,6 +15,13 @@ import {
   withLocale,
 } from '@/test/utils';
 import { UploadPage } from './UploadPage';
+import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
+
+// jsdom cannot decode images: by default the "reduced" photo is the chosen file itself.
+vi.mock('./UploadPagePhoto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./UploadPagePhoto')>()),
+  prepareSpotPhoto: vi.fn(async (file: File) => ({ file, width: 1200, height: 900 })),
+}));
 
 let runtime: WebAppRuntime;
 let mediaApi: MediaApi;
@@ -349,6 +356,57 @@ describe('UploadPage', () => {
     // Vehicle type + legal status surface as summary badges.
     expect(screen.getByText('Street parking')).toBeInTheDocument();
     expect(screen.getByText('spot.jpg')).toBeInTheDocument();
+  });
+
+  it('uploads the photo reduced in the browser, not the camera original', async () => {
+    const reduced = imageFile('big.jpg', 'image/jpeg', 900 * 1024);
+    vi.mocked(prepareSpotPhoto).mockResolvedValueOnce({ file: reduced, width: 2048, height: 1536 });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user, imageFile('big.jpg', 'image/jpeg', 24 * 1024 * 1024));
+    await completeLocationStep(user);
+    await completeDetailsStep(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(vi.mocked(mediaApi.uploadMedia).mock.calls[0]![0]).toBe(reduced);
+  });
+
+  it('refuses a photo the browser cannot read before anything is uploaded', async () => {
+    vi.mocked(prepareSpotPhoto).mockRejectedValueOnce(new UnreadablePhotoError());
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Spot photo'), imageFile('broken.jpg'));
+
+    expect(
+      await screen.findByText('This photo could not be read. Choose another JPEG or PNG photo.'),
+    ).toBeInTheDocument();
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('explains a photo the account already uploaded and leads back to the photo step', async () => {
+    server.use(
+      http.post(`${API_BASE}/media/upload`, () =>
+        HttpResponse.json(apiErrorBody('DUPLICATE_MEDIA', 'Duplicate media'), { status: 409 }),
+      ),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(
+      await screen.findByText(/already uploaded to your account and cannot be used again/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
