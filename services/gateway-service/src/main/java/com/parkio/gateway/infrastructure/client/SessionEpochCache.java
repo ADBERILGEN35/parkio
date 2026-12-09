@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,7 +29,13 @@ public class SessionEpochCache {
     private record Entry(long epoch, long decidesUpTo, Instant expiresAt) {
     }
 
+    /** Set by an eviction; kept for one TTL, far longer than a lookup may take. */
+    private record Generation(long value, Instant expiresAt) {
+    }
+
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Generation> generations = new ConcurrentHashMap<>();
+    private final AtomicLong evictions = new AtomicLong();
     private final Clock clock;
     private final Duration ttl;
 
@@ -72,9 +79,21 @@ public class SessionEpochCache {
      * is taken up one TTL later.
      */
     public long put(String userId, long epoch, long tokenEpoch) {
+        return put(userId, epoch, tokenEpoch, generation(userId));
+    }
+
+    /**
+     * Like {@link #put(String, long, long)} for a lookup that started under {@code generation}
+     * ({@link #generation(String)}). When the user's entry was evicted since, the answer may be
+     * from before the change: it is not stored and only decides its own request.
+     */
+    public long put(String userId, long epoch, long tokenEpoch, long generation) {
+        if (generation(userId) != generation) {
+            return epoch;
+        }
         Instant now = clock.instant();
         Entry read = new Entry(epoch, Math.max(epoch, tokenEpoch), now.plus(ttl));
-        return entries.merge(userId, read, (held, incoming) -> {
+        Entry stored = entries.merge(userId, read, (held, incoming) -> {
             if (!now.isBefore(held.expiresAt())) {
                 return incoming;
             }
@@ -82,7 +101,18 @@ public class SessionEpochCache {
             return incoming.epoch() < held.epoch()
                     ? new Entry(held.epoch(), decidesUpTo, held.expiresAt())
                     : new Entry(incoming.epoch(), decidesUpTo, incoming.expiresAt());
-        }).epoch();
+        });
+        // An eviction between the check above and the merge raised the generation first.
+        if (generation(userId) != generation) {
+            entries.remove(userId, stored);
+        }
+        return stored.epoch();
+    }
+
+    /** Read before a lookup starts and passed to {@link #put(String, long, long, long)}. */
+    public long generation(String userId) {
+        Generation generation = generations.get(userId);
+        return generation == null ? 0 : generation.value();
     }
 
     /**
@@ -90,11 +120,14 @@ public class SessionEpochCache {
      * request of every session of that user is decided by a fresh lookup instead of by the
      * epoch read before the change.
      *
-     * <p>A lookup that read the old epoch before the change and answers after this call can
-     * still store it; that needs a request of the same user in flight during the change, and
-     * the entry then ends with the TTL as before.
+     * <p>The user's generation is raised first, so a lookup that read the old epoch before the
+     * change and answers afterwards cannot store it again. Generations older than one TTL are
+     * dropped here, which keeps the map to the users evicted within the last TTL.
      */
     public void evict(String userId) {
+        Instant now = clock.instant();
+        generations.values().removeIf(generation -> !now.isBefore(generation.expiresAt()));
+        generations.put(userId, new Generation(evictions.incrementAndGet(), now.plus(ttl)));
         entries.remove(userId);
     }
 }

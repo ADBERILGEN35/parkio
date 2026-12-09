@@ -50,12 +50,13 @@ public class SessionEpochVerifier {
             return decide(exchange, tokenEpoch, cached.getAsLong(), onValid);
         }
 
+        long generation = epochCache.generation(userId);
         return epochClient.fetchCurrentEpoch(userId)
                 .switchIfEmpty(Mono.error(new SessionEpochUnavailableException("session epoch lookup was empty")))
                 .flatMap(fetchedEpoch -> {
                     // Not the fetched value itself: a lookup that started later may have stored
                     // a newer epoch already, and then this answer is out of date.
-                    long currentEpoch = epochCache.put(userId, fetchedEpoch, tokenEpoch);
+                    long currentEpoch = epochCache.put(userId, fetchedEpoch, tokenEpoch, generation);
                     return decide(exchange, tokenEpoch, currentEpoch, onValid);
                 })
                 .onErrorResume(SessionEpochUnavailableException.class, ex ->

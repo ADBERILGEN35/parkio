@@ -20,6 +20,7 @@ import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +33,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 /**
  * After a relayed call that raised a user's session epoch succeeds, the user's other sessions
@@ -46,6 +48,8 @@ class SessionEpochChangeGlobalFilterTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-09T00:00:00Z"), ZoneOffset.UTC);
 
     private final Map<String, Long> currentEpoch = new ConcurrentHashMap<>();
+    /** When set, the next lookup answers only when the test emits into it. */
+    private final AtomicReference<Sinks.One<Long>> heldLookup = new AtomicReference<>();
     private final SessionEpochClient client = mock(SessionEpochClient.class);
     private final SessionEpochCache cache = new SessionEpochCache(CLOCK, new SessionEpochProperties());
     private final SessionEpochGlobalFilter epochCheck = new SessionEpochGlobalFilter(
@@ -60,7 +64,10 @@ class SessionEpochChangeGlobalFilterTest {
         currentEpoch.put(TARGET_ID, 3L);
         currentEpoch.put(ADMIN_ID, 0L);
         when(client.fetchCurrentEpoch(anyString()))
-                .thenAnswer(invocation -> Mono.just(currentEpoch.get(invocation.getArgument(0))));
+                .thenAnswer(invocation -> {
+                    Sinks.One<Long> held = heldLookup.getAndSet(null);
+                    return held != null ? held.asMono() : Mono.just(currentEpoch.get(invocation.getArgument(0)));
+                });
     }
 
     @ParameterizedTest
@@ -86,6 +93,26 @@ class SessionEpochChangeGlobalFilterTest {
 
         assertThat(request(TARGET_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK))
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    /**
+     * A lookup that read the epoch before the change and answers after the eviction may not
+     * store it: the old token would be accepted again for one more TTL.
+     */
+    @Test
+    void lookupThatAnswersAfterTheEvictionDoesNotBringTheOldEpochBack() {
+        Sinks.One<Long> slowLookup = Sinks.one();
+        heldLookup.set(slowLookup);
+        ServerWebExchange inFlight = exchange(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me");
+        epochCheck.filter(inFlight, checked -> changes.filter(checked, answer(HttpStatus.OK))).subscribe();
+
+        assertThat(request(USER_ID, 3L, HttpMethod.POST, "/api/v1/auth/logout-all", HttpStatus.NO_CONTENT))
+                .isEqualTo(HttpStatus.NO_CONTENT);
+        slowLookup.tryEmitValue(3L);
+
+        assertThat(request(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(client, times(3)).fetchCurrentEpoch(USER_ID);
     }
 
     /** A refused change raised nothing: the cached epoch keeps deciding, without a lookup. */
@@ -120,11 +147,7 @@ class SessionEpochChangeGlobalFilterTest {
      */
     private HttpStatus request(String userId, long tokenEpoch, HttpMethod method, String path,
                                HttpStatus downstreamStatus) {
-        ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
-                .method(method, "http://localhost:8080" + path)
-                .header(GatewayHeaders.USER_ID, userId)
-                .build());
-        exchange.getAttributes().put(GatewayHeaders.TOKEN_SESSION_EPOCH_ATTRIBUTE, tokenEpoch);
+        ServerWebExchange exchange = exchange(userId, tokenEpoch, method, path);
         GatewayFilterChain downstream = routed -> {
             if (downstreamStatus.is2xxSuccessful() && raisesEpoch(method, path)) {
                 String affected = path.startsWith("/api/v1/admin/") ? TARGET_ID : userId;
@@ -138,6 +161,22 @@ class SessionEpochChangeGlobalFilterTest {
         epochCheck.filter(exchange, afterEpochCheck).block();
 
         return HttpStatus.valueOf(exchange.getResponse().getStatusCode().value());
+    }
+
+    private static ServerWebExchange exchange(String userId, long tokenEpoch, HttpMethod method, String path) {
+        ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .method(method, "http://localhost:8080" + path)
+                .header(GatewayHeaders.USER_ID, userId)
+                .build());
+        exchange.getAttributes().put(GatewayHeaders.TOKEN_SESSION_EPOCH_ATTRIBUTE, tokenEpoch);
+        return exchange;
+    }
+
+    private static GatewayFilterChain answer(HttpStatus status) {
+        return routed -> {
+            routed.getResponse().setStatusCode(status);
+            return routed.getResponse().setComplete();
+        };
     }
 
     private static boolean raisesEpoch(HttpMethod method, String path) {
