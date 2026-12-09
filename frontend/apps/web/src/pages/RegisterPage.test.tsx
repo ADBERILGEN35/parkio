@@ -453,6 +453,47 @@ describe('RegisterPage', () => {
       expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token');
     });
 
+    /** An invited visitor opened the link and left without registering: the invite is kept for the tab. */
+    async function leaveWithInviteKept() {
+      inviteOnly();
+      const invited = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      invited.unmount();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    }
+
+    it('forgets the invite once the server says that registration is closed', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+      );
+
+      renderRegister();
+
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token'));
+    });
+
+    // "Closed" is also what the page assumes before the server answers and when the check fails.
+    it('keeps the invite when the registration mode could not be checked', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () =>
+          HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      );
+
+      renderRegister();
+
+      // The form shows until the check fails, so the closed notice means that it has.
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    });
+
     it('explains the invitation to a visitor without one, instead of a form that can only be refused', async () => {
       inviteOnly();
       renderRegister();
