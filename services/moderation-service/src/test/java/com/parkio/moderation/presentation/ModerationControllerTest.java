@@ -418,6 +418,35 @@ class ModerationControllerTest {
     }
 
     @Test
+    void anUnreadableBodyOrAnUnknownPathIsAClientError() throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mockMvc.perform(get("/api/v1/moderation/no-such-path")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void aReviewDecisionOnAnUnknownSpotIsNotFound() throws Exception {
+        when(service.decideSpotReview(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.SPOT_NOT_FOUND, "parking-service does not know this spot."));
+
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/decision")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SPOT_NOT_FOUND"));
+    }
+
+    @Test
     void anUnsupportedMethodIsMethodNotAllowed() throws Exception {
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/api/v1/moderation/cases")

@@ -24,5 +24,7 @@ public enum ModerationErrorCode {
      * The spot's review ended in parking-service before a moderator decided (#814): its case is
      * {@code EXPIRED} and the decision is refused, because parking-service would ignore it.
      */
-    CASE_EXPIRED
+    CASE_EXPIRED,
+    /** parking-service does not know the spot a review decision names. */
+    SPOT_NOT_FOUND
 }

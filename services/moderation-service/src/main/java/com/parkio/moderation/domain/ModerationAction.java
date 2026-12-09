@@ -35,6 +35,19 @@ public enum ModerationAction {
     }
 
     /**
+     * Whether this action has an effect on a case about {@code targetType}: account actions act
+     * only on an account, spot decisions only on a spot or photo. {@code APPROVE} dismisses any case.
+     */
+    public boolean appliesTo(ModerationTargetType targetType) {
+        return switch (this) {
+            case APPROVE -> true;
+            case REJECT, MARK_RISKY -> targetType != ModerationTargetType.USER;
+            case REDUCE_TRUST, DEDUCT_POINTS, SUSPEND_USER, RESTORE_USER -> targetType == ModerationTargetType.USER;
+            case MARK_FILLED -> false;
+        };
+    }
+
+    /**
      * Whether a case resolved with this action is a decision its target can appeal (#667): a
      * decision against them. {@code APPROVE} dismisses the case and {@code RESTORE_USER} decides
      * in their favour, so neither can be appealed; {@code MARK_FILLED} never resolves a case.

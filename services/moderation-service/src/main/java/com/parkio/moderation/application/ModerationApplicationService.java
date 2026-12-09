@@ -145,6 +145,14 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "This reason is recorded by moderation only and cannot be reported.");
         }
+        if (command.targetType() == ModerationTargetType.USER
+                && command.targetId().equals(command.reporterUserId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report your own account.");
+        }
+        if (command.targetType() == ModerationTargetType.PARKING_SPOT
+                && spotOwners.isOwnedBy(command.targetId(), command.reporterUserId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report a spot you shared.");
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
@@ -156,6 +164,12 @@ public class ModerationApplicationService {
 
         if (command.reason().isSerious()) {
             lockIfSpot(command.targetType(), command.targetId());
+            // One reporter counts once on a case, whatever reasons they pick.
+            Optional<ModerationCase> active = cases.findActiveByTarget(command.targetType(), command.targetId());
+            if (active.isPresent() && reports.existsByReporterAndCaseId(command.reporterUserId(), active.get().id())) {
+                throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
+                        "You have already reported this target; its case is still open.");
+            }
         }
         // A spot whose review ended is never published: a case about it could take no decision.
         if (command.reason().isSerious() && !spotReviewEnded(command.targetType(), command.targetId())) {
@@ -238,6 +252,7 @@ public class ModerationApplicationService {
                     "Moderator is erased; assignment refused.");
         }
         ModerationCase moderationCase = requireCase(caseId);
+        refuseOwnCase(moderationCase, moderatorId);
         moderationCase.assignTo(moderatorId, clock.instant());
         return cases.save(moderationCase);
     }
@@ -262,11 +277,16 @@ public class ModerationApplicationService {
         }
         ModerationCase moderationCase = requireCase(command.caseId());
         moderationCase.ensureNotExpired();
+        if (!action.appliesTo(moderationCase.targetType())) {
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                    action + " has no effect on a case about a " + moderationCase.targetType()
+                            + "; choose an action for this kind of target.");
+        }
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             refuseIfSpotReviewEnded(moderationCase.targetId());
-            if (decidesOnOwnSpot(moderationCase, command.moderatorId())) {
-                throw ownSpotDecision();
-            }
+        }
+        refuseOwnCase(moderationCase, command.moderatorId());
+        if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             // The spot's review may have failed while parking-service answered. Under the spot's
             // lock, the failure either waits for this decision or this decision sees it.
             spotLock.lock(moderationCase.targetId());
@@ -322,7 +342,12 @@ public class ModerationApplicationService {
                     "This spot already has a moderation decision.");
         }
         refuseIfSpotReviewEnded(command.spotId());
-        if (spotSubmitters.isSubmittedBy(command.spotId(), command.moderatorId())) {
+        SpotSubmitterCheck.Answer submitter = spotSubmitters.check(command.spotId(), command.moderatorId());
+        if (submitter == SpotSubmitterCheck.Answer.UNKNOWN_SPOT) {
+            throw new ModerationException(ModerationErrorCode.SPOT_NOT_FOUND,
+                    "parking-service does not know this spot; there is nothing to decide.");
+        }
+        if (submitter == SpotSubmitterCheck.Answer.SUBMITTED) {
             throw ownSpotDecision();
         }
         // The spot's review may have failed while parking-service answered (see resolveCase).
@@ -403,6 +428,10 @@ public class ModerationApplicationService {
         }
         Appeal appeal = appeals.findById(appealId)
                 .orElseThrow(() -> new ModerationException(ModerationErrorCode.APPEAL_NOT_FOUND));
+        if (appeal.appealUserId().equals(adminId)) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "An admin cannot resolve their own appeal; another admin decides.");
+        }
         Instant now = clock.instant();
         appeal.resolve(accepted, adminId, note, now);
         appeals.save(appeal);
@@ -601,6 +630,27 @@ public class ModerationApplicationService {
             return spotCase.ownerUserId().equals(moderatorId);
         }
         return spotSubmitters.isSubmittedBy(spotCase.targetId(), moderatorId);
+    }
+
+    /**
+     * Refuses a moderator a case about themselves: their account, their spot, or a photo of their
+     * spot. A photo case is about the spot an AI result linked the photo to, when there is one.
+     */
+    private void refuseOwnCase(ModerationCase moderationCase, UUID moderatorId) {
+        if (moderationCase.targetsUser(moderatorId)) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN,
+                    "A moderator cannot handle a case about their own account; another moderator decides.");
+        }
+        if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT
+                && decidesOnOwnSpot(moderationCase, moderatorId)) {
+            throw ownSpotDecision();
+        }
+        if (moderationCase.targetType() == ModerationTargetType.MEDIA) {
+            Optional<UUID> spot = mediaSpots.findSpotOf(moderationCase.targetId());
+            if (spot.isPresent() && spotSubmitters.isSubmittedBy(spot.get(), moderatorId)) {
+                throw ownSpotDecision();
+            }
+        }
     }
 
     private static ModerationException ownSpotDecision() {
