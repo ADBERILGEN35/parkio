@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -118,10 +118,15 @@ export default function MapScreen() {
   const mapRef = useRef<MapSurfaceHandle>(null);
   // The camera the user last saw: a new map document (renderer restart, retry) starts at the
   // default view, and a move still queued for the old one is not replayed.
-  const cameraRef = useRef<(LatLng & { zoom: number }) | null>(null);
+  const cameraRef = useRef<
+    (LatLng & { zoom: number; padding?: { top: number; bottom: number } }) | null
+  >(null);
+  // The space the cards over the map take: a centred target goes in the free part below them.
+  const framePaddingRef = useRef({ top: 0, bottom: 0 });
   const moveCamera = useCallback((target: LatLng & { zoom: number }) => {
-    cameraRef.current = { lat: target.lat, lng: target.lng, zoom: target.zoom };
-    mapRef.current?.flyTo({ ...target, silent: true });
+    const padding = framePaddingRef.current;
+    cameraRef.current = { lat: target.lat, lng: target.lng, zoom: target.zoom, padding };
+    mapRef.current?.flyTo({ ...target, padding, silent: true });
   }, []);
   const openShareSheet = useShareSheetStore((s) => s.open);
   const municipalDiscovery = appConfig.features.municipalDiscovery;
@@ -171,6 +176,9 @@ export default function MapScreen() {
   // The map tab stays mounted behind other tabs and pushed screens: no polling and no marker
   // pushes then, and the position is read again on return.
   const [focused, setFocused] = useState(true);
+  // Every opening mounts a new sheet: a sheet hidden without telling the screen (another sheet
+  // shown over it, the tab left) cannot be brought back by a later snap.
+  const [sheetOpening, setSheetOpening] = useState(0);
   const recheckLocationRef = useRef(location.recheck);
   useEffect(() => {
     recheckLocationRef.current = location.recheck;
@@ -191,9 +199,6 @@ export default function MapScreen() {
   // The place chosen from the search: marked on the map until another search or a clear.
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
-  // Every opening mounts a new sheet: a sheet hidden without telling the screen (another sheet
-  // shown over it, the tab left) cannot be brought back by a later snap.
-  const [sheetOpening, setSheetOpening] = useState(0);
   const [permissionDismissed, setPermissionDismissed] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [promptVisible, setPromptVisible] = useState(false);
@@ -208,6 +213,10 @@ export default function MapScreen() {
   // below send everything again (#683 review).
   const [mapRevision, setMapRevision] = useState(0);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // Kept in the layout phase, so a camera move in the same commit's effects already uses it.
+  useLayoutEffect(() => {
+    framePaddingRef.current = { top: insets.top + 8 + topOverlayHeight + 16, bottom: 0 };
+  }, [insets.top, topOverlayHeight]);
 
   const assistant = useSmartParkingAssistant({
     enabled: spaEnabled,
@@ -811,10 +820,11 @@ export default function MapScreen() {
         ref={mapRef}
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
-        onReady={() => {
+        onReady={(info) => {
           // Every new document starts at the default view: put back the camera the user had,
-          // including a move that was queued for a document that died before it booted.
-          if (cameraRef.current) {
+          // including a move that was queued for a document that died before it booted. A
+          // queued move that this boot ran (the first fly to the user) is left to finish.
+          if (cameraRef.current && !info?.cameraCommandsFlushed) {
             mapRef.current?.jumpTo({ ...cameraRef.current, silent: true });
           }
           setMapFailed(false);
@@ -872,6 +882,7 @@ export default function MapScreen() {
       <View
         style={[styles.topOverlay, { top: insets.top + 8 }]}
         pointerEvents="box-none"
+        testID="map-top-overlay"
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
       >
         <MapSearchOverlay

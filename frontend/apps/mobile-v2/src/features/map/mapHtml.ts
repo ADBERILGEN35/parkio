@@ -368,7 +368,17 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       var destinationMarker = null;
       var parkedCarMarker = null;
       var userMarker = null;
-      var suppressMoveEvent = false;
+      // Silent camera commands not yet ended: each ends with one programmatic moveend (also when
+      // a later command stops it). A user's move always has an originalEvent and is reported.
+      var silentMoves = 0;
+
+      // Puts a centred target in the middle of the part of the map the cards leave free.
+      function cameraOffset(padding) {
+        if (!padding) return [0, 0];
+        var limit = (map.getContainer().clientHeight || 0) * 0.4;
+        var dy = ((padding.top || 0) - (padding.bottom || 0)) / 2;
+        return [0, Math.max(-limit, Math.min(limit, dy))];
+      }
 
       function freshColor(fraction) {
         if (fraction > 0.66) return COLORS.fresh;
@@ -643,7 +653,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
       map.on('click', function () { post({ type: 'mapTap' }); });
       map.on('moveend', function (event) {
-        if (suppressMoveEvent) { suppressMoveEvent = false; return; }
+        if (!event.originalEvent && silentMoves > 0) { silentMoves -= 1; return; }
         var c = map.getCenter();
         post({
           type: 'moveEnd',
@@ -679,15 +689,26 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           else if (message.op === 'setParkedCarMarker') setParkedCarMarker(message.marker || null);
           else if (message.op === 'setRecommendedHighlights') setRecommendedHighlights(message.payload || null);
           else if (message.op === 'flyTo') {
-            suppressMoveEvent = Boolean(message.silent);
-            map.flyTo({ center: [message.lng, message.lat], zoom: message.zoom || map.getZoom(), duration: 650 });
+            if (message.silent) silentMoves += 1;
+            map.flyTo({
+              center: [message.lng, message.lat],
+              zoom: message.zoom || map.getZoom(),
+              offset: cameraOffset(message.padding),
+              duration: 650,
+            });
           }
           else if (message.op === 'jumpTo') {
-            suppressMoveEvent = Boolean(message.silent);
-            map.jumpTo({ center: [message.lng, message.lat], zoom: message.zoom || map.getZoom() });
+            if (message.silent) silentMoves += 1;
+            // jumpTo has no offset; an instant ease does the same move.
+            map.easeTo({
+              center: [message.lng, message.lat],
+              zoom: message.zoom || map.getZoom(),
+              offset: cameraOffset(message.padding),
+              duration: 0,
+            });
           }
           else if (message.op === 'fitBounds') {
-            suppressMoveEvent = Boolean(message.silent);
+            if (message.silent) silentMoves += 1;
             var pad = message.padding || { top: 80, bottom: 80, left: 48, right: 48 };
             var bounds = new maplibregl.LngLatBounds(
               [message.west, message.south],

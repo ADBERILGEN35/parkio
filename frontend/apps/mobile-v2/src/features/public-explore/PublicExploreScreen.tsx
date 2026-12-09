@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -82,6 +82,16 @@ export function PublicExploreScreen() {
   const mapReady = mapRevision > 0;
   const [locateFailed, setLocateFailed] = useState(false);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  // The cards over the top of the map must not hide pins (CSS px equal dp in the WebView); a
+  // centred place goes in the free part below them, like the fitted frame.
+  const frameTopPadding = insets.top + 8 + topOverlayHeight + 16;
+  const centrePaddingRef = useRef({ top: frameTopPadding, bottom: 0 });
+  useLayoutEffect(() => {
+    centrePaddingRef.current = { top: frameTopPadding, bottom: 0 };
+  }, [frameTopPadding]);
+  const centreOn = useCallback((target: LatLng, zoom: number) => {
+    mapRef.current?.flyTo({ ...target, zoom, padding: centrePaddingRef.current, silent: true });
+  }, []);
   // Android Back closes the sheet only while Explore is the screen on top.
   const [focused, setFocused] = useState(true);
   useFocusEffect(
@@ -216,8 +226,6 @@ export function PublicExploreScreen() {
   // the origin, so a place without facilities is not shown over a map of another area.
   const answerSettled =
     !exploreQuery.isFetching && !exploreQuery.isPlaceholderData && exploreQuery.isSuccess;
-  // The cards over the top of the map must not hide pins (CSS px equal dp in the WebView).
-  const frameTopPadding = insets.top + 8 + topOverlayHeight + 16;
   useEffect(() => {
     if (!mapReady || exploreQuery.isFetching) return;
     const revision = discoveryFrameRevision(
@@ -231,11 +239,7 @@ export function PublicExploreScreen() {
       const isDefault =
         discoveryOrigin.lat === DEFAULT_MAP_CENTER.lat &&
         discoveryOrigin.lng === DEFAULT_MAP_CENTER.lng;
-      mapRef.current?.flyTo({
-        ...discoveryOrigin,
-        zoom: isDefault ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM,
-        silent: true,
-      });
+      centreOn(discoveryOrigin, isDefault ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM);
       return;
     }
     const frame = buildFitDiscoveryFrame(
@@ -271,11 +275,11 @@ export function PublicExploreScreen() {
     const origin = userLocation ?? DEFAULT_MAP_CENTER;
     applyDiscoveryOrigin(origin);
     if (userLocation) {
-      mapRef.current?.flyTo({ ...userLocation, zoom: LOCATED_ZOOM, silent: true });
+      centreOn(userLocation, LOCATED_ZOOM);
     } else {
-      mapRef.current?.flyTo({ ...DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM, silent: true });
+      centreOn(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
     }
-  }, [applyDiscoveryOrigin, userLocation]);
+  }, [applyDiscoveryOrigin, centreOn, userLocation]);
 
   const locate = useCallback(async () => {
     const position = (await location.request()) ?? (await location.refresh());
@@ -291,8 +295,8 @@ export function PublicExploreScreen() {
     setGpsAdopted(true);
     applyDiscoveryOrigin(position);
     mapRef.current?.setUserLocation(position, { approximate: approximateLocation });
-    mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
-  }, [applyDiscoveryOrigin, approximateLocation, location, t]);
+    centreOn(position, LOCATED_ZOOM);
+  }, [applyDiscoveryOrigin, approximateLocation, centreOn, location, t]);
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);
@@ -396,6 +400,7 @@ export function PublicExploreScreen() {
       <View
         style={[styles.topOverlay, { top: insets.top + 8 }]}
         pointerEvents="box-none"
+        testID="explore-top-overlay"
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
       >
         {!searchActive ? (

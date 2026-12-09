@@ -384,7 +384,13 @@ describe('MapScreen location quality and selection', () => {
 
     act(() => (mockMapProps.current.onReady as () => void)());
 
-    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...HERE, zoom: 15, silent: true });
+    // Under the search box and cards: status bar 47, gap 8, overlay 0 before layout, margin 16.
+    expect(mockMap.jumpTo).toHaveBeenLastCalledWith({
+      ...HERE,
+      zoom: 15,
+      silent: true,
+      padding: { top: 47 + 8 + 16, bottom: 0 },
+    });
   });
 
   it('puts the last view back when a booted map that the user moved restarts', () => {
@@ -548,5 +554,45 @@ describe('MapScreen chosen place', () => {
 
     expect(mockMap.flyTo).not.toHaveBeenCalled();
     expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual({ lat: place.lat, lng: place.lng });
+  });
+});
+
+describe('MapScreen framing under the cards', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  it('centres the user in the part of the map the cards leave free', async () => {
+    renderWithProviders(<MapScreen />);
+    // Search, chips, the session card and notices: 400 dp under the status bar (47) and its gap.
+    fireEvent(screen.getByTestId('map-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 400 } },
+    });
+    mockMap.flyTo.mockClear();
+
+    await act(async () => {
+      await (mockOverlayProps.current.onLocate as () => Promise<void>)();
+    });
+
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...HERE, padding: { top: 47 + 8 + 400 + 16, bottom: 0 } }),
+    );
+  });
+
+  it('does not cut the first fly to the user short when the map boots with it queued', () => {
+    renderWithProviders(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenCalledWith(expect.objectContaining(HERE));
+
+    act(() =>
+      (mockMapProps.current.onReady as (info: unknown) => void)({ cameraCommandsFlushed: true }),
+    );
+
+    expect(mockMap.jumpTo).not.toHaveBeenCalled();
   });
 });

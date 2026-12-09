@@ -198,6 +198,28 @@ describe('PublicExploreScreen map behaviour', () => {
     );
   });
 
+  it('centres a picked place and the user below the cards, as the fitted frame does', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    fireEvent(screen.getByTestId('explore-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 380 } },
+    });
+    // Status bar 47, gap 8, the cards, margin 16.
+    const padding = { top: 47 + 8 + 380 + 16, bottom: 0 };
+    mockMap.flyTo.mockClear();
+
+    mockUseQuery.mockReturnValue(answer([]));
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, padding }),
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining({ ...HOME, padding }));
+  });
+
   it('waits for the answer of the new place before deciding it is empty', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
