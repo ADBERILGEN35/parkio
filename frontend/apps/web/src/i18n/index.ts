@@ -1,9 +1,11 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { apiErrorMessages, normalizeLocale, type ParkioLocale } from '@parkio/types';
-import { catalogueBackend } from './catalogueBackend';
+import { toast } from 'sonner';
+import { addCatalogues, catalogueBackend, fetchEnglishCatalogues } from './catalogueBackend';
 import { DEFAULT_NS, FALLBACK_LOCALE, I18N_NAMESPACES, STAFF_NAMESPACES } from './config';
 import { applyDocumentLocale, resolveInitialLocale } from './locale-storage';
+import { useLocaleStore } from './localeStore';
 
 import trAuth from './locales/tr/auth.json';
 import trCommon from './locales/tr/common.json';
@@ -37,6 +39,8 @@ const turkish = {
 };
 
 let initialized = false;
+/** Counts language requests, so that only the latest one decides what is shown. */
+let languageRequest = 0;
 
 /**
  * The language the page is actually shown in: when a catalogue could not be fetched (offline,
@@ -47,13 +51,69 @@ function shownLocale(lng: string): ParkioLocale {
   return i18n.hasResourceBundle(locale, DEFAULT_NS) ? locale : FALLBACK_LOCALE;
 }
 
-/** Initialize i18next once (safe to call from bootstrap and test setup). */
+/** Tells the user, in the language still shown, that English could not be loaded. */
+function reportEnglishUnavailable(): void {
+  // Sonner keeps a toast made before its Toaster mounts, so this also works on a first visit.
+  toast.error(i18n.t('common:language.englishUnavailable', { lng: FALLBACK_LOCALE }), {
+    id: 'language-unavailable',
+  });
+}
+
+interface PreparedLocale {
+  /** The language that can be shown: the one asked for, or Turkish. */
+  readonly locale: ParkioLocale;
+  /** English catalogues fetched before i18next was initialised, for its start-up resources. */
+  readonly english?: Parameters<typeof addCatalogues>[1];
+  /** English could not be loaded: tell the user once the page shows Turkish. */
+  readonly unavailable: boolean;
+}
+
+/**
+ * Makes sure the catalogues of `locale` are there: English is fetched (bounded by the catalogue
+ * time-out) and, once i18next runs, added in one step. Falls back to Turkish when English could
+ * not be loaded or the page is reloading for a new release.
+ */
+async function prepareLocale(locale: ParkioLocale): Promise<PreparedLocale> {
+  if (locale === FALLBACK_LOCALE || (initialized && i18n.hasResourceBundle(locale, DEFAULT_NS))) {
+    return { locale, unavailable: false };
+  }
+  const result = await fetchEnglishCatalogues();
+  if (result.status === 'loaded') {
+    return { locale, english: result.catalogues, unavailable: false };
+  }
+  return { locale: FALLBACK_LOCALE, unavailable: result.status === 'failed' };
+}
+
+/**
+ * Shows the app in `locale` and resolves with the language actually shown, which the locale store
+ * keeps. English needs its catalogue file first; when that fails, the page stays in (or goes back
+ * to) Turkish, and choosing English again fetches the file again. When a later request has
+ * superseded this one, it changes nothing and resolves with `locale`.
+ */
+export async function showLanguage(locale: ParkioLocale): Promise<ParkioLocale> {
+  const request = ++languageRequest;
+  const prepared = await prepareLocale(locale);
+  // A file that arrives after another language was chosen is not applied.
+  if (request !== languageRequest) return locale;
+  if (prepared.english) addCatalogues(prepared.locale, prepared.english);
+  if (i18n.language !== prepared.locale) await i18n.changeLanguage(prepared.locale);
+  applyDocumentLocale(shownLocale(prepared.locale));
+  if (prepared.unavailable) reportEnglishUnavailable();
+  return prepared.locale;
+}
+
+/**
+ * Initialize i18next once (safe to call from bootstrap and test setup). Resolves with the language
+ * shown: an English start whose catalogue cannot be fetched in time starts in Turkish.
+ */
 export async function initI18n(explicitLocale?: ParkioLocale | null): Promise<typeof i18n> {
-  const locale = resolveInitialLocale(explicitLocale);
+  const requested = resolveInitialLocale(explicitLocale);
 
   if (!initialized) {
+    const request = ++languageRequest;
+    const { locale, english, unavailable } = await prepareLocale(requested);
     await i18n.use(catalogueBackend).use(initReactI18next).init({
-      resources: { tr: turkish },
+      resources: english ? { tr: turkish, en: english } : { tr: turkish },
       partialBundledLanguages: true,
       lng: locale,
       fallbackLng: FALLBACK_LOCALE,
@@ -74,11 +134,15 @@ export async function initI18n(explicitLocale?: ParkioLocale | null): Promise<ty
       applyDocumentLocale(shownLocale(lng));
     });
     initialized = true;
-  } else if (i18n.language !== locale) {
-    await i18n.changeLanguage(locale);
+    if (request === languageRequest) {
+      applyDocumentLocale(shownLocale(locale));
+      if (locale !== requested) useLocaleStore.setState({ locale });
+      if (unavailable) reportEnglishUnavailable();
+    }
+  } else if (i18n.language !== requested) {
+    await showLanguage(requested);
   }
 
-  applyDocumentLocale(shownLocale(locale));
   return i18n;
 }
 

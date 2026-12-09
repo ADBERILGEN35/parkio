@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import i18n from '@/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import enCommon from '../locales/en/common.json';
 import trAdmin from '../locales/tr/admin.json';
 import enModeration from '../locales/en/moderation.json';
+
+const CHUNK_ERROR = 'Failed to fetch dynamically imported module: /assets/en-old.js';
+const TURKISH_NOTICE = /İngilizce dil dosyası yüklenemedi/;
 
 function read(language: string, namespace: string): Promise<unknown> {
   return import('../catalogueBackend').then(
@@ -15,9 +17,86 @@ function read(language: string, namespace: string): Promise<unknown> {
   );
 }
 
+interface Deferred {
+  promise: Promise<void>;
+  resolve: () => void;
+}
+
+function deferred(): Deferred {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/**
+ * Vitest wraps an error thrown by a mock factory and keeps the browser's error as its `cause`; the
+ * chunk-error check sees the browser's error here as it would in the browser.
+ */
+function unwrapMockedImportErrors() {
+  vi.doMock('@/lib/chunkReload', async (importOriginal) => {
+    const original = await importOriginal<typeof import('@/lib/chunkReload')>();
+    return {
+      ...original,
+      isChunkLoadError: (error: unknown) =>
+        original.isChunkLoadError(error instanceof Error && error.cause ? error.cause : error),
+    };
+  });
+}
+
+type EnglishFile = () => Promise<'fail' | 'chunk' | 'ok'> | 'fail' | 'chunk' | 'ok';
+
+/**
+ * A new start of i18next (re-initialised), a fresh locale store and an English catalogue file whose behaviour the test decides per
+ * attempt: `fail` is a failed request (the device is offline), `chunk` the file of an old release
+ * that no longer exists (a 404 while online), `ok` the real file.
+ */
+async function freshApp(englishFile: EnglishFile) {
+  vi.resetModules();
+  const toastError = vi.fn();
+  vi.doMock('sonner', () => ({ toast: { error: toastError } }));
+  unwrapMockedImportErrors();
+  let attempts = 0;
+  vi.doMock('../catalogues/en', async (importOriginal) => {
+    attempts += 1;
+    const outcome = await englishFile();
+    if (outcome !== 'ok') throw new TypeError(CHUNK_ERROR);
+    return importOriginal();
+  });
+  const { initI18n } = await import('@/i18n');
+  const { useLocaleStore } = await import('@/i18n/localeStore');
+  const i18n = (await import('i18next')).default;
+  return { initI18n, useLocaleStore, i18n, toastError, attempts: () => attempts };
+}
+
+let online = true;
+let reload: ReturnType<typeof vi.fn>;
+const originalLocation = window.location;
+
+beforeEach(() => {
+  online = true;
+  vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+  reload = vi.fn();
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, reload },
+  });
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
 afterEach(() => {
+  Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.doUnmock('sonner');
+  vi.doUnmock('@/lib/chunkReload');
+  vi.doUnmock('../catalogues/en');
   vi.doUnmock('../catalogues/staff');
   vi.resetModules();
+  sessionStorage.clear();
+  localStorage.clear();
 });
 
 describe('catalogue backend', () => {
@@ -31,37 +110,136 @@ describe('catalogue backend', () => {
     await expect(read('tr', 'common')).resolves.toEqual({});
     await expect(read('de', 'common')).resolves.toEqual({});
   });
+});
 
-  it('fails a staff page whose catalogues cannot be fetched, and fetches them again next time', async () => {
-    let attempts = 0;
-    vi.doMock('../catalogues/staff', async (importOriginal) => {
-      attempts += 1;
-      if (attempts === 1) throw new TypeError('Failed to fetch dynamically imported module');
-      return importOriginal();
+describe('English that cannot be loaded', () => {
+  it('starts in Turkish when offline, says so, and fetches English again when it is chosen again', async () => {
+    online = false;
+    const app = await freshApp(() => (online ? 'ok' : 'fail'));
+
+    await app.initI18n('en');
+
+    expect(app.i18n.language).toBe('tr');
+    expect(app.i18n.t('common:actions.cancel')).toBe('İptal');
+    expect(document.documentElement.lang).toBe('tr');
+    // The store and the language control show what is displayed, not the failed choice.
+    expect(app.useLocaleStore.getState().locale).toBe('tr');
+    expect(app.toastError).toHaveBeenCalledWith(expect.stringMatching(TURKISH_NOTICE), expect.anything());
+    expect(reload).not.toHaveBeenCalled();
+
+    online = true;
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
+
+    expect(app.attempts()).toBe(2);
+    expect(app.i18n.t('common:actions.cancel')).toBe('Cancel');
+    expect(document.documentElement.lang).toBe('en');
+    expect(app.useLocaleStore.getState().locale).toBe('en');
+  });
+
+  it('goes back to Turkish when a switch to English fails, and the next switch fetches again', async () => {
+    let next: 'fail' | 'ok' = 'fail';
+    const app = await freshApp(() => next);
+    await app.initI18n('tr');
+    online = false;
+
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(app.useLocaleStore.getState().locale).toBe('tr'));
+    expect(app.i18n.language).toBe('tr');
+    expect(document.documentElement.lang).toBe('tr');
+    // The choice itself is kept: the next visit tries English again.
+    expect(localStorage.getItem('parkio.locale')).toBe('en');
+
+    online = true;
+    next = 'ok';
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
+    expect(app.attempts()).toBe(2);
+    expect(app.useLocaleStore.getState().locale).toBe('en');
+  });
+
+  it('reloads once when the file of this release is gone, and does not reload in a loop', async () => {
+    const app = await freshApp(() => 'chunk');
+    await app.initI18n('tr');
+
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // A reload replaces the page: no notice for it.
+    expect(app.toastError).not.toHaveBeenCalled();
+
+    // The reload was used: the next failure is reported instead of reloading again.
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(app.i18n.language).toBe('tr');
+    expect(app.useLocaleStore.getState().locale).toBe('tr');
+  });
+
+  it('does not wait for a file that never arrives, and ignores it when it arrives late', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const late = deferred();
+    const app = await freshApp(async () => {
+      await late.promise;
+      return 'ok' as const;
     });
-    const { loadStaffCatalogues } = await import('../catalogueBackend');
 
-    await expect(loadStaffCatalogues()).rejects.toThrow();
-    await expect(loadStaffCatalogues()).resolves.toBeUndefined();
-    expect(attempts).toBe(2);
+    const started = app.initI18n('en');
+    await vi.advanceTimersByTimeAsync(6_000);
+    await started;
+
+    expect(app.i18n.language).toBe('tr');
+    expect(app.useLocaleStore.getState().locale).toBe('tr');
+    expect(app.toastError).toHaveBeenCalledTimes(1);
+
+    late.resolve();
+    await vi.advanceTimersByTimeAsync(10);
+    // Not half-applied: no English namespace was added, and the page did not switch on its own.
+    expect(app.i18n.hasResourceBundle('en', 'common')).toBe(false);
+    expect(app.i18n.language).toBe('tr');
   });
 });
 
-describe('language shown when a catalogue is missing', () => {
-  it('marks the page Turkish when the English catalogue could not be fetched', async () => {
-    const english = i18n.getResourceBundle('en', 'common') as Record<string, unknown>;
-    i18n.removeResourceBundle('en', 'common');
-    try {
-      await i18n.changeLanguage('tr');
-      await i18n.changeLanguage('en');
-      // i18next shows the Turkish fallback text; assistive technology must read it as Turkish.
-      expect(i18n.t('actions.cancel')).toBe('İptal');
-      expect(document.documentElement.lang).toBe('tr');
-    } finally {
-      i18n.addResourceBundle('en', 'common', english);
-      await i18n.changeLanguage('tr');
-      await i18n.changeLanguage('en');
-    }
-    expect(document.documentElement.lang).toBe('en');
+describe('staff catalogues', () => {
+  it('fail a staff page that cannot fetch them, and are fetched and added the next time', async () => {
+    vi.resetModules();
+    let attempts = 0;
+    vi.doMock('../catalogues/staff', async (importOriginal) => {
+      attempts += 1;
+      if (attempts === 1) throw new TypeError(CHUNK_ERROR);
+      return importOriginal();
+    });
+    const { initI18n } = await import('@/i18n');
+    const { loadStaffCatalogues } = await import('../catalogueBackend');
+    const i18n = (await import('i18next')).default;
+    await initI18n('tr');
+
+    // The route then fails like a missing page module (error boundary: guarded reload or screen).
+    const failure = await loadStaffCatalogues().then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+    expect(String(failure?.cause ?? failure)).toContain(CHUNK_ERROR);
+    expect(i18n.hasResourceBundle('tr', 'admin')).toBe(false);
+
+    await expect(loadStaffCatalogues()).resolves.toBeUndefined();
+    expect(attempts).toBe(2);
+    expect(i18n.getResourceBundle('tr', 'admin')).toEqual(trAdmin);
+    expect(i18n.getResourceBundle('en', 'moderation')).toEqual(enModeration);
+  });
+
+  it('fail a staff page whose file does not arrive in time', async () => {
+    vi.resetModules();
+    const never = deferred();
+    vi.doMock('../catalogues/staff', async (importOriginal) => {
+      await never.promise;
+      return importOriginal();
+    });
+    const { initI18n } = await import('@/i18n');
+    const { loadStaffCatalogues, CatalogueTimeoutError } = await import('../catalogueBackend');
+    // A new start of i18next, without the staff catalogues the test setup added.
+    await initI18n('tr');
+
+    await expect(loadStaffCatalogues(20)).rejects.toBeInstanceOf(CatalogueTimeoutError);
   });
 });

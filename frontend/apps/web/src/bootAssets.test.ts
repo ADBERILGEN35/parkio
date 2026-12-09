@@ -69,38 +69,50 @@ describe('boot assets', () => {
     expect(budgetViolations(measured, { ...measured })).toEqual([]);
   });
 
-  it('finds an on-demand module that was folded into a start-up chunk', () => {
+  it('finds on-demand modules, and the sub-modules of a lazy page, folded into a start-up chunk', () => {
     const withModules = (item: Rollup.OutputChunk, moduleIds: string[], facadeModuleId: string | null) =>
       ({ ...item, moduleIds, facadeModuleId }) as Rollup.OutputChunk;
+    const entry = { ...facade, facadeModuleId: '/index.html' } as Rollup.OutputChunk;
     const folded = {
       ...bundle,
       'assets/main-1.js': withModules(bundle['assets/main-1.js'] as Rollup.OutputChunk, ['/src/main.tsx'], '/src/main.tsx'),
-      // The page's small chunk was merged into App's: the page now loads with every start-up.
+      // A page and the sub-module only that page imports were merged into App's chunk: they now
+      // load with every start-up. lib/format.ts is shared with App and belongs there.
       'assets/App-1.js': withModules(
         bundle['assets/App-1.js'] as Rollup.OutputChunk,
-        ['/src/App.tsx', '/src/pages/AdminSystemPage.tsx', '/src/lib/format.ts'],
+        ['/src/App.tsx', '/src/pages/AdminSystemPage.tsx', '/src/pages/AdminSystemPage.parts.tsx', '/src/lib/format.ts'],
         '/src/App.tsx',
       ),
       'assets/i18n-1.js': withModules(bundle['assets/i18n-1.js'] as Rollup.OutputChunk, ['/src/i18n/index.ts'], '/src/i18n/index.ts'),
       'assets/lib-vendor-1.js': withModules(bundle['assets/lib-vendor-1.js'] as Rollup.OutputChunk, ['/nm/sonner.js'], null),
       'assets/react-vendor-1.js': withModules(bundle['assets/react-vendor-1.js'] as Rollup.OutputChunk, ['/nm/react.js'], null),
     } as Rollup.OutputBundle;
-    const importers: Record<string, { importers: string[]; dynamicImporters: string[] }> = {
-      '/src/main.tsx': { importers: [], dynamicImporters: [] },
-      '/src/App.tsx': { importers: [], dynamicImporters: ['/src/main.tsx'] },
-      '/src/i18n/index.ts': { importers: [], dynamicImporters: ['/src/main.tsx'] },
-      '/src/pages/AdminSystemPage.tsx': { importers: [], dynamicImporters: ['/src/routing/route-elements.tsx'] },
-      '/src/lib/format.ts': { importers: ['/src/pages/AdminSystemPage.tsx'], dynamicImporters: [] },
-      '/nm/sonner.js': { importers: ['/src/App.tsx'], dynamicImporters: [] },
-      '/nm/react.js': { importers: ['/src/main.tsx'], dynamicImporters: [] },
+    const graph: Record<string, { importedIds: string[]; dynamicallyImportedIds: string[] }> = {
+      '/index.html': { importedIds: ['/src/main.tsx'], dynamicallyImportedIds: [] },
+      '/src/main.tsx': { importedIds: ['/nm/react.js'], dynamicallyImportedIds: ['/src/App.tsx', '/src/i18n/index.ts'] },
+      '/src/App.tsx': { importedIds: ['/nm/sonner.js', '/src/lib/format.ts', '/src/routing/route-elements.tsx'], dynamicallyImportedIds: [] },
+      '/src/routing/route-elements.tsx': { importedIds: [], dynamicallyImportedIds: ['/src/pages/AdminSystemPage.tsx'] },
+      '/src/i18n/index.ts': { importedIds: [], dynamicallyImportedIds: [] },
+      '/src/pages/AdminSystemPage.tsx': { importedIds: ['/src/pages/AdminSystemPage.parts.tsx', '/src/lib/format.ts'], dynamicallyImportedIds: [] },
+      '/src/pages/AdminSystemPage.parts.tsx': { importedIds: [], dynamicallyImportedIds: [] },
+      '/src/lib/format.ts': { importedIds: [], dynamicallyImportedIds: [] },
+      '/nm/sonner.js': { importedIds: [], dynamicallyImportedIds: [] },
+      '/nm/react.js': { importedIds: [], dynamicallyImportedIds: [] },
     };
-    const info = (id: string) => importers[id] ?? null;
+    const info = (id: string) => graph[id] ?? null;
 
-    expect(lazyModulesInBoot(folded, facade, info)).toEqual(['/src/pages/AdminSystemPage.tsx']);
+    expect(lazyModulesInBoot(folded, entry, info)).toEqual([
+      '/src/pages/AdminSystemPage.tsx',
+      '/src/pages/AdminSystemPage.parts.tsx',
+    ]);
     const unfolded = {
       ...folded,
-      'assets/App-1.js': withModules(bundle['assets/App-1.js'] as Rollup.OutputChunk, ['/src/App.tsx'], '/src/App.tsx'),
+      'assets/App-1.js': withModules(
+        bundle['assets/App-1.js'] as Rollup.OutputChunk,
+        ['/src/App.tsx', '/src/lib/format.ts'],
+        '/src/App.tsx',
+      ),
     } as Rollup.OutputBundle;
-    expect(lazyModulesInBoot(unfolded, facade, info)).toEqual([]);
+    expect(lazyModulesInBoot(unfolded, entry, info)).toEqual([]);
   });
 });

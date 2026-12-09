@@ -6,24 +6,7 @@ import i18n from 'i18next';
 import type { AuthStore } from '@/auth/auth-store';
 import { frontendConfig } from '@/config/env';
 import { reportFrontendError } from '@/observability/errorReporting';
-
-/** Holds the time of this tab's last automatic reload, across the reload itself. */
-const CHUNK_RELOAD_KEY = 'parkio.chunk-reload-attempted';
-/**
- * At most one automatic reload in this long. A chunk that is still missing after the reload fails
- * again within seconds, and then the fallback shows instead of another reload.
- */
-const CHUNK_RELOAD_INTERVAL_MS = 5 * 60_000;
-const CHUNK_ERROR_PATTERNS = [
-  /failed to fetch dynamically imported module/i,
-  // Firefox
-  /error loading dynamically imported module/i,
-  /loading chunk \d+ failed/i,
-  /loading css chunk \d+ failed/i,
-  /importing a module script failed/i,
-  // Vite, for the stylesheet of a lazy chunk
-  /unable to preload css/i,
-];
+import { CHUNK_RELOAD_KEY, claimChunkReload, isChunkLoadError } from '@/lib/chunkReload';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -40,34 +23,8 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export function isChunkLoadError(error: unknown): boolean {
-  const normalized = toError(error);
-  const text = `${normalized.name} ${normalized.message}`;
-  return CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(text));
-}
-
 function readAuthDestination(authStore: AuthStore): '/map' | '/login' {
   return authStore.getState().isAuthenticated ? '/map' : '/login';
-}
-
-/** Whether an automatic reload may happen now; if so, it is recorded as this tab's last one. */
-function claimChunkReload(): boolean {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    // A reload cannot fetch the missing file now: it would swap the app for the browser's offline
-    // page. The fallback shows, and the reload is kept for when the connection is back.
-    return false;
-  }
-  try {
-    const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY));
-    if (Math.abs(Date.now() - lastReloadAt) < CHUNK_RELOAD_INTERVAL_MS) {
-      return false;
-    }
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
-    return true;
-  } catch {
-    // Storage is blocked, so the reload could not be remembered: every page load would repeat it.
-    return false;
-  }
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {

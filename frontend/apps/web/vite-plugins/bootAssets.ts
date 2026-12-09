@@ -52,37 +52,41 @@ export function bootChunks(bundle: OutputBundle, entry: OutputChunk): OutputChun
   return [...boot.values()];
 }
 
-export interface ModuleImporters {
-  readonly importers: readonly string[];
-  readonly dynamicImporters: readonly string[];
+export interface ModuleImports {
+  readonly importedIds: readonly string[];
+  readonly dynamicallyImportedIds: readonly string[];
 }
 
 /**
- * Modules that are loaded only on demand (route pages, catalogues) but ended up inside a start-up
- * chunk, for example because a small chunk was folded into one. The modules that the entry's own
- * chunks import dynamically (main.tsx awaits them) are start-up modules and do not count.
+ * Modules that are loaded only on demand (route pages, their sub-modules, catalogues) but ended up
+ * inside a start-up chunk, for example because a small chunk was folded into one.
+ *
+ * A module belongs in the start-up files when the module graph reaches it from the HTML entry the
+ * way the start-up files are counted ({@link bootChunks}): through static imports from the entry's
+ * scripts, plus the modules those import dynamically (main.tsx awaits them) and their static
+ * imports. Every other module in a start-up chunk is reported, whether its only importers are
+ * dynamic (a lazy page) or static importers that are themselves on demand (a page's sub-module).
  */
 export function lazyModulesInBoot(
   bundle: OutputBundle,
   entry: OutputChunk,
-  moduleInfo: (moduleId: string) => ModuleImporters | null,
+  moduleInfo: (moduleId: string) => ModuleImports | null,
 ): string[] {
-  const entryModules = new Set(
-    entry.imports.flatMap((fileName) => {
-      const chunk = bundle[fileName];
-      return isChunk(chunk) ? chunk.moduleIds : [];
-    }),
-  );
-  const onDemandOnly = (id: string) => {
-    const info = moduleInfo(id);
-    return (
-      !!info &&
-      info.importers.length === 0 &&
-      info.dynamicImporters.length > 0 &&
-      !info.dynamicImporters.some((importer) => entryModules.has(importer))
-    );
+  const reached = new Set<string>();
+  const reachStatically = (roots: Iterable<string>) => {
+    const queue = [...roots];
+    while (queue.length > 0) {
+      const id = queue.pop()!;
+      if (reached.has(id)) continue;
+      reached.add(id);
+      queue.push(...(moduleInfo(id)?.importedIds ?? []));
+    }
   };
-  return bootChunks(bundle, entry).flatMap((chunk) => chunk.moduleIds.filter(onDemandOnly));
+  const entryModule = entry.facadeModuleId ? moduleInfo(entry.facadeModuleId) : null;
+  reachStatically(entryModule ? [entry.facadeModuleId!] : entry.moduleIds);
+  const startUpScripts = [...reached];
+  reachStatically(startUpScripts.flatMap((id) => moduleInfo(id)?.dynamicallyImportedIds ?? []));
+  return bootChunks(bundle, entry).flatMap((chunk) => chunk.moduleIds.filter((id) => !reached.has(id)));
 }
 
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
