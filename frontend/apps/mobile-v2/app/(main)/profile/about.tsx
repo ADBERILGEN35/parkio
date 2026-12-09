@@ -1,12 +1,12 @@
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { ListRow } from '@/components/ui/ListRow';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { installedAppVersion } from '@/config/appVersion';
 import { appConfig } from '@/config/env';
 import {
   LEGAL_DOCUMENT_LABEL_KEYS,
@@ -30,7 +30,9 @@ export default function AboutScreen() {
   const openDocument = useOpenLegalDocument();
   const insets = useSafeAreaInsets();
   const { colors } = theme;
-  const version = Constants.expoConfig?.version ?? '0.1.0';
+  // The installed build, so a report can be matched to it; app.json's version is the same on every build.
+  const installed = installedAppVersion();
+  const version = installed.build ? `${installed.version ?? '—'} (${installed.build})` : (installed.version ?? '—');
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -77,7 +79,7 @@ export default function AboutScreen() {
         </Card>
 
         <AppText variant="labelSm" align="center" color={colors.outline}>
-          © 2026 Parkio · OpenStreetMap contributors
+          {t('profile.about.footer', { year: new Date().getFullYear() })}
         </AppText>
       </ScrollView>
     </SafeAreaView>

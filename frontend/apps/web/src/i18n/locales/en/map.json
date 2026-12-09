@@ -19,6 +19,7 @@
   "limit": "Limit (default 10)",
   "searchNearby": "Search nearby",
   "searching": "Searching...",
+  "searchThisArea": "Search this area",
   "searchPlaceholder": "Search Parkio",
   "placeSearchLabel": "Search location",
   "placeSearchPlaceholder": "Search street, neighborhood, or place...",
@@ -127,6 +128,7 @@
   "placeSearchSearching": "Searching…",
   "placeSearchError": "Could not load suggestions",
   "placeSearchRateLimited": "Please wait a moment and try again.",
+  "placeSearchBusy": "Search is busy right now. Try again in a moment.",
   "placeSearchEmpty": "No places found",
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",

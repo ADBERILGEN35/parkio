@@ -1,7 +1,7 @@
 {
   "page": {
     "eyebrow": "Settings",
-    "title": "Account & preferences",
+    "title": "Profile",
     "description": "Manage your profile, vehicle, and notification preferences."
   },
   "sections": {
@@ -27,8 +27,9 @@
     "radiusLabel": "Preferred search radius",
     "radiusSliderAria": "Preferred search radius slider",
     "radiusMeters": "Radius in meters",
-    "radiusHelp": "How far around you nearby search looks, between {{min}} m and {{maxKm}} km.",
-    "notificationsEnabled": "Notifications enabled",
+    "radiusHelp": "Saved with your account, between {{min}} m and {{maxKm}} km. The map's nearby search does not use it yet.",
+    "notificationsEnabled": "Push notifications in the phone app",
+    "analyticsConsent": "Anonymous product analytics (optional)",
     "save": "Save preferences",
     "saving": "Saving…",
     "savedToast": "Preferences saved.",
@@ -39,9 +40,12 @@
     "description": "Keep the public details drivers and moderators use to recognize you.",
     "displayName": "Display name",
     "phoneNumber": "Phone number",
+    "phoneHint": "Optional, up to 32 characters. Saved as you type it, without spaces at the start or end.",
     "city": "City",
     "basics": "Profile basics: {{done}}/{{total}} complete",
     "missing": "Still missing: {{items}}",
+    "basicsComplete": "All profile basics are filled in.",
+    "displayNameRequired": "Your display name can be changed but not removed.",
     "save": "Save profile",
     "saving": "Saving…",
     "savedToast": "Profile saved.",
@@ -90,6 +94,7 @@
     "current": "Current:",
     "none": "None",
     "platePrivate": "Plate (private, never shown publicly)",
+    "plateHint": "Up to 16 characters. Saved in capital letters, without spaces at the start or end.",
     "savedInline": "Saved.",
     "truckNote": "Only spots marked “All vehicles” fit a truck."
   },
@@ -146,12 +151,16 @@
     "activeHeadline": "Today's Smart Return is active",
     "returningAround": "Returning around",
     "wellCheckAround": "We'll check around",
+    "checkedHeadline": "We checked parking near home",
+    "checkedAt": "Checked at",
+    "notificationSentAt": "We sent you a notification at {{time}} with what we found.",
     "edit": "Edit",
     "noScheduled": "No Smart Return scheduled today.",
     "drivingAfterAll": "I'm driving after all",
     "status": {
       "active": "Active",
       "checking": "Checking",
+      "checked": "Checked",
       "notToday": "Not today",
       "cancelled": "Cancelled",
       "notSet": "Not set"

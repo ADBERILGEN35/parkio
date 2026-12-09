@@ -1,6 +1,6 @@
 import { toParkioError } from '@parkio/api-client';
 import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName, type AuthUserStatus } from '@parkio/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,8 @@ vi.mock('@/app/AppRuntimeContext', async () => {
 });
 
 const USER_ID = '11111111-0000-0000-0000-000000000001';
+/** The account `renderWithProviders` signs in. */
+const SIGNED_IN_USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
 
 const detail: AdminUserDetail = {
   user: {
@@ -82,21 +84,100 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(revokeAllSessions).toHaveBeenCalledWith(USER_ID, { reason: 'lost device' });
   });
 
-  it('starts with an empty reason when the keyboard opens another action behind the open dialog', async () => {
+  it('moves focus into the dialog, keeps it there and gives it back on Escape', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const trigger = await screen.findByRole('button', { name: 'Suspend' });
+    await user.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Suspend account' });
+    expect(dialog).toHaveAccessibleDescription(/driver@example.test/);
+    expect(reasonField()).toHaveFocus();
+    expect(reasonField()).toBeRequired();
+
+    await user.type(reasonField(), 'spam');
+    // The page behind the dialog is out of reach: Tab cycles through the dialog's own controls.
+    await user.tab();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole('button', { name: 'Suspend' })).toHaveFocus();
+    await user.tab();
+    expect(reasonField()).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Suspend' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(suspendUser).not.toHaveBeenCalled();
+  });
+
+  it('puts focus back into the dialog when the action fails', async () => {
+    suspendUser.mockImplementation(
+      () => new Promise((_, reject) => setTimeout(() => reject(new Error('offline')), 20)),
+    );
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     const user = userEvent.setup();
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Suspend' }));
     await user.type(reasonField(), 'spam');
-    // The dialog traps no focus: Shift+Tab leaves the reason field for the role buttons behind it.
-    await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Grant Moderator' })).toHaveFocus();
-    await user.keyboard('{Enter}');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
 
+    await waitFor(() => expect(reasonField()).toHaveFocus());
+    expect(reasonField()).toHaveValue('spam');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps Shift+Tab inside the dialog after a click on its text', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Grant Moderator' })).toBeInTheDocument();
-    expect(reasonField()).toHaveValue('');
-    expect(within(dialog).getByRole('button', { name: 'Grant role' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('heading', { name: 'Suspend account' }));
+    expect(dialog).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('sends one request for a double click on confirm', async () => {
+    suspendUser.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' });
+    // Both clicks land before React renders the pending request.
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(suspendUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits the reason to what the audit log stores', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    expect(reasonField()).toHaveAttribute('maxLength', '512');
+  });
+
+  it("does not offer suspending or a role change on the signed-in admin's own account, and says why", async () => {
+    getUser.mockResolvedValue({ ...detail, user: { ...detail.user, id: SIGNED_IN_USER_ID } });
+    renderPage();
+
+    const note =
+      'This is your own account. You cannot suspend yourself or change your own roles from the panel; another admin can if needed.';
+    expect(await screen.findAllByText(note)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
+    // Taking away one's own admin role locks one out the same way.
+    expect(screen.queryByRole('button', { name: /^(Grant|Revoke) (Moderator|Admin|Super Admin)$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
   });
 
   it('starts with an empty reason after a cancelled action', async () => {
@@ -241,7 +322,7 @@ describe('AdminUserDetailPage action errors', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Askıya al' }));
   }
 
-  it('toasts a refused action from the error catalogue, never the backend text', async () => {
+  it('announces a refused action once, from the error catalogue, never the backend text', async () => {
     const backendText = 'Cannot remove or demote the final SUPER_ADMIN.';
     suspendUser.mockRejectedValue(
       toParkioError(409, {
@@ -255,21 +336,86 @@ describe('AdminUserDetailPage action errors', () => {
 
     await suspendWithReason();
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
+    expect(screen.queryByText(backendText)).not.toBeInTheDocument();
+    // The alert speaks; a toast with the same text would say it twice.
+    expect(toast.showError).not.toHaveBeenCalled();
   });
 
-  it('toasts the generic failure for an error without an API response', async () => {
+  function apiError(status: number, code: string) {
+    return toParkioError(status, {
+      code,
+      message: 'Backend text that is never shown.',
+      traceId: 'trace-39',
+      timestamp: '2026-12-09T10:00:00Z',
+    });
+  }
+
+  // E2E-WD-39: another tab suspended the account first. auth-service answers 400
+  // INVALID_ADMIN_ACTION ("already suspended"); a 409 means the same.
+  it.each([
+    [400, 'INVALID_ADMIN_ACTION'],
+    [409, 'INVALID_ADMIN_ACTION'],
+  ])('closes the dialog after a %i %s and shows the account as it is now, with the reason', async (status, code) => {
+    getUser.mockReset().mockResolvedValueOnce(lastSuperAdmin).mockResolvedValue({
+      ...lastSuperAdmin,
+      user: { ...lastSuperAdmin.user, status: 'SUSPENDED' },
+    });
+    suspendUser.mockRejectedValue(apiError(status, code));
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Yeniden etkinleştir' })).toBeInTheDocument();
+    expect(getUser).toHaveBeenCalledTimes(2);
+    const block = screen.getByText(/İşlem reddedildi/).parentElement;
+    // The opener ("Askıya al") is gone after the refetch: the keyboard is on the refusal.
+    expect(screen.queryByRole('button', { name: 'Askıya al' })).not.toBeInTheDocument();
+    expect(block).toHaveFocus();
+    expect(block).toHaveTextContent(API_ERROR_CATALOGUE.INVALID_ADMIN_ACTION.tr);
+    expect(block).toHaveTextContent('INVALID_ADMIN_ACTION');
+    expect(block).not.toHaveTextContent('Backend text that is never shown.');
+
+    // A later dialog starts clean, and cancelling it does not bring the old refusal back.
+    const user = userEvent.setup();
+    const opener = screen.getByRole('button', { name: 'Yeniden etkinleştir' });
+    await user.click(opener);
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'İptal' }));
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    // A cancelled dialog still gives the focus back to the button that opened it.
+    expect(opener).toHaveFocus();
+  });
+
+  it.each([
+    [400, 'MALFORMED_REQUEST'],
+    [422, 'VALIDATION_ERROR'],
+    [429, 'RATE_LIMITED'],
+  ])('keeps the dialog and the typed reason after a %i, with the error inside it', async (status, code) => {
+    suspendUser.mockRejectedValue(apiError(status, code));
+    renderPage(['SUPER_ADMIN']);
+
+    await suspendWithReason();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(code);
+    expect(toast.showError).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
+    expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
+    expect(getUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the generic failure in the dialog for an error without an API response', async () => {
     suspendUser.mockRejectedValue(new Error('socket hang up'));
     renderPage(['SUPER_ADMIN']);
 
     await suspendWithReason();
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith('İşlem başarısız');
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith('socket hang up');
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('İşlem başarısız');
+    expect(screen.queryByText('socket hang up')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
   });
 });

@@ -80,13 +80,13 @@ describe('ErrorBoundary', () => {
     );
 
     await waitFor(() => expect(location.reload).toHaveBeenCalledTimes(1));
-    expect(sessionStorage.getItem(__privateErrorBoundary.CHUNK_RELOAD_KEY)).toBe('1');
+    expect(sessionStorage.getItem(__privateErrorBoundary.CHUNK_RELOAD_KEY)).not.toBeNull();
     location.restore();
   });
 
   it('shows fallback on a second chunk failure instead of reloading forever', () => {
     const location = mockLocation();
-    sessionStorage.setItem(__privateErrorBoundary.CHUNK_RELOAD_KEY, '1');
+    sessionStorage.setItem(__privateErrorBoundary.CHUNK_RELOAD_KEY, String(Date.now()));
 
     render(
       <ErrorBoundary authStore={authStore}>
@@ -99,16 +99,100 @@ describe('ErrorBoundary', () => {
     location.restore();
   });
 
-  it('clears the chunk reload guard after a successful mount', () => {
-    sessionStorage.setItem(__privateErrorBoundary.CHUNK_RELOAD_KEY, '1');
-
-    render(
+  // After the automatic reload the app mounts healthy first, and the missing chunk fails after that.
+  it('does not reload again for a chunk that fails after a healthy mount', () => {
+    const location = mockLocation();
+    sessionStorage.setItem(__privateErrorBoundary.CHUNK_RELOAD_KEY, String(Date.now()));
+    const view = render(
       <ErrorBoundary authStore={authStore}>
         <div>Healthy app</div>
       </ErrorBoundary>,
     );
-
     expect(screen.getByText('Healthy app')).toBeInTheDocument();
-    expect(sessionStorage.getItem(__privateErrorBoundary.CHUNK_RELOAD_KEY)).toBeNull();
+
+    view.rerender(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new Error('Failed to fetch dynamically imported module')} />
+      </ErrorBoundary>,
+    );
+
+    expect(location.reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
+    location.restore();
+  });
+
+  it('reloads again for a chunk failure long after the last automatic reload', async () => {
+    const location = mockLocation();
+    sessionStorage.setItem(
+      __privateErrorBoundary.CHUNK_RELOAD_KEY,
+      String(Date.now() - 60 * 60_000),
+    );
+
+    render(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new Error('Failed to fetch dynamically imported module')} />
+      </ErrorBoundary>,
+    );
+
+    await waitFor(() => expect(location.reload).toHaveBeenCalledTimes(1));
+    location.restore();
+  });
+
+  it.each([
+    'error loading dynamically imported module: https://app.test/assets/Page-1.js',
+    'Unable to preload CSS for /assets/Page-1.css',
+  ])('reloads for the chunk failure "%s"', async (message) => {
+    const location = mockLocation();
+
+    render(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new TypeError(message)} />
+      </ErrorBoundary>,
+    );
+
+    await waitFor(() => expect(location.reload).toHaveBeenCalledTimes(1));
+    location.restore();
+  });
+
+  it('shows the fallback without reloading when session storage is blocked', () => {
+    const location = mockLocation();
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((method) =>
+      vi.spyOn(Storage.prototype, method).mockImplementation(blocked),
+    );
+    const view = render(
+      <ErrorBoundary authStore={authStore}>
+        <div>Healthy app</div>
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText('Healthy app')).toBeInTheDocument();
+
+    view.rerender(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new Error('Failed to fetch dynamically imported module')} />
+      </ErrorBoundary>,
+    );
+
+    expect(location.reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
+    spies.forEach((spy) => spy.mockRestore());
+    location.restore();
+  });
+
+  // A page served over plain HTTP from a LAN address has no crypto.randomUUID.
+  it('renders the fallback with a diagnostic id where crypto.randomUUID is unavailable', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+
+    render(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new Error('render failed')} />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
+    expect(screen.getByText(/share this diagnostic id/i)).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

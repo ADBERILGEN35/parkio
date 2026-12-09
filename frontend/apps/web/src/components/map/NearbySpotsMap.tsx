@@ -1,5 +1,5 @@
 import './maplibreSetup';
-import type { MunicipalFreshnessClock } from '@parkio/geo';
+import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -27,6 +27,11 @@ export interface ParkedCarMapState {
 export interface NearbySpotsMapProps {
   center: LatLng;
   zoom?: number;
+  /**
+   * Bump to send the map to `center` again when the centre itself did not change: the user panned
+   * away and asked for the same point once more (locate, the same place chosen twice).
+   */
+  recenterRequest?: number;
   spots: PublicSpot[];
   /** Municipal facilities — separate inventory; omit or [] when flag off. */
   municipalFacilities?: MunicipalFacility[];
@@ -55,6 +60,8 @@ export interface NearbySpotsMapProps {
   onSelectParkedCar?: () => void;
   /** Imperative flyTo request from card / recenter / marker. */
   parkedCarFocusRequest?: ParkedCarFocusRequest | null;
+  /** The same kind of request for a result chosen outside the map (the list's "show on map"). */
+  resultFocusRequest?: ParkedCarFocusRequest | null;
   /** Compact floating recenter control; omitted when there is no ACTIVE session. */
   onFocusParkedCar?: () => void;
   /** Accessible region label for the interactive map surface. */
@@ -95,9 +102,10 @@ export interface NearbySpotsMapProps {
   municipalFreshnessClock?: MunicipalFreshnessClock;
   /**
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
-   * after the user pans or zooms, and after the map moves to a new `center` (#811).
+   * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
+   * argument is the width of the visible map in metres, which says how far a pan is at this zoom.
    */
-  onViewCenterChange?: (center: LatLng) => void;
+  onViewCenterChange?: (center: LatLng, viewWidthMeters: number) => void;
 }
 
 type PixelOffset = [number, number];
@@ -246,6 +254,7 @@ const SpotMarker = memo(function SpotMarker({
 export function NearbySpotsMap({
   center,
   zoom = DEFAULT_MAP_ZOOM,
+  recenterRequest,
   spots,
   municipalFacilities = [],
   onPickCenter,
@@ -262,6 +271,7 @@ export function NearbySpotsMap({
   parkedCarSelected = false,
   onSelectParkedCar,
   parkedCarFocusRequest = null,
+  resultFocusRequest = null,
   onFocusParkedCar,
   ariaLabel,
   ariaDescription,
@@ -445,7 +455,8 @@ export function NearbySpotsMap({
         pitchWithRotate={false}
         onLoad={() => {
           styleReadyRef.current = true;
-          clearTileDegradation();
+          // Not recovery: MapLibre counts a source whose tiles failed as loaded, so `load` follows
+          // the very errors that raised the notice. Only source data that arrives clears it.
           trackProductEvent('map_ready');
         }}
         onStyleData={() => {
@@ -487,11 +498,16 @@ export function NearbySpotsMap({
           onPickCenter(event.lngLat.lat, event.lngLat.lng);
         }}
         onMoveEnd={(event) => {
-          onViewCenterChange?.({ lat: event.viewState.latitude, lng: event.viewState.longitude });
+          const { latitude: lat, longitude: lng } = event.viewState;
+          const bounds = event.target.getBounds();
+          onViewCenterChange?.(
+            { lat, lng },
+            haversineMeters({ lat, lng: bounds.getWest() }, { lat, lng: bounds.getEast() }),
+          );
         }}
         style={{ height: '100%', width: '100%' }}
       >
-        <Recenter lat={center.lat} lng={center.lng} zoom={zoom} />
+        <Recenter lat={center.lat} lng={center.lng} zoom={zoom} requestKey={recenterRequest} />
         {attributionTarget !== undefined ? <DetachedAttribution target={attributionTarget} /> : null}
         {discoveryFrame ? (
           <FitDiscoveryFrame
@@ -510,6 +526,7 @@ export function NearbySpotsMap({
           />
         ) : null}
         <ParkedCarFocus request={parkedCarFocusRequest} />
+        <ParkedCarFocus request={resultFocusRequest} />
         {showFloatingControls && onLocate ? (
           <MapFloatingControls
             onLocate={onLocate}

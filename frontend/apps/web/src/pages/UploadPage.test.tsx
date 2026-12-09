@@ -1,12 +1,12 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
-import type { MediaApi, ParkingApi } from '@parkio/api-client';
+import { ParkioApiError, type MediaApi, type ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders,
@@ -15,6 +15,13 @@ import {
   withLocale,
 } from '@/test/utils';
 import { UploadPage } from './UploadPage';
+import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
+
+// jsdom cannot decode images: by default the "reduced" photo is the chosen file itself.
+vi.mock('./UploadPagePhoto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./UploadPagePhoto')>()),
+  prepareSpotPhoto: vi.fn(async (file: File) => ({ file, width: 1200, height: 900 })),
+}));
 
 let runtime: WebAppRuntime;
 let mediaApi: MediaApi;
@@ -23,11 +30,23 @@ let parkingApi: ParkingApi;
 // Leaflet can't render in jsdom; stub the picker with a button that simulates a
 // map click setting the location.
 vi.mock('@/components/map/MapPicker', () => ({
-  MapPicker: ({ onPick }: { onPick: (lat: number, lng: number) => void }) => (
-    <button type="button" onClick={() => onPick(41.5, 29.5)}>
-      stub-pick-location
-    </button>
-  ),
+  MapPicker: ({
+    onPick,
+    latitude,
+    longitude,
+  }: {
+    onPick: (lat: number, lng: number) => void;
+    latitude: number | null;
+    longitude: number | null;
+  }) => {
+    // The real map throws during render for a latitude outside ±90.
+    if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
+    return (
+      <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
+        stub-pick-location
+      </button>
+    );
+  },
 }));
 
 /** Backend geocoding endpoint — the browser no longer calls Nominatim directly (ADR-014). */
@@ -224,6 +243,23 @@ describe('UploadPage', () => {
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
   });
 
+  it('moves focus to the new step and ignores the second click of a double click on the summary', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    await completeLocationStep(user);
+    await completeDetailsStep(user);
+
+    // The click that arrived on the Review step is the tail of a double click.
+    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }), { detail: 2 });
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: '4. Review' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
   it('moves forward and backward through the wizard steps', async () => {
     renderUpload();
     const user = userEvent.setup();
@@ -337,6 +373,57 @@ describe('UploadPage', () => {
     // Vehicle type + legal status surface as summary badges.
     expect(screen.getByText('Street parking')).toBeInTheDocument();
     expect(screen.getByText('spot.jpg')).toBeInTheDocument();
+  });
+
+  it('uploads the photo reduced in the browser, not the camera original', async () => {
+    const reduced = imageFile('big.jpg', 'image/jpeg', 900 * 1024);
+    vi.mocked(prepareSpotPhoto).mockResolvedValueOnce({ file: reduced, width: 2048, height: 1536 });
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user, imageFile('big.jpg', 'image/jpeg', 24 * 1024 * 1024));
+    await completeLocationStep(user);
+    await completeDetailsStep(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(vi.mocked(mediaApi.uploadMedia).mock.calls[0]![0]).toBe(reduced);
+  });
+
+  it('refuses a photo the browser cannot read before anything is uploaded', async () => {
+    vi.mocked(prepareSpotPhoto).mockRejectedValueOnce(new UnreadablePhotoError());
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Spot photo'), imageFile('broken.jpg'));
+
+    expect(
+      await screen.findByText('This photo could not be read. Choose another JPEG or PNG photo.'),
+    ).toBeInTheDocument();
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('explains a photo the account already uploaded and leads back to the photo step', async () => {
+    // Stubbed like the other upload tests: on Node 22 a jsdom XHR whose FormData carries a File
+    // never completes through MSW, so a real multipart request hangs on the CI runner.
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(409, apiErrorBody('DUPLICATE_MEDIA', 'Duplicate media')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(
+      await screen.findByText(/already uploaded to your account and cannot be used again/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
   });
 
   it('reuses the uploaded media when create fails, then succeeds without re-uploading', async () => {
@@ -476,6 +563,103 @@ describe('UploadPage', () => {
 
     // Navigation was blocked — still on the Location step.
     expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    // The reason is visible outside the collapsed coordinate panel, and no 0,0 pin appears.
+    const message = await screen.findByText('Choose the location: search for a place or click the map.');
+    expect(message).toHaveAttribute('role', 'alert');
+    await vi.waitFor(() => expect(message).toHaveFocus());
+    expect(screen.getByText('Not set yet')).toBeInTheDocument();
+    expect(screen.getByTestId('picker')).toHaveAttribute('data-pin', 'null,null');
+  });
+
+  it('keeps the draft and shows the range error when a latitude above 90 is typed', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Address (optional)'), 'Kept address');
+    await user.click(screen.getByText('Advanced coordinates'));
+    await user.type(screen.getByLabelText('Longitude'), '27.1');
+    await user.type(screen.getByLabelText('Latitude'), '91');
+    await clickNext(user);
+
+    expect(await screen.findByText('Latitude must be between -90 and 90')).toBeInTheDocument();
+    expect(screen.getByTestId('picker')).toHaveAttribute('data-pin', 'null,null');
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Kept address');
+  });
+
+  it('accepts a decimal comma in the manual coordinates', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.click(screen.getByText('Advanced coordinates'));
+    await user.type(screen.getByLabelText('Latitude'), '41,01');
+    await user.type(screen.getByLabelText('Longitude'), '29,02');
+    await clickNext(user);
+    await completeDetailsStep(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(parkingApi.createParkingSpot).toHaveBeenCalledWith(
+      expect.objectContaining({ latitude: 41.01, longitude: 29.02 }),
+      expect.any(String),
+    );
+  });
+
+  it('replaces the address of an earlier search when another place is picked', async () => {
+    server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.clear(screen.getByLabelText('Search location'));
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
+  });
+
+  it('clears a searched address when the pin is moved on the map, but keeps a typed one', async () => {
+    server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await user.type(screen.getByLabelText('Search location'), 'vali');
+    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+
+    await user.type(screen.getByLabelText('Address (optional)'), 'Typed by me');
+    await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+    expect(screen.getByLabelText('Address (optional)')).toHaveValue('Typed by me');
+  });
+
+  it('drops violation reasons ticked under "illegal or risky" when another status is chosen', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+    await user.click(screen.getByText('Sedan'));
+    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.click(screen.getByText('Illegal or risky'));
+    await user.click(screen.getByText('No-parking sign'));
+    await user.click(screen.getByText('Looks legal'));
+    await clickNext(user);
+
+    expect(screen.queryByText('Violation reasons')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await screen.findByRole('heading', { name: 'Spot created' });
+    const body = vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0];
+    expect(body.legalStatus).toBe('LEGAL');
+    expect(body.violationReasons).toBeUndefined();
   });
 
   it('does not warn when navigating away from a clean wizard', async () => {

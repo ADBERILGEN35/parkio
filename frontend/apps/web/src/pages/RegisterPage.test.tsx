@@ -2,10 +2,11 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { TimeoutError } from '@parkio/api-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { AccountPreparingPage } from './AccountPreparingPage';
 import { CheckEmailPage } from './CheckEmailPage';
@@ -60,6 +61,8 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
     ...overrides,
   };
 
+  // The form appears once the server says registration is open.
+  await screen.findByLabelText('Full name');
   if (values.displayName) await user.type(screen.getByLabelText('Full name'), values.displayName);
   if (values.email) await user.type(screen.getByLabelText('Email'), values.email);
   if (values.phoneNumber) {
@@ -77,6 +80,10 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
 }
 
 describe('RegisterPage', () => {
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
   it('renders no signup form or submit control when registration is closed', async () => {
     server.use(
       http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
@@ -95,21 +102,50 @@ describe('RegisterPage', () => {
     expect(learnMore).toHaveAttribute('rel', expect.stringContaining('noopener'));
   });
 
-  it('fails safe to the closed experience when registration mode is unavailable', async () => {
+  it('offers a retry, not "closed", when the registration mode check fails', async () => {
+    let calls = 0;
     server.use(
-      http.get(`${API_BASE}/auth/registration-mode`, () =>
-        HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      http.get(`${API_BASE}/auth/registration-mode`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })
+          : HttpResponse.json({ mode: 'OPEN' });
+      }),
     );
     renderRegister();
 
-    expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
-    expect(screen.queryByText(/beta/i)).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/currently closed/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Learn more about Parkio' })).toHaveAttribute(
-      'href',
-      'https://parkio.dev/',
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
+  it('shows a neutral check, not "closed", while the registration mode is unknown', async () => {
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.json({ mode: 'OPEN' });
+      }),
     );
+    renderRegister();
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Checking whether registration is open…',
+    );
+    expect(screen.queryByText(/currently closed/)).not.toBeInTheDocument();
+    await waitFor(() => expect(answer).toBeDefined());
+    answer?.();
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
   });
 
   it('requires a display name', async () => {
@@ -147,7 +183,7 @@ describe('RegisterPage', () => {
     renderRegister();
     const user = userEvent.setup();
 
-    expect(screen.getByText('Needed: At least 12 characters')).toBeInTheDocument();
+    expect(await screen.findByText('Needed: At least 12 characters')).toBeInTheDocument();
     expect(screen.getByText('Needed: One lowercase letter')).toBeInTheDocument();
     expect(screen.getByText('Needed: One uppercase letter')).toBeInTheDocument();
     expect(screen.getByText('Needed: One number')).toBeInTheDocument();
@@ -285,6 +321,74 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
+  it('says that the connection failed when the registration gets no answer', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.error()));
+
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+  });
+
+  it('does not blame the connection when the registration answer comes too late', async () => {
+    const runtime = createTestAppRuntime();
+    vi.spyOn(runtime.sdk.authApi, 'register').mockRejectedValue(new TimeoutError());
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+      </Routes>,
+      { initialEntries: ['/register'], runtime },
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Full name'), 'New Driver');
+    await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
+    await user.type(screen.getByLabelText('Password'), 'SaferPass123');
+    await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
+    await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(
+      await screen.findByText(
+        'The server did not answer in time. It may have gone through: check your email, or try again in a moment.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Check your internet connection/)).not.toBeInTheDocument();
+  });
+
+  it('does not report success for an unreadable success answer', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () =>
+        new HttpResponse('{"user":', { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    );
+
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText(/We could not confirm that your registration went through/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Check your email')).not.toBeInTheDocument();
+    expect(getPendingProfile()).toBeNull();
+  });
+
+  it('refuses a phone number with letters before calling the API', async () => {
+    let registerCalls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () => {
+        registerCalls += 1;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+
+    await fillAndSubmit({ phoneNumber: 'not-a-phone' });
+
+    expect(
+      await screen.findByText('A phone number can contain only digits, spaces and + ( ) - .'),
+    ).toBeInTheDocument();
+    expect(registerCalls).toBe(0);
+  });
+
 
   it('sends locale=en from lang=en invite URL even when the browser was Turkish', async () => {
     let body: Record<string, unknown> | null = null;
@@ -403,5 +507,109 @@ describe('RegisterPage', () => {
         'If this address still needs verification, check your inbox for a link. If you already verified, sign in instead.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('opens the Terms and the Privacy Policy in a new tab, so the typed form stays', async () => {
+    renderRegister();
+
+    for (const name of ['Terms', 'Privacy Policy']) {
+      const link = await screen.findByRole('link', { name });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    }
+  });
+
+  describe('when registration is by invitation', () => {
+    function inviteOnly(onRegister?: (body: Record<string, unknown>) => void) {
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'INVITE' })),
+        http.post(`${API_BASE}/auth/register`, async ({ request }) => {
+          onRegister?.((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json(authResponse);
+        }),
+      );
+    }
+
+    // The page takes the token out of the address at once, so a reload finds none there.
+    it('keeps the invite across a reload, and forgets it once the account exists', async () => {
+      let body: Record<string, unknown> | null = null;
+      inviteOnly((sent) => {
+        body = sent;
+      });
+      const beforeReload = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      beforeReload.unmount();
+
+      await fillAndSubmit();
+
+      await waitFor(() => expect(body).not.toBeNull());
+      expect(body!.inviteToken).toBe('test-invite-token');
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token');
+    });
+
+    /** An invited visitor opened the link and left without registering: the invite is kept for the tab. */
+    async function leaveWithInviteKept() {
+      inviteOnly();
+      const invited = renderWithProviders(
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+        </Routes>,
+        { initialEntries: ['/register?invite=test-invite-token'] },
+      );
+      await screen.findByLabelText('Full name');
+      invited.unmount();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    }
+
+    it('forgets the invite once the server says that registration is closed', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+      );
+
+      renderRegister();
+
+      expect(await screen.findByText(/New account registrations are currently closed/)).toBeInTheDocument();
+      await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('test-invite-token'));
+    });
+
+    // Only the server's answer says "closed"; a failed check, even a repeated one, says nothing.
+    it('keeps the invite when the registration mode could not be checked', async () => {
+      await leaveWithInviteKept();
+      server.use(
+        http.get(`${API_BASE}/auth/registration-mode`, () =>
+          HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 })),
+      );
+
+      renderRegister();
+
+      expect(
+        await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+      ).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      expect(
+        await screen.findByRole('heading', { name: 'Registration status unavailable' }),
+      ).toBeInTheDocument();
+      expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
+    });
+
+    it('explains the invitation to a visitor without one, instead of a form that can only be refused', async () => {
+      inviteOnly();
+      renderRegister();
+
+      expect(
+        await screen.findByRole('heading', { name: 'Registration is by invitation only' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Explore live Parkio' })).toHaveAttribute('href', '/explore');
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    });
   });
 });

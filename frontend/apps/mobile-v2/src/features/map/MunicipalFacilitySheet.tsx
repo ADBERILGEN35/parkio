@@ -19,6 +19,8 @@ import { trackNavigationStarted } from '@/services/spaTelemetry';
 import { formatDistance } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
+import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 
 export interface MunicipalFacilitySheetProps {
   facility: MunicipalFacility | null;
@@ -45,6 +47,11 @@ export interface MunicipalFacilitySheetProps {
    * old the reading is. Omitted → the server's classification, without an age.
    */
   freshnessClock?: MunicipalFreshnessClock;
+  /**
+   * Android Back closes the sheet. Pass false while the owning screen is not on screen (another
+   * tab or a pushed screen): Back belongs to the screen the user sees.
+   */
+  closeOnBack?: boolean;
 }
 
 const PEEK_HEIGHT = 200;
@@ -62,6 +69,7 @@ export function MunicipalFacilitySheet({
   onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
   freshnessClock,
+  closeOnBack = true,
 }: MunicipalFacilitySheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -72,12 +80,15 @@ export function MunicipalFacilitySheet({
   const parkHere = useParkHereAtTarget();
 
   const snapPoints = useMemo(() => [PEEK_HEIGHT, '48%'], []);
+  useCloseOnBack(facility != null && closeOnBack, onClose);
 
+  // A refreshed answer (a new object for the same facility) keeps where the user dragged it.
+  const facilityId = facility?.id;
   useEffect(() => {
-    if (facility) {
+    if (facilityId) {
       sheetRef.current?.snapToIndex(0);
     }
-  }, [facility?.id, facility]);
+  }, [facilityId]);
 
   const handleChange = useCallback(
     (index: number) => {
@@ -357,18 +368,18 @@ function occupancyBadgeVisual(
   fg: string;
   bg: string;
 } {
-  const { colors } = theme;
+  const tone = occupancyBadgeColors(kind, theme.colors, theme.mode);
   switch (kind) {
     case 'live':
     case 'aging':
-      return { icon: 'broadcast', fg: colors.secondary, bg: colors.secondaryContainer };
+      return { icon: 'broadcast', ...tone };
     case 'stale_live':
-      return { icon: 'timer-sand', fg: colors.tertiary, bg: colors.tertiaryContainer };
+      return { icon: 'timer-sand', ...tone };
     case 'invalid':
-      return { icon: 'alert-circle-outline', fg: colors.error, bg: colors.errorContainer };
+      return { icon: 'alert-circle-outline', ...tone };
     case 'static':
     default:
-      return { icon: 'information-outline', fg: colors.onSurfaceVariant, bg: colors.surfaceContainer2 };
+      return { icon: 'information-outline', ...tone };
   }
 }
 

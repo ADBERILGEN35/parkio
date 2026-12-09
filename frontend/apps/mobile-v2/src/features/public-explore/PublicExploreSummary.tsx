@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -66,15 +67,7 @@ export function PublicExploreSummary({
           {t('publicExplore.summary.error')}
         </AppText>
         {onRetry ? (
-          <AppText
-            variant="labelSm"
-            color={colors.primary}
-            onPress={onRetry}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.retry')}
-          >
-            {t('common.retry')}
-          </AppText>
+          <Button label={t('common.retry')} variant="ghost" size="md" onPress={onRetry} />
         ) : null}
       </Glass>
     );

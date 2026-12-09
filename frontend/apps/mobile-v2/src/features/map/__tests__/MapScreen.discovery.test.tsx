@@ -15,6 +15,7 @@ const mockSetMunicipalFacilities = jest.fn();
 const mockSetSelected = jest.fn();
 const mockSetSelectedMunicipal = jest.fn();
 const mockFlyTo = jest.fn();
+const mockJumpTo = jest.fn();
 const mockRetryMap = jest.fn();
 const mockMapSurfaceProps: { current: Record<string, unknown> } = { current: {} };
 
@@ -85,6 +86,7 @@ jest.mock('@/features/map/MapSurface', () => {
       mockMapSurfaceProps.current = props;
       ReactLocal.useImperativeHandle(ref, () => ({
         flyTo: mockFlyTo,
+        jumpTo: mockJumpTo,
         retry: mockRetryMap,
         setUserLocation: jest.fn(),
         setSpots: jest.fn(),
@@ -546,12 +548,12 @@ describe('MapScreen discovery (#683)', () => {
       fireEvent.press(getByText('Haritayı yeniden deneyin'));
       expect(mockRetryMap).toHaveBeenCalled();
       mockSetMunicipalFacilities.mockClear();
-      mockFlyTo.mockClear();
+      mockJumpTo.mockClear();
       await act(async () => {
         (mockMapSurfaceProps.current.onReady as () => void)();
       });
       expect(lastMunicipalMarkers().map((marker) => marker.id)).toEqual([facility.id]);
-      expect(mockFlyTo).toHaveBeenCalledWith(
+      expect(mockJumpTo).toHaveBeenCalledWith(
         expect.objectContaining({ lat: 38.4237, lng: 27.1428 }),
       );
     });

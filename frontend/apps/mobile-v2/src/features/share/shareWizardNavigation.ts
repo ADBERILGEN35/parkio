@@ -21,10 +21,16 @@ export function isFirstShareStep(step: ShareStep): boolean {
 /**
  * Whether the photo step may continue: a photo is chosen and its upload has neither failed nor
  * been cancelled. A cancelled upload starts again only on an explicit retry (#676), so going on
- * would reach Review with nothing uploading. The claimed region stays optional.
+ * would reach Review with nothing uploading. A duplicate needs another photo. The claimed region
+ * stays optional.
  */
 export function canContinueFromPhoto(photo: DraftPhoto | null, uploadPhase: UploadPhase): boolean {
-  return photo !== null && uploadPhase !== 'failed' && uploadPhase !== 'cancelled';
+  return (
+    photo !== null &&
+    uploadPhase !== 'failed' &&
+    uploadPhase !== 'cancelled' &&
+    uploadPhase !== 'duplicate'
+  );
 }
 
 export type ShareBackDecision =

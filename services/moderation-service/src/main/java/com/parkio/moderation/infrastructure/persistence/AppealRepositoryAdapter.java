@@ -2,12 +2,14 @@ package com.parkio.moderation.infrastructure.persistence;
 
 import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.infrastructure.persistence.jpa.AppealJpaRepository;
 import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersistenceMapper;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link AppealRepository} port to Spring Data JPA. */
@@ -36,8 +38,8 @@ public class AppealRepositoryAdapter implements AppealRepository {
     }
 
     @Override
-    public List<Appeal> findRecent() {
-        return jpa.findTop200ByOrderByCreatedAtDesc().stream()
+    public List<Appeal> findRecent(int page, int size) {
+        return jpa.findStatusFirst(AppealStatus.OPEN, PageRequest.of(page, size)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }

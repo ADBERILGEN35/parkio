@@ -44,6 +44,9 @@ promtool test rules /etc/prometheus/tests/ai-vision.test.yml
 promtool test rules /etc/prometheus/tests/spot-moderation.test.yml
 promtool test rules /etc/prometheus/tests/gamification-rejection-penalty.test.yml
 
+echo "==> consumer group ids reach the exporter filter and the lag rules"
+python3 "${ROOT}/scripts/test_kafka_consumer_group_selectors.py"
+
 echo "==> Alertmanager templates reject unsupported | default"
 if grep -E '\|[[:space:]]*default\b' "${ROOT}/docker/alertmanager/render-config.sh"; then
   echo "ERROR: render-config.sh uses Go-template | default (not in Alertmanager v0.27.0)" >&2

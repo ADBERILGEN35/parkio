@@ -25,7 +25,7 @@ public final class LocalizedNotificationCatalog {
         Objects.requireNonNull(messageKey, "messageKey");
         NotificationLocale resolved = locale == null ? NotificationLocale.DEFAULT : locale;
         Map<String, String> vars = enrichVariables(messageKey, resolved, variables);
-        Template template = templateFor(messageKey, resolved);
+        Template template = templateFor(messageKey, resolved, vars);
         return new NotificationTemplate.RenderedContent(
                 substitute(template.title(), vars),
                 substitute(template.body(), vars));
@@ -76,7 +76,26 @@ public final class LocalizedNotificationCatalog {
         return accepted ? "accepted" : "rejected";
     }
 
-    private static Template templateFor(String messageKey, NotificationLocale locale) {
+    /**
+     * The AI gate rejects only a share still waiting to be published; a moderator can also take down a published
+     * one. The reason itself is a code the clients translate on the owner's spots, where the link leads.
+     */
+    private static Template spotRejectedTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean automatic = "AI".equals(variables.get("source"));
+        if (locale == NotificationLocale.TR) {
+            return new Template("Paylaşımınız reddedildi", automatic
+                    ? "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı."
+                            + " Nedenini Yerlerim sayfasında görebilirsiniz."
+                    : "Paylaştığınız park yeri bir moderatör tarafından reddedildi."
+                            + " Nedenini Yerlerim sayfasında görebilirsiniz.");
+        }
+        return new Template("Your shared spot was rejected", automatic
+                ? "The photo of the parking spot you shared did not pass the automatic check, so the spot was not"
+                        + " published. You can see why in My spots."
+                : "The parking spot you shared was rejected by a moderator. You can see why in My spots.");
+    }
+
+    private static Template templateFor(String messageKey, NotificationLocale locale, Map<String, String> variables) {
         return switch (messageKey) {
             case "levelUp" -> locale == NotificationLocale.TR
                     ? new Template("Seviye atladınız!", "Tebrikler — {level}. seviyeye ulaştınız.")
@@ -108,6 +127,23 @@ public final class LocalizedNotificationCatalog {
                     : new Template(
                             "Heads up",
                             "Your trust score {directionLabel} from {previousScore} to {newScore}.");
+            case "trustIncreased" -> locale == NotificationLocale.TR
+                    ? new Template(
+                            "Güven puanınız yükseldi",
+                            "Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.")
+                    : new Template(
+                            "Trust score up",
+                            "Your trust score increased from {previousScore} to {newScore}.");
+            case "spotReviewFailed" -> locale == NotificationLocale.TR
+                    ? new Template(
+                            "Paylaşımınız incelenemedi",
+                            "Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı."
+                                    + " Dilerseniz yeniden paylaşabilirsiniz.")
+                    : new Template(
+                            "Your spot could not be reviewed",
+                            "The parking spot you shared was not published because it could not be reviewed in time."
+                                    + " You can share it again.");
+            case "spotRejected" -> spotRejectedTemplate(locale, variables);
             case "spotRejectedIllegal" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Uyarı",

@@ -8,6 +8,8 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.PointsDeductedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
@@ -29,13 +31,16 @@ import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationChannel;
 import com.parkio.notification.domain.NotificationLocale;
 import com.parkio.notification.domain.NotificationPreference;
+import com.parkio.notification.domain.NotificationStatus;
 import com.parkio.notification.domain.NotificationTemplate;
 import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.domain.event.NotificationCreatedEvent;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +66,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class NotificationApplicationService {
+
+    /**
+     * Active push tokens one user may hold. Each of the user's notifications queues one push per active token,
+     * and one worker sends every user's pushes, so an account cannot be allowed to register tokens without limit.
+     */
+    static final int MAX_ACTIVE_DEVICE_TOKENS = 10;
+
+    /** The inbox event type of the per-spot key that lets one rejection notify its owner once. */
+    static final String SPOT_REJECTION_NOTICE = "SpotRejectionNotice";
+
+    /** The owner parking-service writes in place of an erased user; nobody to tell. */
+    static final UUID ERASED_OWNER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private final NotificationRepository notifications;
     private final DeviceTokenRepository deviceTokens;
@@ -110,8 +127,15 @@ public class NotificationApplicationService {
         // location-based user targeting exists. No notification is created for now.
     }
 
+    /**
+     * Announces a level up. gamification-service also publishes a drop (after a penalty) as {@code UserLevelChanged},
+     * for user-service to lower the profile level; a drop or an unchanged level is claimed and not announced.
+     */
     public void handleUserLevelChanged(UserLevelChangedEvent event) {
         if (!claimEvent(event.eventId(), "UserLevelChanged")) {
+            return;
+        }
+        if (event.newLevel() <= event.previousLevel()) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.LEVEL_UP,
@@ -148,13 +172,14 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "TrustScoreUpdated")) {
             return;
         }
-        String direction = event.newScore() >= event.previousScore() ? "increased" : "decreased";
-        createInAppNotification(event.userId(), NotificationType.WARNING,
+        boolean increased = event.newScore() >= event.previousScore();
+        // Good news is filed with the other score gains, so the clients neither warn nor list it under moderation.
+        createInAppNotification(event.userId(), increased ? NotificationType.POINT_EARNED : NotificationType.WARNING,
                 Map.of(
-                        "messageKey", "trustChanged",
+                        "messageKey", increased ? "trustIncreased" : "trustChanged",
                         "previousScore", Integer.toString(event.previousScore()),
                         "newScore", Integer.toString(event.newScore()),
-                        "direction", direction),
+                        "direction", increased ? "increased" : "decreased"),
                 Map.of("deeplink", "/profile"));
     }
 
@@ -162,16 +187,67 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "ParkingSpotRejected")) {
             return;
         }
-        createInAppNotification(event.ownerUserId(), NotificationType.WARNING,
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
                 Map.of("messageKey", "spotRejectedIllegal"),
-                Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
+                Map.of("deeplink", spotDeeplink(event.parkingSpotId())), false);
+    }
+
+    /**
+     * A rejection by the AI gate or a moderator ended the owner's share. Not a penalty, so not a warning: the
+     * owner learns that the spot was rejected and why, and the link opens the owner's spots, where the reason
+     * is shown. A payload that breaks the contract is refused before the inbox claim, so it is dead-lettered.
+     * When moderation's decision already told the owner, that notice is rewritten into this one.
+     */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        event.requireValid();
+        if (!claimEvent(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE)) {
+            return;
+        }
+        if (ERASED_OWNER_SENTINEL.equals(event.ownerUserId())) {
+            return;
+        }
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.SYSTEM,
+                Map.of(
+                        "messageKey", "spotRejected",
+                        "source", event.source(),
+                        "reasonCode", event.knownReasonCode(),
+                        "parkingSpotId", event.parkingSpotId().toString()),
+                Map.of("deeplink", "/my-spots"), true);
+    }
+
+    /**
+     * The owner's spot was never published because it could not be reviewed in time. Not a penalty, so not a
+     * warning; the link opens the owner's spots, where it can be shared again.
+     */
+    public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
+        if (!claimEvent(event.eventId(), ParkingSpotReviewFailedEvent.TYPE)) {
+            return;
+        }
+        if (event.isLiveFailure()) {
+            createInAppNotification(event.ownerUserId(), NotificationType.SYSTEM,
+                    Map.of("messageKey", "spotReviewFailed"),
+                    Map.of("deeplink", "/my-spots"));
+        }
     }
 
     // --- Moderation action events (parkio.moderation.action) ---
 
+    /**
+     * A suspension ends every session of the user, so their devices stop receiving the user's pushes: the device
+     * that is signed out cannot deactivate its own token. The user's devices register again at their next sign-in.
+     * A token registered after the suspension (a late or replayed event, the user restored and signed in again)
+     * belongs to a session the suspension did not end, and stays active.
+     */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
             return;
+        }
+        Instant now = clock.instant();
+        for (DeviceToken token : deviceTokens.findActiveByUserId(event.userId())) {
+            if (event.occurredAt() == null || !token.lastRegisteredAt().isAfter(event.occurredAt())) {
+                token.deactivate(now);
+                deviceTokens.save(token);
+            }
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of("messageKey", "accountSuspended"),
@@ -187,16 +263,17 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/profile"));
     }
 
-    /** Notifies the spot owner of a moderator rejection — only when the owner is known. */
+    /**
+     * Notifies the spot owner of a moderator rejection, only when the owner is known. parking-service announces
+     * the same rejection once it is applied; the owner hears about it once ({@link #noticeSpotRejection}).
+     */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
         if (!claimEvent(event.eventId(), "ParkingSpotRejectedByModerator")) {
             return;
         }
-        if (event.ownerUserId() != null) {
-            createInAppNotification(event.ownerUserId(), NotificationType.WARNING,
-                    Map.of("messageKey", "spotRejectedByModerator"),
-                    Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
-        }
+        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
+                Map.of("messageKey", "spotRejectedByModerator"),
+                Map.of("deeplink", spotDeeplink(event.parkingSpotId())), false);
     }
 
     // --- Moderation case events (parkio.moderation.case) ---
@@ -279,13 +356,23 @@ public class NotificationApplicationService {
         }
         Instant now = clock.instant();
         tokenHandover.deactivateForOtherUsers(command.token(), command.userId(), now);
-        return deviceTokens.findByUserIdAndToken(command.userId(), command.token())
+        DeviceToken registered = deviceTokens.findByUserIdAndToken(command.userId(), command.token())
                 .map(existing -> {
                     existing.reactivate(now);
                     return deviceTokens.save(existing);
                 })
                 .orElseGet(() -> deviceTokens.save(
                         DeviceToken.register(command.userId(), command.token(), command.platform(), now)));
+        // Over the limit, the tokens not registered again for longest go: most likely reinstalled or replaced devices.
+        List<DeviceToken> others = deviceTokens.findActiveByUserId(command.userId()).stream()
+                .filter(token -> !token.id().equals(registered.id()))
+                .sorted(Comparator.comparing(DeviceToken::lastRegisteredAt))
+                .toList();
+        for (int i = 0; i < others.size() - (MAX_ACTIVE_DEVICE_TOKENS - 1); i++) {
+            others.get(i).deactivate(now);
+            deviceTokens.save(others.get(i));
+        }
+        return registered;
     }
 
     /** Deactivates the caller's own device token; another user's id is treated as not found. */
@@ -362,6 +449,19 @@ public class NotificationApplicationService {
                 Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return"));
     }
 
+    /**
+     * Creates the "spots near home" notification once per expected return: a return check that user-service hands
+     * out again, because its completion failed, finds it already sent. Without an expected return there is no key.
+     */
+    public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel, Instant expectedReturnAt) {
+        if (expectedReturnAt != null && !claimEvent(UUID.nameUUIDFromBytes(
+                ("SmartReturnAvailable|" + userId + "|" + expectedReturnAt).getBytes(StandardCharsets.UTF_8)),
+                "SmartReturnAvailable")) {
+            return null;
+        }
+        return createSmartReturnParkingAvailable(userId, areaLabel);
+    }
+
     public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel) {
         return createInAppNotification(userId, NotificationType.SMART_RETURN_AVAILABLE,
                 Map.of("messageKey", "smartReturnAvailable"),
@@ -395,12 +495,77 @@ public class NotificationApplicationService {
 
     // --- Internals ---
 
+    /**
+     * One rejection reaches this service as up to three events: parking-service's applied rejection, moderation's
+     * decision when it names the owner, and the legacy {@code ParkingSpotRejected}. A rejected spot stays rejected,
+     * so a key per spot, claimed in the inbox with the notice, lets the first of them tell the owner and the others
+     * add nothing. The notice has an id derived from the spot, so the applied rejection, which parking-service writes
+     * only after it has applied moderation's decision, can find the notice that decision created and rewrite it in
+     * place: same row, same read state, no second push. The fence runs first, so an erased owner leaves no key.
+     */
+    private void noticeSpotRejection(UUID ownerUserId, UUID parkingSpotId, NotificationType type,
+                                     Map<String, String> variables, Map<String, String> metadata,
+                                     boolean supersedesEarlierNotice) {
+        if (ownerUserId == null || !ownerFence.admitWrite(ownerUserId)) {
+            return;
+        }
+        if (parkingSpotId == null) {
+            createInAppNotification(ownerUserId, type, variables, metadata);
+            return;
+        }
+        UUID noticeId = spotRejectionNoticeId(parkingSpotId);
+        if (claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE)) {
+            createInAppNotification(noticeId, ownerUserId, type, variables, metadata);
+            return;
+        }
+        if (!supersedesEarlierNotice) {
+            return;
+        }
+        notifications.findById(noticeId)
+                .filter(existing -> existing.isOwnedBy(ownerUserId))
+                .filter(existing -> !variables.get("messageKey").equals(existing.metadata().get("messageKey")))
+                .ifPresent(existing -> {
+                    Rendered rendered = render(ownerUserId, type, variables, metadata);
+                    notifications.rewriteContent(noticeId, ownerUserId, type, rendered.content().title(),
+                            rendered.content().body(), rendered.metadata());
+                });
+    }
+
+    static UUID spotRejectionNoticeKey(UUID parkingSpotId) {
+        return UUID.nameUUIDFromBytes((SPOT_REJECTION_NOTICE + "|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The id of the owner's rejection notice for the spot, so a later event of the same rejection can find it. */
+    static UUID spotRejectionNoticeId(UUID parkingSpotId) {
+        return UUID.nameUUIDFromBytes(
+                (SPOT_REJECTION_NOTICE + "|notification|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
+
     private Notification createInAppNotification(UUID userId, NotificationType type, Map<String, String> variables,
                                                 Map<String, String> metadata) {
+        return createInAppNotification(UUID.randomUUID(), userId, type, variables, metadata);
+    }
+
+    private record Rendered(NotificationTemplate.RenderedContent content, Map<String, String> metadata) {
+    }
+
+    private Notification createInAppNotification(UUID id, UUID userId, NotificationType type,
+                                                Map<String, String> variables, Map<String, String> metadata) {
         if (!ownerFence.admitWrite(userId)) {
             return null;
         }
         Instant now = clock.instant();
+        Rendered rendered = render(userId, type, variables, metadata);
+        Notification notification = notifications.save(new Notification(id, userId, type, NotificationChannel.IN_APP,
+                rendered.content().title(), rendered.content().body(), rendered.metadata(), NotificationStatus.SENT,
+                now, null, null));
+        outbox.append(NotificationCreatedEvent.of(notification, now));
+        delivery.enqueuePushDelivery(notification);
+        return notification;
+    }
+
+    private Rendered render(UUID userId, NotificationType type, Map<String, String> variables,
+                            Map<String, String> metadata) {
         Map<String, String> vars = variables == null ? Map.of() : variables;
         String messageKey = resolveMessageKey(type, vars);
         NotificationLocale locale = userLocales.resolvePreferredLocale(userId);
@@ -415,11 +580,7 @@ public class NotificationApplicationService {
         if (metadata != null && !metadata.isEmpty()) {
             storedMetadata.putAll(metadata);
         }
-        Notification notification = notifications.save(Notification.create(
-                userId, type, NotificationChannel.IN_APP, content.title(), content.body(), storedMetadata, now));
-        outbox.append(NotificationCreatedEvent.of(notification, now));
-        delivery.enqueuePushDelivery(notification);
-        return notification;
+        return new Rendered(content, storedMetadata);
     }
 
     private static String resolveMessageKey(NotificationType type, Map<String, String> variables) {

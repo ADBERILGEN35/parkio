@@ -8,7 +8,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { describeAuthError } from '@/api/error-messages';
+import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
@@ -19,8 +19,8 @@ import {
   createRegisterProfileSchema,
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
-import { showError, showSuccess } from '@/lib/toast';
-import { useRegistrationMode } from '@/auth/useRegistrationMode';
+import { showSuccess } from '@/lib/toast';
+import { useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 function registrationLocale(linkLocale: ParkioLocale | null, language: string): ParkioLocale {
@@ -28,11 +28,40 @@ function registrationLocale(linkLocale: ParkioLocale | null, language: string): 
   return language === 'en' ? 'en' : 'tr';
 }
 
+/** Holds the invite token for this tab: it leaves the address at once, and a reload must not lose it. */
+const INVITE_STORAGE_KEY = 'parkio.registerInvite';
+
+function readStoredInvite(): string | null {
+  try {
+    return window.sessionStorage.getItem(INVITE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeInvite(token: string | null) {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(INVITE_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(INVITE_STORAGE_KEY);
+    }
+  } catch {
+    // Storage is blocked: the token lives as long as the page does.
+  }
+}
+
 function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unknown' {
   if (isParkioApiError(error) && error.fieldErrors?.length) return 'validation';
-  if (error instanceof TypeError) return 'network';
+  if (isConnectionFailure(error) || error instanceof TypeError) return 'network';
   return 'unknown';
 }
+
+/** A success status whose body does not name the new account: nothing confirms the registration. */
+class UnreadableRegistrationAnswer extends Error {}
+
+/** Allowed in a phone number besides digits: the plus sign, spaces, dots, dashes and parentheses. */
+const PHONE_PATTERN = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
 
 export function RegisterPage() {
   const { authApi } = useParkioSdk();
@@ -40,12 +69,18 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const setLocale = useLocaleStore((s) => s.setLocale);
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState<string | null>(
+    () => searchParams.get('invite')?.trim() || readStoredInvite(),
+  );
   /** Explicit `lang` from the invite URL; wins over persisted browser language. */
   const [linkLocale, setLinkLocale] = useState<ParkioLocale | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
-  const registrationMode = useRegistrationMode();
+  const {
+    mode: registrationMode,
+    confirmed: registrationModeConfirmed,
+    retry: retryRegistrationMode,
+  } = useRegistrationModeState();
 
   const schema = useMemo(() => createRegisterProfileSchema(t), [t]);
   const requirements = useMemo(() => getPasswordRequirements(t), [t]);
@@ -80,6 +115,7 @@ export function RegisterPage() {
     let changed = false;
     if (token) {
       setInviteToken(token);
+      storeInvite(token);
       next.delete('invite');
       changed = true;
     }
@@ -94,7 +130,20 @@ export function RegisterPage() {
     }
   }, [searchParams, setSearchParams, setLocale]);
 
+  // Only on the server's word: "closed" is also the guess before its answer and after a failed
+  // check, and dropping the invite then would lose it on a reload.
+  useEffect(() => {
+    if (registrationModeConfirmed && registrationMode === 'CLOSED') {
+      storeInvite(null);
+    }
+  }, [registrationMode, registrationModeConfirmed]);
+
   const onSubmit = handleSubmit(async (values) => {
+    const phone = values.phoneNumber?.trim();
+    if (phone && !PHONE_PATTERN.test(phone)) {
+      setError('phoneNumber', { message: t('auth:register.phoneInvalid') });
+      return;
+    }
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_signup_attempted');
@@ -105,15 +154,20 @@ export function RegisterPage() {
         locale: registrationLocale(linkLocale, i18n.language),
         inviteToken: inviteToken ?? undefined,
       });
+      const registeredId: unknown =
+        registered && typeof registered === 'object' ? registered.user?.id : undefined;
+      if (typeof registeredId !== 'string' || !registeredId) {
+        throw new UnreadableRegistrationAnswer();
+      }
       // Bind the deferred profile fields to the account the backend just created.
       setPendingProfile(
         {
           displayName: values.displayName.trim(),
           phoneNumber: values.phoneNumber?.trim() || undefined,
         },
-        // A response without an id stores nothing (fail closed).
-        registered.user?.id ?? '',
+        registeredId,
       );
+      storeInvite(null);
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));
       // The address travels in navigation state, never in the URL (CL-F39.1).
@@ -122,10 +176,14 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
       });
-      const friendly = describeAuthError(error, t('errors:auth.registrationFailed'), t);
+      const friendly = error instanceof UnreadableRegistrationAnswer
+        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
+        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
+          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
+        });
+      // One announcement: the inline alert below the form.
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {
           setError(fe.field, { message: fe.message });
@@ -134,9 +192,47 @@ export function RegisterPage() {
     }
   });
 
-  if (registrationMode === 'CLOSED') {
+  if (registrationMode === 'CHECKING') {
     return (
-      <AuthSplitLayout title={t('auth:register.closedTitle')} subtitle={t('auth:register.closedMessage')}>
+      <AuthSplitLayout title={t('auth:register.title')} subtitle={t('auth:register.subtitle')}>
+        <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant" role="status">
+          <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+          {t('auth:register.checkingMode')}
+        </p>
+      </AuthSplitLayout>
+    );
+  }
+
+  if (registrationMode === 'UNAVAILABLE') {
+    return (
+      <AuthSplitLayout
+        title={t('auth:register.modeUnavailableTitle')}
+        subtitle={t('auth:register.modeUnavailableMessage')}
+      >
+        <div className="flex flex-col gap-sm">
+          <Button type="button" onClick={retryRegistrationMode} className="w-full">
+            <Icon name="refresh" className="text-[18px] leading-none" />
+            {t('auth:register.retryMode')}
+          </Button>
+          <Link
+            to="/login"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-outline px-lg py-sm text-label-md font-semibold text-on-surface"
+          >
+            {t('auth:register.signInLink')}
+          </Link>
+        </div>
+      </AuthSplitLayout>
+    );
+  }
+
+  // Without its token an invited sign-up can only be refused, so the page says how to get in.
+  const inviteMissing = registrationMode === 'INVITE' && !inviteToken;
+  if (registrationMode === 'CLOSED' || inviteMissing) {
+    return (
+      <AuthSplitLayout
+        title={t(inviteMissing ? 'auth:register.inviteOnlyTitle' : 'auth:register.closedTitle')}
+        subtitle={t(inviteMissing ? 'auth:register.inviteOnlyMessage' : 'auth:register.closedMessage')}
+      >
         <div className="flex flex-col gap-sm">
           <Link
             to="/explore"
@@ -165,7 +261,7 @@ export function RegisterPage() {
 
   return (
     <AuthSplitLayout title={t('auth:register.title')} subtitle={t('auth:register.subtitle')}>
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:register.displayName')}
           autoComplete="name"
@@ -228,10 +324,12 @@ export function RegisterPage() {
             />
             <span>
               {t('auth:register.termsPrefix')}{' '}
-              {/* parkio.dev publishes both documents in English only (#811). */}
+              {/* parkio.dev publishes both documents in English only (#811). A new tab keeps the typed form. */}
               <a
                 href="https://parkio.dev/terms/"
                 hrefLang="en"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="font-semibold text-primary hover:underline"
               >
                 {t('auth:register.terms')}
@@ -240,6 +338,8 @@ export function RegisterPage() {
               <a
                 href="https://parkio.dev/privacy/"
                 hrefLang="en"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="font-semibold text-primary hover:underline"
               >
                 {t('auth:register.privacy')}

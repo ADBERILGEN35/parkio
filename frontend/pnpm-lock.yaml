@@ -239,6 +239,9 @@ importers:
       expo:
         specifier: ~56.0.24
         version: 56.0.24(c91c7994edbe58f1eb8b0b71f15165eb)
+      expo-application:
+        specifier: ~56.0.3
+        version: 56.0.3(expo@56.0.24)
       expo-blur:
         specifier: ~56.0.4
         version: 56.0.4(expo@56.0.24)(react-native@0.85.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@6.0.3))(@react-native/jest-preset@0.85.3(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1))(@react-native/metro-config@0.85.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)

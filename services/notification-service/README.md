@@ -94,7 +94,12 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
 - `UserLevelChanged` → `LEVEL_UP` in-app notification
 - `PointsEarned` → `POINT_EARNED` in-app notification
 - `PointsDeducted` → `WARNING` in-app notification
-- `ParkingSpotRejected` → `WARNING` notification for the spot owner
+- `ParkingSpotRejectionApplied` (parking-service) → `SYSTEM` notification `spotRejected`
+  for the spot owner, with `source`, `reasonCode` (unknown → `OTHER`) and a link to
+  `/my-spots`. The legacy `ParkingSpotRejected` (`WARNING`) and moderation's
+  `ParkingSpotRejectedByModerator` (`WARNING`, owner known) tell the owner about the same
+  rejection; a per-spot inbox key lets only the first of the three create a notification,
+  and `ParkingSpotRejectionApplied` rewrites an earlier moderator or legacy notice in place
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
 - `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
   preference (see "The notifications switch" below); `UserProfileCreated` on the same
@@ -213,18 +218,28 @@ a sanitised failure reason — **never** the raw token value (ai-context/07).
 or records the failure. It is **disabled by default in tests**.
 
 **Scheduler.** The worker runs on its own scheduler, `pushDeliveryTaskScheduler`, with
-one `push-delivery-` thread. Every other scheduled job (the outbox relay, the retention
-cleanup and both Smart Return jobs) keeps Spring Boot's default scheduler, one
-`scheduling-` thread. While Expo does not answer, a tick waits out the read timeout once
-per attempt (see the Expo bounds below), and only push delivery waits with it (#641).
+one `push-delivery-` thread. Both Smart Return jobs run on a scheduler of their own,
+`smartReturnTaskScheduler`, one `smart-return-` thread; the outbox relay and the retention
+cleanup keep Spring Boot's default scheduler, one `scheduling-` thread. While Expo does not
+answer, a tick waits out the read timeout once per attempt (see the Expo bounds below), and
+only push delivery waits with it (#641). A slow user-service or parking-service holds only
+the Smart Return jobs.
 
-**Cluster safety.** Each tick claims its batch with
-`SELECT … FOR UPDATE SKIP LOCKED` inside the tick's transaction, so multiple
+**Cluster safety.** Each attempt is claimed with `SELECT … FOR UPDATE SKIP LOCKED`
+(one row), sent and recorded in a transaction of its own, so multiple
 notification-service replicas can run the worker concurrently without ever sending
-the same attempt twice: rows claimed by one replica are invisible to the others
-until the batch commits. The pending queue is served by a **partial index**
+the same attempt twice: a row claimed by one replica is invisible to the others while
+it is sent. A failed commit can only make that one attempt due again, never the pushes
+sent before it in the tick. The pending queue is served by a **partial index**
 (`idx_nda_pending_next_attempt` on `next_attempt_at WHERE status = 'PENDING'`) that
 stays small as terminal rows accumulate.
+
+**Maximum age.** A push is worth sending only while it is current. Each tick first marks
+every `PENDING` attempt created more than `max-age` ago `SKIPPED` with reason `EXPIRED`, in
+one statement, so a large stale backlog (delivery switched on after a pause) does not hold
+up the fresh pushes behind it; `parkio.notification.delivery.worker.expired.count` counts
+them. While the worker is disabled, a new notification records one `SKIPPED` attempt
+(`PUSH_DELIVERY_DISABLED`) instead of one `PENDING` attempt per token, so no backlog builds.
 
 **Shutdown.** When shutdown interrupts a tick that is still sending (the scheduler calls
 `shutdownNow()` once the 30s lifecycle stop phase has ended), the send in flight ends as
@@ -255,6 +270,9 @@ or token values.
 | `parkio.notification.delivery.push.batch-size` | `PARKIO_PUSH_DELIVERY_BATCH_SIZE` | `100` | Attempts per tick |
 | `parkio.notification.delivery.push.max-attempts` | `PARKIO_PUSH_DELIVERY_MAX_ATTEMPTS` | `5` | Attempts before `FAILED` |
 | `parkio.notification.delivery.push.base-backoff-ms` | `PARKIO_PUSH_DELIVERY_BASE_BACKOFF_MS` | `30000` | Base retry backoff (doubled per failure) |
+| `parkio.notification.delivery.push.max-age` | `PARKIO_PUSH_DELIVERY_MAX_AGE` | `60m` | An attempt older than this is skipped (`EXPIRED`), never sent; greater than 0 |
+| `parkio.smart-return.http.connect-timeout` | `PARKIO_SMART_RETURN_HTTP_CONNECT_TIMEOUT` | `2s` | Connect bound of each Smart Return call to user-service and parking-service; at most `10s` |
+| `parkio.smart-return.http.read-timeout` | `PARKIO_SMART_RETURN_HTTP_READ_TIMEOUT` | `10s` | Bound on each whole Smart Return call; at most `30s` (below the 300s return-check claim) |
 
 ### Provider modes (local/dev)
 
@@ -307,6 +325,11 @@ Push metrics: `parkio.notification.push.{sent,failed,invalid_token,provider_unav
 `provider_unavailable` counts only retryable failures (no connection, or an HTTP rejection
 other than 401/403); `outcome_unknown` counts terminal `PROVIDER_OUTCOME_UNKNOWN` results;
 HTTP 401/403 counts under `failed`, like the ticket-level credential errors.
+The backlog gauges `parkio.notification.delivery.{pending,sent,failed,skipped}.count`: pending is
+counted on every scrape (partial index); sent, failed and skipped share one grouped count of the
+attempts table, refreshed at most once per `parkio.notification.delivery.metrics.terminal-refresh`
+(default `PT1M`). An attempt whose notification or device token no longer exists fails at once
+(`NOTIFICATION_NOT_FOUND`, `MISSING_DEVICE_TOKEN`) instead of being retried.
 
 Expo send accepts either a single ticket or a one-element ticket array. `SENT`
 means **Expo ticket accepted**, not delivery to FCM/APNs or a device; the real ticket

@@ -20,7 +20,7 @@ public class MediaSpotLinkRepositoryAdapter implements MediaSpotLinkRepository {
 
     @Override
     public void link(UUID mediaId, UUID parkingSpotId, Instant linkedAt) {
-        jpa.insertIfAbsent(mediaId, parkingSpotId, linkedAt);
+        jpa.upsertLink(mediaId, parkingSpotId, linkedAt);
     }
 
     @Override

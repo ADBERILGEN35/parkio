@@ -1,8 +1,9 @@
 import { Icon, IconButton, StatusBadge, cn, getTrustFreshnessVisual } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { enumLabel, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
+import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance, type SpotWithDistance } from '@/lib/spotDiscovery';
 
 export interface SelectedSpotPreviewProps {
@@ -22,6 +23,7 @@ export interface SelectedSpotPreviewProps {
  */
 export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPreviewProps) {
   const { t } = useTranslation(['map', 'common']);
+  const { search: mapSearch } = useLocation();
   const freshness = getTrustFreshnessVisual(spot.updatedAt);
   const address = spot.addressText ?? `${spot.latitude.toFixed(5)}, ${spot.longitude.toFixed(5)}`;
 
@@ -84,6 +86,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
 
       <Link
         to={`/spots/${spot.id}`}
+        state={mapLinkState(mapSearch)}
         className="mt-md inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
       >
         <Icon name="arrow_forward" className="text-[18px] leading-none" />

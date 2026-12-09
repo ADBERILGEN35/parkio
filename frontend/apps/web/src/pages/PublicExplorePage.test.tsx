@@ -30,6 +30,8 @@ const mapRenders = vi.hoisted(
       municipalFacilities: Array<{ id: string; latitude: number; longitude: number }>;
       fanOutMunicipalMarkers?: boolean;
       topOverlayRef?: { current: HTMLElement | null };
+      recenterRequest?: number;
+      frameRevision?: string;
     }>,
 );
 
@@ -45,7 +47,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutMunicipalMarkers,
     topOverlayRef,
     onViewCenterChange,
+    recenterRequest,
+    discoveryFrame,
   }: {
+    recenterRequest?: number;
+    discoveryFrame?: { revision: string };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
     onLocate?: () => void;
@@ -57,7 +63,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     topOverlayRef?: { current: HTMLElement | null };
     onViewCenterChange?: (center: { lat: number; lng: number }) => void;
   }) => {
-    mapRenders.push({ municipalFacilities, fanOutMunicipalMarkers, topOverlayRef });
+    mapRenders.push({
+      municipalFacilities,
+      fanOutMunicipalMarkers,
+      topOverlayRef,
+      recenterRequest,
+      frameRevision: discoveryFrame?.revision,
+    });
     return (
     <div aria-label="Parkio public parking map" data-testid="public-explore-map">
       {/* Stands in for MapLibre reporting a style that never loaded (CL-F20). */}
@@ -610,6 +622,28 @@ describe('PublicExplorePage', () => {
     expect(located.lng).toBe('27.2');
     expect(Number(located.limit)).toBeLessThanOrEqual(6);
     expect(Number(located.radiusMeters)).toBeLessThanOrEqual(5000);
+  });
+
+  it('sends the map back and frames it again when locate finds the position it already had', async () => {
+    getCurrentPosition.mockImplementation((success: PositionCallback) => {
+      success(grantedPosition(38.45, 27.2));
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await screen.findByTestId('public-explore-map');
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+    await waitFor(() => expect(mapRenders.at(-1)?.frameRevision).toContain('38.450000,27.200000'));
+    await waitFor(() => expect(screen.getByTestId('map-floating-locate')).toBeEnabled());
+    const first = mapRenders.at(-1)!;
+
+    // The user has panned away; the fix is the same, so the centre the map is given does not change.
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+
+    await waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mapRenders.at(-1)?.recenterRequest).not.toBe(first.recenterRequest));
+    expect(mapRenders.at(-1)?.frameRevision).not.toBe(first.frameRevision);
   });
 
   it('shows municipal and community teasers and gates them without leaking hidden rows', async () => {

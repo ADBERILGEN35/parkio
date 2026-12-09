@@ -2,13 +2,16 @@ package com.parkio.aivalidation.infrastructure.vision;
 
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiRiskType;
+import com.parkio.aivalidation.domain.AiValidationFinding;
 import com.parkio.aivalidation.domain.AiValidationResult;
 import com.parkio.aivalidation.domain.AiValidationStatus;
 import com.parkio.aivalidation.domain.ContentClassification;
 import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.DecisionSource;
 import com.parkio.aivalidation.domain.DeterministicAiValidator;
+import com.parkio.aivalidation.domain.ModerationDecision;
 import com.parkio.aivalidation.domain.ModerationProvenance;
+import com.parkio.aivalidation.domain.ModerationSignals;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,9 +19,11 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -190,8 +195,7 @@ public class VisionContentRiskClassifier implements ContentRiskClassifier {
     }
 
     private Optional<ContentClassification> reusableClassification(UUID mediaId) {
-        return results.findByMediaId(mediaId).stream()
-                .max(Comparator.comparing(AiValidationResult::createdAt))
+        return results.findLatestByMediaId(mediaId)
                 .flatMap(result -> mapReusable(result, clock.instant()));
     }
 
@@ -218,9 +222,81 @@ public class VisionContentRiskClassifier implements ContentRiskClassifier {
         }
         metrics.recordReuse();
         ModerationProvenance reused = persisted.withDecisionSource(DecisionSource.REUSED);
-        return Optional.of(ContentClassification.semantic(reuseVerdict.get(), "reused")
-                .withProvenance(reused));
+        return Optional.of(reusedClassification(result, reuseVerdict.get()).withProvenance(reused));
     }
+
+    /**
+     * Rebuilds the classification a persisted result was made from, so a reused verdict keeps
+     * the model's reason, the rejection reason the owner is shown, the assessments and the
+     * moderation decision. Signals round-trip only the fields that are persisted.
+     */
+    private static ContentClassification reusedClassification(AiValidationResult result, Verdict verdict) {
+        String reasonCode = findingSuffix(result, DeterministicAiValidator.REASON_CODE_PREFIX);
+        return ContentClassification.semantic(
+                verdict,
+                reasonCode == null ? "reused" : reasonCode,
+                findingSuffix(result, DeterministicAiValidator.ASSESSMENT_CLAIMED_REGION_PREFIX),
+                findingSuffix(result, DeterministicAiValidator.ASSESSMENT_VEHICLE_FIT_PREFIX),
+                findingSuffix(result, DeterministicAiValidator.ASSESSMENT_OBSTRUCTION_PREFIX),
+                findingSuffix(result, DeterministicAiValidator.ASSESSMENT_LEGALITY_PREFIX),
+                persistedDecision(result),
+                persistedSignals(result),
+                findingSuffix(result, DeterministicAiValidator.REJECTION_REASON_CODE_PREFIX));
+    }
+
+    private static String findingSuffix(AiValidationResult result, String prefix) {
+        return result.findings().stream()
+                .map(AiValidationFinding::message)
+                .filter(m -> m != null && m.startsWith(prefix))
+                .map(m -> m.substring(prefix.length()))
+                .filter(s -> !s.isBlank())
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static ModerationDecision persistedDecision(AiValidationResult result) {
+        String name = findingSuffix(result, DeterministicAiValidator.MODERATION_DECISION_PREFIX);
+        if (name == null) {
+            return null;
+        }
+        try {
+            return ModerationDecision.valueOf(name);
+        } catch (IllegalArgumentException unknown) {
+            return null;
+        }
+    }
+
+    private static ModerationSignals persistedSignals(AiValidationResult result) {
+        Map<String, String> values = new HashMap<>();
+        for (AiValidationFinding finding : result.findings()) {
+            String message = finding.message();
+            if (message == null || !message.startsWith(DeterministicAiValidator.MODERATION_SIGNAL_PREFIX)) {
+                continue;
+            }
+            String entry = message.substring(DeterministicAiValidator.MODERATION_SIGNAL_PREFIX.length());
+            int eq = entry.indexOf('=');
+            if (eq > 0) {
+                values.putIfAbsent(entry.substring(0, eq), entry.substring(eq + 1));
+            }
+        }
+        if (!values.keySet().containsAll(PERSISTED_SIGNAL_KEYS)) {
+            return null;
+        }
+        String sceneType = values.get("sceneType");
+        return new ModerationSignals(
+                "null".equals(sceneType) ? null : sceneType,
+                Boolean.parseBoolean(values.get("roadContext")),
+                Boolean.parseBoolean(values.get("parkingContext")),
+                Boolean.parseBoolean(values.get("openSpace")),
+                Boolean.parseBoolean(values.get("irrelevant")),
+                Boolean.parseBoolean(values.get("usable")),
+                Boolean.parseBoolean(values.get("legalityConcern")),
+                0.0, 0.0, 0.0, 0.0, List.of());
+    }
+
+    private static final Set<String> PERSISTED_SIGNAL_KEYS = Set.of(
+            "sceneType", "roadContext", "parkingContext", "openSpace", "irrelevant", "usable",
+            "legalityConcern");
 
     /** The verdict a persisted result would contribute if reuse were allowed. */
     private Optional<Verdict> reuseVerdictOf(AiValidationResult result, Instant now) {

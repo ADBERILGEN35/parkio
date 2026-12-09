@@ -1,6 +1,7 @@
 package com.parkio.notification.infrastructure.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -13,6 +14,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -69,6 +72,76 @@ class ParkingEventsKafkaConsumerTest {
         verify(service).handleParkingSpotRejected(captor.capture());
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
         verify(ack).acknowledge();
+    }
+
+    @Test
+    void dispatchesParkingSpotReviewFailedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("previousStatus", "PENDING_REVIEW");
+        payload.put("reason", "STALE_BEFORE_PUBLICATION");
+        payload.put("attempts", 1);
+        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotReviewFailed", payload), "ParkingSpotReviewFailed", ack);
+
+        ArgumentCaptor<ParkingSpotReviewFailedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotReviewFailedEvent.class);
+        verify(service).handleParkingSpotReviewFailed(captor.capture());
+        assertThat(captor.getValue().ownerUserId()).isEqualTo(owner);
+        assertThat(captor.getValue().reason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        verify(ack).acknowledge();
+    }
+
+    /** The contract's own example, with the fraction digits the producer's clock may give. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "2026-12-09T10:00:00Z", "2026-12-09T10:00:00.123Z", "2026-12-09T10:00:00.123456Z",
+            "2026-12-09T10:00:00.123456789Z"})
+    void dispatchesParkingSpotRejectionAppliedAndAcks(String occurredAt) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("source", "MODERATOR");
+        payload.put("reasonCode", "MANUAL_MODERATOR_REJECTION");
+        payload.put("occurredAt", occurredAt);
+        // A field a later producer version may append; production reads with fail-on-unknown-properties off.
+        payload.put("addedInALaterVersion", "ignored");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload), null, ack);
+
+        ArgumentCaptor<ParkingSpotRejectionAppliedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotRejectionAppliedEvent.class);
+        verify(service).handleParkingSpotRejectionApplied(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ParkingSpotRejectionAppliedEvent(eventId, spotId, owner,
+                "MODERATOR", "MANUAL_MODERATOR_REJECTION", java.time.Instant.parse(occurredAt)));
+        verify(ack).acknowledge();
+    }
+
+    /** An unreadable payload is thrown to the container, which retries it and dead-letters it, unacknowledged. */
+    @Test
+    void malformedParkingSpotRejectionAppliedIsNotAcknowledged() {
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", "not-a-uuid");
+        payload.put("parkingSpotId", spotId.toString());
+
+        assertThatThrownBy(() -> consumer.onMessage(
+                record(UUID.randomUUID(), spotId, "ParkingSpotRejectionApplied", payload), null, ack))
+                .isInstanceOf(Exception.class);
+
+        verify(service, never()).handleParkingSpotRejectionApplied(any());
+        verify(ack, never()).acknowledge();
     }
 
     @Test

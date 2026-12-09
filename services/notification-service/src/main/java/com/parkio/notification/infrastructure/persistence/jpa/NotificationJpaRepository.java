@@ -1,5 +1,6 @@
 package com.parkio.notification.infrastructure.persistence.jpa;
 
+import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.infrastructure.persistence.entity.NotificationEntity;
 import java.time.Instant;
 import java.util.List;
@@ -35,4 +36,13 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
             + " n.readAt = :readAt, n.version = n.version + 1"
             + " where n.userId = :userId and n.status <> com.parkio.notification.domain.NotificationStatus.READ")
     int markAllReadByUserId(@Param("userId") UUID userId, @Param("readAt") Instant readAt);
+
+    /** Rewrites what a notification says; status, read time and creation time stay. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update NotificationEntity n set n.type = :type, n.title = :title, n.body = :body,"
+            + " n.metadata = :metadata, n.version = n.version + 1 where n.id = :id and n.userId = :userId")
+    int rewriteContent(@Param("id") UUID id, @Param("userId") UUID userId,
+                       @Param("type") NotificationType type,
+                       @Param("title") String title, @Param("body") String body,
+                       @Param("metadata") String metadata);
 }

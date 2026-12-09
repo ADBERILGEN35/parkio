@@ -33,6 +33,7 @@ import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useNowTick } from '@/components/spots/FreshnessRing';
+import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 
 /**
  * Municipal facility detail — Pencil / Living Signal.
@@ -216,8 +217,8 @@ export function MunicipalFacilityDetailScreen() {
               <Badge
                 label={occupancyLabel}
                 icon={occupancyBadgeIcon(fields.occupancyKind)}
-                fg={occupancyBadgeColors(fields.occupancyKind, colors).fg}
-                bg={occupancyBadgeColors(fields.occupancyKind, colors).bg}
+                fg={occupancyBadgeColors(fields.occupancyKind, colors, theme.mode).fg}
+                bg={occupancyBadgeColors(fields.occupancyKind, colors, theme.mode).bg}
                 size="sm"
               />
               <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
@@ -413,23 +414,6 @@ function occupancyBadgeIcon(
   }
 }
 
-function occupancyBadgeColors(
-  kind: ReturnType<typeof buildMunicipalFacilityDetailFields>['occupancyKind'],
-  colors: ReturnType<typeof useTheme>['colors'],
-): { fg: string; bg: string } {
-  switch (kind) {
-    case 'live':
-    case 'aging':
-      return { fg: colors.secondary, bg: colors.secondaryContainer };
-    case 'stale_live':
-      return { fg: colors.tertiary, bg: colors.tertiaryContainer };
-    case 'invalid':
-      return { fg: colors.error, bg: colors.errorContainer };
-    case 'static':
-    default:
-      return { fg: colors.onSurfaceVariant, bg: colors.surfaceContainer2 };
-  }
-}
 
 function Metric({
   label,

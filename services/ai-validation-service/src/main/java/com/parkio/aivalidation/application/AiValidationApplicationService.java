@@ -16,6 +16,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,6 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class AiValidationApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiValidationApplicationService.class);
 
     private final AiValidationResultRepository results;
     private final InboxEventRepository inbox;
@@ -63,13 +67,20 @@ public class AiValidationApplicationService {
     /** A newly uploaded media object is analysed for an advisory result. */
     public void handleMediaUploaded(MediaUploadedEvent event) {
         // Owner is used only for tombstone admission; requestedBy stays unset for events.
-        processEvent(event.eventId(), "MediaUploaded", event.mediaId(), null, null, event.ownerUserId());
+        processEvent(event.eventId(), "MediaUploaded", event.mediaId(), null, null, event.ownerUserId(), false);
     }
 
-    /** A newly created spot's photo is analysed; the result is linked to the spot. */
+    /**
+     * A newly created spot's photo is analysed; the result is linked to the spot.
+     *
+     * <p>A temporary provider or media-service failure is stored but not emitted: parking-service
+     * re-requests a spot that got no answer within its validation timeout
+     * ({@code ParkingSpotModerationRetryRequested}), and that retry is answered whatever its
+     * outcome, so a lasting outage still reaches human review.
+     */
     public void handleParkingSpotCreated(ParkingSpotCreatedEvent event) {
         processEvent(event.eventId(), "ParkingSpotCreated",
-                event.mediaId(), event.parkingSpotId(), null, event.ownerUserId());
+                event.mediaId(), event.parkingSpotId(), null, event.ownerUserId(), true);
     }
 
     /**
@@ -79,14 +90,18 @@ public class AiValidationApplicationService {
      */
     public void handleModerationRetryRequested(ParkingSpotModerationRetryRequestedEvent event) {
         processEvent(event.eventId(), "ParkingSpotModerationRetryRequested",
-                event.mediaId(), event.parkingSpotId(), null, event.ownerUserId());
+                event.mediaId(), event.parkingSpotId(), null, event.ownerUserId(), false);
     }
 
-    /** Runs a manual placeholder validation requested by a moderator/admin. */
-    public AiValidationResult createManualValidation(UUID mediaId, UUID parkingSpotId, UUID requestedByUserId) {
+    /**
+     * Runs a manual validation of one media object for a moderator/admin. The result carries no
+     * spot id, so neither parking-service nor moderation-service can apply it to a spot the
+     * caller names: only the spot's own creation and retry events link a result to a spot.
+     */
+    public AiValidationResult createManualValidation(UUID mediaId, UUID requestedByUserId) {
         Instant now = clock.instant();
         // Provider I/O outside any transaction.
-        AiValidationResult result = validator.validate(mediaId, parkingSpotId, requestedByUserId, now);
+        AiValidationResult result = validator.validate(mediaId, null, requestedByUserId, now);
         return transactionTemplate.execute(status -> {
             // Recheck at persistence: do not store requested_by for an erased user.
             if (requestedByUserId != null && !ownerFence.admitWrite(requestedByUserId)) {
@@ -118,7 +133,8 @@ public class AiValidationApplicationService {
      * Phase C (short TX): claim + save + outbox.
      */
     private void processEvent(UUID eventId, String eventType, UUID mediaId,
-                              UUID parkingSpotId, UUID requestedByUserId, UUID ownerUserId) {
+                              UUID parkingSpotId, UUID requestedByUserId, UUID ownerUserId,
+                              boolean silentOnTransientFailure) {
         Boolean alreadyDone = transactionTemplate.execute(status -> inbox.alreadyProcessed(eventId));
         if (Boolean.TRUE.equals(alreadyDone)) {
             return;
@@ -138,6 +154,11 @@ public class AiValidationApplicationService {
                 return;
             }
             AiValidationResult saved = results.save(result);
+            if (silentOnTransientFailure && DeterministicAiValidator.isTransientInfrastructureFailure(saved)) {
+                log.info("Temporary vision failure for spot {} is not emitted; parking-service retries it "
+                        + "eventId={}", parkingSpotId, eventId);
+                return;
+            }
             outbox.append(AiValidationCompletedEvent.of(saved, now));
         });
     }
