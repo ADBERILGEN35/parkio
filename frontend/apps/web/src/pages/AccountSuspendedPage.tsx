@@ -1,5 +1,5 @@
 import { Button, Icon, Surface } from '@parkio/ui';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { useTranslation } from 'react-i18next';
 import { performLogout } from '@/auth/logout';
@@ -10,28 +10,8 @@ import { performLogout } from '@/auth/logout';
  */
 export function AccountSuspendedPage() {
   const { authSession } = useAppRuntime();
-  const { t, i18n } = useTranslation(['auth', 'common']);
+  const { t } = useTranslation(['auth', 'common']);
   const [signingOut, setSigningOut] = useState(false);
-
-  // This page replaces whatever route was asked for, so the tab must not keep that route's title.
-  // The route's own title is set in the same commit, by an effect that runs after this one: the
-  // microtask lets this title win.
-  useEffect(() => {
-    const previous = document.title;
-    let active = true;
-    const applyTitle = () => {
-      queueMicrotask(() => {
-        if (active) document.title = t('auth:suspended.documentTitle');
-      });
-    };
-    applyTitle();
-    i18n.on('languageChanged', applyTitle);
-    return () => {
-      active = false;
-      i18n.off('languageChanged', applyTitle);
-      document.title = previous;
-    };
-  }, [t, i18n]);
 
   const onSignOut = async () => {
     setSigningOut(true);
