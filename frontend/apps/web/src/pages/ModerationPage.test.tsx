@@ -1437,6 +1437,72 @@ describe('ModerationPage round 3 (small photos, Turkish form messages, retries)'
     expect(linkCalls).toBe(1);
   });
 
+  it('offers a fresh link when the full-size photo is refused', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    let originalLinks = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/:spotId/media-access-url`, ({ params, request }) => {
+        const variant = new URL(request.url).searchParams.get('variant');
+        if (variant === null) originalLinks += 1;
+        const name = variant ?? `original-${originalLinks}`;
+        return HttpResponse.json({
+          spotId: params.spotId,
+          mediaId: '0b8f6c3a-0000-0000-0000-0000000000d9',
+          accessUrl: `https://signed.example/${String(params.spotId)}-${name}.jpg`,
+          expiresAt: new Date(Date.now() + 5 * MINUTE_MS).toISOString(),
+          variant: variant ?? 'original',
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Show full size' }));
+    const full = await within(item).findByRole('img', { name: 'Full-size photo of the spot waiting for review' });
+    expect(full).toHaveAttribute('src', `https://signed.example/${OLDER_SPOT_ID}-original-1.jpg`);
+
+    // The signed link expired or was refused (403): the browser reports a broken image.
+    fireEvent.error(full);
+
+    expect(within(item).getByText('Photo unavailable')).toBeInTheDocument();
+    await user.click(within(item).getByRole('button', { name: 'Load the photo again' }));
+
+    expect(
+      await within(item).findByRole('img', { name: 'Full-size photo of the spot waiting for review' }),
+    ).toHaveAttribute('src', `https://signed.example/${OLDER_SPOT_ID}-original-2.jpg`);
+    expect(originalLinks).toBe(2);
+  });
+
+  it('asks for the original link when the reused full-size photo is refused', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    let linkCalls = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/:spotId/media-access-url`, ({ params }) => {
+        linkCalls += 1;
+        // An older media-service: no `variant`, so the thumbnail's answer is the original.
+        return HttpResponse.json({
+          spotId: params.spotId,
+          mediaId: '0b8f6c3a-0000-0000-0000-0000000000d9',
+          accessUrl: `https://signed.example/${String(params.spotId)}-${linkCalls}.jpg`,
+          expiresAt: new Date(Date.now() + 5 * MINUTE_MS).toISOString(),
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Show full size' }));
+    fireEvent.error(within(item).getByRole('img', { name: 'Full-size photo of the spot waiting for review' }));
+    await user.click(within(item).getByRole('button', { name: 'Load the photo again' }));
+
+    expect(
+      await within(item).findByRole('img', { name: 'Full-size photo of the spot waiting for review' }),
+    ).toHaveAttribute('src', `https://signed.example/${OLDER_SPOT_ID}-2.jpg`);
+    expect(linkCalls).toBe(2);
+  });
+
   it('says in Turkish that a case needs an action', async () => {
     await withLocale('tr');
     useModerationHandlers();

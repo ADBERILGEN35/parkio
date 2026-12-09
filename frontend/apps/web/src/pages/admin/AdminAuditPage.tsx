@@ -8,7 +8,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 import { auditActionLabel, auditResultLabel, auditTargetLabel } from './adminPageHelpers';
-import { StaffQueryError } from './StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
 const CORRELATION_SEARCH_DEBOUNCE_MS = 300;
@@ -125,7 +125,7 @@ export function AdminAuditPage() {
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
-          <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+          <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.
           <EmptyState

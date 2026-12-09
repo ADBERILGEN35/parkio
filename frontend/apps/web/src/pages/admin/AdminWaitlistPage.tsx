@@ -9,7 +9,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
-import { StaffQueryError } from './StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
   '',
@@ -139,7 +139,7 @@ export function AdminWaitlistPage() {
         {summaryQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : summaryQuery.isError ? (
-          <StaffQueryError
+          <RetryableErrorAlert
             error={summaryQuery.error}
             onRetry={summaryQuery.refetch}
             retrying={summaryQuery.isFetching}
@@ -254,7 +254,7 @@ export function AdminWaitlistPage() {
         ) : listQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : listQuery.isError ? (
-          <StaffQueryError error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
+          <RetryableErrorAlert error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
         ) : listQuery.data.content.length === 0 && page > 0 && listQuery.data.totalElements > 0 ? (
           // A page past the last one (an old link, or the last row changed status): offer the last page.
           <EmptyState

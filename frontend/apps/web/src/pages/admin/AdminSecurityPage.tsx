@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
-import { StaffQueryError } from './StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { formatNumber } from '@/lib/format';
 
 export function AdminSecurityPage() {
   const { adminApi } = useParkioSdk();
@@ -20,23 +21,27 @@ export function AdminSecurityPage() {
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
-          <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+          <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : (
           <div className="grid grid-cols-2 gap-md md:grid-cols-4">
-            <MetricCard label={t('security.metrics.suspended')} value={query.data.suspendedUsers} icon="block" />
+            <MetricCard
+              label={t('security.metrics.suspended')}
+              value={formatNumber(query.data.suspendedUsers)}
+              icon="block"
+            />
             <MetricCard
               label={t('security.metrics.pendingVerification')}
-              value={query.data.pendingVerificationUsers}
+              value={formatNumber(query.data.pendingVerificationUsers)}
               icon="mark_email_unread"
             />
             <MetricCard
               label={t('security.metrics.activeSessions')}
-              value={query.data.activeSessionCount}
+              value={formatNumber(query.data.activeSessionCount)}
               icon="login"
             />
             <MetricCard
               label={t('security.metrics.reuseDetected')}
-              value={query.data.reuseDetectedSessionCount}
+              value={formatNumber(query.data.reuseDetectedSessionCount)}
               icon="warning"
             />
           </div>

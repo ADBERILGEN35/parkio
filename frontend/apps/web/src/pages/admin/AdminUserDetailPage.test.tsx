@@ -467,6 +467,24 @@ describe('AdminUserDetailPage after an action', () => {
     expect(queryClient.getQueryState(['admin', 'audit', 0, '', ''])?.isInvalidated).toBe(true);
   });
 
+  it('leads back to the users list from an account that cannot be loaded', async () => {
+    getUser.mockReset().mockRejectedValue(new Error('offline'));
+    renderWithProviders(
+      <Routes>
+        <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['ADMIN'],
+        initialEntries: [{ pathname: `/admin/users/${USER_ID}`, state: { usersSearch: '?q=driver' } }],
+      },
+    );
+
+    expect(await screen.findByRole('link', { name: 'Back to the users list' })).toHaveAttribute(
+      'href',
+      '/admin/users?q=driver',
+    );
+  });
+
   it('asks again for an account that failed to load', async () => {
     const user = userEvent.setup();
     getUser.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(detail);

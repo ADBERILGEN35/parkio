@@ -222,6 +222,23 @@ describe('AdminAuditPage rows', () => {
     expect(screen.getByRole('link', { name: targetId })).toHaveAttribute('href', `/admin/users/${targetId}`);
   });
 
+  it('calls a result this build does not know unknown, not a failure', async () => {
+    listAuditEvents.mockResolvedValue(
+      pageOf([
+        { ...auditEvent('event-failed', 'ADMIN_USER_SUSPENDED', 'corr-failed'), result: 'FAILURE' },
+        {
+          ...auditEvent('event-partial', 'ADMIN_USER_REACTIVATED', 'corr-partial'),
+          result: 'PARTIAL' as AdminAuditEvent['result'],
+        },
+      ]),
+    );
+    renderPage('/admin/audit');
+
+    expect(await screen.findByText('Unknown result (PARTIAL)')).toBeInTheDocument();
+    // Only the failed row says Failure; the other one is the result filter's option.
+    expect(screen.getAllByText('Failure').filter((node) => node.tagName !== 'OPTION')).toHaveLength(1);
+  });
+
   it('offers the last page on a page past the end', async () => {
     const user = userEvent.setup();
     listAuditEvents.mockImplementation(async ({ page }: AdminAuditListParams) => ({

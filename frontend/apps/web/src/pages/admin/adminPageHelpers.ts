@@ -1,4 +1,4 @@
-type Translate = (key: string) => string;
+type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The audit action in the app language; a value this build does not know stays as stored. */
 export function auditActionLabel(t: Translate, action: string): string {
@@ -14,8 +14,11 @@ export function auditTargetLabel(t: Translate, type: string): string {
   return translated === key ? type : translated;
 }
 
+/** The audit result in the app language; a value this build does not know is called unknown, with its value. */
 export function auditResultLabel(t: Translate, result: string): string {
-  return result === 'SUCCESS' ? t('audit.resultSuccess') : t('audit.resultFailure');
+  if (result === 'SUCCESS') return t('audit.resultSuccess');
+  if (result === 'FAILURE') return t('audit.resultFailure');
+  return t('audit.resultUnknown', { value: result });
 }
 
 /** The admin users list the user came from (its search, filter and page), if any. */

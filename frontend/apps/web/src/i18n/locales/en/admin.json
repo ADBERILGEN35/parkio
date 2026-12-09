@@ -135,6 +135,7 @@
     "detail": {
       "title": "User",
       "breadcrumbUsers": "Users",
+      "backToUsers": "Back to the users list",
       "overview": "Overview",
       "status": "Status",
       "emailVerified": "Email verified",
@@ -179,6 +180,7 @@
     "resultAll": "All",
     "resultSuccess": "Success",
     "resultFailure": "Failure",
+    "resultUnknown": "Unknown result ({{value}})",
     "correlationLabel": "Correlation id",
     "correlationPlaceholder": "Enter the full correlation id (X-Correlation-Id)",
     "events": "Events",

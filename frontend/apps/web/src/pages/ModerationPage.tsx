@@ -53,7 +53,7 @@ import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
-import { StaffQueryError } from './admin/StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
 import {
   AccountRef,
@@ -248,7 +248,7 @@ function SpotReviewQueueCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError && query.data === undefined ? (
-        <StaffQueryError
+        <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}
@@ -593,22 +593,52 @@ function FullSpotPhoto({
   thumbnail: { accessUrl: string; variant?: string | null };
 }) {
   const { t } = useTranslation('moderation');
-  // A media-service without small copies already answered with the original.
-  const thumbnailIsOriginal = effectiveMediaVariant(thumbnail) === 'original';
-  const original = useSpotMediaAccessUrlQuery(spotId, { enabled: !thumbnailIsOriginal });
-  const url = thumbnailIsOriginal ? thumbnail.accessUrl : original.data?.accessUrl;
+  const queryClient = useQueryClient();
+  // A media-service without small copies already answered with the original; a retry after that
+  // link failed asks for the original's own link.
+  const [ownLink, setOwnLink] = useState(() => effectiveMediaVariant(thumbnail) !== 'original');
+  const original = useSpotMediaAccessUrlQuery(spotId, { enabled: ownLink });
+  const url = ownLink ? original.data?.accessUrl : thumbnail.accessUrl;
+  // The image's own load result, per link: an expired or refused link (403) is a broken image.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = (ownLink && original.isError) || (url !== undefined && url === failedUrl);
+  const retrying = ownLink && original.isFetching;
+  // After a failure the retry button stays until a new link is there, so the keyboard keeps it.
+  const [retried, setRetried] = useState(false);
+  const awaitingFreshLink = retried && retrying;
+  const retry = () => {
+    if (retrying) return;
+    setRetried(true);
+    setFailedUrl(null);
+    // A fresh link: the cached one may still look valid by its expiry and yet be refused.
+    void queryClient.invalidateQueries({ queryKey: parkingKeys.spotMediaAccessUrl(spotId), exact: true });
+    setOwnLink(true);
+  };
 
   return (
     <div className="mt-md overflow-hidden rounded-lg bg-surface-container">
-      {url ? (
-        <img src={url} alt={t('spotReviews.photoFullAlt')} className="max-h-[70vh] w-full object-contain" />
+      {/* While a fresh link is asked for, the refused one is not shown again. */}
+      {url && !failed && !awaitingFreshLink ? (
+        <img
+          src={url}
+          alt={t('spotReviews.photoFullAlt')}
+          className="max-h-[70vh] w-full object-contain"
+          onError={() => setFailedUrl(url)}
+        />
       ) : (
         <div className="flex flex-col items-center gap-xs p-md text-center">
           <p className="m-0 text-label-sm text-on-surface-variant">
-            {original.isError ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
+            {failed && !awaitingFreshLink ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
           </p>
-          {original.isError ? (
-            <Button variant="ghost" onClick={() => void original.refetch()} disabled={original.isFetching}>
+          {failed || awaitingFreshLink ? (
+            // aria-disabled, not disabled: a focused button that becomes disabled drops focus.
+            <Button
+              variant="ghost"
+              className="aria-disabled:opacity-60"
+              onClick={retry}
+              aria-disabled={retrying}
+              aria-busy={retrying}
+            >
               <Icon name="refresh" className="text-[16px] leading-none" />
               {t('spotReviews.photoRetry')}
             </Button>
@@ -703,7 +733,7 @@ function CasesCard({
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError
+        <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}
@@ -873,7 +903,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   if (query.isError) {
     return (
       <Card title={t('detail.title')}>
-        <StaffQueryError
+        <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}
@@ -1146,7 +1176,7 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError
+        <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}

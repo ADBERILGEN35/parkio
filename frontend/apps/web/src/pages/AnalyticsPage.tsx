@@ -22,8 +22,9 @@ import { useAuthStore } from '@/auth/store';
 import { analyticsKeys } from '@/data/keys';
 import { INTL_LOCALE } from '@/i18n/config';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { formatNumber } from '@/lib/format';
 import i18n from 'i18next';
-import { StaffQueryError } from './admin/StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /**
  * Platform analytics dashboard (ADMIN via manifest policy + gateway). KPI
@@ -50,11 +51,6 @@ export function AnalyticsPage() {
 
 function intlLocale(): string {
   return INTL_LOCALE[i18n.language as ParkioLocale] ?? INTL_LOCALE.tr;
-}
-
-/** Counts and sums in the app language's grouping; float noise is cut at two decimals. */
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(value);
 }
 
 /**
@@ -97,7 +93,7 @@ function OverviewCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
           <MetricCard
@@ -143,7 +139,7 @@ function DailyCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="calendar_month" title={t('daily.emptyTitle')} />
       ) : (
@@ -185,7 +181,7 @@ function ParkingCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="filter_alt" title={t('parking.emptyTitle')} />
       ) : (
@@ -221,7 +217,7 @@ function MetricsCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <StaffQueryError error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="analytics" title={t('metrics.emptyTitle')} />
       ) : (
@@ -321,7 +317,7 @@ function UserLookupCard() {
         </div>
       ) : query.isError ? (
         <div className="mt-sm">
-          <StaffQueryError
+          <RetryableErrorAlert
             error={query.error}
             mapper={(error) => mapUserLookupError(t, error)}
             onRetry={query.refetch}

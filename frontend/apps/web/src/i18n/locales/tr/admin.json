@@ -135,6 +135,7 @@
     "detail": {
       "title": "Kullanıcı",
       "breadcrumbUsers": "Kullanıcılar",
+      "backToUsers": "Kullanıcı listesine dön",
       "overview": "Genel bakış",
       "status": "Durum",
       "emailVerified": "E-posta doğrulandı",
@@ -179,6 +180,7 @@
     "resultAll": "Tümü",
     "resultSuccess": "Başarılı",
     "resultFailure": "Başarısız",
+    "resultUnknown": "Bilinmeyen sonuç ({{value}})",
     "correlationLabel": "Korelasyon kimliği",
     "correlationPlaceholder": "Korelasyon kimliğinin tamamını girin (X-Correlation-Id)",
     "events": "Olaylar",

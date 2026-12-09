@@ -14,7 +14,7 @@ import { formatInstant } from '@/lib/format';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { auditActionLabel, auditResultLabel, usersListSearch } from './adminPageHelpers';
-import { StaffQueryError } from './StaffQueryError';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 type PendingAction =
   | { type: 'suspend' }
@@ -121,7 +121,13 @@ export function AdminUserDetailPage() {
   if (detail.isError || !detail.data) {
     return (
       <PageShell title={t('users.detail.title')}>
-        <StaffQueryError error={detail.error} onRetry={detail.refetch} retrying={detail.isFetching} />
+        <div className="flex flex-col items-start gap-md">
+          <RetryableErrorAlert error={detail.error} onRetry={detail.refetch} retrying={detail.isFetching} />
+          {/* An unknown or erased account id (audit rows link every actor) is a dead end otherwise. */}
+          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+            {t('users.detail.backToUsers')}
+          </Link>
+        </div>
       </PageShell>
     );
   }
