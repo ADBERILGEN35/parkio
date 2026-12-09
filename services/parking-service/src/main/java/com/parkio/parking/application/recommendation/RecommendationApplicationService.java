@@ -32,7 +32,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +64,17 @@ public class RecommendationApplicationService {
      * limit; the pool's own connection timeout is 2 s.
      */
     static final Duration CHANNEL_BUDGET = Duration.ofSeconds(3);
+
+    /**
+     * Channel work abandoned at the deadline cannot be interrupted and keeps its pooled connection
+     * until its query ends. At most this many tasks per channel may run (abandoned ones included);
+     * beyond it the channel is DEGRADED at once, so both channels together hold at most 6 of the 8
+     * pooled connections and the core endpoints keep the rest.
+     */
+    static final int MAX_CHANNEL_TASKS_IN_FLIGHT = 3;
+
+    private final Semaphore communityPermits = new Semaphore(MAX_CHANNEL_TASKS_IN_FLIGHT);
+    private final Semaphore municipalPermits = new Semaphore(MAX_CHANNEL_TASKS_IN_FLIGHT);
 
     private static final Comparator<ParkingCandidate> BASELINE_ORDER =
             Comparator.comparingInt(ParkingCandidate::distanceMeters)
@@ -431,8 +444,7 @@ public class RecommendationApplicationService {
     }
 
     private ChannelFetch fetchCommunityAsync(RecommendationQuery query) {
-        CompletableFuture<List<ParkingCandidate>> future = CompletableFuture.supplyAsync(
-                () -> {
+        return startCapped(communityPermits, "community", () -> {
                     int fetchLimit = channelFetchLimit(query.limit(), MAX_COMMUNITY_FETCH);
                     SearchNearbyQuery nearby = SearchNearbyQuery.destinationLookup(
                             query.requesterUserId(),
@@ -447,14 +459,11 @@ public class RecommendationApplicationService {
                                     query.destination().latitude(),
                                     query.destination().longitude()))
                             .toList();
-                },
-                executor);
-        return ChannelFetch.pending(future);
+                });
     }
 
     private ChannelFetch fetchMunicipalAsync(RecommendationQuery query) {
-        CompletableFuture<List<ParkingCandidate>> future = CompletableFuture.supplyAsync(
-                () -> {
+        return startCapped(municipalPermits, "municipal", () -> {
                     int fetchLimit = channelFetchLimit(query.limit(), MAX_MUNICIPAL_FETCH);
                     List<FacilityView> facilities = municipalFacilities.nearby(
                             query.destination().latitude(),
@@ -467,9 +476,29 @@ public class RecommendationApplicationService {
                                     query.destination().latitude(),
                                     query.destination().longitude()))
                             .toList();
-                },
-                executor);
-        return ChannelFetch.pending(future);
+                });
+    }
+
+    private ChannelFetch startCapped(
+            Semaphore permits, String channel, Supplier<List<ParkingCandidate>> work) {
+        if (!permits.tryAcquire()) {
+            log.warn("recommendation inventory channel at capacity channel={} inFlight={}",
+                    channel, MAX_CHANNEL_TASKS_IN_FLIGHT);
+            return ChannelFetch.unavailable();
+        }
+        try {
+            // The permit is released when the work really ends, not at the request deadline.
+            return ChannelFetch.pending(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return work.get();
+                } finally {
+                    permits.release();
+                }
+            }, executor));
+        } catch (RuntimeException ex) {
+            permits.release();
+            throw ex;
+        }
     }
 
     private static final class ChannelFetch {
@@ -484,6 +513,12 @@ public class RecommendationApplicationService {
             this.disabledStatus = disabledStatus;
             this.future = future;
             this.status = disabledStatus != null ? disabledStatus : InventoryChannelStatus.EMPTY;
+        }
+
+        static ChannelFetch unavailable() {
+            ChannelFetch fetch = new ChannelFetch(null, null);
+            fetch.degrade();
+            return fetch;
         }
 
         static ChannelFetch disabled() {

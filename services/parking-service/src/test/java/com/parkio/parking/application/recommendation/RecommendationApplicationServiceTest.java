@@ -56,6 +56,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -319,6 +322,65 @@ class RecommendationApplicationServiceTest {
             assertEquals(InventoryChannelStatus.DEGRADED, result.communityStatus());
             assertEquals(InventoryChannelStatus.AVAILABLE, result.municipalStatus());
             assertEquals(1, result.candidates().size());
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    void abandonedChannelWorkIsCappedAndFurtherRequestsDegradeAtOnce() throws Exception {
+        int cap = 3;
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch capReached = new CountDownLatch(cap);
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            RecommendationApplicationService bounded = new RecommendationApplicationService(
+                    community,
+                    municipal,
+                    favourites,
+                    new DeterministicParkingCandidateRanker(clock),
+                    rankingProperties,
+                    new RankingMetrics(new SimpleMeterRegistry()),
+                    disabledShadowOrchestrator(),
+                    null,
+                    clock,
+                    new RecommendationMetrics(new SimpleMeterRegistry()),
+                    threads);
+            when(community.searchNearby(any())).thenAnswer(invocation -> {
+                maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                capReached.countDown();
+                try {
+                    release.await();
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+                return List.of();
+            });
+            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
+                    facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
+                            MunicipalOccupancyFreshness.LIVE, 5, 40)));
+
+            List<Future<RecommendationResult>> stuck = new java.util.ArrayList<>();
+            for (int i = 0; i < cap; i++) {
+                stuck.add(threads.submit(() -> bounded.recommend(query(true, true, 10))));
+            }
+            assertTrue(capReached.await(5, TimeUnit.SECONDS));
+
+            long started = System.nanoTime();
+            RecommendationResult overCap = assertTimeoutPreemptively(
+                    Duration.ofSeconds(2), () -> bounded.recommend(query(true, true, 10)));
+
+            assertTrue(Duration.ofNanos(System.nanoTime() - started).toMillis() < 1000);
+            assertEquals(InventoryChannelStatus.DEGRADED, overCap.communityStatus());
+            assertEquals(InventoryChannelStatus.AVAILABLE, overCap.municipalStatus());
+            assertEquals(cap, maxInFlight.get());
+            for (Future<RecommendationResult> request : stuck) {
+                assertEquals(InventoryChannelStatus.DEGRADED, request.get(10, TimeUnit.SECONDS).communityStatus());
+            }
+            assertEquals(cap, maxInFlight.get());
         } finally {
             release.countDown();
             threads.shutdownNow();
