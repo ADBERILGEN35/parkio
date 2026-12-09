@@ -202,8 +202,12 @@ configured so the contracts above hold and evolve safely:
   the verification e-mail and its resend) follows the app language. A consumer dedupes by `eventId`,
   keeps the latest `occurredAt`, and does nothing for an unknown or erased account. notification-service
   already reads `parkio.user.profile` and ignores this type.
-- **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key, so one
-  user's changes stay in order), `eventType=PreferredLocaleChanged`.
+- **Envelope:** `aggregateType=UserPreference`, `aggregateId=authUserId` (the record key),
+  `eventType=PreferredLocaleChanged`.
+- **Ordering:** partition order per user is best effort only. `UserOutboxRelay` sends a batch at once
+  and retries a failed row in a later poll, after newer rows with the same key, so an older change can
+  arrive after a newer one. A consumer orders by `occurredAt` and keeps the latest, never the last
+  record it received.
 - **Shared fixture:** `docs/architecture/event-fixtures/PreferredLocaleChanged.json`. The producer test
   (`PreferredLocaleEventContractTest`, user-service) checks the outbox payload against its field names
   and JSON types; a consumer test should read the same file.
