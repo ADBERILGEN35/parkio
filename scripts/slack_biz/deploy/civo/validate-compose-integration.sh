@@ -178,6 +178,9 @@ AI_VALIDATION_ALLOWED = set(AI_VALIDATION_DEFAULTS)
 # the switch at its old default; only that exact base value is compared away. The head may not pass the
 # switch at all, with any value: the check below pins that.
 AI_VALIDATION_REMOVED = {"PARKIO_AI_VISION_REVALIDATION_ENABLED": "false"}
+# GAM-12: gamification-service has no Redis client. Its Redis settings and its wait for Redis are
+# removed; only those are compared away from the base, and the check below requires all of them gone.
+GAMIFICATION_REMOVED_ENV = ("SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", "SPRING_DATA_REDIS_PASSWORD")
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
@@ -286,6 +289,11 @@ def strip_allowlisted_env(model, from_base=False):
             for k, removed_default in AI_VALIDATION_REMOVED.items():
                 if venv.get(k) == removed_default:
                     venv.pop(k)
+    if from_base and "gamification-service" in m["services"]:
+        gam = m["services"]["gamification-service"]
+        for k in GAMIFICATION_REMOVED_ENV:
+            gam.get("environment", {}).pop(k, None)
+        gam.get("depends_on", {}).pop("redis", None)
     if "moderation-service" in m["services"]:
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
@@ -466,6 +474,12 @@ caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()
                      if caddy_env.get(k) != v or "{$" + k + ":" + v + "}" not in caddyfile)
 check("caddy API body cap 1MB in Compose and Caddyfile by example/default",
       not caddy_drift, ", ".join(caddy_drift) or f"{len(CADDY_DEFAULTS)} keys")
+gam_svc = dis["services"].get("gamification-service", {})
+gam_left = sorted(k for k in GAMIFICATION_REMOVED_ENV if k in gam_svc.get("environment", {}))
+if "redis" in gam_svc.get("depends_on", {}):
+    gam_left.append("depends_on redis")
+check("gamification-service neither gets Redis settings nor waits for Redis",
+      not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
 if "web" in dis["services"]:

@@ -402,17 +402,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-gamification:5432/${POSTGRES_GAMIFICATION_DB:-parkio_gamification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_GAMIFICATION_USER:-parkio_gamification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_GAMIFICATION_PASSWORD}
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: "6379"
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health/readiness"]
+    # No Redis: the service has no Redis client, so it neither waits for Redis nor gets its password.
     depends_on:
       <<: *datasource-depends
       postgres-gamification:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
   notification-service:
