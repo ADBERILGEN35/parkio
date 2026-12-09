@@ -24,6 +24,8 @@ import {
 export type RecommendationCardProps = {
   candidate: ParkingCandidate;
   rankIndex: number;
+  /** The first card of a list the server ranked (`rankingStatus` APPLIED); otherwise numbered. */
+  recommended?: boolean;
   selected: boolean;
   onSelect: (candidate: ParkingCandidate) => void;
   parkHereEnabled?: boolean;
@@ -43,6 +45,7 @@ const OCCUPANCY_LABEL: Record<MunicipalOccupancyPresentationKind, TranslationKey
 export function RecommendationCard({
   candidate,
   rankIndex,
+  recommended = false,
   selected,
   onSelect,
   parkHereEnabled = false,
@@ -69,10 +72,11 @@ export function RecommendationCard({
   const channelLabel = isMunicipal
     ? t('assistant.channelMunicipal')
     : t('assistant.channelCommunity');
-  const rank =
-    rankIndex === 0
-      ? t('assistant.rankRecommended')
-      : t('assistant.rankOption', { n: rankIndex + 1 });
+  const rank = recommended
+    ? t('assistant.rankRecommended')
+    : t('assistant.rankOption', { n: rankIndex + 1 });
+  // Only a current reading may say there is no free place.
+  const full = stillLive && availability?.availableSpaces === 0 ? t('assistant.full') : null;
   const fresh = occupancyKind ? t(OCCUPANCY_LABEL[occupancyKind]) : null;
   const showCount = stillLive;
   const spaces = !showCount
@@ -89,6 +93,7 @@ export function RecommendationCard({
   const reasonText = reasons.map((code) => t(RECOMMENDATION_REASON_I18N[code])).join(', ');
   const a11y = [
     rank,
+    full,
     candidate.title,
     channelLabel,
     formatDistance(candidate.distanceMeters, locale),
@@ -142,7 +147,10 @@ export function RecommendationCard({
         style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
       >
         <View style={styles.topRow}>
-          <Chip label={rank} />
+          <View style={styles.marks}>
+            <Chip label={rank} />
+            {full ? <Chip label={full} icon="car-off" /> : null}
+          </View>
           <AppText variant="labelSm" color={colors.onSurfaceVariant}>
             {channelLabel}
           </AppText>
@@ -200,6 +208,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  marks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flexShrink: 1 },
   reasons: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   reasonText: { flex: 1 },
 });
