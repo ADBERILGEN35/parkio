@@ -260,17 +260,55 @@ class NotificationApplicationServiceTest {
     void registeringBeyondTheLimitDeactivatesTheOldestTokens() {
         UUID user = UUID.randomUUID();
         for (int i = 0; i < NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS + 2; i++) {
-            Clock later = Clock.fixed(NOW.plusSeconds(i), ZoneOffset.UTC);
-            new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox, outbox,
-                    new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
-                    userLocales, ownerFence, later)
-                    .registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-" + i, DevicePlatform.ANDROID));
+            registerAt(NOW.plusSeconds(i), user, "token-" + i);
         }
 
         assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
                 .hasSize(NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS)
                 .doesNotContain("token-0", "token-1")
                 .contains("token-11");
+    }
+
+    /** The device the user keeps using registers again on each start, so the cap does not drop it. */
+    @Test
+    void theCapKeepsATokenRegisteredAgainAndDropsTheStalest() {
+        UUID user = UUID.randomUUID();
+        for (int i = 0; i < NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS; i++) {
+            registerAt(NOW.plusSeconds(i), user, "token-" + i);
+        }
+        registerAt(NOW.plusSeconds(100), user, "token-0");
+
+        registerAt(NOW.plusSeconds(101), user, "token-new");
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .hasSize(NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS)
+                .contains("token-0", "token-new")
+                .doesNotContain("token-1");
+    }
+
+    /** A suspension processed late does not end a session the user started after it (restored, signed in again). */
+    @Test
+    void aLateSuspensionLeavesTokensRegisteredAfterIt() {
+        UUID user = UUID.randomUUID();
+        registerAt(NOW.minusSeconds(60), user, "token-before");
+        registerAt(NOW.plusSeconds(60), user, "token-after");
+
+        serviceAt(NOW.plusSeconds(120)).handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .containsExactly("token-after");
+    }
+
+    private void registerAt(Instant at, UUID user, String token) {
+        serviceAt(at).registerDeviceToken(new RegisterDeviceTokenCommand(user, token, DevicePlatform.ANDROID));
+    }
+
+    private NotificationApplicationService serviceAt(Instant at) {
+        Clock later = Clock.fixed(at, ZoneOffset.UTC);
+        return new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox,
+                outbox, new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
+                userLocales, ownerFence, later);
     }
 
     @Test

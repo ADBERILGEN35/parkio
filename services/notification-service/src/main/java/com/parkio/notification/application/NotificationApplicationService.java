@@ -197,6 +197,8 @@ public class NotificationApplicationService {
     /**
      * A suspension ends every session of the user, so their devices stop receiving the user's pushes: the device
      * that is signed out cannot deactivate its own token. The user's devices register again at their next sign-in.
+     * A token registered after the suspension (a late or replayed event, the user restored and signed in again)
+     * belongs to a session the suspension did not end, and stays active.
      */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
@@ -204,8 +206,10 @@ public class NotificationApplicationService {
         }
         Instant now = clock.instant();
         for (DeviceToken token : deviceTokens.findActiveByUserId(event.userId())) {
-            token.deactivate(now);
-            deviceTokens.save(token);
+            if (event.occurredAt() == null || !token.lastRegisteredAt().isAfter(event.occurredAt())) {
+                token.deactivate(now);
+                deviceTokens.save(token);
+            }
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of("messageKey", "accountSuspended"),
@@ -320,10 +324,10 @@ public class NotificationApplicationService {
                 })
                 .orElseGet(() -> deviceTokens.save(
                         DeviceToken.register(command.userId(), command.token(), command.platform(), now)));
-        // Over the limit, the tokens registered longest ago go: most likely reinstalled or replaced devices.
+        // Over the limit, the tokens not registered again for longest go: most likely reinstalled or replaced devices.
         List<DeviceToken> others = deviceTokens.findActiveByUserId(command.userId()).stream()
                 .filter(token -> !token.id().equals(registered.id()))
-                .sorted(Comparator.comparing(DeviceToken::updatedAt))
+                .sorted(Comparator.comparing(DeviceToken::lastRegisteredAt))
                 .toList();
         for (int i = 0; i < others.size() - (MAX_ACTIVE_DEVICE_TOKENS - 1); i++) {
             others.get(i).deactivate(now);
