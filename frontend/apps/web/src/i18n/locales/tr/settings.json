@@ -151,12 +151,16 @@
     "activeHeadline": "Bugünün Akıllı Dönüş'ü aktif",
     "returningAround": "Dönüş saati",
     "wellCheckAround": "Kontrol saati",
+    "checkedHeadline": "Ev çevresindeki park yerleri kontrol edildi",
+    "checkedAt": "Kontrol edildi",
+    "notificationSentAt": "Bulduklarımızla ilgili bildirim gönderildi: {{time}}.",
     "edit": "Düzenle",
     "noScheduled": "Bugün için Akıllı Dönüş planlanmadı.",
     "drivingAfterAll": "Sonuçta araç kullanacağım",
     "status": {
       "active": "Aktif",
       "checking": "Kontrol ediliyor",
+      "checked": "Kontrol edildi",
       "notToday": "Bugün yok",
       "cancelled": "İptal edildi",
       "notSet": "Ayarlanmadı"

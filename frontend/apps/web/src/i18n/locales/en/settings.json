@@ -151,12 +151,16 @@
     "activeHeadline": "Today's Smart Return is active",
     "returningAround": "Returning around",
     "wellCheckAround": "We'll check around",
+    "checkedHeadline": "We checked parking near home",
+    "checkedAt": "Checked at",
+    "notificationSentAt": "We sent you a notification at {{time}} with what we found.",
     "edit": "Edit",
     "noScheduled": "No Smart Return scheduled today.",
     "drivingAfterAll": "I'm driving after all",
     "status": {
       "active": "Active",
       "checking": "Checking",
+      "checked": "Checked",
       "notToday": "Not today",
       "cancelled": "Cancelled",
       "notSet": "Not set"

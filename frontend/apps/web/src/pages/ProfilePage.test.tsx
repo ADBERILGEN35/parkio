@@ -1046,6 +1046,23 @@ describe('ProfilePage', () => {
       expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
     });
 
+    it('says the return check ran, and when, once the server completed it', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 18, 40, 0));
+      useProfileHandlers(emptyVehicle, {
+        ...plan29th,
+        todayReturnCheckCompletedAt: new Date(2026, 10, 29, 18, 15, 30).toISOString(),
+        todayNotificationSentAt: new Date(2026, 10, 29, 18, 15, 31).toISOString(),
+      });
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(screen.getByText('Checked')).toBeInTheDocument();
+      expect(screen.getByText('Checked at')).toBeInTheDocument();
+      expect(screen.getByText(/We sent you a notification at/)).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+      expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
+    });
+
     it('rolls an open card over to the new day at local midnight', async () => {
       vi.setSystemTime(new Date(2026, 10, 29, 23, 59, 59));
       useProfileHandlers(emptyVehicle, plan29th);
