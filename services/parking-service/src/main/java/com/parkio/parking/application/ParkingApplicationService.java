@@ -1060,7 +1060,8 @@ public class ParkingApplicationService {
                 .toList();
 
         UUID searcher = query.searcherUserId();
-        if (!isRepeatSearch(searcher, query.latitude(), query.longitude(), radius, now)
+        if (query.logSearch()
+                && !isRepeatSearch(searcher, query.latitude(), query.longitude(), radius, now)
                 && (searcher == null || ownerFence.admitWrite(searcher))) {
             searchLogs.save(ParkingSpotSearchLog.record(
                     searcher, query.latitude(), query.longitude(), radius, visible.size(), now));

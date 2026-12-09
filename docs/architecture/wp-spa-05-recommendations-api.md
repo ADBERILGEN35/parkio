@@ -76,6 +76,7 @@ Reasons describe; they do not rank.
 | Both succeed | `partial=false` |
 | One fails | return survivors; `partial=true`; failed channel `DEGRADED` |
 | Both fail | `503 RECOMMENDATION_INVENTORIES_UNAVAILABLE` |
+| Channel still running after the shared 3 s budget | counted as failed (`DEGRADED`) |
 | Intentionally excluded | `DISABLED` (not degraded) |
 | Success empty | `EMPTY` |
 
@@ -87,6 +88,10 @@ Reasons describe; they do not rank.
 
 Logs/metrics: counts, status enums, radius/limit buckets, duration.
 Never: destination label, precise coordinates, spot/facility IDs, titles, user IDs.
+
+The community lookup around the destination uses the nearby read without its search log
+(`SearchNearbyQuery.destinationLookup`): a destination is where the user is going, so no
+`parking_spot_search_logs` row is written for it.
 
 ## Boundary with WP-SPA-06
 

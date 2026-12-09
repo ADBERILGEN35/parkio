@@ -1797,6 +1797,19 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void destinationLookupForRecommendationsWritesNoSearchLog() {
+        ParkingSpot active = buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE,
+                NOW.plus(10, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+        spots.save(active);
+
+        List<ParkingSpot> results = service.searchNearby(
+                SearchNearbyQuery.destinationLookup(UUID.randomUUID(), 41.0, 29.0, 1500.0, 20));
+
+        assertThat(results).extracting(ParkingSpot::id).containsExactly(active.id());
+        assertThat(searchLogs.all).isEmpty();
+    }
+
+    @Test
     void nearbySearchOfANewCenterIsLoggedWithinTheWindow() {
         UUID user = UUID.randomUUID();
 

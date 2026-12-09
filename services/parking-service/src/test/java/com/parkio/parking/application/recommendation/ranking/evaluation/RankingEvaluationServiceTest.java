@@ -166,6 +166,32 @@ class RankingEvaluationServiceTest {
     }
 
     @Test
+    void cleanupDrainsMoreThanOneBatch() {
+        properties.setCleanupBatchSize(1);
+        for (int i = 0; i < 3; i++) {
+            store.insertSnapshot(new RankingEvaluationSnapshot(
+                    UUID.randomUUID(),
+                    NOW.minusSeconds(10_000),
+                    NOW.minusSeconds(1 + i),
+                    RankingVersion.DETERMINISTIC_V1.name(),
+                    RankingStatus.APPLIED.name(),
+                    null,
+                    "PARKING_SHADOW_FEATURES_V1",
+                    1,
+                    false,
+                    "MUNICIPAL_ONLY",
+                    List.of(0),
+                    null,
+                    "[]",
+                    null,
+                    null));
+        }
+
+        assertEquals(3, service.cleanupExpired());
+        assertTrue(store.snapshots().isEmpty());
+    }
+
+    @Test
     void cleanupDeletesExpired() {
         RankingEvaluationSnapshot expired = new RankingEvaluationSnapshot(
                 UUID.randomUUID(),
