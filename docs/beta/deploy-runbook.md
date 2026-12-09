@@ -109,6 +109,11 @@ PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh
   lets these origins use the refresh cookie.
 - `PARKIO_CORS_PUBLIC_ORIGINS`: the marketing site's origin (production: `https://parkio.dev`). It may
   post the public waitlist form without credentials and nothing else; keep it out of the list above.
+  Moving an existing host's marketing origin, in this order: (1) add
+  `PARKIO_CORS_PUBLIC_ORIGINS=https://parkio.dev` to the host env file; (2) deploy a gateway that reads
+  the public list (#904); (3) only then remove `parkio.dev` from `PARKIO_CORS_ALLOWED_ORIGINS` and
+  deploy again. An older gateway ignores the public list, so removing it earlier makes the waitlist
+  form fail CORS; until step 3, auth-service's refresh cookie keeps accepting parkio.dev.
 - `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`: must equal `https://$PARKIO_MEDIA_DOMAIN`
   exactly (SigV4 signs the Host header; the compose default `http://localhost:9000`
   breaks all media if left unset).

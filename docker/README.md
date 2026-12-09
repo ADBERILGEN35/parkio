@@ -273,7 +273,11 @@ Point **three** records at the VPS public IP:
 Set `PARKIO_CORS_ALLOWED_ORIGINS` to the SPA origin (`https://${PARKIO_WEB_DOMAIN}`). A marketing site
 that posts the public waitlist form goes in `PARKIO_CORS_PUBLIC_ORIGINS` instead: that list allows the
 waitlist POSTs without credentials, while auth-service lets every origin of the first list use the
-refresh cookie.
+refresh cookie. Moving an existing host's marketing origin, in this order: (1) add
+`PARKIO_CORS_PUBLIC_ORIGINS=https://parkio.dev` to the host env file; (2) deploy a gateway that reads
+the public list (#904); (3) only then remove `parkio.dev` from `PARKIO_CORS_ALLOWED_ORIGINS` and
+deploy again. An older gateway ignores the public list, so removing it earlier makes the waitlist
+form fail CORS; until step 3, auth-service's refresh cookie keeps accepting parkio.dev.
 Build-time `VITE_API_BASE_URL` must be `https://${PARKIO_DOMAIN}/api/v1`.
 
 ### Web SPA container
