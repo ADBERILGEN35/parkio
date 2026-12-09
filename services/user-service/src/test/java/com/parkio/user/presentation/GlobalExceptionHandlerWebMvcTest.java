@@ -75,6 +75,26 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     @Test
+    void aMistypedQueryValueIsABadRequest() throws Exception {
+        mvc.perform(post("/internal/users/smart-return/due-prompts")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .param("promptDate", "not-a-date"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void anUnreadableBodyIsABadRequest() throws Exception {
+        mvc.perform(patch("/api/v1/users/me")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
     void anUnknownPathIsNotFound() throws Exception {
         mvc.perform(get("/api/v1/users/me/nope")
                         .header("X-Gateway-Auth", gatewaySecret)
