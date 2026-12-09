@@ -48,11 +48,14 @@ function writeBase128(value: number): number[] {
   return bytes;
 }
 
-/** Reads a WOFF2 file whose tables are untransformed, as {@link writeWoff2} writes them. */
+/**
+ * Reads a WOFF2 file. Transformed tables (a compressor's glyf, loca or hmtx) are left out, which
+ * is enough to read a character map; files written by {@link writeWoff2} come back whole.
+ */
 export function readWoff2(file: Buffer): FontTables {
   if (file.toString('latin1', 0, 4) !== 'wOF2') throw new Error('not a WOFF2 file');
   const at = { offset: 48 };
-  const directory: Array<{ tag: string; length: number }> = [];
+  const directory: Array<{ tag: string; length: number; transformed: boolean }> = [];
   for (let i = 0; i < file.readUInt16BE(12); i += 1) {
     const flags = file[at.offset++];
     let tag = KNOWN_TAGS[flags & 0x3f];
@@ -61,15 +64,15 @@ export function readWoff2(file: Buffer): FontTables {
       at.offset += 4;
     }
     const transform = flags >> 6;
-    const untransformed = tag === 'glyf' || tag === 'loca' ? transform === 3 : transform === 0;
-    if (!untransformed) throw new Error(`table ${tag} is transformed`);
-    directory.push({ tag, length: readBase128(file, at) });
+    const transformed = tag === 'glyf' || tag === 'loca' ? transform !== 3 : transform !== 0;
+    const length = readBase128(file, at);
+    directory.push({ tag, length: transformed ? readBase128(file, at) : length, transformed });
   }
   const stream = brotliDecompressSync(file.subarray(at.offset, at.offset + file.readUInt32BE(20)));
   const tables: FontTables = new Map();
   let offset = 0;
-  for (const { tag, length } of directory) {
-    tables.set(tag, stream.subarray(offset, offset + length));
+  for (const { tag, length, transformed } of directory) {
+    if (!transformed) tables.set(tag, stream.subarray(offset, offset + length));
     offset += length;
   }
   return tables;
@@ -146,6 +149,11 @@ export function writeWoff2(input: FontTables): Buffer {
 }
 
 /** Character code to glyph id, from the Windows Unicode cmap subtable (format 4 or 12). */
+/** The code points a font maps to a glyph. */
+export function characterSet(tables: FontTables): Set<number> {
+  return new Set(readCmap(tables.get('cmap')!).keys());
+}
+
 function readCmap(cmap: Buffer): Map<number, number> {
   const map = new Map<number, number>();
   for (let i = 0; i < cmap.readUInt16BE(2); i += 1) {

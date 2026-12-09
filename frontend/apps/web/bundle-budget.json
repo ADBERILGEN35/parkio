@@ -3,6 +3,6 @@
   "bootFiles": 22,
   "totalJsGzip": 850000,
   "largestJsGzip": 270000,
-  "cssGzip": 24000,
+  "cssGzip": 28000,
   "bootFontBytes": 155000
 }

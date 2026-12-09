@@ -21,15 +21,15 @@ export interface BundleBudget {
 
 export type BundleMeasurement = { -readonly [K in keyof BundleBudget]: number };
 
-/** The fonts the first screen needs: Inter's Latin and Latin Extended parts and the icon subset. */
-export const BOOT_FONT = /^assets\/(inter-latin(-ext)?-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
+/** The fonts the first screen needs: Inter's Latin, Latin Extended and Turkish parts and the icon subset. */
+export const BOOT_FONT = /^assets\/(inter-(latin|latin-ext|tr)-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
 
 /**
- * The fonts the entry HTML preloads: the icons and Inter's Latin part. Latin Extended (85 kB) is
- * left to the stylesheet: preloaded too, it held back the start-up scripts by about 0.4 s on a
- * slow phone connection, and the metric-matched fallback face keeps its swap small.
+ * The fonts the entry HTML preloads: the icons, Inter's Latin part and the five Turkish letters
+ * that only Latin Extended has. Latin Extended itself (85 kB) is left to the stylesheet:
+ * preloaded too, it held back the start-up scripts by about 0.4 s on a slow phone connection.
  */
-export const PRELOADED_FONT = /^assets\/(inter-latin-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
+export const PRELOADED_FONT = /^assets\/(inter-(latin|tr)-wght-normal|material-symbols-subset)-[\w-]+\.woff2$/;
 
 const isChunk = (item: OutputBundle[string] | undefined): item is OutputChunk => item?.type === 'chunk';
 
