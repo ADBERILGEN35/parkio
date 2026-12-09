@@ -24,16 +24,9 @@ function debugLog(message: string): void {
   }
 }
 
-/**
- * Action bottom sheet. Modal-based.
- *
- * Hit-testing (Android): backdrop and panel are non-overlapping flex siblings.
- * Reanimated wrappers are intentionally avoided on the press path — entering
- * animations on Animated.View have swallowed Pressable onPress inside Modal on
- * physical devices even when UIAutomator reported the buttons as clickable.
- */
+/** Whether the keyboard is up; a sheet opened from a focused field mounts with it already shown. */
 function useKeyboardShown(): boolean {
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(() => Keyboard.isVisible());
   useEffect(() => {
     // iOS announces the keyboard before it moves; Android only after.
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -48,6 +41,14 @@ function useKeyboardShown(): boolean {
   return shown;
 }
 
+/**
+ * Action bottom sheet. Modal-based.
+ *
+ * Hit-testing (Android): backdrop and panel are non-overlapping flex siblings.
+ * Reanimated wrappers are intentionally avoided on the press path — entering
+ * animations on Animated.View have swallowed Pressable onPress inside Modal on
+ * physical devices even when UIAutomator reported the buttons as clickable.
+ */
 export function Sheet({ visible, onClose, title, children }: SheetProps) {
   const theme = useTheme();
   const t = useT();

@@ -21,6 +21,8 @@ import {
 } from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
+import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -59,6 +61,8 @@ function routeFor(notification: AppNotification): string {
     return '/(main)/(tabs)/map';
   }
   if (deeplink === '/reports') return '/(main)/reports';
+  const owned = ownedDeeplinkRoute(deeplink);
+  if (owned) return owned;
   switch (notification.type) {
     case 'LEVEL_UP':
     case 'POINT_EARNED':
@@ -244,12 +248,13 @@ export default function NotificationsScreen() {
           onRefresh={refresh}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);
+            const copy = localizeNotification(item, t);
             return (
               <PressableScale
                 scaleTo={0.98}
                 onPress={() => open(item)}
                 accessibilityRole="button"
-                accessibilityLabel={item.title}
+                accessibilityLabel={copy.title}
               >
                 <View
                   style={[
@@ -268,10 +273,10 @@ export default function NotificationsScreen() {
                       numberOfLines={1}
                       style={isUnread ? styles.unreadTitle : undefined}
                     >
-                      {item.title}
+                      {copy.title}
                     </AppText>
                     <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={2}>
-                      {item.body}
+                      {copy.body}
                     </AppText>
                     <AppText variant="labelSm" color={colors.outline}>
                       {formatRelative(item.createdAt, now, locale)}

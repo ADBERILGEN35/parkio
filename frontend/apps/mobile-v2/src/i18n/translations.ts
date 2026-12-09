@@ -658,6 +658,8 @@ export const tr = {
   'mySpots.empty.title': 'Henüz park yeri paylaşmadınız.',
   'mySpots.loadError': 'Park yerleriniz yüklenemedi.',
   'mySpots.empty.cta': 'İlk park yerinizi paylaşın',
+  'mySpots.emptyFilter.title': 'Bu filtreye uyan park yeriniz yok.',
+  'mySpots.emptyFilter.cta': 'Tümünü göster',
   'mySpots.filter.all': 'Tümü',
   'mySpots.filter.live': 'Yayında',
   'mySpots.filter.pending': 'Bekleyen',
@@ -735,6 +737,18 @@ export const tr = {
   'notifications.unreadCount': '{count} okunmamış bildirim',
   'notifications.loadError': 'Bildirimleriniz yüklenemedi.',
   'notifications.markAllReadError': 'Bildirimleriniz okundu olarak işaretlenemedi.',
+  'notifications.message.trustIncreased.title': 'Güven puanınız yükseldi',
+  'notifications.message.trustIncreased.body':
+    'Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.',
+  'notifications.message.spotReviewFailed.title': 'Paylaşımınız incelenemedi',
+  'notifications.message.spotReviewFailed.body':
+    'Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı. Dilerseniz yeniden paylaşabilirsiniz.',
+  'notifications.message.spotRejected.title': 'Paylaşımınız reddedildi',
+  'notifications.message.spotRejected.byAi':
+    'Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.',
+  'notifications.message.spotRejected.byModerator':
+    'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
+  'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -931,6 +945,7 @@ export const tr = {
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
   'profile.password.title': 'Şifreyi değiştir',
   'profile.password.current': 'Mevcut şifre',
+  'profile.password.currentIncorrect': 'Mevcut şifre hatalı.',
   'profile.password.new': 'Yeni şifre',
   'profile.password.changed':
     'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
@@ -940,6 +955,7 @@ export const tr = {
   'profile.about.title': 'Hakkında',
   'profile.about.version': 'Sürüm',
   'profile.about.stage': 'Kapalı beta',
+  'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
@@ -1002,6 +1018,18 @@ export const tr = {
   'mod.outcome.SUSPEND_USER': 'Kullanıcı askıya alındı',
   'mod.outcome.RESTORE_USER': 'Hesap geri açıldı',
   'mod.appeals.title': 'İtirazlar',
+  'mod.reports.tab': 'Vakasız bildirimler',
+  'mod.reports.caseTitle': 'Bildirimler',
+  'mod.reports.caseEmpty': 'Bu vakaya bağlı bildirim yok.',
+  'mod.reports.withoutCaseDescription':
+    'Vaka açmayan veya bir vakaya katılmayan bildirimler, en yenisi önce: tek başına vaka açmayan nedenler ve incelemesi bitmiş bir yer hakkındaki bildirimler.',
+  'mod.reports.withoutCaseEmpty': 'Vakasız bildirim yok.',
+  'mod.reports.noDescription': 'Metin yok (veya bildirenin hesabı silindi).',
+  'mod.reports.withheld':
+    'Bildiren ve metin gizli: bildirilen yerin sahibi henüz bilinmiyor, sizin yeriniz olabilir. Bildirim bir vakaya bağlandığında tam görünür.',
+  'mod.reports.loadMore': 'Daha fazla yükle',
+  'mod.reports.loadError': 'Bildirimler yüklenemedi.',
+  'mod.reports.unavailable': 'Sunucu bu listeyi henüz sunmuyor.',
   'mod.appeals.empty': 'Bekleyen itiraz yok.',
   'mod.appeals.loadError': 'İtirazlar yüklenemedi.',
   'mod.appeals.accept': 'Kabul et',
@@ -1042,8 +1070,8 @@ export const tr = {
   'parkingSession.stale.leaveBody': 'Oturum tamamlanacak. Bu işlem geri alınamaz.',
   'parkingSession.stale.leaveConfirmCta': 'Evet, bitir',
   'parkingSession.stale.leaveCancel': 'Vazgeç',
-  'parkingSession.history.completion.manual': 'Manuel',
-  'parkingSession.history.completion.auto': 'Otomatik',
+  'parkingSession.history.completion.manual': 'Elle bitirildi',
+  'parkingSession.history.completion.auto': 'Otomatik bitirildi',
   'parkingSession.complete.ambiguousTitle': 'Sonuç belirsiz',
   'parkingSession.complete.ambiguousBody': 'Tamamlama isteği belirsiz kaldı. Tekrar deneyin.',
   'parkingSession.complete.retryA11y': 'Tamamlamayı yeniden dene',
@@ -1080,8 +1108,8 @@ export const tr = {
   'parkingSession.history.unknownDate': 'Tarih yok',
   'parkingSession.history.status.completed': 'Tamamlandı',
   'parkingSession.history.status.cancelled': 'İptal edildi',
-  'parkingSession.history.source.manual': 'Manuel',
-  'parkingSession.history.source.community': 'Topluluk',
+  'parkingSession.history.source.manual': 'Elle başlatıldı',
+  'parkingSession.history.source.community': 'Topluluk yerinde',
   'parkingSession.history.source.facility': 'Otoparkta',
   'parkingSession.history.source.curb': 'Yol kenarında',
   'parkingSession.history.source.auto': 'Otomatik algılandı',
@@ -1815,6 +1843,8 @@ export const en: Record<TranslationKey, string> = {
   'mySpots.empty.title': "You haven't shared a spot yet.",
   'mySpots.loadError': 'Your spots could not be loaded.',
   'mySpots.empty.cta': 'Share your first spot',
+  'mySpots.emptyFilter.title': 'None of your spots match this filter.',
+  'mySpots.emptyFilter.cta': 'Show all',
   'mySpots.filter.all': 'All',
   'mySpots.filter.live': 'Live',
   'mySpots.filter.pending': 'Pending',
@@ -1888,6 +1918,18 @@ export const en: Record<TranslationKey, string> = {
   'notifications.unreadCount': 'Unread notifications: {count}',
   'notifications.loadError': 'Your notifications could not be loaded.',
   'notifications.markAllReadError': 'Your notifications could not be marked as read.',
+  'notifications.message.trustIncreased.title': 'Trust score up',
+  'notifications.message.trustIncreased.body':
+    'Your trust score increased from {previousScore} to {newScore}.',
+  'notifications.message.spotReviewFailed.title': 'Your spot could not be reviewed',
+  'notifications.message.spotReviewFailed.body':
+    'The parking spot you shared was not published because it could not be reviewed in time. You can share it again.',
+  'notifications.message.spotRejected.title': 'Your shared spot was rejected',
+  'notifications.message.spotRejected.byAi':
+    'The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.',
+  'notifications.message.spotRejected.byModerator':
+    'The parking spot you shared was rejected by a moderator.',
+  'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',
@@ -2079,6 +2121,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
   'profile.password.title': 'Change password',
   'profile.password.current': 'Current password',
+  'profile.password.currentIncorrect': 'The current password is incorrect.',
   'profile.password.new': 'New password',
   'profile.password.changed':
     'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',
@@ -2088,6 +2131,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.title': 'About',
   'profile.about.version': 'Version',
   'profile.about.stage': 'Closed beta',
+  'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
   'legal.terms': 'Terms of Service',
@@ -2148,6 +2192,18 @@ export const en: Record<TranslationKey, string> = {
   'mod.outcome.SUSPEND_USER': 'User suspended',
   'mod.outcome.RESTORE_USER': 'Account restored',
   'mod.appeals.title': 'Appeals',
+  'mod.reports.tab': 'Reports without a case',
+  'mod.reports.caseTitle': 'Reports',
+  'mod.reports.caseEmpty': 'No reports are linked to this case.',
+  'mod.reports.withoutCaseDescription':
+    'Reports that opened or fed no case, newest first: reasons that do not open a case on their own, and reports on a spot whose review had already ended.',
+  'mod.reports.withoutCaseEmpty': 'No reports without a case.',
+  'mod.reports.noDescription': 'No text (or the reporter’s account was erased).',
+  'mod.reports.withheld':
+    'Reporter and text are withheld: moderation cannot yet tell who owns the reported spot, and it might be yours. They show in full once the report is attached to a case.',
+  'mod.reports.loadMore': 'Load more',
+  'mod.reports.loadError': 'The reports could not be loaded.',
+  'mod.reports.unavailable': 'The server does not offer this list yet.',
   'mod.appeals.empty': 'No pending appeals.',
   'mod.appeals.loadError': 'The appeals could not be loaded.',
   'mod.appeals.accept': 'Accept',
@@ -2188,8 +2244,8 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.stale.leaveBody': 'The session will be completed. This cannot be undone.',
   'parkingSession.stale.leaveConfirmCta': 'Yes, end it',
   'parkingSession.stale.leaveCancel': 'Cancel',
-  'parkingSession.history.completion.manual': 'Manual',
-  'parkingSession.history.completion.auto': 'Auto',
+  'parkingSession.history.completion.manual': 'Ended manually',
+  'parkingSession.history.completion.auto': 'Ended automatically',
   'parkingSession.complete.ambiguousTitle': 'Result unclear',
   'parkingSession.complete.ambiguousBody': 'Completion may still finish. Retry safely.',
   'parkingSession.complete.retryA11y': 'Retry completion',
@@ -2226,8 +2282,8 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.history.unknownDate': 'No date',
   'parkingSession.history.status.completed': 'Completed',
   'parkingSession.history.status.cancelled': 'Cancelled',
-  'parkingSession.history.source.manual': 'Manual',
-  'parkingSession.history.source.community': 'Community',
+  'parkingSession.history.source.manual': 'Started manually',
+  'parkingSession.history.source.community': 'At a community spot',
   'parkingSession.history.source.facility': 'At a car park',
   'parkingSession.history.source.curb': 'At the curb',
   'parkingSession.history.source.auto': 'Detected automatically',

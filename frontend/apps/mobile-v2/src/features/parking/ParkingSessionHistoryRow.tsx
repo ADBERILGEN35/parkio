@@ -48,12 +48,15 @@ export function ParkingSessionHistoryRow({
     session.status === 'COMPLETED'
       ? t('parkingSession.history.status.completed')
       : t('parkingSession.history.status.cancelled');
+  // How a session ended says something only for a completed one; a cancelled one says "cancelled".
   const completionLabel =
-    session.completionType === 'AUTO'
-      ? t('parkingSession.history.completion.auto')
-      : session.completionType === 'MANUAL'
-        ? t('parkingSession.history.completion.manual')
-        : null;
+    session.status !== 'COMPLETED'
+      ? null
+      : session.completionType === 'AUTO'
+        ? t('parkingSession.history.completion.auto')
+        : session.completionType === 'MANUAL'
+          ? t('parkingSession.history.completion.manual')
+          : null;
   const startedLabel = formatTerminalSessionStarted(session.startedAt, locale);
   const durationLabel = formatTerminalSessionDuration(session.startedAt, session.endedAt, locale);
   const sourceKey = SOURCE_LABEL_KEYS[session.parkingSource as string];

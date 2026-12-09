@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +26,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { moderationKeys } from '@/data/keys';
 import { describeResolutionError } from '@/features/moderation/moderationError';
+import { ReportsWithoutCaseList } from '@/features/moderation/StaffReports';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRelative } from '@/lib/time';
 import { moderationApi } from '@/services/api';
@@ -40,7 +41,7 @@ const SEVERITY_COLOR: Record<ModerationSeverity, string> = {
   CRITICAL: '#7F1D1D',
 };
 
-type Section = 'cases' | 'appeals';
+type Section = 'cases' | 'appeals' | 'reports';
 
 /** Staff moderation queue (brief §12.10) — MODERATOR/ADMIN only. */
 export default function ModerationQueueScreen() {
@@ -109,6 +110,7 @@ export default function ModerationQueueScreen() {
           options={[
             { value: 'cases', label: t('mod.case.title') },
             { value: 'appeals', label: t('mod.appeals.title') },
+            { value: 'reports', label: t('mod.reports.tab') },
           ]}
           value={section}
           onChange={setSection}
@@ -165,6 +167,10 @@ export default function ModerationQueueScreen() {
             />
           )}
         </>
+      ) : section === 'reports' ? (
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}>
+          <ReportsWithoutCaseList />
+        </ScrollView>
       ) : appealsState === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={84} radius={16} />
