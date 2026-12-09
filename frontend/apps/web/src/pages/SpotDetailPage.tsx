@@ -87,6 +87,8 @@ export function SpotDetailPage() {
   const backToMap = { pathname: '/map', search: readMapLinkState(useLocation().state).mapSearch };
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
+  // Whose spot it is needs only the id: ask together with the detail, not after it.
+  useOwnSpotQuery(spotId ?? '');
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
   // A spot that expired or was taken answers 404; a malformed id never reaches the server.
   const gone =
@@ -700,7 +702,8 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
 
       {isOwnSpot === null ? (
         <div role="status" aria-label={t('common:actions.loading')} className="mt-lg">
-          <SkeletonBlock className="h-48 w-full" rounded="xl" />
+          {/* About the height of the verify, claim and report forms that usually replace it. */}
+          <SkeletonBlock className="h-[35rem] w-full" rounded="xl" />
         </div>
       ) : isOwnSpot ? (
         <div className="mt-lg flex gap-sm rounded-2xl bg-surface-container-low px-md py-sm">

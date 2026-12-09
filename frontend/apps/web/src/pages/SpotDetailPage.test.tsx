@@ -233,6 +233,20 @@ describe('SpotDetailPage', () => {
     expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
   });
 
+  it('asks whose spot it is together with the spot, not after it', async () => {
+    const mySpots = useMySpots();
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(spot);
+      }),
+    );
+
+    renderSpotDetail();
+
+    await waitFor(() => expect(mySpots.calls()).toBe(1));
+  });
+
   it('offers the forms when the ownership read fails', async () => {
     useSpotHandlers();
     server.use(
