@@ -30,6 +30,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AnalyticsApplicationService {
 
     private static final String VERIFIED_AVAILABLE = "AVAILABLE";
+    /** Days of daily rows returned without a range, and the longest range a caller may ask for. */
+    static final int DAILY_WINDOW_DAYS = 366;
 
     private final AnalyticsEventRepository analyticsEvents;
     private final DailyAnalyticsSnapshotRepository dailySnapshots;
@@ -194,9 +197,22 @@ public class AnalyticsApplicationService {
         return List.of(AnalyticsMetricType.values()).stream().map(metrics::get).toList();
     }
 
+    /**
+     * Daily rows from {@code from} to {@code to} (UTC days, both inclusive, either optional).
+     * Without {@code to} the range ends today; without {@code from} it covers
+     * {@value #DAILY_WINDOW_DAYS} days up to {@code to}.
+     */
     @Transactional(readOnly = true)
-    public List<DailyAnalyticsSnapshot> getDailySnapshots() {
-        return dailySnapshots.findAll();
+    public List<DailyAnalyticsSnapshot> getDailySnapshots(LocalDate from, LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now(clock.withZone(ZoneOffset.UTC));
+        LocalDate start = from != null ? from : end.minusDays(DAILY_WINDOW_DAYS - 1L);
+        if (start.isAfter(end)) {
+            throw new IllegalArgumentException("from must not be after to");
+        }
+        if (ChronoUnit.DAYS.between(start, end) >= DAILY_WINDOW_DAYS) {
+            throw new IllegalArgumentException("The range may cover at most " + DAILY_WINDOW_DAYS + " days");
+        }
+        return dailySnapshots.findBetween(start, end);
     }
 
     @Transactional(readOnly = true)
@@ -250,20 +266,15 @@ public class AnalyticsApplicationService {
         }
     }
 
-    /** Lifetime totals per metric type (zero-filled), aggregated from daily snapshots. */
+    /** Lifetime totals per metric type (zero-filled), summed from the daily snapshots. */
     private Map<AnalyticsMetricType, AnalyticsMetric> aggregateAllMetrics() {
-        Map<AnalyticsMetricType, long[]> accumulator = new EnumMap<>(AnalyticsMetricType.class);
-        for (AnalyticsMetricType type : AnalyticsMetricType.values()) {
-            accumulator.put(type, new long[2]);
-        }
-        for (DailyAnalyticsSnapshot snapshot : dailySnapshots.findAll()) {
-            long[] totals = accumulator.get(snapshot.metricType());
-            totals[0] += snapshot.eventCount();
-            totals[1] += snapshot.sumValue();
-        }
         Map<AnalyticsMetricType, AnalyticsMetric> metrics = new EnumMap<>(AnalyticsMetricType.class);
-        accumulator.forEach((type, totals) ->
-                metrics.put(type, new AnalyticsMetric(type, totals[0], totals[1])));
+        for (AnalyticsMetricType type : AnalyticsMetricType.values()) {
+            metrics.put(type, AnalyticsMetric.zero(type));
+        }
+        for (AnalyticsMetric total : dailySnapshots.totalsByMetricType()) {
+            metrics.put(total.metricType(), total);
+        }
         return metrics;
     }
 }

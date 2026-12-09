@@ -106,6 +106,46 @@ class AnalyticsApplicationServiceTest {
     }
 
     @Test
+    void dailyRowsWithoutARangeCoverTheLatest366Days() {
+        createdOn("2026-06-07T08:00:00Z");
+        createdOn("2025-06-07T08:00:00Z");
+        createdOn("2025-06-06T08:00:00Z");
+
+        assertThat(service.getDailySnapshots(null, null))
+                .extracting(DailyAnalyticsSnapshot::snapshotDate)
+                .containsExactly(LocalDate.parse("2025-06-07"), LocalDate.parse("2026-06-07"));
+    }
+
+    @Test
+    void dailyRowsFollowTheRequestedRange() {
+        createdOn("2026-01-01T08:00:00Z");
+        createdOn("2026-02-01T08:00:00Z");
+        createdOn("2026-03-01T08:00:00Z");
+
+        assertThat(service.getDailySnapshots(LocalDate.parse("2026-01-15"), LocalDate.parse("2026-03-01")))
+                .extracting(DailyAnalyticsSnapshot::snapshotDate)
+                .containsExactly(LocalDate.parse("2026-02-01"), LocalDate.parse("2026-03-01"));
+        assertThat(service.getDailySnapshots(null, LocalDate.parse("2026-01-31")))
+                .extracting(DailyAnalyticsSnapshot::snapshotDate)
+                .containsExactly(LocalDate.parse("2026-01-01"));
+    }
+
+    @Test
+    void anInvertedOrTooLongDailyRangeIsRejected() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.getDailySnapshots(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01")))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private void createdOn(String instant) {
+        service.handleParkingSpotCreated(new ParkingSpotCreatedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Instant.parse(instant)));
+    }
+
+    @Test
     void levelDecreaseIsNotALevelUp() {
         service.handleUserLevelChanged(new UserLevelChangedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), 2, 1, 95, NOW));
@@ -221,8 +261,24 @@ class AnalyticsApplicationServiceTest {
         }
 
         @Override
-        public List<DailyAnalyticsSnapshot> findAll() {
-            return new ArrayList<>(byKey.values());
+        public List<DailyAnalyticsSnapshot> findBetween(LocalDate from, LocalDate to) {
+            return byKey.values().stream()
+                    .filter(row -> !row.snapshotDate().isBefore(from) && !row.snapshotDate().isAfter(to))
+                    .sorted(java.util.Comparator.comparing(DailyAnalyticsSnapshot::snapshotDate))
+                    .toList();
+        }
+
+        @Override
+        public List<com.parkio.analytics.domain.AnalyticsMetric> totalsByMetricType() {
+            Map<AnalyticsMetricType, long[]> totals = new HashMap<>();
+            for (DailyAnalyticsSnapshot row : byKey.values()) {
+                long[] sum = totals.computeIfAbsent(row.metricType(), type -> new long[2]);
+                sum[0] += row.eventCount();
+                sum[1] += row.sumValue();
+            }
+            return totals.entrySet().stream()
+                    .map(e -> new com.parkio.analytics.domain.AnalyticsMetric(e.getKey(), e.getValue()[0], e.getValue()[1]))
+                    .toList();
         }
     }
 

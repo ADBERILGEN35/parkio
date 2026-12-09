@@ -279,8 +279,24 @@ class ParkingSessionLifecycleIngestionTest {
         }
 
         @Override
-        public List<DailyAnalyticsSnapshot> findAll() {
-            return new ArrayList<>(byKey.values());
+        public List<DailyAnalyticsSnapshot> findBetween(LocalDate from, LocalDate to) {
+            return byKey.values().stream()
+                    .filter(row -> !row.snapshotDate().isBefore(from) && !row.snapshotDate().isAfter(to))
+                    .sorted(java.util.Comparator.comparing(DailyAnalyticsSnapshot::snapshotDate))
+                    .toList();
+        }
+
+        @Override
+        public List<com.parkio.analytics.domain.AnalyticsMetric> totalsByMetricType() {
+            Map<AnalyticsMetricType, long[]> totals = new HashMap<>();
+            for (DailyAnalyticsSnapshot row : byKey.values()) {
+                long[] sum = totals.computeIfAbsent(row.metricType(), type -> new long[2]);
+                sum[0] += row.eventCount();
+                sum[1] += row.sumValue();
+            }
+            return totals.entrySet().stream()
+                    .map(e -> new com.parkio.analytics.domain.AnalyticsMetric(e.getKey(), e.getValue()[0], e.getValue()[1]))
+                    .toList();
         }
     }
 
