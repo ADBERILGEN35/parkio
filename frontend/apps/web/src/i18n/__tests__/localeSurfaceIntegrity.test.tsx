@@ -195,7 +195,7 @@ describe('locale surface integrity', () => {
     await withLocale('tr');
     const { container } = renderWithProviders(<ProfilePage />, { initialEntries: ['/profile'] });
     expect(await screen.findByText('Ayarlar')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: /Hesap ve tercihler/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Profil' })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\bSETTINGS\b/);
     expect(TOKEN_LEAK_RE.test(container.textContent ?? '')).toBe(false);
   });

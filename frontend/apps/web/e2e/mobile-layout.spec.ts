@@ -318,7 +318,7 @@ test.describe('Mobile layout integrity', () => {
     await page.evaluate(() => localStorage.setItem('parkio.locale', 'en'));
     await page.reload();
     // The profile itself, not its loading placeholder ("…").
-    await expect(page.getByRole('heading', { level: 1, name: 'Account & preferences' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
     await assertCompactTopOffset(page);
     await assertNoDocumentOverflow(page);
     await assertNoIconTokenLeak(page);
