@@ -342,7 +342,7 @@ test.describe('Locale flows', () => {
 
     await spaGoto(page, '/profile');
     await expect(page.getByText('Ayarlar')).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Hesap ve tercihler/i })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText('SETTINGS');
 
     await spaGoto(page, '/gamification');

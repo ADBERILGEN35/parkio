@@ -247,6 +247,18 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('tab', { name: 'Profile & Account' })).toHaveFocus();
   });
 
+  it('wraps the section tabs on a narrow screen instead of hiding or cutting them', async () => {
+    useProfileHandlers();
+    renderProfile();
+
+    const tablist = await screen.findByRole('tablist');
+    expect(tablist).toHaveClass('flex-wrap');
+    expect(tablist).not.toHaveClass('overflow-x-auto');
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(tab.querySelector('.truncate')).toBeNull();
+    }
+  });
+
   it('stays on the chosen section when the language changes after arriving with ?section=', async () => {
     useProfileHandlers();
     renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
@@ -448,6 +460,24 @@ describe('ProfilePage', () => {
     expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555');
   });
 
+  it('keeps a shown field error through a background refresh', async () => {
+    useProfileHandlers();
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Phone number'), '1'.repeat(33));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByText('Phone number must be 32 characters or fewer')).toBeInTheDocument();
+
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
+    );
+    await runtime.queryClient.refetchQueries({ queryKey: ['me'] });
+
+    await waitFor(() => expect(screen.getByDisplayValue('Ankara')).toBeInTheDocument());
+    expect(screen.getByText('Phone number must be 32 characters or fewer')).toBeInTheDocument();
+  });
+
   it('does not send a saved field back after another device changed it', async () => {
     useProfileHandlers();
     let stored: Profile = { ...profile };
@@ -576,6 +606,77 @@ describe('ProfilePage', () => {
 
     expect(screen.getByText('Your display name can be changed but not removed.')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('Test Driver')).not.toBeInTheDocument();
+  });
+
+  it('explains a too long phone number, plate and radius in Turkish before sending', async () => {
+    await withLocale('tr');
+    useProfileHandlers();
+    const sent: string[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me`, () => {
+        sent.push('profile');
+        return HttpResponse.json(profile);
+      }),
+      http.put(`${API_BASE}/users/me/vehicle`, () => {
+        sent.push('vehicle');
+        return HttpResponse.json(emptyVehicle);
+      }),
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
+    expect(phone).toHaveAccessibleDescription(
+      'İsteğe bağlı, en fazla 32 karakter. Yazdığınız gibi kaydedilir; baştaki ve sondaki boşluklar silinir.',
+    );
+    await user.type(phone, '1'.repeat(33));
+    await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
+    expect(await screen.findByText('Telefon numarası en fazla 32 karakter olabilir')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Araç' }));
+    await user.type(await screen.findByRole('textbox', { name: /^Plaka/ }), 'A'.repeat(17));
+    await user.click(screen.getByRole('button', { name: 'Aracı kaydet' }));
+    expect(await screen.findByText('Plaka: en fazla 16 karakter olabilir.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
+    const radius = await screen.findByLabelText('Yarıçap (metre)');
+    await user.clear(radius);
+    await user.type(radius, '50');
+    await user.click(screen.getByRole('button', { name: 'Tercihleri kaydet' }));
+    expect(await screen.findByText('Yarıçap (metre): en az 100 olmalı.')).toBeInTheDocument();
+
+    expect(sent).toEqual([]);
+    expect(screen.queryByText(/must be|characters/)).not.toBeInTheDocument();
+  });
+
+  it('ties a refused vehicle type to the type group and announces it', async () => {
+    useProfileHandlers();
+    const sent: string[] = [];
+    server.use(
+      http.put(`${API_BASE}/users/me/vehicle`, () => {
+        sent.push('vehicle');
+        return HttpResponse.json(emptyVehicle);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    // Only a changed page can send an unknown type; the schema still refuses it.
+    const sedan = await screen.findByRole<HTMLInputElement>('radio', { name: /Sedan/ });
+    await user.click(sedan);
+    sedan.value = 'BOAT';
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Vehicle type: check this value.');
+    const group = screen.getByRole('radiogroup', { name: 'Vehicle type' });
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription('Vehicle type: check this value.');
+    expect(sent).toEqual([]);
   });
 
   it('offers no profile save while nothing was changed', async () => {
@@ -970,6 +1071,23 @@ describe('ProfilePage', () => {
 
       expect(await screen.findByText('Are you driving today?')).toBeInTheDocument();
       expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+    });
+
+    it('says the return check ran, and when, once the server completed it', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 18, 40, 0));
+      useProfileHandlers(emptyVehicle, {
+        ...plan29th,
+        todayReturnCheckCompletedAt: new Date(2026, 10, 29, 18, 15, 30).toISOString(),
+        todayNotificationSentAt: new Date(2026, 10, 29, 18, 15, 31).toISOString(),
+      });
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(screen.getByText('Checked')).toBeInTheDocument();
+      expect(screen.getByText('Checked at')).toBeInTheDocument();
+      expect(screen.getByText(/We sent you a notification at/)).toBeInTheDocument();
+      expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
+      expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
     });
 
     it('rolls an open card over to the new day at local midnight', async () => {

@@ -1,6 +1,6 @@
 import type { AppNotification, CaseAboutMe, ModerationReport } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -179,6 +179,31 @@ describe('ReportsPage', () => {
     expect(note).toHaveAccessibleDescription('0/1000 characters');
     await user.type(note, 'Not mine');
     expect(screen.getByText('8/1000 characters')).toBeInTheDocument();
+  });
+
+  it('ties a refused appeal note to its field and announces it', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    useReportsHandlers([], [appealableDecision]);
+    server.use(
+      http.post(`${API_BASE}/moderation/appeals`, async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    const note = screen.getByLabelText('Why should this decision be reconsidered? (optional)');
+    // The maxLength attribute stops typing; a script or an old browser can still set a longer value.
+    fireEvent.change(note, { target: { value: 'a'.repeat(1001) } });
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Appeal note: at most 1000 characters.');
+    expect(note).toHaveAttribute('aria-invalid', 'true');
+    expect(note).toHaveAccessibleDescription(expect.stringContaining('Appeal note: at most 1000 characters.'));
+    expect(sent).toEqual([]);
   });
 
   it('does not call an unrelated conflict "not resolved yet"', async () => {

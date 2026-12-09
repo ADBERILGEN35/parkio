@@ -3,7 +3,7 @@ import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { Button, Icon, Input, LoadingState } from '@parkio/ui';
 import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -11,6 +11,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
+import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 import { useFollowServerValues } from './useFollowServerValues';
 
@@ -77,7 +78,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
   // unchanged", and an empty string clears the phone number or the city.
   const onSubmit = handleSubmit((values) => {
     if (values.displayName === '' && serverValues.displayName !== '') {
-      setError('displayName', { message: t('profile.displayNameRequired') });
+      setError('displayName', { type: TRANSLATED_ERROR, message: t('profile.displayNameRequired') });
       return;
     }
     const body: UpdateProfileRequest = {};
@@ -87,6 +88,17 @@ function ProfileForm({ profile }: { profile: Profile }) {
     if (Object.keys(body).length === 0) return;
     mutation.mutate(body);
   });
+
+  const phoneHintId = useId();
+  const nameError = fieldErrorMessage(t, errors.displayName, {
+    label: t('profile.displayName'),
+    issues: { custom: 'validation:displayName.min', too_big: 'validation:displayName.max' },
+  });
+  const phoneError = fieldErrorMessage(t, errors.phoneNumber, {
+    label: t('profile.phoneNumber'),
+    issues: { too_big: 'validation:phoneNumber.max' },
+  });
+  const cityError = fieldErrorMessage(t, errors.city, { label: t('profile.city'), max: 100 });
 
   const profileBasics = [
     { label: t('profile.displayName'), complete: Boolean(profile.displayName?.trim()) },
@@ -110,9 +122,22 @@ function ProfileForm({ profile }: { profile: Profile }) {
               : t('profile.basicsComplete')}
           </p>
         </div>
-        <Input label={t('profile.displayName')} error={errors.displayName?.message} {...register('displayName')} />
-        <Input label={t('profile.phoneNumber')} autoComplete="tel" error={errors.phoneNumber?.message} {...register('phoneNumber')} />
-        <Input label={t('profile.city')} error={errors.city?.message} {...register('city')} />
+        <Input id="profile-display-name" label={t('profile.displayName')} error={nameError} {...register('displayName')} />
+        <div className="flex flex-col gap-xs">
+          <Input
+            id="profile-phone-number"
+            label={t('profile.phoneNumber')}
+            type="tel"
+            autoComplete="tel"
+            error={phoneError}
+            aria-describedby={phoneError ? `${phoneHintId} profile-phone-number-error` : phoneHintId}
+            {...register('phoneNumber')}
+          />
+          <p id={phoneHintId} className="m-0 text-label-sm text-on-surface-variant">
+            {t('profile.phoneHint')}
+          </p>
+        </div>
+        <Input id="profile-city" label={t('profile.city')} error={cityError} {...register('city')} />
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">

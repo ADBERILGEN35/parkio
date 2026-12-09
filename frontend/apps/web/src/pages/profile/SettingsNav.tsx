@@ -62,7 +62,8 @@ export function SettingsNav({ sections, active, onSelect, panelId, tabIdFor }: S
       aria-label={t('sections.navAria')}
       role="tablist"
       onKeyDown={onKeyDown}
-      className="flex w-full min-w-0 gap-xs overflow-x-auto overscroll-x-contain pb-xs [-webkit-overflow-scrolling:touch] lg:sticky lg:top-lg lg:flex-col lg:overflow-visible lg:pb-0"
+      // Tabs wrap onto more rows on a narrow screen instead of scrolling out of sight.
+      className="flex w-full min-w-0 flex-wrap gap-xs lg:sticky lg:top-lg lg:flex-col lg:flex-nowrap"
     >
       {sections.map((section) => {
         const isActive = section.id === active;
@@ -81,14 +82,14 @@ export function SettingsNav({ sections, active, onSelect, panelId, tabIdFor }: S
             tabIndex={isActive ? 0 : -1}
             onClick={() => onSelect(section.id)}
             className={cn(
-              'flex max-w-full shrink-0 items-center gap-sm rounded-xl px-md py-sm text-label-md font-semibold transition-colors duration-std sm:px-lg sm:py-md',
+              'flex min-h-11 max-w-full items-center gap-sm rounded-xl px-md py-sm text-label-md leading-snug font-semibold transition-colors duration-std sm:px-lg sm:py-md',
               isActive
                 ? 'bg-primary-container text-on-primary-container shadow-soft'
-                : 'text-on-surface-variant hover:bg-surface-container-low',
+                : 'text-on-surface-variant ring-1 ring-inset ring-outline-variant/40 hover:bg-surface-container-low lg:ring-0',
             )}
           >
             <Icon name={section.icon} filled={isActive} className="shrink-0 text-[20px] leading-none" />
-            <span className="truncate">{section.label}</span>
+            <span className="min-w-0 break-words text-left">{section.label}</span>
           </button>
         );
       })}
