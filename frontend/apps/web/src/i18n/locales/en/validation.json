@@ -1,12 +1,15 @@
 {
   "email": {
-    "invalid": "Enter a valid email"
+    "invalid": "Enter a valid email",
+    "max": "Email must be at most 255 characters"
   },
   "password": {
     "required": "Password is required",
     "minLength": "Password must be at least 12 characters",
     "maxBytes": "Password must be at most 72 bytes; letters such as ş or ğ count as two",
     "strong": "Password must be at least 12 characters and include lowercase, uppercase, and a number",
+    "common": "This password is too common. Choose another one.",
+    "weak": "This password was not accepted. Choose a longer or less predictable one.",
     "confirm": "Confirm your password",
     "mismatch": "Passwords do not match",
     "currentRequired": "Current password is required",

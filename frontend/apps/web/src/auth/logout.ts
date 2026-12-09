@@ -1,6 +1,5 @@
 import i18n from 'i18next';
 import { showWarning } from '@/lib/toast';
-import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
 import type { AuthSession } from './session';
 
 export interface PerformedLogout {
@@ -17,11 +16,7 @@ export interface PerformedLogout {
  * refresh in flight in any tab (#735). A warning follows if the server could not confirm it.
  */
 export async function performLogout(authSession: AuthSession): Promise<PerformedLogout> {
-  try {
-    await resetProductAnalyticsIdentity();
-  } catch {
-    // fail-open — logout must proceed
-  }
+  // The analytics identity is reset by the session itself when the account leaves the tab.
   // `logout()` clears this tab's session before it returns; only the revoke is still pending.
   const confirmed = authSession.logout().then((result) => {
     if (!result.backendSucceeded) {
