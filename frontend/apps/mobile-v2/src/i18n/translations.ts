@@ -519,6 +519,10 @@ export const tr = {
     'Yer "Dolu" olarak kapanır. Paylaşan +30, siz +10 puan kazanırsınız. Ücretsizdir — rezervasyon değildir.',
   'spot.claim.confirmCta': 'Buraya park ettim',
   'spot.claim.success': 'İyi park etmeler! +10 puan',
+  'spot.claimed.title': 'Buraya park ettiniz.',
+  'spot.claimed.body':
+    'Park oturumunuz başladı. Arabanızın yerini haritada görebilir, ayrılırken oturumu bitirebilirsiniz.',
+  'spot.claimed.cta': 'Haritaya dön',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
@@ -1625,6 +1629,10 @@ export const en: Record<TranslationKey, string> = {
     'The spot closes as "Filled". The sharer earns +30 and you earn +10 points. Free — this is not a booking.',
   'spot.claim.confirmCta': 'I parked here',
   'spot.claim.success': 'Happy parking! +10 points',
+  'spot.claimed.title': 'You parked here.',
+  'spot.claimed.body':
+    'Your parking session has started. You can find your car on the map and end the session when you leave.',
+  'spot.claimed.cta': 'Back to map',
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
