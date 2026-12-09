@@ -289,6 +289,11 @@ class DecisionAuthorityApplicationServiceTest {
         }
 
         @Override
+        public boolean existsByMediaId(UUID mediaId) {
+            return false;
+        }
+
+        @Override
         public void lockMediaForSpotCreation(UUID mediaId) {}
 
         @Override

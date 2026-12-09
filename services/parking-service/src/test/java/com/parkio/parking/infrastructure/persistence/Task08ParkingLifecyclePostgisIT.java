@@ -203,27 +203,29 @@ class Task08ParkingLifecyclePostgisIT {
         ExecutorService pool = Executors.newFixedThreadPool(requests);
         CyclicBarrier start = new CyclicBarrier(requests);
         try {
-            List<Future<String>> spotIds = new java.util.ArrayList<>();
+            List<Future<MvcResult>> answers = new java.util.ArrayList<>();
             for (int i = 0; i < requests; i++) {
-                spotIds.add(pool.submit(() -> {
+                answers.add(pool.submit(() -> {
                     start.await(10, TimeUnit.SECONDS);
                     // Each request carries its own key, so the idempotency record cannot merge them.
-                    MvcResult result = mockMvc.perform(authenticated(post("/api/v1/parking/spots"), owner)
+                    return mockMvc.perform(authenticated(post("/api/v1/parking/spots"), owner)
                                     .header("Idempotency-Key", UUID.randomUUID().toString())
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content(body))
                             .andReturn();
-                    assertThat(result.getResponse().getStatus()).isIn(200, 201);
-                    return com.jayway.jsonpath.JsonPath.read(
-                            result.getResponse().getContentAsString(), "$.id");
                 }));
             }
-            java.util.Set<String> distinct = new java.util.HashSet<>();
-            for (Future<String> spotId : spotIds) {
-                distinct.add(spotId.get(30, TimeUnit.SECONDS));
+            List<Integer> statuses = new java.util.ArrayList<>();
+            for (Future<MvcResult> answer : answers) {
+                org.springframework.mock.web.MockHttpServletResponse response =
+                        answer.get(30, TimeUnit.SECONDS).getResponse();
+                statuses.add(response.getStatus());
+                if (response.getStatus() != 201) {
+                    assertThat(response.getContentAsString()).contains("MEDIA_ALREADY_USED");
+                }
             }
 
-            assertThat(distinct).hasSize(1);
+            assertThat(statuses).containsExactlyInAnyOrder(201, 409, 409, 409);
             assertThat(count("parking_spots")).isEqualTo(1);
             assertThat(count("outbox_events")).isEqualTo(1);
         } finally {

@@ -20,7 +20,6 @@ import com.parkio.parking.application.port.ParkingSpotViewLogRepository;
 import com.parkio.parking.application.result.AiValidationApplyOutcome;
 import com.parkio.parking.application.result.SpotMediaAccess;
 import com.parkio.parking.application.result.SpotReviewQueueItem;
-import com.parkio.parking.application.result.SpotSubmission;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotRejection;
@@ -189,7 +188,7 @@ public class ParkingApplicationService {
      * {@link #checkSpotPhoto} before it opens one and {@link #submitSpot} inside it.
      */
     public ParkingSpot createSpot(CreateSpotCommand command) {
-        return submitSpot(command, checkSpotPhoto(command.ownerUserId(), command.mediaId())).spot();
+        return submitSpot(command, checkSpotPhoto(command.ownerUserId(), command.mediaId()));
     }
 
     /**
@@ -199,8 +198,9 @@ public class ParkingApplicationService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CheckedSpotPhoto checkSpotPhoto(UUID ownerUserId, UUID mediaId) {
-        // The photo of a spot the owner already has was checked when that spot was made, and
-        // submitSpot answers with that spot: a retry does not depend on media-service.
+        // The photo of a spot the owner already has was checked when that spot was made. Such a
+        // request is a replay, answered from its stored response, or submitSpot refuses it:
+        // neither depends on media-service.
         if (spots.findByOwnerUserIdAndMediaId(ownerUserId, mediaId).isEmpty()) {
             mediaReadiness.ensureMediaReady(mediaId, ownerUserId);
         }
@@ -219,13 +219,12 @@ public class ParkingApplicationService {
     }
 
     /**
-     * {@link #createSpot} after the photo check, plus whether this request created the spot. One
-     * photo makes one spot, whatever became of that spot: a request for a photo the owner already
-     * used returns the existing spot unchanged and writes nothing, so a retry after a lost
-     * response neither duplicates the spot nor fails, and a photo cannot be published or rewarded
-     * twice.
+     * {@link #createSpot} after the photo check. One photo makes one spot, whatever became of that
+     * spot: a request for a photo that already has one is refused and writes nothing, so a photo
+     * cannot be published or rewarded twice. A request repeated with its idempotency key does not
+     * get here; it is answered with its stored response.
      */
-    public SpotSubmission submitSpot(CreateSpotCommand command, CheckedSpotPhoto photo) {
+    public ParkingSpot submitSpot(CreateSpotCommand command, CheckedSpotPhoto photo) {
         if (!command.ownerUserId().equals(photo.ownerUserId) || !command.mediaId().equals(photo.mediaId)) {
             throw new IllegalArgumentException("The photo check is for another owner or photo.");
         }
@@ -236,12 +235,9 @@ public class ParkingApplicationService {
         // Requests for one photo take turns here, so the lookup sees a spot another request has
         // just committed.
         spots.lockMediaForSpotCreation(command.mediaId());
-        Optional<ParkingSpot> existing =
-                spots.findByOwnerUserIdAndMediaId(command.ownerUserId(), command.mediaId());
-        if (existing.isPresent()) {
-            log.info("Spot create returned the existing spot of the photo spotId={} status={}",
-                    existing.get().id(), existing.get().status());
-            return new SpotSubmission(existing.get(), false);
+        if (spots.existsByMediaId(command.mediaId())) {
+            throw new ParkingException(ParkingErrorCode.MEDIA_ALREADY_USED,
+                    "A parking spot was already shared with this photo. Take a new photo to share another one.");
         }
         Instant now = clock.instant();
         ParkingSpot spot = ParkingSpot.create(
@@ -255,7 +251,7 @@ public class ParkingApplicationService {
         log.info("Spot lifecycle transition spotId={} from=null to={} reason=CREATED "
                         + "moderationDeadlineAt={} attempt=0",
                 saved.id(), saved.status(), saved.moderationDeadlineAt());
-        return new SpotSubmission(saved, true);
+        return saved;
     }
 
     /** Opens a spot detail view, hiding non-public spots from unrelated users. */

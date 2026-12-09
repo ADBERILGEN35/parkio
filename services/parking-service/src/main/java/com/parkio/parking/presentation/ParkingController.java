@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
-import com.parkio.parking.application.result.SpotSubmission;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
@@ -84,7 +83,10 @@ public class ParkingController {
         this.communityClaimMetrics = communityClaimMetrics;
     }
 
-    @Operation(summary = "Create a parking spot")
+    @Operation(
+            summary = "Create a parking spot",
+            description = "One photo makes one spot: a mediaId that a spot already uses is refused with 409 "
+                    + "MEDIA_ALREADY_USED. A request repeated with its Idempotency-Key gets the stored response.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @PostMapping("/spots")
@@ -104,11 +106,8 @@ public class ParkingController {
                             request.latitude(), request.longitude(), request.addressText(), request.description(),
                             request.manualLocationEdited(), request.suitableVehicleTypes(), request.parkingContext(),
                             request.legalStatus(), request.violationReasons());
-                    SpotSubmission submission = parkingService.submitSpot(command, photo);
-                    // 200, not 201, when the photo already had a spot: the body is that spot, and
-                    // the details of this request were not stored.
-                    return IdempotentResponse.first(
-                            submission.created() ? 201 : 200, SpotResponse.from(submission.spot()));
+                    ParkingSpot spot = parkingService.submitSpot(command, photo);
+                    return IdempotentResponse.first(201, SpotResponse.from(spot));
                 });
         return ResponseEntity.status(response.statusCode())
                 .location(URI.create(path + "/" + response.body().id()))

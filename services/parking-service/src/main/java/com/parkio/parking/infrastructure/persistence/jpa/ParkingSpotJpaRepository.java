@@ -20,6 +20,9 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
     Optional<ParkingSpotEntity> findFirstByOwnerUserIdAndMediaIdOrderByCreatedAtDescIdDesc(
             UUID ownerUserId, UUID mediaId);
 
+    /** Once per create. Reads the whole table for an unused photo: {@code media_id} has no index. */
+    boolean existsByMediaId(UUID mediaId);
+
     /** Per-status spot count for the {@code parkio.parking.*.count} gauges (cheap COUNT). */
     long countByStatus(ParkingSpotStatus status);
 

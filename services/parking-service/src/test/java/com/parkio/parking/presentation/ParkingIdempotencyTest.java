@@ -121,12 +121,14 @@ class ParkingIdempotencyTest {
         assertThat(count("outbox_events")).isEqualTo(1);
     }
 
-    /** A client that lost the first response retries with a new key, and maybe edited details. */
+    /** One photo makes one spot; only the request that made the spot gets it back, by its key. */
     @Test
-    void createWithANewKeyFromTheSamePhotoReturnsTheFirstSpot() throws Exception {
+    void createFromAUsedPhotoIsRefusedAndTheFirstRequestIsStillReplayed() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID mediaId = UUID.randomUUID();
-        MvcResult first = create(userId, UUID.randomUUID().toString(), createBody(mediaId, "first"));
+        String firstKey = UUID.randomUUID().toString();
+        String firstBody = createBody(mediaId, "first");
+        MvcResult first = create(userId, firstKey, firstBody);
         String spotId = com.jayway.jsonpath.JsonPath.read(
                 first.getResponse().getContentAsString(), "$.id");
 
@@ -134,14 +136,20 @@ class ParkingIdempotencyTest {
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody(mediaId, "second")))
-                .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/parking/spots/" + spotId))
-                .andExpect(jsonPath("$.id").value(spotId))
-                .andExpect(jsonPath("$.description").value("first"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_ALREADY_USED"));
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), userId)
+                        .header("Idempotency-Key", firstKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(spotId));
 
         assertThat(count("parking_spots")).isEqualTo(1);
         assertThat(count("parking_spot_status_history")).isEqualTo(1);
         assertThat(count("outbox_events")).isEqualTo(1);
+        // Neither the refusal nor the replay waited for media-service.
+        org.mockito.Mockito.verify(mediaReadiness).ensureMediaReady(mediaId, userId);
     }
 
     /** The JSON mapper reads the string "NaN" as a number. */

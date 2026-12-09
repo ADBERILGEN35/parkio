@@ -21,6 +21,9 @@ public interface ParkingSpotRepository {
      */
     Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId);
 
+    /** Whether a spot, of any owner and in any state, was made from the photo {@code mediaId}. */
+    boolean existsByMediaId(UUID mediaId);
+
     /**
      * Makes every other transaction that calls this for the same photo wait until the calling
      * transaction ends, so a lookup made after this call sees each spot created from the photo

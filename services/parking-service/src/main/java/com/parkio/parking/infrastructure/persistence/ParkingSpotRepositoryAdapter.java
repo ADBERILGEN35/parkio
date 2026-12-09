@@ -58,6 +58,11 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     }
 
     @Override
+    public boolean existsByMediaId(UUID mediaId) {
+        return jpa.existsByMediaId(mediaId);
+    }
+
+    @Override
     public void lockMediaForSpotCreation(UUID mediaId) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException(

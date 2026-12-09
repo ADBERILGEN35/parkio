@@ -310,14 +310,16 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void secondCreateFromTheSamePhotoReturnsTheFirstSpot() {
-        UUID owner = UUID.randomUUID();
-        CreateSpotCommand command = createCommand(owner, LegalStatus.LEGAL);
-        ParkingSpot first = service.createSpot(command);
+    void secondCreateFromAUsedPhotoIsRefused() {
+        CreateSpotCommand command = createCommand(UUID.randomUUID(), LegalStatus.LEGAL);
+        service.createSpot(command);
 
-        ParkingSpot second = service.createSpot(command);
+        assertPhotoAlreadyUsed(command);
+        // The photo is taken for every account, not only for the one that used it.
+        assertPhotoAlreadyUsed(new CreateSpotCommand(UUID.randomUUID(), command.mediaId(), 41.0082, 28.9784,
+                "Main St", "Nice spot", false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING,
+                LegalStatus.LEGAL, Set.of()));
 
-        assertThat(second.id()).isEqualTo(first.id());
         assertThat(spots.byId).hasSize(1);
         assertThat(statusHistory.all).hasSize(1);
         assertThat(outbox.events).hasSize(1);
@@ -331,11 +333,17 @@ class ParkingApplicationServiceTest {
         service.applyAiValidationResult(first.id(), "PASSED", List.of(), UUID.randomUUID(), clock.instant());
         service.claimSpot(first.id(), UUID.randomUUID());
 
-        ParkingSpot second = service.createSpot(command);
+        assertPhotoAlreadyUsed(command);
 
-        assertThat(second.id()).isEqualTo(first.id());
-        assertThat(second.status()).isEqualTo(ParkingSpotStatus.FILLED);
         assertThat(spots.byId).hasSize(1);
+        assertThat(spots.byId.get(first.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+    }
+
+    private void assertPhotoAlreadyUsed(CreateSpotCommand command) {
+        assertThatThrownBy(() -> service.createSpot(command))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.MEDIA_ALREADY_USED);
     }
 
     @Test
@@ -2005,6 +2013,11 @@ class ParkingApplicationServiceTest {
             return byId.values().stream()
                     .filter(s -> s.isOwnedBy(ownerUserId) && mediaId.equals(s.mediaId()))
                     .max(Comparator.comparing(ParkingSpot::createdAt));
+        }
+
+        @Override
+        public boolean existsByMediaId(UUID mediaId) {
+            return byId.values().stream().anyMatch(s -> mediaId.equals(s.mediaId()));
         }
 
         @Override
