@@ -7,6 +7,7 @@ import com.parkio.parking.application.MunicipalFacilitySyncService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
@@ -16,8 +17,10 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
@@ -47,7 +50,12 @@ class AnparkMunicipalSyncIntegrationTest {
 
     static final AtomicReference<byte[]> RESPONSE_BODY = new AtomicReference<>();
     static final AtomicInteger RESPONSE_STATUS = new AtomicInteger(200);
-    static final AtomicInteger RESPONSE_DELAY_MS = new AtomicInteger(0);
+    /**
+     * When set, the fake ANPARK holds every answer until the latch opens, so the client's read
+     * time-out fires whatever its length; {@link #stalledResponse()} sets it for one sync.
+     */
+    static final AtomicReference<CountDownLatch> HOLD_RESPONSE = new AtomicReference<>();
+    static final AtomicInteger HELD_REQUESTS = new AtomicInteger();
     static final ExecutorService SERVER_EXECUTOR = Executors.newCachedThreadPool();
     static final HttpServer SERVER = startServer();
 
@@ -79,9 +87,8 @@ class AnparkMunicipalSyncIntegrationTest {
         registry.add("parkio.municipal.anpark.base-url",
                 () -> "http://localhost:" + SERVER.getAddress().getPort());
         registry.add("parkio.municipal.anpark.path", () -> "/wp-json/anpark/v1/parks");
-        // Short timeouts so we can simulate transport timeouts quickly in this integration test.
-        registry.add("parkio.municipal.anpark.connect-timeout", () -> "200ms");
-        registry.add("parkio.municipal.anpark.read-timeout", () -> "200ms");
+        // Connect and read time-outs keep their production defaults, so a slow runner does not fail
+        // the happy path; the time-out case holds the answer back instead (see stalledResponse()).
         registry.add("parkio.municipal.izum.enabled", () -> "false");
         registry.add("parkio.municipal.ispark.enabled", () -> "false");
     }
@@ -179,7 +186,6 @@ class AnparkMunicipalSyncIntegrationTest {
         // A non-empty structurally-valid authoritative feed where all facilities are active=false
         // must reconcile to an empty active set for ANPARK.
         RESPONSE_STATUS.set(200);
-        RESPONSE_DELAY_MS.set(0);
         RESPONSE_BODY.set("""
                 [
                   {"id":"1095","name":"ALSANCAK YOL BOYU OTOPARKI","type":"yolustu","district":"Altındağ",
@@ -210,7 +216,6 @@ class AnparkMunicipalSyncIntegrationTest {
         // Later active=true records must reactivate.
         RESPONSE_BODY.set(fixture("/fixtures/municipal/anpark/park-sample.json"));
         RESPONSE_STATUS.set(200);
-        RESPONSE_DELAY_MS.set(0);
         var restoredForEmptyActive = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
         assertThat(restoredForEmptyActive.activeLinkCount()).isEqualTo(3);
         assertThat(restoredForEmptyActive.occupancyInserted()).isZero();
@@ -228,7 +233,6 @@ class AnparkMunicipalSyncIntegrationTest {
                 ]
                 """.getBytes(StandardCharsets.UTF_8));
         RESPONSE_STATUS.set(200);
-        RESPONSE_DELAY_MS.set(0);
         var invalidAll = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
         assertThat(invalidAll.recordsDeactivated()).isZero();
         assertThat(invalidAll.activeLinkCount()).isEqualTo(3);
@@ -245,16 +249,20 @@ class AnparkMunicipalSyncIntegrationTest {
                 ]
                 """.getBytes(StandardCharsets.UTF_8));
         RESPONSE_STATUS.set(200);
-        RESPONSE_DELAY_MS.set(0);
         var invalidMixed = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
         assertThat(invalidMixed.recordsDeactivated()).isZero();
         assertThat(invalidMixed.activeLinkCount()).isEqualTo(3);
 
         // Timeout must not deactivate.
         RESPONSE_STATUS.set(200);
-        RESPONSE_DELAY_MS.set(1000);
-        var timeout = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
+        HELD_REQUESTS.set(0);
+        MunicipalSyncResult timeout;
+        try (var held = stalledResponse()) {
+            timeout = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
+        }
+        assertThat(HELD_REQUESTS.get()).isEqualTo(1);
         assertThat(timeout.status()).isEqualTo(MunicipalSyncRunStatus.FAILED);
+        assertThat(timeout.errorCategory()).isEqualTo("read_timeout");
         assertThat(timeout.recordsDeactivated()).isZero();
         // FAILED catch-path DTO reports activeLinkCount=0; DB must retain the prior active set.
         assertThat(jdbc.queryForObject(
@@ -265,7 +273,6 @@ class AnparkMunicipalSyncIntegrationTest {
                 """,
                 Long.class,
                 AnparkMunicipalParkingAdapter.SOURCE_KEY)).isEqualTo(3);
-        RESPONSE_DELAY_MS.set(0);
 
         RESPONSE_BODY.set(fixture("/fixtures/municipal/anpark/park-shrunk.json"));
         var shrunk = sync.sync(AnparkMunicipalParkingAdapter.SOURCE_KEY);
@@ -423,6 +430,16 @@ class AnparkMunicipalSyncIntegrationTest {
         }
     }
 
+    /** Holds every ANPARK answer until the returned handle is closed. */
+    private static AutoCloseable stalledResponse() {
+        CountDownLatch release = new CountDownLatch(1);
+        HOLD_RESPONSE.set(release);
+        return () -> {
+            HOLD_RESPONSE.set(null);
+            release.countDown();
+        };
+    }
+
     private static HttpServer startServer() {
         try {
             RESPONSE_BODY.set("[]".getBytes(StandardCharsets.UTF_8));
@@ -431,10 +448,11 @@ class AnparkMunicipalSyncIntegrationTest {
             server.createContext("/wp-json/anpark/v1/parks", exchange -> {
                 byte[] body = RESPONSE_BODY.get();
                 int status = RESPONSE_STATUS.get();
-                int delayMs = RESPONSE_DELAY_MS.get();
-                if (delayMs > 0) {
+                CountDownLatch hold = HOLD_RESPONSE.get();
+                if (hold != null) {
+                    HELD_REQUESTS.incrementAndGet();
                     try {
-                        Thread.sleep(delayMs);
+                        hold.await(2, TimeUnit.MINUTES);
                     } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                     }
