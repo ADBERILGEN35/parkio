@@ -66,6 +66,7 @@ function renderNotifications(initialEntries = ['/notifications']) {
       <Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/profile" element={<LocationProbe label="profile" />} />
       <Route path="/map" element={<LocationProbe label="map" />} />
+      <Route path="/my-spots" element={<LocationProbe label="my-spots" />} />
     </Routes>,
     { authRoles: ['USER'], initialEntries },
   );
@@ -173,6 +174,69 @@ describe('NotificationsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Open map' }));
 
     expect(screen.getByText('map:/map?smartReturn=1')).toBeInTheDocument();
+  });
+
+  it('shows a rejected share in the app language and opens My spots from it', async () => {
+    const rows: AppNotification[] = [
+      {
+        id: 'spot-rejected',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'Paylaşımınız reddedildi',
+        body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
+        metadata: {
+          messageKey: 'spotRejected',
+          source: 'MODERATOR',
+          reasonCode: 'LEGALITY_CONCERN',
+          parkingSpotId: '0b8f6c3a-0000-0000-0000-000000000001',
+          deeplink: '/my-spots',
+        },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ];
+    useNotificationHandlers(rows);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Your shared spot was rejected')).toBeInTheDocument();
+    expect(
+      screen.getByText(/rejected by a moderator\. Reason: The submission was rejected due to a legality/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open My spots' }));
+
+    expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
+    // Following the row counts as reading it.
+    await waitFor(() => expect(rows[0]?.status).toBe('READ'));
+  });
+
+  it('opens the map from a parking session reminder', async () => {
+    useNotificationHandlers([
+      {
+        id: 'session-reminder',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'Aracınız hâlâ burada mı?',
+        body: 'Park oturumunuz hâlâ aktif. Hâlâ park halinde misiniz?',
+        metadata: {
+          messageKey: 'parkingSessionReminder1',
+          stage: 'FIRST',
+          action: 'PARKING_SESSION_CONFIRM',
+          deeplink: '/map?parkingSession=active',
+        },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Is your vehicle still parked here?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open map' }));
+
+    expect(screen.getByText('map:/map?parkingSession=active')).toBeInTheDocument();
   });
 });
 

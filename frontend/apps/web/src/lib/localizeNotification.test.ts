@@ -83,4 +83,85 @@ describe('localizeNotification', () => {
     expect(copy.body).not.toBe(n.body);
     expect(copy.title.length).toBeGreaterThan(0);
   });
+
+  // Rows are stored in the language of the moment they were created; these follow the app's language.
+  function stored(type: AppNotification['type'], metadata: Record<string, string>): AppNotification {
+    return {
+      id: 'stored',
+      type,
+      channel: 'IN_APP',
+      title: 'Stored title',
+      body: 'Stored body.',
+      metadata,
+      status: 'SENT',
+      createdAt: '2026-12-09T00:00:00Z',
+      readAt: null,
+    };
+  }
+
+  it('re-renders a trust increase from its scores', () => {
+    const copy = localizeNotification(
+      stored('POINT_EARNED', {
+        messageKey: 'trustIncreased',
+        previousScore: '92',
+        newScore: '94',
+        direction: 'increased',
+        deeplink: '/profile',
+      }),
+    );
+    expect(copy).toEqual({
+      title: 'Trust score up',
+      body: 'Your trust score increased from 92 to 94.',
+    });
+  });
+
+  it('re-renders a share whose review failed', async () => {
+    await initI18n('tr');
+    const copy = localizeNotification(
+      stored('SYSTEM', { messageKey: 'spotReviewFailed', deeplink: '/my-spots' }),
+    );
+    expect(copy.title).toBe('Paylaşımınız incelenemedi');
+    expect(copy.body).toMatch(/yeniden paylaşabilirsiniz/);
+  });
+
+  it('re-renders a rejected share with who decided and the reason', () => {
+    const copy = localizeNotification(
+      stored('SYSTEM', {
+        messageKey: 'spotRejected',
+        source: 'AI',
+        reasonCode: 'IMAGE_TOO_DARK',
+        parkingSpotId: '0b8f6c3a-0000-0000-0000-000000000001',
+        deeplink: '/my-spots',
+      }),
+    );
+    expect(copy.title).toBe('Your shared spot was rejected');
+    expect(copy.body).toBe(
+      'The photo of the parking spot you shared did not pass the automatic check, so the spot was not published. Reason: The photo is too dark to evaluate.',
+    );
+
+    const byModerator = localizeNotification(
+      stored('SYSTEM', { messageKey: 'spotRejected', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION' }),
+    );
+    expect(byModerator.body).toBe('The parking spot you shared was rejected by a moderator.');
+  });
+
+  it('keeps the server text for a rejection whose decider or reason this build does not know', () => {
+    const unknownCode = stored('SYSTEM', { messageKey: 'spotRejected', source: 'AI', reasonCode: 'NEW_CODE' });
+    expect(localizeNotification(unknownCode)).toEqual({ title: 'Stored title', body: 'Stored body.' });
+    const unknownSource = stored('SYSTEM', { messageKey: 'spotRejected', source: 'ROBOT', reasonCode: 'OTHER' });
+    expect(localizeNotification(unknownSource)).toEqual({ title: 'Stored title', body: 'Stored body.' });
+  });
+
+  it('re-renders the parking session reminders', async () => {
+    await initI18n('tr');
+    const copy = localizeNotification(
+      stored('SYSTEM', {
+        messageKey: 'parkingSessionReminder2',
+        stage: 'SECOND',
+        action: 'PARKING_SESSION_CONFIRM',
+        deeplink: '/map?parkingSession=active',
+      }),
+    );
+    expect(copy.title).toBe('Park oturumu yarın sonlanacak');
+  });
 });

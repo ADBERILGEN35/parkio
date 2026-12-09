@@ -14,6 +14,7 @@ import {
   CancellationError,
   createIdempotencyKey,
   isParkioApiError,
+  isParkioSdkError,
   type ParkioApiError,
 } from '@parkio/api-client';
 import {
@@ -48,6 +49,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MapPicker } from '@/components/map/MapPicker';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
@@ -127,15 +129,43 @@ const LEGAL_STATUS_META: Record<
 };
 
 /**
- * Media-service refuses a photo this account already uploaded. Newer servers answer such an
- * upload with the existing media instead, which needs no special handling here.
+ * Refusals of the photo itself, where only another photo goes on. Media-service refuses a photo
+ * this account already used (older servers: any earlier upload; newer ones answer with the
+ * existing media and refuse only a photo that was rejected) and a multi-scan JPEG too large to
+ * check. The wizard re-encodes photos, so the second one is rare.
  */
-function isDuplicatePhoto(error: unknown): boolean {
-  return isParkioApiError(error) && error.code === 'DUPLICATE_MEDIA';
+const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set(['DUPLICATE_MEDIA', 'PROGRESSIVE_IMAGE_TOO_LARGE']);
+
+function needsAnotherPhoto(error: unknown): boolean {
+  return isParkioApiError(error) && PHOTO_REFUSAL_CODES.has(error.code);
+}
+
+/** The photo upload ran out of time or lost the connection: nothing says the server refused it. */
+function isStalledUpload(error: unknown): boolean {
+  return isParkioSdkError(error) && (error.kind === 'timeout' || error.kind === 'network');
+}
+
+/** `Retry-After` seconds as "3 hours" / "20 minutes", rounded up so the user never comes back too early. */
+function uploadWait(seconds: number): string {
+  if (seconds >= 3600) return i18n.t('media:upload.waitHours', { count: Math.ceil(seconds / 3600) });
+  return i18n.t('media:upload.waitMinutes', { count: Math.max(1, Math.ceil(seconds / 60)) });
 }
 
 function mapUploadError(error: ParkioApiError): string | null {
-  return error.code === 'DUPLICATE_MEDIA' ? i18n.t('media:upload.duplicatePhoto') : null;
+  switch (error.code) {
+    case 'DUPLICATE_MEDIA':
+      return i18n.t('media:upload.duplicatePhoto');
+    case 'PROGRESSIVE_IMAGE_TOO_LARGE':
+      return i18n.t('media:upload.progressiveTooLarge');
+    case 'MEDIA_QUOTA_EXCEEDED': {
+      const wait = error.retryAfterSeconds;
+      return wait
+        ? i18n.t('media:upload.quotaExceeded', { wait: uploadWait(wait) })
+        : i18n.t('media:upload.quotaExceededNoWait');
+    }
+    default:
+      return null;
+  }
 }
 
 /** A Turkish keypad offers a decimal comma: `38,42` is read as `38.42`. */
@@ -466,7 +496,10 @@ export function UploadPage() {
         return;
       }
       setSubmitError(error);
-      showError(t('upload.createErrorRetry'));
+      // The page already names this failure and its wait: a generic toast would contradict it.
+      const explained =
+        isStalledUpload(error) || (isParkioApiError(error) && mapUploadError(error) !== null);
+      if (!explained) showError(t('upload.createErrorRetry'));
     } finally {
       setPhase('idle');
     }
@@ -825,8 +858,12 @@ export function UploadPage() {
 
             {submitError !== null ? (
               <div className="mt-md flex flex-col gap-sm">
-                <FriendlyApiErrorMessage error={submitError} mapper={mapUploadError} />
-                {isDuplicatePhoto(submitError) ? (
+                {uploadedMedia === null && isStalledUpload(submitError) ? (
+                  <ErrorMessage message={t('upload.uploadTimedOut')} />
+                ) : (
+                  <FriendlyApiErrorMessage error={submitError} mapper={mapUploadError} />
+                )}
+                {needsAnotherPhoto(submitError) ? (
                   <Button type="button" variant="secondary" onClick={() => setStep(STEP_PHOTO)}>
                     <Icon name="add_a_photo" className="text-[16px] leading-none" />
                     {t('upload.chooseAnotherPhoto')}
@@ -1120,7 +1157,8 @@ function ReviewRow({
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">{label}</p>
-        <div className="mt-xs text-body-md text-on-surface">{children}</div>
+        {/* A pasted link has no break opportunity: it wraps here instead of pushing the step off screen. */}
+        <div className="mt-xs text-body-md text-on-surface [overflow-wrap:anywhere]">{children}</div>
       </div>
     </div>
   );

@@ -289,6 +289,34 @@ test('parking: upload image and create spot', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/spots/${SPOT_ID}$`));
 });
 
+test('parking: a pasted link in the description keeps the review step within the screen', async ({ page }) => {
+  await login(page);
+  await spaGoto(page, '/upload');
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles(testPhotoFile('spot'));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Advanced coordinates').click();
+  await page.getByLabel('Latitude').fill('41.01');
+  await page.getByLabel('Longitude').fill('28.97');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page
+    .getByLabel('Description (optional)')
+    .fill(`See https://maps.example.test/place/${'Kemeralti-Konak-'.repeat(6)}@38.4189452,27.1287345,17z`);
+  await page.getByText('Sedan', { exact: true }).click();
+  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByText('Looks legal', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  const share = page.getByRole('button', { name: 'Upload & create spot' });
+  await expect(share).toBeVisible();
+  const width = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+  }));
+  expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
+  const box = await share.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(width.client + 1);
+});
+
 test('parking: a file that is not a readable image is refused on the photo step', async ({ page }) => {
   const uploads: string[] = [];
   page.on('request', (request) => {
