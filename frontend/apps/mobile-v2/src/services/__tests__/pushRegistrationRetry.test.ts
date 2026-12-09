@@ -1,6 +1,7 @@
 import { useAuthStore } from '@/state/authStore';
 import {
   PUSH_RETRY_BASE_MS,
+  PUSH_UNREGISTER_LIMIT_MS,
   registerForPushNotifications,
   unregisterPushToken,
 } from '../pushNotifications';
@@ -27,6 +28,16 @@ jest.mock('expo-notifications', () => ({
 }));
 
 const DEVICE_TOKEN = 'ExponentPushToken[retry-device]';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 0));
 
 function signIn(id: string) {
   useAuthStore.getState().setSession({
@@ -127,5 +138,72 @@ describe('push registration after a failure', () => {
 
     expect(mockRegisterDeviceToken).toHaveBeenCalledTimes(1);
     expect(mockDeactivateDeviceToken).not.toHaveBeenCalled();
+  });
+
+  it("starts the next session's own attempt, and takes the token back after an earlier session's late answer", async () => {
+    const late = deferred<{ id: string }>();
+    mockRegisterDeviceToken
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ id: 'backend-token-b' })
+      .mockResolvedValueOnce({ id: 'backend-token-b2' });
+    const first = registerForPushNotifications();
+    await settle();
+    expect(mockRegisterDeviceToken).toHaveBeenCalledTimes(1);
+
+    useAuthStore.getState().clearSession();
+    signIn('account-b');
+    const second = await registerForPushNotifications();
+    expect(second?.backendTokenId).toBe('backend-token-b');
+
+    late.resolve({ id: 'backend-token-a' });
+    await expect(first).resolves.toBeNull();
+    await settle();
+
+    expect(mockRegisterDeviceToken).toHaveBeenCalledTimes(3);
+    expect(mockRegisterDeviceToken.mock.calls[2][0]).toBe(DEVICE_TOKEN);
+    expect((await registerForPushNotifications())?.backendTokenId).toBe('backend-token-b2');
+  });
+
+  it("waits for this session's running registration at sign-out and deactivates it", async () => {
+    const answer = deferred<{ id: string }>();
+    mockRegisterDeviceToken.mockReturnValueOnce(answer.promise);
+    void registerForPushNotifications();
+    await settle();
+
+    const signingOut = unregisterPushToken();
+    answer.resolve({ id: 'backend-token-late' });
+    await signingOut;
+
+    expect(mockDeactivateDeviceToken).toHaveBeenCalledWith('backend-token-late');
+  });
+
+  it('finishes the push clean-up within its limit when the network hangs', async () => {
+    await registerForPushNotifications();
+    mockDeactivateDeviceToken.mockReturnValueOnce(new Promise(() => undefined));
+    jest.useFakeTimers();
+    try {
+      let done = false;
+      const signingOut = unregisterPushToken().then(() => {
+        done = true;
+      });
+      await jest.advanceTimersByTimeAsync(PUSH_UNREGISTER_LIMIT_MS);
+      await signingOut;
+      expect(done).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not report an ended session for a request refused during the push clean-up', async () => {
+    await registerForPushNotifications();
+    // What the api client does on a refused request whose refresh fails.
+    mockDeactivateDeviceToken.mockImplementationOnce(async () => {
+      useAuthStore.getState().clearSession('expired');
+      throw new Error('401');
+    });
+
+    await unregisterPushToken();
+
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
   });
 });

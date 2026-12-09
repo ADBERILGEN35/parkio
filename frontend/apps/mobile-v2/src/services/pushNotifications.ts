@@ -70,7 +70,12 @@ export interface PushRegistration {
 let registration: PushRegistration | null = null;
 let tokenRefreshSubscription: NotificationsTypes.EventSubscription | null = null;
 let stopSessionWatch: (() => void) | null = null;
-let attemptInFlight: Promise<PushRegistration | null> | null = null;
+/** The attempt running for one session; another session starts its own. */
+let attemptInFlight: { sessionEpoch: number; promise: Promise<PushRegistration | null> } | null =
+  null;
+
+/** Sign-out waits at most this long for the push clean-up, network calls included. */
+export const PUSH_UNREGISTER_LIMIT_MS = 5_000;
 
 /**
  * A token sent to the server without a confirmed id: the POST failed, or its answer was lost after
@@ -158,13 +163,41 @@ export function registerForPushNotifications(options?: {
 }): Promise<PushRegistration | null> {
   if (!Notifications) return Promise.resolve(null);
   if (registration) return Promise.resolve(registration);
-  if (attemptInFlight) return attemptInFlight;
+  const sessionEpoch = useAuthStore.getState().sessionEpoch;
+  if (attemptInFlight?.sessionEpoch === sessionEpoch) return attemptInFlight.promise;
   const retry = options?.retry ?? false;
-  if (retry && backingOff(useAuthStore.getState().sessionEpoch)) return Promise.resolve(null);
-  attemptInFlight = attemptRegistration(Notifications, !retry).finally(() => {
-    attemptInFlight = null;
+  if (retry && backingOff(sessionEpoch)) return Promise.resolve(null);
+  const attempt = {
+    sessionEpoch,
+    promise: attemptRegistration(Notifications, !retry).finally(() => {
+      if (attemptInFlight === attempt) attemptInFlight = null;
+    }),
+  };
+  attemptInFlight = attempt;
+  return attempt.promise;
+}
+
+/**
+ * An earlier session's registration reached the server after that session ended, so the device
+ * token may now be active for that account again. A signed-in session registers the token once
+ * more after it, which hands the token over to the current account on the server.
+ */
+function reclaimToken(token: string): void {
+  if (useAuthStore.getState().status !== 'authenticated') return;
+  const epoch = useAuthStore.getState().sessionEpoch;
+  const current = attemptInFlight?.sessionEpoch === epoch ? attemptInFlight.promise : null;
+  void (current ?? Promise.resolve(null)).then(() => {
+    if (useAuthStore.getState().sessionEpoch !== epoch) return;
+    if (registration?.token !== token) {
+      void registerForPushNotifications({ retry: true });
+      return;
+    }
+    void registerTokenWithBackend(token).then((id) => {
+      if (id && registration?.token === token && useAuthStore.getState().sessionEpoch === epoch) {
+        registration = { ...registration, backendTokenId: id };
+      }
+    });
   });
-  return attemptInFlight;
 }
 
 async function attemptRegistration(
@@ -188,8 +221,12 @@ async function attemptRegistration(
     // POST gets a 401, and its handler would clear the tokens of a sign-in being saved right now.
     if (!sameSession()) return null;
     const backendTokenId = await registerTokenWithBackend(expoToken.data);
-    // The session ended meanwhile: keep nothing, so the next sign-in registers again.
-    if (!sameSession()) return null;
+    // The session ended meanwhile: keep nothing, so the next sign-in registers again, and take the
+    // token back for a session that has started since.
+    if (!sameSession()) {
+      if (backendTokenId) reclaimToken(expoToken.data);
+      return null;
+    }
     if (!backendTokenId) {
       unconfirmed = { token: expoToken.data, sessionEpoch };
       recordFailure(sessionEpoch);
@@ -244,13 +281,34 @@ export function hasPushRegistration(): boolean {
   return registration !== null;
 }
 
-/** Best-effort deactivation on logout so a signed-out device stops receiving pushes. */
+/**
+ * Best-effort deactivation on logout so a signed-out device stops receiving pushes. Finishes
+ * within {@link PUSH_UNREGISTER_LIMIT_MS}, so sign-out never waits long on the network, and a
+ * request refused meanwhile is part of the sign-out, not a session the server ended.
+ */
 export async function unregisterPushToken(): Promise<void> {
+  const release = useAuthStore.getState().beginUserSignOut();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const limit = new Promise<void>((settle) => {
+    timer = setTimeout(settle, PUSH_UNREGISTER_LIMIT_MS);
+  });
+  try {
+    await Promise.race([deactivateThisSessionsToken(), limit]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    release();
+  }
+}
+
+async function deactivateThisSessionsToken(): Promise<void> {
+  const sessionEpoch = useAuthStore.getState().sessionEpoch;
+  // A registration still running for this session would otherwise land after the sign-out.
+  if (attemptInFlight?.sessionEpoch === sessionEpoch) {
+    await attemptInFlight.promise.catch(() => null);
+  }
   let backendTokenId = registration?.backendTokenId ?? null;
   const pending =
-    unconfirmed && unconfirmed.sessionEpoch === useAuthStore.getState().sessionEpoch
-      ? unconfirmed.token
-      : null;
+    unconfirmed && unconfirmed.sessionEpoch === sessionEpoch ? unconfirmed.token : null;
   forgetRegistration();
   failures = null;
   try {
