@@ -2,13 +2,20 @@ package com.parkio.parking.infrastructure.persistence.trust;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.parking.application.AccountErasureHandler;
+import com.parkio.parking.application.FraudShadowRowProcessor;
+import com.parkio.parking.application.RewardShadowRowProcessor;
 import com.parkio.parking.application.TrustShadowProjectionConflictException;
 import com.parkio.parking.application.TrustShadowRowProcessor;
+import com.parkio.parking.application.event.UserErasureRequestedEvent;
+import com.parkio.parking.infrastructure.persistence.TrustShadowAttemptsAdapter;
+import com.parkio.parking.application.fraud.ValidatedOutcomeForFraud;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.TrustLedgerPort;
 import com.parkio.parking.application.port.TrustSnapshotReadPort;
 import com.parkio.parking.application.port.TrustSnapshotWritePort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
+import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
 import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
@@ -43,9 +50,12 @@ import com.parkio.parking.trust.TrustSnapshot;
 import com.parkio.parking.trust.TrustSnapshotSchemaVersion;
 import com.parkio.parking.trust.TrustSubject;
 import com.parkio.parking.trust.TrustSubjectType;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +64,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -117,6 +128,15 @@ class TrustShadowPersistencePostgresIT {
     private TrustShadowRowProcessor processor;
 
     @Autowired
+    private RewardShadowRowProcessor rewardProcessor;
+
+    @Autowired
+    private FraudShadowRowProcessor fraudProcessor;
+
+    @Autowired
+    private AccountErasureHandler erasure;
+
+    @Autowired
     private TrustLedgerJpaRepository trustLedgerJpa;
 
     @Autowired
@@ -137,14 +157,32 @@ class TrustShadowPersistencePostgresIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private MeterRegistry meters;
+
+    @Autowired
+    private TrustShadowAttemptsAdapter attempts;
+
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
+
+    private static final AtomicBoolean FAIL_EVERY_SNAPSHOT_UPSERT = new AtomicBoolean(false);
+
+    /** Runs inside the row transaction, after its ledger write and before its snapshot write. */
+    private static final AtomicReference<Runnable> BEFORE_SNAPSHOT_WRITE = new AtomicReference<>(() -> { });
+
+    private static final int FAILED_RUNS_BEFORE_SET_ASIDE = 5;
 
     @BeforeEach
     void cleanDatabase() {
         FAIL_NEXT_SNAPSHOT_UPSERT.set(false);
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(false);
+        BEFORE_SNAPSHOT_WRITE.set(() -> { });
         jdbc.update("DELETE FROM trust_snapshot");
         jdbc.update("DELETE FROM trust_ledger");
+        jdbc.update("DELETE FROM pending_reward_ledger");
+        jdbc.update("DELETE FROM fraud_evaluation_ledger");
         jdbc.update("DELETE FROM outcome_history");
+        jdbc.update("DELETE FROM parking_spot_status_history");
         jdbc.update("DELETE FROM parking_spots");
     }
 
@@ -204,6 +242,244 @@ class TrustShadowPersistencePostgresIT {
             assertThat(trustLedgerJpa.count()).isEqualTo(1);
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    /**
+     * Most outcomes never become trust evidence (a spot that was just published, one that expired
+     * unseen), so they never get a ledger row, which is the claim's only checkpoint.
+     */
+    @Test
+    void outcomesThatAreNotTrustEvidenceDoNotHoldUpTheOnesBehindThem() {
+        UUID reporter = fixedReporter();
+        Instant oldest = Instant.parse("2026-07-28T09:00:00Z");
+        candidate(reporter, OutcomeClassification.UNKNOWN, OutcomeReason.VALIDATION_WINDOW_OPEN, 45, oldest);
+        candidate(reporter, OutcomeClassification.EXPIRED_WITHOUT_EVIDENCE,
+                OutcomeReason.TIME_EXPIRED_NO_EVIDENCE, 55, oldest.plusSeconds(60));
+        candidate(reporter, OutcomeClassification.LIKELY_INCORRECT,
+                OutcomeReason.COMMUNITY_FILLED_REPORTS, 65, oldest.plusSeconds(120));
+        ValidatedOutcomeForTrust evidence = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, oldest.plusSeconds(180));
+
+        // A batch smaller than the backlog in front of the evidence.
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(2));
+
+        assertThat(batch).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(evidence.outcomeRecord().recordId());
+    }
+
+    @Test
+    void outcomeThisBuildCannotReadDoesNotFailTheOutcomesClaimedWithIt() {
+        UUID reporter = fixedReporter();
+        ValidatedOutcomeForTrust unreadable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForTrust readable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z"));
+        jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
+                unreadable.outcomeRecord().recordId());
+        double countedBefore = meters.counter("parkio.parking.trust.outcome.unreadable").count();
+
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+
+        assertThat(batch).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+        // The row is claimed again on every run until it can be read, so it has to be visible.
+        assertThat(meters.counter("parkio.parking.trust.outcome.unreadable").count()).isEqualTo(countedBefore + 1);
+    }
+
+    /** An unreadable outcome takes a place in every batch; a few of them must not keep all places. */
+    @Test
+    void unreadableOutcomeIsSetAsideAfterAFewRunsAndTriedAgainLater() {
+        UUID reporter = fixedReporter();
+        ValidatedOutcomeForTrust unreadable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForTrust readable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z"));
+        jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
+                unreadable.outcomeRecord().recordId());
+        double setAsideBefore = meters.counter("parkio.parking.trust.outcome.set_aside").count();
+
+        // A batch of one: the older, unreadable outcome takes the only place.
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            assertThat(claim(1)).isEmpty();
+        }
+        assertThat(claim(1)).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+        assertThat(meters.counter("parkio.parking.trust.outcome.set_aside").count()).isEqualTo(setAsideBefore + 1);
+        assertThat(attempts.countSetAside()).isEqualTo(1);
+
+        // A day later it gets one run again, so a build that can read it picks it up unaided.
+        jdbc.update("UPDATE trust_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
+        assertThat(claim(1)).isEmpty();
+        assertThat(claim(1)).hasSize(1);
+    }
+
+    /**
+     * The snapshot write fails after the ledger row was written. Nothing of the outcome may stay,
+     * or the ledger row alone would take it out of the claim; so it is run again, and set aside.
+     */
+    @Test
+    void outcomeWhoseUpdateKeepsFailingIsWrittenInNoPartAndSetAside() {
+        candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(true);
+
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tick -> {
+                assertThat(outcomes.claimPendingReporterOutcomes(10)).singleElement()
+                        .extracting(row -> processor.process(row).status())
+                        .isEqualTo(TrustShadowProcessingResult.Status.FAILED);
+                // The count of failed runs must not depend on how the claiming run ends.
+                tick.setRollbackOnly();
+            });
+        }
+
+        assertThat(trustLedgerJpa.count()).isZero();
+        assertThat(claim(10)).isEmpty();
+    }
+
+    /** Once a set-aside outcome goes through, it no longer counts as set aside. */
+    @Test
+    void setAsideOutcomeThatLaterSucceedsLeavesTheSetAsideCount() {
+        candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(true);
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tick ->
+                    outcomes.claimPendingReporterOutcomes(10).forEach(processor::process));
+        }
+        assertThat(attempts.countSetAside()).isEqualTo(1);
+
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(false);
+        jdbc.update("UPDATE trust_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
+        new TransactionTemplate(transactionManager).executeWithoutResult(tick ->
+                assertThat(outcomes.claimPendingReporterOutcomes(10)).singleElement()
+                        .extracting(row -> processor.process(row).status())
+                        .isEqualTo(TrustShadowProcessingResult.Status.APPENDED));
+
+        assertThat(trustLedgerJpa.count()).isEqualTo(1);
+        assertThat(attempts.countSetAside()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_shadow_outcome_attempts", Long.class)).isZero();
+    }
+
+    private List<ValidatedOutcomeForTrust> claim(int limit) {
+        return new TransactionTemplate(transactionManager)
+                .execute(tick -> outcomes.claimPendingReporterOutcomes(limit));
+    }
+
+    /**
+     * A run reads each outcome's owner when it claims its batch. An owner whose erasure finishes
+     * before the row's turn must not be written afterwards, by any of the three shadow writers.
+     */
+    @Test
+    void outcomeClaimedBeforeItsOwnersErasureIsNotWrittenUnderTheErasedUser() {
+        UUID erased = UUID.randomUUID();
+        UUID bystander = UUID.randomUUID();
+        Instant evaluatedAt = Instant.parse("2026-07-28T10:00:00Z");
+        candidate(erased, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt);
+        candidate(bystander, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt.plusSeconds(60));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(claim -> {
+                List<ValidatedOutcomeForTrust> batch = outcomes.claimPendingReporterOutcomes(10);
+                assertThat(batch).hasSize(2);
+                try {
+                    // The open claim does not hold the erasure up.
+                    pool.submit(() -> erasure.handle(new UserErasureRequestedEvent(
+                                    UUID.randomUUID(), UUID.randomUUID(), erased, Instant.now())))
+                            .get(15, TimeUnit.SECONDS);
+                    for (ValidatedOutcomeForTrust row : batch) {
+                        pool.submit(() -> {
+                            processor.process(row);
+                            rewardProcessor.process(
+                                    new ValidatedOutcomeForReward(row.outcomeRecord(), row.reporterUserId()));
+                            fraudProcessor.process(
+                                    new ValidatedOutcomeForFraud(row.outcomeRecord(), row.reporterUserId()));
+                        }).get(15, TimeUnit.SECONDS);
+                    }
+                } catch (Exception ex) {
+                    throw new AssertionError("A shadow writer or the erasure did not finish", ex);
+                }
+            });
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Map<String, Long> rowsOfTheErasedUser = new LinkedHashMap<>();
+        for (String subject : List.of("trust_ledger WHERE subject_id", "trust_snapshot WHERE subject_id",
+                "pending_reward_ledger WHERE reward_subject_id", "fraud_evaluation_ledger WHERE subject_id")) {
+            String count = "SELECT count(*) FROM " + subject + " = ?";
+            assertThat(jdbc.queryForObject(count, Long.class, bystander)).as(subject).isPositive();
+            rowsOfTheErasedUser.put(subject, jdbc.queryForObject(count, Long.class, erased));
+        }
+        assertThat(rowsOfTheErasedUser.values()).as(rowsOfTheErasedUser.toString()).containsOnly(0L);
+        // The outcome is not lost: the next run claims it under the owner its spot has now.
+        List<ValidatedOutcomeForTrust> next = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+        assertThat(next).extracting(ValidatedOutcomeForTrust::reporterUserId)
+                .containsExactly(AccountErasureHandler.ERASED_USER_SENTINEL);
+    }
+
+    /**
+     * The other order: a row transaction has passed the owner fence and is writing when the
+     * owner's erasure starts. The erasure waits for that transaction and then re-keys what it
+     * wrote, so nothing stays under the erased user.
+     */
+    @Test
+    void erasureThatStartsWhileARowTransactionHoldsTheFenceWaitsAndReKeysItsRows() throws Exception {
+        UUID erased = UUID.randomUUID();
+        candidate(erased, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+        assertThat(batch).hasSize(1);
+        CountDownLatch rowWriting = new CountDownLatch(1);
+        CountDownLatch releaseRow = new CountDownLatch(1);
+        BEFORE_SNAPSHOT_WRITE.set(() -> {
+            rowWriting.countDown();
+            try {
+                releaseRow.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> row = pool.submit(() -> processor.process(batch.get(0)));
+            assertThat(rowWriting.await(15, TimeUnit.SECONDS)).isTrue();
+            Future<?> erasing = pool.submit(() -> erasure.handle(new UserErasureRequestedEvent(
+                    UUID.randomUUID(), UUID.randomUUID(), erased, Instant.now())));
+            awaitAWaitingAdvisoryLock();
+            assertThat(erasing.isDone()).as("erasure waits for the row transaction").isFalse();
+
+            releaseRow.countDown();
+            row.get(15, TimeUnit.SECONDS);
+            erasing.get(15, TimeUnit.SECONDS);
+        } finally {
+            releaseRow.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger WHERE subject_id = ?", Long.class, erased))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_snapshot WHERE subject_id = ?", Long.class, erased))
+                .isZero();
+    }
+
+    /** Until some session waits for an advisory lock that another holds: here, the erasure's fence. */
+    private void awaitAWaitingAdvisoryLock() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (jdbc.queryForObject(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Long.class) == 0) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("The erasure never waited for the owner fence");
+            }
+            Thread.sleep(20);
         }
     }
 
@@ -685,10 +961,14 @@ class TrustShadowPersistencePostgresIT {
                         TrustSubject subject,
                         TrustDomain domain,
                         java.util.function.Supplier<TrustSnapshot> nextSnapshot) {
+                    if (FAIL_EVERY_SNAPSHOT_UPSERT.get()) {
+                        throw new IllegalStateException("forced test failure");
+                    }
                     if (FAIL_NEXT_SNAPSHOT_UPSERT.compareAndSet(true, false)) {
                         throw new TrustShadowProjectionConflictException(
                                 "forced test conflict", new RuntimeException("forced"));
                     }
+                    BEFORE_SNAPSHOT_WRITE.get().run();
                     adapter.replaceLocked(subject, domain, nextSnapshot);
                 }
             };

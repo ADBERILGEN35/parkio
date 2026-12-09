@@ -32,6 +32,7 @@ import com.parkio.gamification.domain.TrustRule;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
 import com.parkio.gamification.domain.event.GamificationEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -115,8 +116,10 @@ class GamificationKafkaIT {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
+                null, null, // rejection penalty ports: not reached by this test
                 new LeaderboardSettings(20, 100), Clock.fixed(occurredAt, ZoneOffset.UTC));
-        ParkingEventsKafkaConsumer consumer = new ParkingEventsKafkaConsumer(gamification, objectMapper);
+        ParkingEventsKafkaConsumer consumer = new ParkingEventsKafkaConsumer(gamification, objectMapper,
+                new SimpleMeterRegistry());
 
         String payload = objectMapper.writeValueAsString(
                 new ParkingSpotCreatedEvent(eventId, UUID.randomUUID(), owner, "ACTIVE", occurredAt));
@@ -144,7 +147,8 @@ class GamificationKafkaIT {
         GamificationKafkaConsumerConfig config =
                 new GamificationKafkaConsumerConfig(KAFKA.getBootstrapServers(), true);
         ParkingEventsKafkaConsumer consumer =
-                new ParkingEventsKafkaConsumer(mock(GamificationApplicationService.class), objectMapper);
+                new ParkingEventsKafkaConsumer(mock(GamificationApplicationService.class), objectMapper,
+                        new SimpleMeterRegistry());
 
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 config.parkingEventsKafkaListenerContainerFactory(
@@ -269,6 +273,11 @@ class GamificationKafkaIT {
         @Override
         public boolean existsByIdempotencyKey(String idempotencyKey) {
             return all.stream().anyMatch(t -> t.idempotencyKey().equals(idempotencyKey));
+        }
+
+        @Override
+        public boolean existsForSpot(UUID userId, UUID spotId, PointSourceType sourceType) {
+            return false;
         }
 
         @Override

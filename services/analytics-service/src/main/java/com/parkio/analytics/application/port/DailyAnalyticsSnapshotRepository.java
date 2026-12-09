@@ -1,5 +1,6 @@
 package com.parkio.analytics.application.port;
 
+import com.parkio.analytics.domain.AnalyticsMetric;
 import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
 import java.time.LocalDate;
@@ -13,6 +14,9 @@ public interface DailyAnalyticsSnapshotRepository {
 
     Optional<DailyAnalyticsSnapshot> findByDateAndMetricType(LocalDate snapshotDate, AnalyticsMetricType metricType);
 
-    /** All daily rows (bounded by days × metric types) — aggregated in memory for KPIs. */
-    List<DailyAnalyticsSnapshot> findAll();
+    /** Daily rows from {@code from} to {@code to}, both inclusive, oldest first. */
+    List<DailyAnalyticsSnapshot> findBetween(LocalDate from, LocalDate to);
+
+    /** Lifetime totals per metric type that has any row, summed by the database. */
+    List<AnalyticsMetric> totalsByMetricType();
 }

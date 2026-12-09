@@ -15,7 +15,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.FixedBackOff;
+import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.util.backoff.BackOff;
 
 /**
  * Kafka consumer wiring for the events auth-service subscribes to
@@ -23,9 +24,10 @@ import org.springframework.util.backoff.FixedBackOff;
  * raw JSON string (deserialized by the listener), so a {@code StringDeserializer} is
  * used here. Manual ack: the offset is committed only after a successful transaction.
  *
- * <p>Error handling (kafka-transport.md): transient failures are retried with a short
- * backoff; exhausted/poison records are published to {@code parkio.dlt.auth} so a single
- * bad message never blocks the partition.
+ * <p>Error handling (kafka-transport.md): a failure is retried with a growing pause for about two
+ * minutes, long enough for a database restart or a full connection pool to pass, so a live status
+ * change is not parked in {@code parkio.dlt.auth} after a second; a record that cannot be read goes
+ * there at once. Retries keep the partition's order, which status events depend on.
  */
 @Configuration
 public class AuthKafkaConsumerConfig {
@@ -76,7 +78,18 @@ public class AuthKafkaConsumerConfig {
         // (partition -1 lets the broker choose). Never blocks the partition forever.
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate, (record, ex) -> new TopicPartition(DLT_AUTH, -1));
-        factory.setCommonErrorHandler(new DefaultErrorHandler(recoverer, new FixedBackOff(500L, 2L)));
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, retryBackOff());
+        errorHandler.addNotRetryableExceptions(com.fasterxml.jackson.core.JsonProcessingException.class);
+        factory.setCommonErrorHandler(errorHandler);
         return factory;
+    }
+
+    /** 1, 2, 4, 8, 16, 30, 30, 30 s: about two minutes, each pause far below max.poll.interval.ms. */
+    static BackOff retryBackOff() {
+        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(8);
+        backOff.setInitialInterval(1_000L);
+        backOff.setMultiplier(2.0);
+        backOff.setMaxInterval(30_000L);
+        return backOff;
     }
 }

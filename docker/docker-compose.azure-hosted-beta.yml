@@ -28,6 +28,11 @@ services:
     platform: linux/amd64
     environment:
       PARKIO_TRACING_ENABLED: "false"
+      # Same default as application.yml: the one replay of a just-rotated refresh token (PT0S turns it off).
+      PARKIO_JWT_REFRESH_REUSE_GRACE: ${PARKIO_JWT_REFRESH_REUSE_GRACE:-PT10S}
+      # Same defaults as application.yml: expired refresh tokens are deleted 30 days after expiry.
+      PARKIO_REFRESH_TOKEN_RETENTION_ENABLED: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:-true}
+      PARKIO_REFRESH_TOKEN_RETENTION: ${PARKIO_REFRESH_TOKEN_RETENTION:-P30D}
   user-service:
     platform: linux/amd64
     environment:

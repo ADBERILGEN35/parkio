@@ -47,12 +47,15 @@ class SpotRejectionResponseMappingTest {
         assertThat(ownerView.source()).isEqualTo("SYSTEM_MIGRATION");
         assertThat(ownerView.policyVersion()).isEqualTo("2026-07-photo-policy-v3-recall");
         assertThat(ownerView.rejectedAt()).isEqualTo(NOW);
-        assertThat(ownerView.rejectedBy()).isEqualTo(moderatorId);
+        assertThat(ownerView.rejectedBy()).as("the owner is not told who rejected the spot").isNull();
         assertThat(ownerView.message()).isNotBlank();
 
         assertThat(publicView).isNotNull();
         assertThat(publicView.code()).isEqualTo("LEGACY_POLICY_RESET");
         assertThat(publicView.source()).isEqualTo("SYSTEM_MIGRATION");
+        assertThat(publicView.rejectedBy()).isNull();
+        assertThat(PublicSpotResponse.from(spot, true).rejection().rejectedBy())
+                .as("a moderator who does not own the spot").isEqualTo(moderatorId);
     }
 
     @Test

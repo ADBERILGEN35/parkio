@@ -1,6 +1,7 @@
 package com.parkio.gamification.infrastructure.persistence;
 
 import com.parkio.gamification.application.port.PointTransactionRepository;
+import com.parkio.gamification.domain.PointSourceType;
 import com.parkio.gamification.domain.PointTransaction;
 import com.parkio.gamification.infrastructure.persistence.jpa.PointTransactionJpaRepository;
 import com.parkio.gamification.infrastructure.persistence.mapper.GamificationPersistenceMapper;
@@ -27,6 +28,11 @@ public class PointTransactionRepositoryAdapter implements PointTransactionReposi
     @Override
     public boolean existsByIdempotencyKey(String idempotencyKey) {
         return jpa.existsByIdempotencyKey(idempotencyKey);
+    }
+
+    @Override
+    public boolean existsForSpot(UUID userId, UUID spotId, PointSourceType sourceType) {
+        return jpa.existsByUserIdAndRelatedSpotIdAndSourceType(userId, spotId, sourceType);
     }
 
     @Override

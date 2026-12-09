@@ -5,6 +5,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,11 +13,15 @@ import com.parkio.analytics.application.AnalyticsApplicationService;
 import com.parkio.analytics.application.result.OverviewView;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -94,5 +99,86 @@ class AnalyticsControllerTest {
                         .header("X-User-Id", UUID.randomUUID().toString()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+    @Test
+    void dailyPassesTheRequestedRange() throws Exception {
+        when(service.getDailySnapshots(LocalDate.parse("2026-05-01"), LocalDate.parse("2026-05-31")))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/analytics/daily?from=2026-05-01&to=2026-05-31").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk());
+        verify(service).getDailySnapshots(LocalDate.parse("2026-05-01"), LocalDate.parse("2026-05-31"));
+    }
+
+    @Test
+    void dailyWithoutARangeLeavesTheDefaultToTheService() throws Exception {
+        when(service.getDailySnapshots(null, null)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/analytics/daily").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk());
+        verify(service).getDailySnapshots(null, null);
+    }
+
+    @Test
+    void anInvalidDailyRangeIsABadRequest() throws Exception {
+        when(service.getDailySnapshots(LocalDate.parse("2026-05-31"), LocalDate.parse("2026-05-01")))
+                .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
+                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
+                        "from must not be after to"));
+
+        mockMvc.perform(get("/api/v1/analytics/daily?from=2026-05-31&to=2026-05-01").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void anInternalIllegalArgumentStaysAServerErrorWithoutItsMessage() throws Exception {
+        when(service.getMetrics()).thenThrow(new IllegalArgumentException("internal detail"));
+
+        mockMvc.perform(get("/api/v1/analytics/metrics").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.message").value("An unexpected error occurred."));
+    }
+
+    @Test
+    void aMalformedDateIsABadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/analytics/daily?from=yesterday").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void aMalformedPathIdIsABadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/analytics/users/not-a-uuid").header("X-User-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void anUnknownPathIsNotFound() throws Exception {
+        mockMvc.perform(get("/api/v1/analytics/does-not-exist").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void aWrongMethodIsMethodNotAllowed() throws Exception {
+        mockMvc.perform(post("/api/v1/analytics/overview").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    }
+
+    @Test
+    void anUnreadableBodyIsABadRequest() {
+        HttpMessageNotReadableException unreadable = new HttpMessageNotReadableException(
+                "JSON parse error", new MockHttpInputMessage(new byte[0]));
+        org.assertj.core.api.Assertions.assertThat(new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(
+                GlobalExceptionHandler.class).resolveMethodByThrowable(unreadable).getName())
+                .isEqualTo("handleBadParam");
+        var response = new GlobalExceptionHandler(CLOCK).handleBadParam(unreadable);
+
+        org.assertj.core.api.Assertions.assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        org.assertj.core.api.Assertions.assertThat(response.getBody().code()).isEqualTo("MALFORMED_REQUEST");
     }
 }

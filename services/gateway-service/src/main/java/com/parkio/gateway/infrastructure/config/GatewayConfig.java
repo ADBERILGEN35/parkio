@@ -19,7 +19,8 @@ import org.springframework.context.annotation.Configuration;
     UserStatusProperties.class,
     SessionEpochProperties.class,
     TrustedProxyProperties.class,
-    GatewayPublicSurfaceProperties.class
+    GatewayPublicSurfaceProperties.class,
+    RequestBodyLimitProperties.class
 })
 public class GatewayConfig {
 

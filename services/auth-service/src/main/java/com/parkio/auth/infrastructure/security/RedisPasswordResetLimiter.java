@@ -26,4 +26,9 @@ public class RedisPasswordResetLimiter implements PasswordResetLimiter {
         Boolean acquired = redis.opsForValue().setIfAbsent(PREFIX + normalizedEmail, "1", cooldown);
         return Boolean.TRUE.equals(acquired);
     }
+
+    @Override
+    public void release(String normalizedEmail) {
+        redis.delete(PREFIX + normalizedEmail);
+    }
 }

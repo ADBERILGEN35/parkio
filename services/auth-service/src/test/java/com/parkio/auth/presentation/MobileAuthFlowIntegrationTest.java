@@ -52,7 +52,8 @@ import org.springframework.test.web.servlet.MvcResult;
  *   <li>logout and logout-all revoke the right tokens for mobile.</li>
  * </ul>
  */
-@SpringBootTest
+// Replays here pin the rule without the grace window (RefreshReuseGracePostgresIT covers the window).
+@SpringBootTest(properties = "parkio.security.jwt.refresh-reuse-grace=PT0S")
 @AutoConfigureMockMvc
 class MobileAuthFlowIntegrationTest {
 
