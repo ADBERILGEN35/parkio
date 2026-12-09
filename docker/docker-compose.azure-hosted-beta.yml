@@ -102,6 +102,7 @@ services:
       # PROVIDER-ISTANBUL-01C: Smart Parking rollout booleans (runtime). Defaults false;
       # hosted-beta env may set true. Weights/timeouts stay application.yml defaults.
       PARKIO_SPA_RECOMMENDATIONS_ENABLED: ${PARKIO_SPA_RECOMMENDATIONS_ENABLED:-false}
+      PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT: ${PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT:-2}
       PARKIO_SPA_RANKING_ENABLED: ${PARKIO_SPA_RANKING_ENABLED:-false}
       # WP-SPA-14: AI ranking shadow FRAMEWORK (local challenger). Defaults false / 0.0.
       PARKIO_SPA_RANKING_SHADOW_ENABLED: ${PARKIO_SPA_RANKING_SHADOW_ENABLED:-false}

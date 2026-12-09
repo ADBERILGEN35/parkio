@@ -479,6 +479,10 @@ parkio:
     recommendations:
       # WP-SPA-05 destination parking recommendations. Default off; schema-free kill switch.
       enabled: ${PARKIO_SPA_RECOMMENDATIONS_ENABLED:false}
+      # Inventory tasks per channel (community, municipal) that may run at once, abandoned ones
+      # included. Beyond it the channel answers DEGRADED at once; 2 keeps 4 of the 8 pooled
+      # connections at most for recommendation lookups.
+      channel-max-in-flight: ${PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT:2}
     ranking:
       # WP-SPA-06 deterministic ranking. Default off — preserves SPA-05 distance order.
       enabled: ${PARKIO_SPA_RANKING_ENABLED:false}

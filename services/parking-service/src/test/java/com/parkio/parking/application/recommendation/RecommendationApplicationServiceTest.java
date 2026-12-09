@@ -330,7 +330,7 @@ class RecommendationApplicationServiceTest {
 
     @Test
     void abandonedChannelWorkIsCappedAndFurtherRequestsDegradeAtOnce() throws Exception {
-        int cap = 3;
+        int cap = RecommendationApplicationService.DEFAULT_CHANNEL_MAX_IN_FLIGHT;
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch capReached = new CountDownLatch(cap);
         AtomicInteger inFlight = new AtomicInteger();
@@ -381,10 +381,49 @@ class RecommendationApplicationServiceTest {
                 assertEquals(InventoryChannelStatus.DEGRADED, request.get(10, TimeUnit.SECONDS).communityStatus());
             }
             assertEquals(cap, maxInFlight.get());
+
+            release.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT) < cap
+                    && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            assertEquals(cap, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+            when(community.searchNearby(any())).thenReturn(List.of());
+            assertEquals(InventoryChannelStatus.EMPTY, bounded.recommend(query(true, true, 10)).communityStatus());
         } finally {
             release.countDown();
             threads.shutdownNow();
         }
+    }
+
+    @Test
+    void aTaskThatTimedOutBeforeItStartedStillReturnsItsPermit() {
+        List<Runnable> queued = new java.util.ArrayList<>();
+        RecommendationApplicationService bounded = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                new DeterministicParkingCandidateRanker(clock),
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                disabledShadowOrchestrator(),
+                null,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                queued::add,
+                Duration.ofMillis(20),
+                2);
+        when(community.searchNearby(any())).thenReturn(List.of());
+
+        ParkingException ex = assertThrows(
+                ParkingException.class, () -> bounded.recommend(query(true, false, 10)));
+        assertEquals(ParkingErrorCode.RECOMMENDATION_INVENTORIES_UNAVAILABLE, ex.errorCode());
+        assertEquals(1, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+
+        queued.forEach(Runnable::run);
+
+        assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
     }
 
     @Test
