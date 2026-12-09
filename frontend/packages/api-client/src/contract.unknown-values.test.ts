@@ -1,9 +1,10 @@
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from './client';
 import { ContractValidationError } from './errors';
 import { createParkingApi } from './parking';
+import type { ObservabilityPorts } from './observability';
 import { createPlacesApi } from './places';
 import { MemoryTokenStorage } from './token-storage';
 
@@ -203,5 +204,103 @@ describe('responses with an enum value this build does not know', () => {
     await expect(createParkingApi(client()).getActiveParkingSession()).rejects.toBeInstanceOf(
       ContractValidationError,
     );
+  });
+
+  describe('ranking evaluation', () => {
+    const EVALUATION_ID = '11111111-1111-4111-8111-111111111111';
+    const request = { destination: { label: 'Forum Bornova', latitude: 38.45, longitude: 27.2 } };
+
+    it('drops the evaluation id when a candidate was left out, so positions are not misreported', async () => {
+      serve(
+        'post',
+        '/parking/recommendations',
+        recommendation({
+          evaluationId: EVALUATION_ID,
+          candidates: [
+            candidate(FACILITY_A, { channel: 'ROADSIDE_SEGMENT' }),
+            candidate(FACILITY_B, { baselineOrder: 1 }),
+          ],
+        }),
+      );
+
+      const result = await createParkingApi(client()).recommendParking(request);
+
+      expect(result.candidates.map((c) => c.refId)).toEqual([FACILITY_B]);
+      expect(result.evaluationId).toBeNull();
+    });
+
+    it('keeps the evaluation id when every candidate is kept', async () => {
+      serve(
+        'post',
+        '/parking/recommendations',
+        recommendation({
+          evaluationId: EVALUATION_ID,
+          rankingVersion: 'DETERMINISTIC_V2',
+          candidates: [candidate(FACILITY_A, { reasons: [{ code: 'FULL' }] }), candidate(FACILITY_B)],
+        }),
+      );
+
+      const result = await createParkingApi(client()).recommendParking(request);
+
+      expect(result.candidates).toHaveLength(2);
+      expect(result.evaluationId).toBe(EVALUATION_ID);
+    });
+  });
+
+  it('reports left-out items and fallbacks by contract name and count only', async () => {
+    serve('get', '/places/favourites/parking', {
+      items: [
+        { id: FACILITY_A, targetKind: 'MUNICIPAL_FACILITY', targetId: FACILITY_A, createdAt: '2026-08-01T10:00:00Z' },
+        { id: FACILITY_B, targetKind: 'COMMUNITY_SPOT', targetId: FACILITY_B, createdAt: '2026-08-01T11:00:00Z' },
+      ],
+    });
+    serve('get', '/parking/sessions/active', {
+      ...session,
+      status: 'ACTIVE',
+      endedAt: null,
+      completionType: null,
+      parkingSource: 'VALET',
+    });
+    const increment = vi.fn();
+    const log = vi.fn();
+    const observability: ObservabilityPorts = {
+      metrics: { increment, recordDuration: vi.fn() },
+      logger: { log },
+    };
+
+    await createPlacesApi(client(), observability).listFavouriteParking();
+    await createParkingApi(client(), observability).getActiveParkingSession();
+
+    expect(increment.mock.calls.map(([measurement]) => measurement)).toEqual([
+      {
+        name: 'sdk.contract.unknown_enum.items_dropped',
+        value: 1,
+        attributes: { contract: 'places.favouriteParkingListResponse' },
+      },
+      {
+        name: 'sdk.contract.unknown_enum.fallbacks_applied',
+        value: 1,
+        attributes: { contract: 'parking.parkingSessionResponse' },
+      },
+    ]);
+    expect(log).toHaveBeenCalledTimes(2);
+    const logged = JSON.stringify(log.mock.calls);
+    for (const value of ['COMMUNITY_SPOT', 'VALET', FACILITY_B, session.id]) {
+      expect(logged).not.toContain(value);
+    }
+  });
+
+  it('reports nothing for an answer that matches the contract', async () => {
+    serve('get', '/parking/sessions/active', { ...session, status: 'ACTIVE', endedAt: null, completionType: null });
+    const increment = vi.fn();
+    const log = vi.fn();
+
+    await createParkingApi(client(), {
+      metrics: { increment, recordDuration: vi.fn() },
+      logger: { log },
+    }).getActiveParkingSession();
+
+    expect(increment).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 });

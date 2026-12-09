@@ -33,7 +33,8 @@ import {
 import { wrapLongitude } from './coordinates';
 import { IDEMPOTENCY_HEADER } from './idempotency';
 import { withUuidPathId } from './pathId';
-import { parseResponse } from './response-contract';
+import type { ObservabilityPorts } from './observability';
+import { parseResponse, parseResponseDetailed } from './response-contract';
 import type { RequestOptions } from './request-options';
 import type { AxiosInstance } from 'axios';
 
@@ -51,7 +52,20 @@ function toDefinedParams(
   return Object.keys(query).length > 0 ? query : undefined;
 }
 
-export function createParkingApi(client: AxiosInstance) {
+export function createParkingApi(client: AxiosInstance, observability?: ObservabilityPorts) {
+  const sessionParse = {
+    contract: 'parking.parkingSessionResponse',
+    fallbacks: parkingSessionResponseFallbacks,
+    observability,
+  };
+  const historyParse = {
+    contract: 'parking.parkingSessionHistoryResponse',
+    fallbacks: parkingSessionHistoryResponseFallbacks,
+    observability,
+  };
+  const lifecycleParse = { contract: 'parking.parkingSessionLifecycleConfig', observability };
+  const outcomeParse = { contract: 'parking.rankingEvaluationOutcomeResponse', observability };
+
   return {
     getNearbySpots(params: NearbySearchParams, signal?: AbortSignal): Promise<PublicSpot[]> {
       return client
@@ -124,9 +138,20 @@ export function createParkingApi(client: AxiosInstance) {
         .post<RecommendationResponse>('/parking/recommendations', body, {
           signal: options?.signal,
         })
-        .then((r) =>
-          parseResponse(recommendationResponseSchema, r.data, recommendationResponseFallbacks),
-        );
+        .then((r) => {
+          const parsed = parseResponseDetailed(recommendationResponseSchema, r.data, {
+            contract: 'parking.recommendationResponse',
+            fallbacks: recommendationResponseFallbacks,
+            observability,
+          });
+          // Outcomes are recorded by candidate position, which the server reads as its own order;
+          // once a candidate is left out, later positions no longer match it, so none is recorded.
+          const sentCandidates = (r.data as { candidates?: unknown } | null)?.candidates;
+          const candidateDropped =
+            Array.isArray(sentCandidates) &&
+            sentCandidates.length !== parsed.data.candidates.length;
+          return candidateDropped ? { ...parsed.data, evaluationId: null } : parsed.data;
+        });
     },
 
     /**
@@ -142,10 +167,7 @@ export function createParkingApi(client: AxiosInstance) {
           signal: options?.signal,
         })
         .then((r) =>
-          parseResponse<RankingEvaluationOutcomeResponse>(
-            rankingEvaluationOutcomeResponseSchema,
-            r.data,
-          ),
+          parseResponse(rankingEvaluationOutcomeResponseSchema, r.data, outcomeParse),
         );
     },
 
@@ -240,11 +262,7 @@ export function createParkingApi(client: AxiosInstance) {
         .post<unknown>('/parking/sessions', body, {
           headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
         })
-        .then((r) => parseResponse<ParkingSessionResponse>(
-            parkingSessionResponseSchema,
-            r.data,
-            parkingSessionResponseFallbacks,
-          ));
+        .then((r) => parseResponse(parkingSessionResponseSchema, r.data, sessionParse));
     },
 
     getActiveParkingSession(signal?: AbortSignal): Promise<ParkingSessionResponse | null> {
@@ -252,11 +270,7 @@ export function createParkingApi(client: AxiosInstance) {
         if (r.status === 204) {
           return null;
         }
-        return parseResponse<ParkingSessionResponse>(
-            parkingSessionResponseSchema,
-            r.data,
-            parkingSessionResponseFallbacks,
-          );
+        return parseResponse(parkingSessionResponseSchema, r.data, sessionParse);
       });
     },
 
@@ -270,7 +284,7 @@ export function createParkingApi(client: AxiosInstance) {
       return client
         .get<unknown>('/parking/sessions/lifecycle-config', { signal })
         .then((r) =>
-          parseResponse<ParkingSessionLifecycleConfig>(parkingSessionLifecycleConfigSchema, r.data),
+          parseResponse(parkingSessionLifecycleConfigSchema, r.data, lifecycleParse),
         );
     },
 
@@ -283,11 +297,7 @@ export function createParkingApi(client: AxiosInstance) {
           .post<unknown>(`/parking/sessions/${id}/complete`, null, {
             headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
           })
-          .then((r) => parseResponse<ParkingSessionResponse>(
-            parkingSessionResponseSchema,
-            r.data,
-            parkingSessionResponseFallbacks,
-          )),
+          .then((r) => parseResponse(parkingSessionResponseSchema, r.data, sessionParse)),
       );
     },
 
@@ -299,11 +309,7 @@ export function createParkingApi(client: AxiosInstance) {
       return withUuidPathId(sessionId, 'sessionId', (id) =>
         client
           .post<unknown>(`/parking/sessions/${id}/confirm-active`, null)
-          .then((r) => parseResponse<ParkingSessionResponse>(
-            parkingSessionResponseSchema,
-            r.data,
-            parkingSessionResponseFallbacks,
-          )),
+          .then((r) => parseResponse(parkingSessionResponseSchema, r.data, sessionParse)),
       );
     },
 
@@ -316,11 +322,7 @@ export function createParkingApi(client: AxiosInstance) {
           .post<unknown>(`/parking/sessions/${id}/cancel`, null, {
             headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
           })
-          .then((r) => parseResponse<ParkingSessionResponse>(
-            parkingSessionResponseSchema,
-            r.data,
-            parkingSessionResponseFallbacks,
-          )),
+          .then((r) => parseResponse(parkingSessionResponseSchema, r.data, sessionParse)),
       );
     },
 
@@ -334,11 +336,7 @@ export function createParkingApi(client: AxiosInstance) {
           signal,
         })
         .then((r) =>
-          parseResponse<ParkingSessionHistoryResponse>(
-            parkingSessionHistoryResponseSchema,
-            r.data,
-            parkingSessionHistoryResponseFallbacks,
-          ),
+          parseResponse(parkingSessionHistoryResponseSchema, r.data, historyParse),
         );
     },
 

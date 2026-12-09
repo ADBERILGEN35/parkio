@@ -24,7 +24,12 @@ const ID_3 = '00000000-0000-4000-8000-000000000003';
 describe('parseResponseContract', () => {
   it('returns a valid answer unchanged', () => {
     const data = { mode: 'A', groups: [{ id: ID_1, kind: 'X', tags: [{ code: 'T1' }] }] };
-    expect(parseResponseContract(schema, data)).toEqual({ success: true, data, droppedItems: 0 });
+    expect(parseResponseContract(schema, data)).toEqual({
+      success: true,
+      data,
+      droppedItems: 0,
+      fallbacksApplied: 0,
+    });
   });
 
   it('applies fallbacks and leaves out the innermost list item of every other unknown value', () => {
@@ -42,6 +47,7 @@ describe('parseResponseContract', () => {
     expect(result).toEqual({
       success: true,
       droppedItems: 4,
+      fallbacksApplied: 1,
       data: {
         mode: null,
         groups: [

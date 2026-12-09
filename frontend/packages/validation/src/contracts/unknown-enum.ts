@@ -13,7 +13,7 @@ export interface ContractIssueSummary {
 }
 
 export type ResponseParseResult<T> =
-  | { success: true; data: T; droppedItems: number }
+  | { success: true; data: T; droppedItems: number; fallbacksApplied: number }
   | { success: false; issues: readonly ContractIssueSummary[] };
 
 interface ResponseSchema<T> {
@@ -56,12 +56,13 @@ export function parseResponseContract<T>(
   fallbacks: UnknownEnumFallbacks = {},
 ): ResponseParseResult<T> {
   const first = schema.safeParse(data);
-  if (first.success) return { success: true, data: first.data, droppedItems: 0 };
+  if (first.success) return { success: true, data: first.data, droppedItems: 0, fallbacksApplied: 0 };
   const issues = first.error.issues;
   if (!issues.every(isUnknownEnumMember)) return { success: false, issues: summarize(issues) };
 
   const copy: unknown = JSON.parse(JSON.stringify(data));
   const removals = new Map<string, { listPath: PathSegment[]; index: number }>();
+  let fallbacksApplied = 0;
   for (const issue of issues) {
     const fieldPattern = pattern(issue.path);
     if (Object.prototype.hasOwnProperty.call(fallbacks, fieldPattern)) {
@@ -69,6 +70,7 @@ export function parseResponseContract<T>(
       const field = issue.path[issue.path.length - 1];
       if (parent !== null && typeof parent === 'object' && field !== undefined) {
         (parent as Record<PathSegment, unknown>)[field] = fallbacks[fieldPattern];
+        fallbacksApplied += 1;
         continue;
       }
     }
@@ -93,5 +95,5 @@ export function parseResponseContract<T>(
 
   const second = schema.safeParse(copy);
   if (!second.success) return { success: false, issues: summarize(second.error.issues) };
-  return { success: true, data: second.data, droppedItems: removals.size };
+  return { success: true, data: second.data, droppedItems: removals.size, fallbacksApplied };
 }
