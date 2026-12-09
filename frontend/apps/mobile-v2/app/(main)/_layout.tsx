@@ -14,7 +14,10 @@ export default function MainLayout() {
 
   if (authStatus === 'anonymous') {
     // A session the server ended goes to sign-in, which says why; a user's own sign-out does not.
-    return <Redirect href={sessionEnded ? '/(auth)/login' : '/(onboarding)/welcome'} />;
+    if (sessionEnded) {
+      return <Redirect href="/(auth)/login" />;
+    }
+    return <Redirect href="/(onboarding)/welcome" />;
   }
   if (authStatus === 'restorePending') {
     return <Redirect href="/session-restore" />;
