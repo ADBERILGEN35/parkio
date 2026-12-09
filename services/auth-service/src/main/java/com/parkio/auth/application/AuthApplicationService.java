@@ -363,9 +363,10 @@ public class AuthApplicationService {
                     Integer.toHexString(email.hashCode()));
             return;
         }
+        // Written in the account's language, like the verification link: the page asking may be anyone's.
         releasingOnFailure(() -> passwordResetLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::mayResetPassword))
-                .ifPresent(user -> sendThenStoreResetToken(user, command.locale())));
+                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale())));
     }
 
     private static boolean mayResetPassword(AuthUser user) {
