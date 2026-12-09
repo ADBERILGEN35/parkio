@@ -15,29 +15,73 @@ export const TOAST_TEXT_COLORS = {
 } as CSSProperties;
 
 /**
- * Workaround for sonner 2.0.8 (`Toaster` in `sonner/dist`): the toast list's `onFocus` records the
- * element focused before the list was entered (`lastFocusedElementRef = event.relatedTarget`), and
- * its `onBlur` focuses that element again when focus leaves the list. Forward Tab through a visible
- * toast therefore loops back to the last control before it, and never reaches what follows. Stopping
- * `focusin` at the toaster's own section keeps it from React's root listener, so the list's
- * `onFocus` (sonner's only focus handler there) never records an element and leaving moves on.
- * Toasts stay reachable; close, Escape, swipe, hover pause and the live region do not use it.
+ * Workaround for sonner 2.0.8 (`Toaster` in `sonner/dist`). The toast list's `onFocus` records the
+ * element focused before the list was entered (`lastFocusedElementRef = event.relatedTarget`) and
+ * uses that record twice: its `onBlur` focuses the element again whenever focus leaves the list, so
+ * forward Tab through a visible toast loops back to the last control before it; and when the list
+ * unmounts (the last toast closed or expired), it returns focus there, which is wanted.
+ *
+ * Stopping `focusin` at the toaster's own section keeps the event from React's root listener, so the
+ * list's `onFocus` (its only focus handler) records nothing and leaving moves on. The record is kept
+ * here instead and used only for the second case: when the last toast goes away while focus was in
+ * the list and has fallen to `<body>`, focus returns to that element if it is still in the document.
  * Remove once sonner no longer returns focus on blur.
  */
-function useNoFocusReturn() {
+function isFocusable(element: HTMLElement): boolean {
+  return element.isConnected && !element.matches(':disabled') && element.closest('[inert]') === null;
+}
+
+function useFocusReturnOnlyOnClose() {
   const sectionRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
-    const stop = (event: FocusEvent) => event.stopPropagation();
-    section.addEventListener('focusin', stop);
-    return () => section.removeEventListener('focusin', stop);
+    // The element focused before focus entered the list, while focus is (or was last) inside it.
+    let cameFrom: HTMLElement | null = null;
+    let inside = false;
+
+    const onFocusIn = (event: FocusEvent) => {
+      event.stopPropagation();
+      if (!inside) {
+        const from = event.relatedTarget;
+        cameFrom = from instanceof HTMLElement && !section.contains(from) ? from : null;
+        inside = true;
+      }
+    };
+    // Focus moved to another element outside the list: nothing to return to later. (A removed
+    // toast or another window gives no related target and keeps the record.)
+    const onFocusOut = (event: FocusEvent) => {
+      const to = event.relatedTarget;
+      if (to instanceof Node && !section.contains(to)) {
+        inside = false;
+        cameFrom = null;
+      }
+    };
+    const observer = new MutationObserver(() => {
+      if (!inside || section.querySelector('[data-sonner-toast]')) return;
+      const target = cameFrom;
+      inside = false;
+      cameFrom = null;
+      const active = document.activeElement;
+      if (target && isFocusable(target) && (active === null || active === document.body)) {
+        target.focus({ preventScroll: true });
+      }
+    });
+
+    section.addEventListener('focusin', onFocusIn);
+    section.addEventListener('focusout', onFocusOut);
+    observer.observe(section, { childList: true, subtree: true });
+    return () => {
+      section.removeEventListener('focusin', onFocusIn);
+      section.removeEventListener('focusout', onFocusOut);
+      observer.disconnect();
+    };
   }, []);
   return sectionRef;
 }
 
 export function AppToaster() {
-  const sectionRef = useNoFocusReturn();
+  const sectionRef = useFocusReturnOnlyOnClose();
   return (
     <Toaster
       ref={sectionRef}

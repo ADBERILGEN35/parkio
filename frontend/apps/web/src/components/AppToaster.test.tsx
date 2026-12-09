@@ -52,17 +52,61 @@ describe('AppToaster keyboard', () => {
     expect(returnedToSecond).toBe(1);
   });
 
-  it.each([['Enter', '{Enter}'], ['Space', ' ']])('closes the toast with %s on its close button', async (_key, keys) => {
+  it.each([['Enter', '{Enter}'], ['Space', ' ']])(
+    'returns focus to the control it came from when the last toast is closed with %s',
+    async (_key, keys) => {
+      const user = userEvent.setup();
+      render(<Page />);
+      act(() => {
+        toast.success('Saved.');
+      });
+      await screen.findByText('Saved.');
+      const second = screen.getByRole('button', { name: 'Second' });
+      second.focus();
+
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Close toast' })).toHaveFocus();
+      await user.keyboard(keys);
+
+      await waitFor(() => expect(screen.queryByText('Saved.')).not.toBeInTheDocument());
+      await waitFor(() => expect(second).toHaveFocus());
+    },
+  );
+
+  it('returns focus to the control it came from when a focused toast expires', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    act(() => {
+      toast.success('Saved.', { duration: 300 });
+    });
+    const item = (await screen.findByText('Saved.')).closest('li')!;
+    const second = screen.getByRole('button', { name: 'Second' });
+    second.focus();
+
+    await user.tab();
+    expect(item).toHaveFocus();
+
+    await waitFor(() => expect(screen.queryByText('Saved.')).not.toBeInTheDocument(), { timeout: 3_000 });
+    await waitFor(() => expect(second).toHaveFocus());
+  });
+
+  it('leaves focus alone when the control it came from can no longer take it', async () => {
     const user = userEvent.setup();
     render(<Page />);
     act(() => {
       toast.success('Saved.');
     });
     await screen.findByText('Saved.');
+    const second = screen.getByRole('button', { name: 'Second' });
+    second.focus();
 
-    screen.getByRole('button', { name: 'Close toast' }).focus();
-    await user.keyboard(keys);
+    await user.tab();
+    await user.tab();
+    second.setAttribute('disabled', '');
+    await user.keyboard('{Enter}');
 
     await waitFor(() => expect(screen.queryByText('Saved.')).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(document.body);
   });
 });
