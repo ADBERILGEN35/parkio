@@ -1,7 +1,8 @@
 import type { ParkioLocale } from '@parkio/types';
 import i18n from 'i18next';
 import { create } from 'zustand';
-import { applyDocumentLocale, resolveInitialLocale, writeStoredLocale } from './locale-storage';
+import { showLanguage } from './index';
+import { resolveInitialLocale, writeStoredLocale } from './locale-storage';
 
 interface LocaleState {
   locale: ParkioLocale;
@@ -20,31 +21,40 @@ interface LocaleState {
   showWithoutStoring: (locale: ParkioLocale) => void;
 }
 
-function applyLocale(locale: ParkioLocale): void {
-  writeStoredLocale(locale);
-  applyDocumentLocale(locale);
-  void i18n.changeLanguage(locale);
-}
-
-export const useLocaleStore = create<LocaleState>((set, get) => ({
-  locale: resolveInitialLocale(),
-
-  setLocale(locale) {
-    if (get().locale === locale && i18n.language === locale) return;
-    applyLocale(locale);
+export const useLocaleStore = create<LocaleState>((set, get) => {
+  /**
+   * Shows the language and keeps the store on the language actually shown: when English cannot be
+   * loaded the page stays in Turkish (and says so), the store says Turkish, and choosing English
+   * again is a new attempt. `<html lang>` follows the shown language (`showLanguage`).
+   */
+  const show = (locale: ParkioLocale) => {
     set({ locale });
-  },
+    void showLanguage(locale).then((shown) => {
+      if (shown !== locale && get().locale === locale) set({ locale: shown });
+    });
+  };
+  const applyLocale = (locale: ParkioLocale) => {
+    // The choice is kept even if English cannot be loaded now: the next visit tries it again.
+    writeStoredLocale(locale);
+    show(locale);
+  };
 
-  syncFromServer(locale) {
-    if (get().locale === locale && i18n.language === locale) return;
-    applyLocale(locale);
-    set({ locale });
-  },
+  return {
+    locale: resolveInitialLocale(),
 
-  showWithoutStoring(locale) {
-    if (get().locale === locale && i18n.language === locale) return;
-    applyDocumentLocale(locale);
-    void i18n.changeLanguage(locale);
-    set({ locale });
-  },
-}));
+    setLocale(locale) {
+      if (get().locale === locale && i18n.language === locale) return;
+      applyLocale(locale);
+    },
+
+    syncFromServer(locale) {
+      if (get().locale === locale && i18n.language === locale) return;
+      applyLocale(locale);
+    },
+
+    showWithoutStoring(locale) {
+      if (get().locale === locale && i18n.language === locale) return;
+      show(locale);
+    },
+  };
+});
