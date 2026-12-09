@@ -1,4 +1,4 @@
-import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import { NetworkError, RateLimitError, TimeoutError, isParkioApiError } from '@parkio/api-client';
 import { isCataloguedErrorCode, type ApiError } from '@parkio/types';
 
 export interface FriendlyError {
@@ -21,11 +21,32 @@ export type AuthErrorTranslate = (key: string, options?: Record<string, unknown>
  * messages follow the active locale. An English-only fallback once made the
  * change-password errors English in every locale (#643).
  */
+/** The request got no answer: offline, a dropped connection or a timeout. */
+export function isConnectionFailure(error: unknown): boolean {
+  return error instanceof NetworkError || error instanceof TimeoutError;
+}
+
+export interface DescribeAuthErrorOptions {
+  /**
+   * For a timeout, where the server may have done the work: what the user should check before
+   * repeating it. Defaults to a plain "try again", for requests that change nothing.
+   */
+  readonly timeoutMessage?: string;
+}
+
 export function describeAuthError(
   error: unknown,
   fallback: string,
   t: AuthErrorTranslate,
+  options: DescribeAuthErrorOptions = {},
 ): FriendlyError {
+  if (error instanceof TimeoutError) {
+    return { message: options.timeoutMessage ?? t('errors:auth.timedOut') };
+  }
+  // The request never reached the server: the user's connection is what to check.
+  if (error instanceof NetworkError) {
+    return { message: t('errors:auth.connectionFailed') };
+  }
   if (!isParkioApiError(error)) {
     return { message: fallback };
   }

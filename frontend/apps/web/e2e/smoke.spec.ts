@@ -121,6 +121,21 @@ async function installMockApi(page: Page) {
       currentUser = body.email === moderator.email ? moderator : user;
       return json(authResponse(currentUser));
     }
+    // user-service's profile as it stands after registration: the neutral default name, no phone.
+    // The preparing page reads it before applying the name given at registration.
+    if (method === 'GET' && path === '/users/me') {
+      const owner = currentUser ?? user;
+      return json({
+        id: '0b8f6c3a-0000-0000-0000-0000000000b1',
+        authUserId: owner.id,
+        email: owner.email,
+        displayName: 'Driver 6F96',
+        phoneNumber: null,
+        city: null,
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      });
+    }
     if (method === 'PATCH' && path === '/users/me') {
       return json(request.postDataJSON());
     }
