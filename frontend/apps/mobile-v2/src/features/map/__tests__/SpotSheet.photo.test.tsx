@@ -104,6 +104,24 @@ describe('SpotSheet photo', () => {
     ]);
   });
 
+  it('goes back to the small copy after a collapse and for the next spot', () => {
+    mockPhotoCalls.length = 0;
+    const view = renderSheet();
+    act(() => mockSheetChange.current?.(1));
+    act(() => mockSheetChange.current?.(0));
+    expect(mockPhotoCalls.at(-1)).toEqual([spot.id, { enabled: false }]);
+
+    act(() => mockSheetChange.current?.(1));
+    const other = { ...spot, id: '0b8f6c3a-0000-4000-8000-000000000020' };
+    view.rerender(
+      <SpotSheet spot={other} distanceMeters={80} onClose={jest.fn()} onOpenDetail={jest.fn()} closeOnBack={false} />,
+    );
+    expect(mockPhotoCalls.slice(-2)).toEqual([
+      [other.id, { variant: 'small' }],
+      [other.id, { enabled: false }],
+    ]);
+  });
+
   it('shows the original in the expanded photo once it has loaded', () => {
     mockPhoto.current = { data: 'https://photos.example.test/small.jpg', isError: false };
     mockPhotoByCall.original = 'https://photos.example.test/original.jpg';

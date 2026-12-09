@@ -54,7 +54,9 @@ function OpenSpotSheet({
   const t = useT();
   const { locale } = useLocale();
   const now = useNowTick(1000);
-  const [expanded, setExpanded] = useState(false);
+  // The spot whose sheet is dragged up: a collapse or another spot goes back to the small copy.
+  const [expandedSpotId, setExpandedSpotId] = useState<string | null>(null);
+  const expanded = expandedSpotId === spot.id;
   // The small copy fits the peek thumbnail; the expanded photo asks for the original once the sheet
   // is dragged up, and shows the small one until it has loaded.
   const photo = useSpotPhoto(spot.id, { variant: 'small' });
@@ -75,9 +77,9 @@ function OpenSpotSheet({
         onClose();
         return;
       }
-      if (index > 0) setExpanded(true);
+      setExpandedSpotId(index > 0 ? spot.id : null);
     },
-    [onClose],
+    [onClose, spot.id],
   );
 
   const live = isLiveStatus(spot.status);
