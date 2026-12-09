@@ -107,6 +107,15 @@ describe('validate-release-env', () => {
     });
   });
 
+  it('prints the API without user-info', () => {
+    const result = validate('hosted-beta', {
+      EXPO_PUBLIC_API_BASE_URL: 'https://user:pw@api.example.test:8443/api/v1',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('API_BASE_URL=https://api.example.test:8443/api/v1');
+    expect(result.stdout).not.toContain('user:pw');
+  });
+
   it('refuses a profile it does not know', () => {
     expect(validate('staging-typo').status).toBe(1);
   });

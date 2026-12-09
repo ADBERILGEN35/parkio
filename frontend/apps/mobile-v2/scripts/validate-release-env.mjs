@@ -166,5 +166,6 @@ for (const key of FLAGS) {
 
 // Export applied env for parent scripts (print non-secret values only).
 console.log(
-  `[validate-release-env] profile=${profile} APP_ENV=${process.env.EXPO_PUBLIC_APP_ENV} API_BASE_URL=${process.env.EXPO_PUBLIC_API_BASE_URL}`,
+  // Without user-info: a URL such as http://user:pw@host must not print its credentials.
+  `[validate-release-env] profile=${profile} APP_ENV=${process.env.EXPO_PUBLIC_APP_ENV} API_BASE_URL=${apiUrl.protocol}//${apiUrl.host}${apiUrl.pathname}`,
 );
