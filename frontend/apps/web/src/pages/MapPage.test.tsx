@@ -2470,6 +2470,8 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
 
     expect(await screen.findByTestId('municipal-facility-view-details')).toBeInTheDocument();
     expect(linked.router.state.location.search).toBe('?lat=38.42&lng=27.14&facility=fac-url');
+    // On a phone the sheet stays down under the preview.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
     linked.unmount();
 
     const stale = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
@@ -2479,6 +2481,43 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     expect(await screen.findByText('Linked Lot')).toBeInTheDocument();
     await waitFor(() => expect(stale.router.state.location.search).toBe('?lat=38.42&lng=27.14'));
     expect(screen.queryByTestId('municipal-facility-view-details')).not.toBeInTheDocument();
+    // No preview is coming, so the results open as they do after any search.
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  it('adds no history entry when the same layers stand in another order in the URL', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
+    );
+    const actions: string[] = [];
+    runtime.router.subscribe((state) => actions.push(state.historyAction));
+
+    // A hand-written URL: the layer key stands before the search.
+    const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?communityLayer=0&lat=38.42&lng=27.14'],
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?lat=38.42&lng=27.14&communityLayer=0'),
+    );
+    expect(actions).not.toContain('PUSH');
+
+    // Another owner of the URL adds its entry behind the layer key, as the assistant does.
+    await act(async () => {
+      await router.navigate('/map?lat=38.42&lng=27.14&communityLayer=0&foo=bar');
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?foo=bar&lat=38.42&lng=27.14&communityLayer=0'),
+    );
+
+    // One step back leaves that entry: putting its keys in order added none.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?lat=38.42&lng=27.14&communityLayer=0'),
+    );
   });
 
   it('keeps a roadside selection from the URL until the roadside answer is there', async () => {
@@ -2971,12 +3010,58 @@ describe('MapPage searches where the user points the map', () => {
     const { router } = renderWithProviders(<MapPage />, {
       initialEntries: ['/map?lat=41.5&lng=29.5&spot=gone'],
     });
+    // On a phone the sheet waits under the preview that is expected.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
 
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
 
     await waitFor(() => expect(router.state.location.search).toBe('?lat=41.5&lng=29.5'));
     expect(screen.queryByRole('link', { name: 'View spot details' })).not.toBeInTheDocument();
+    // No preview is coming, so the results open as they do after any search.
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
   });
+
+  it('opens the results of a located search that does not hold the spot the URL named', async () => {
+    serveSpotOnlyAt('38.5');
+    locateAt(38.5, 27.2);
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?spot=gone'] });
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  const refused: Partial<Geolocation> = {
+    getCurrentPosition: (_success, error) =>
+      error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+  };
+  it.each([
+    ['a spot', 'spot', refused, /Location permission was not granted/],
+    ['a facility', 'facility', refused, /Location permission was not granted/],
+    ['a spot, in a browser without a location service,', 'spot', undefined, /Geolocation is not available/],
+  ])(
+    'gives up %s the URL named when no position can be had',
+    async (_what, key, geolocation, message) => {
+      let searches = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          searches += 1;
+          return HttpResponse.json([spot]);
+        }),
+      );
+      stubGeolocation(geolocation);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: [`/map?${key}=gone`],
+      });
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      // Nothing is searched without a position, so the answer that could hold it never comes.
+      await waitFor(() => expect(router.state.location.search).toBe(''));
+      expect(searches).toBe(0);
+      expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+    },
+  );
 
   async function user_expandSheet() {
     await userEvent.setup().click(screen.getByRole('button', { name: /Search results, collapsed/ }));

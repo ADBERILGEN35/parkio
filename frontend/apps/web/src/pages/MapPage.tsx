@@ -310,6 +310,8 @@ export function MapPage({
   const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(
     restoredSelection ? 'map' : null,
   );
+  // The selection the URL named, for as long as the answers that hold it or not are awaited.
+  const awaitedSelectionRef = useRef(initialSearch.spotId ?? initialSearch.facilityId);
   const [filters, setFilters] = useState<SpotFilters>(initialSearch.filters);
   const [municipalFilters, setMunicipalFilters] = useState<MunicipalFacilityFilters>(
     persistedMapUiState.municipalFilters,
@@ -774,9 +776,13 @@ export function MapPage({
     }
 
     const currentKey = searchParams.toString();
+    // Compared as parsed values: the same layers and filters written in another order, as after
+    // another owner's write or in a hand-written URL, are not a change of them.
     const layersChanged =
-      serializeMapDiscoveryUrlState(searchParams, persistedStateFromComponent, urlStateOptions)
-        .toString() !== currentKey;
+      mapDiscoveryUrlStateKey(
+        parseMapDiscoveryUrlState(searchParams, urlStateOptions),
+        urlStateOptions,
+      ) !== persistedStateFromComponentKey;
     const nextSearchParams = serializeMapDiscoveryUrlState(
       serializeMapSearchUrlState(searchParams, searchUrlState),
       persistedStateFromComponent,
@@ -816,23 +822,30 @@ export function MapPage({
       return;
     }
     if (!municipalAnswersSettled) return;
+    const namedByUrl = awaitedSelectionRef.current === selectedMunicipalId;
+    if (namedByUrl) awaitedSelectionRef.current = null;
     const stillVisible = visibleMunicipalFacilities.some((facility) => facility.id === selectedMunicipalId);
     if (!stillVisible) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
+      // The phone sheet stayed down for a preview that will not come: open it, as a search does.
+      if (namedByUrl && !isDesktop) setSheetState('half');
     }
-  }, [municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
+  }, [isDesktop, municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
   // A spot that is only filtered out of the list stays selected; one the search no longer
   // returns, or one that expired, does not.
   const spotAnswerSettled = search.isSuccess && !search.isPlaceholderData;
   useEffect(() => {
     if (selectedId === null) return;
     if (!spotAnswerSettled) return;
+    const namedByUrl = awaitedSelectionRef.current === selectedId;
+    if (namedByUrl) awaitedSelectionRef.current = null;
     if (!spotsWithDistance.some((spot) => spot.id === selectedId)) {
       setSelectedId(null);
       setSelectionOrigin(null);
+      if (namedByUrl && !isDesktop) setSheetState('half');
     }
-  }, [selectedId, spotAnswerSettled, spotsWithDistance]);
+  }, [isDesktop, selectedId, spotAnswerSettled, spotsWithDistance]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -870,6 +883,14 @@ export function MapPage({
     },
     [isDesktop],
   );
+  // Without a position nothing is searched, so a selection the URL named can never be found.
+  const dropUnsearchableSelection = useCallback(() => {
+    if (searchCommittedRef.current || awaitedSelectionRef.current === null) return;
+    awaitedSelectionRef.current = null;
+    setSelectedId(null);
+    setSelectedMunicipalId(null);
+    setSelectionOrigin(null);
+  }, []);
 
   const onSubmit = handleSubmit((values) => {
     // Coordinates typed into the form are a chosen point. Unchanged ones keep their source, so
@@ -995,6 +1016,7 @@ export function MapPage({
       if (!geolocation) {
         setGeoStatus('error');
         setGeoError(t('geoUnavailable'));
+        dropUnsearchableSelection();
         return;
       }
       setGeoStatus('locating');
@@ -1021,11 +1043,19 @@ export function MapPage({
           setGeoError(
             error.code === error.PERMISSION_DENIED ? t('geoDenied') : t('geoFailed'),
           );
+          dropUnsearchableSelection();
         },
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [currentOptionalSearchFields, restoredSelection, runSearch, setValue, t],
+    [
+      currentOptionalSearchFields,
+      dropUnsearchableSelection,
+      restoredSelection,
+      runSearch,
+      setValue,
+      t,
+    ],
   );
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
