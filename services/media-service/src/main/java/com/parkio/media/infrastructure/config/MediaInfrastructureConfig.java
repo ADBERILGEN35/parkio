@@ -11,9 +11,11 @@ import com.parkio.media.infrastructure.storage.SingleTransmissionInterceptor;
 import com.parkio.media.infrastructure.storage.VersionListingClient;
 import io.minio.MinioAsyncClient;
 import io.minio.MinioClient;
+import java.lang.management.ManagementFactory;
 import java.net.Proxy;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.OptionalLong;
 import java.util.Set;
 import okhttp3.OkHttpClient;
 import org.slf4j.Logger;
@@ -41,6 +43,13 @@ import org.springframework.util.StringUtils;
 public class MediaInfrastructureConfig {
 
     private static final Logger log = LoggerFactory.getLogger(MediaInfrastructureConfig.class);
+
+    /**
+     * What a running JVM takes outside the heap for itself: class metadata, compiled code, thread
+     * stacks, the collector's and the allocator's own data. 241 MiB were measured on an instance
+     * that had served uploads, with a 224 MiB heap.
+     */
+    static final long JVM_OFF_HEAP_BYTES = 256L * 1024 * 1024;
 
     @Bean
     public Clock clock() {
@@ -150,21 +159,54 @@ public class MediaInfrastructureConfig {
                 properties.getUpload().getDailyLimit());
     }
 
-    /**
-     * Upload slots for the heap and connection pool this instance really runs with. One upload's
-     * worst case is the normalizer's plus the uploaded file and one copy of it in transit.
-     */
+    /** Upload slots for the memory and the connection pool this instance really runs with. */
     @Bean
     public UploadSlots uploadSlots(MediaProperties properties,
             @Value("${spring.datasource.hikari.maximum-pool-size:10}") int connectionPoolSize) {
         MediaProperties.Upload upload = properties.getUpload();
-        long heapBytes = Runtime.getRuntime().maxMemory();
-        long worstCasePerUpload = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES
-                + 2 * properties.getMaxFileSize().toBytes();
-        int slots = UploadSlots.fitting(upload.getMaxConcurrent(), heapBytes, worstCasePerUpload, connectionPoolSize);
-        log.info("Upload slots: {} (configured {}, heap {} MiB, {} MiB worst case per upload, connection pool {})",
-                slots, upload.getMaxConcurrent(), heapBytes >> 20, worstCasePerUpload >> 20, connectionPoolSize);
+        int slots = uploadSlotCount(upload.getMaxConcurrent(), Runtime.getRuntime().maxMemory(),
+                properties.getMaxFileSize().toBytes(), memoryLimit(), connectionPoolSize);
         return new UploadSlots(slots, upload.getMaxWait());
+    }
+
+    /**
+     * How many uploads fit at once. On the heap one upload's worst case is the normalizer's plus
+     * the uploaded file and one copy of it in transit; outside the heap it is the JPEG decoder's,
+     * and what is left there is {@code memoryBytes} less the largest heap and the JVM's own share.
+     * A process that goes over its memory limit is killed, so both have to fit. Without a known
+     * limit only the heap and the pool are checked.
+     */
+    static int uploadSlotCount(int configured, long heapBytes, long maxFileBytes, OptionalLong memoryBytes,
+            int connectionPoolSize) {
+        long heapPerUpload = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES + 2 * maxFileBytes;
+        long offHeapPerUpload = ImageIoImageNormalizer.WORST_CASE_OFF_HEAP_BYTES;
+        long offHeapBytes = memoryBytes.isPresent()
+                ? Math.max(0, memoryBytes.getAsLong() - heapBytes - JVM_OFF_HEAP_BYTES)
+                : Long.MAX_VALUE;
+        int slots = UploadSlots.fitting(configured, heapBytes, heapPerUpload, offHeapBytes, offHeapPerUpload,
+                connectionPoolSize);
+        String outsideHeap = memoryBytes.isPresent()
+                ? "%d MiB, %d MiB per upload (%d MiB memory less the heap and %d MiB for the JVM)".formatted(
+                        offHeapBytes >> 20, offHeapPerUpload >> 20, memoryBytes.getAsLong() >> 20,
+                        JVM_OFF_HEAP_BYTES >> 20)
+                : "not checked, the memory limit could not be read";
+        log.info("Upload slots: {} (configured {}; heap {} MiB, {} MiB per upload; outside the heap {}; "
+                        + "connection pool {})",
+                slots, configured, heapBytes >> 20, heapPerUpload >> 20, outsideHeap, connectionPoolSize);
+        if (offHeapBytes < offHeapPerUpload) {
+            log.warn("The memory outside the heap is below one upload's worst case: a large JPEG stored in several "
+                    + "scans can take this instance over its memory limit. Give it more memory or a smaller heap.");
+        }
+        return slots;
+    }
+
+    /** The container's memory limit, or the host's memory without one; empty when the JVM does not tell. */
+    private static OptionalLong memoryLimit() {
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean system
+                && system.getTotalMemorySize() > 0) {
+            return OptionalLong.of(system.getTotalMemorySize());
+        }
+        return OptionalLong.empty();
     }
 
     @Bean

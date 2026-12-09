@@ -10,25 +10,34 @@ class UploadSlotsTest {
 
     private static final long MIB = 1024 * 1024;
     /** As the service computes it: the normalizer's worst case, the 10 MB file and one copy of it. */
-    private static final long WORST_CASE_PER_UPLOAD = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES + 2 * 10 * MIB;
+    private static final long HEAP_PER_UPLOAD = ImageIoImageNormalizer.WORST_CASE_HEAP_BYTES + 2 * 10 * MIB;
+    /** Megabytes outside the heap that bound nothing here. */
+    private static final long AMPLE = 4096;
 
     @Test
-    void theProductionHeapCarriesTwoUploadsAndTheLocalStackOne() {
-        // 768 MB container at MaxRAMPercentage 65, pool of 8; the local stack runs -Xmx224m.
-        assertThat(UploadSlots.fitting(2, 499 * MIB, WORST_CASE_PER_UPLOAD, 8)).isEqualTo(2);
-        assertThat(UploadSlots.fitting(2, 224 * MIB, WORST_CASE_PER_UPLOAD, 8)).isEqualTo(1);
+    void aHeapOf499MegabytesCarriesTwoUploadsAndOneOf224One() {
+        assertThat(fitting(2, 499, AMPLE, 8)).isEqualTo(2);
+        assertThat(fitting(2, 224, AMPLE, 8)).isEqualTo(1);
     }
 
     @Test
     void aConfiguredCountAboveWhatTheHeapOrThePoolCarriesIsLowered() {
-        assertThat(UploadSlots.fitting(8, 499 * MIB, WORST_CASE_PER_UPLOAD, 20)).isEqualTo(2);
-        assertThat(UploadSlots.fitting(8, 4096 * MIB, WORST_CASE_PER_UPLOAD, 8)).isEqualTo(3);
-        assertThat(UploadSlots.fitting(8, 4096 * MIB, WORST_CASE_PER_UPLOAD, 4)).isEqualTo(1);
+        assertThat(fitting(8, 499, AMPLE, 20)).isEqualTo(2);
+        assertThat(fitting(8, 4096, AMPLE, 8)).isEqualTo(3);
+        assertThat(fitting(8, 4096, AMPLE, 4)).isEqualTo(1);
+    }
+
+    /** One upload takes up to 44 MiB outside the heap. */
+    @Test
+    void aConfiguredCountAboveWhatTheMemoryOutsideTheHeapCarriesIsLowered() {
+        assertThat(fitting(8, 4096, 100, 20)).isEqualTo(2);
+        assertThat(fitting(8, 4096, 44, 20)).isEqualTo(1);
     }
 
     @Test
     void thereIsAlwaysOneSlot() {
-        assertThat(UploadSlots.fitting(2, 64 * MIB, WORST_CASE_PER_UPLOAD, 1)).isEqualTo(1);
+        assertThat(fitting(2, 64, AMPLE, 1)).isEqualTo(1);
+        assertThat(fitting(2, 4096, 0, 8)).isEqualTo(1);
     }
 
     @Test
@@ -40,5 +49,10 @@ class UploadSlotsTest {
 
         taken.close();
         assertThat(slots.acquire()).isPresent();
+    }
+
+    private static int fitting(int configured, long heapMib, long offHeapMib, int connectionPoolSize) {
+        return UploadSlots.fitting(configured, heapMib * MIB, HEAP_PER_UPLOAD, offHeapMib * MIB,
+                ImageIoImageNormalizer.WORST_CASE_OFF_HEAP_BYTES, connectionPoolSize);
     }
 }

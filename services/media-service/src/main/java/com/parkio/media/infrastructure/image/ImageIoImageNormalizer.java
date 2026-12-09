@@ -72,6 +72,13 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     public static final long WORST_CASE_HEAP_BYTES =
             DECODE_BUDGET_BYTES + 4L * MAX_OUTPUT_EDGE * MAX_OUTPUT_EDGE + ENCODE_BUDGET_BYTES;
 
+    /**
+     * Most memory outside the heap one {@link #normalize} call takes: the coefficients of a JPEG
+     * stored in several scans, up to their budget, and the decoder's other buffers. 42 MiB were
+     * measured for such a JPEG at the budget, 9 MiB for a 39-megapixel JPEG stored in one scan.
+     */
+    public static final long WORST_CASE_OFF_HEAP_BYTES = COEFFICIENT_BUDGET_BYTES + 8L * 1024 * 1024;
+
     /** Raster types Java2D samples in place; any other is first copied whole to four bytes a pixel. */
     private static final Set<Integer> DRAWN_IN_PLACE = Set.of(
             BufferedImage.TYPE_3BYTE_BGR, BufferedImage.TYPE_4BYTE_ABGR, BufferedImage.TYPE_BYTE_GRAY);
