@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { VEHICLE_TYPES, type VehicleType } from '@parkio/types';
+import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -40,25 +40,33 @@ export default function VehicleScreen() {
   const screenState = queryScreenState(vehicle);
   const [type, setType] = useState<VehicleType | null>(null);
   const [plate, setPlate] = useState('');
-  // Whether the user has changed the form: until then a refetch with a newer stored vehicle
-  // replaces the cached one the form was filled from, so Save cannot send the older one back.
-  const edited = useRef(false);
+  // The stored vehicle the form was last filled from. A field still equal to it follows every
+  // newer stored value (a refetch, or this form's own save); a field the user changed keeps theirs.
+  const loaded = useRef<{ vehicleType: VehicleType | null; plate: string } | null>(null);
 
   useEffect(() => {
-    if (vehicle.data && !edited.current) {
-      setType(vehicle.data.vehicleType);
-      setPlate(vehicle.data.plate ?? '');
-    }
+    if (!vehicle.data) return;
+    const stored = { vehicleType: vehicle.data.vehicleType, plate: vehicle.data.plate ?? '' };
+    const before = loaded.current;
+    loaded.current = stored;
+    setType((current) => (before === null || current === before.vehicleType ? stored.vehicleType : current));
+    setPlate((current) => (before === null || current === before.plate ? stored.plate : current));
   }, [vehicle.data]);
 
   const save = useMutation({
-    mutationFn: () =>
-      usersApi.upsertMyVehicle({
-        vehicleType: type,
-        plate: plate.trim() || null,
-      }),
+    mutationFn: () => {
+      // The request replaces the whole vehicle: a field the user did not touch takes the latest
+      // stored value, so a change made elsewhere is not written back with an older one.
+      const before = loaded.current;
+      const latest = queryClient.getQueryData<VehicleProfile>(meKeys.vehicle());
+      const typeTouched = before === null || type !== before.vehicleType;
+      const plateTouched = before === null || plate.trim() !== before.plate.trim();
+      return usersApi.upsertMyVehicle({
+        vehicleType: typeTouched || !latest ? type : latest.vehicleType,
+        plate: plateTouched || !latest ? plate.trim() || null : latest.plate,
+      });
+    },
     onSuccess: (updated) => {
-      edited.current = false;
       queryClient.setQueryData(meKeys.vehicle(), updated);
       toast.show(t('profile.vehicle.saved'), 'success');
     },
@@ -101,7 +109,6 @@ export default function VehicleScreen() {
                 selected={type === candidate}
                 onPress={() => {
                   const next = type === candidate ? null : candidate;
-                  edited.current = true;
                   setType(next);
                   if (next === 'TRUCK' && Platform.OS === 'ios') {
                     // #811: iOS has no live regions, so say the note out loud when Truck is picked.
@@ -126,10 +133,7 @@ export default function VehicleScreen() {
             placeholder={t('profile.vehicle.platePlaceholder')}
             autoCapitalize="characters"
             value={plate}
-            onChangeText={(value) => {
-              edited.current = true;
-              setPlate(value);
-            }}
+            onChangeText={setPlate}
             maxLength={16}
           />
           <Button label={t('common.save')} onPress={() => save.mutate()} loading={save.isPending} />

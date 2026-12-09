@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ComponentType } from 'react';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { gatewayErrorBody, installFakeGateway, type GatewayReply } from '@/test/fakeGateway';
@@ -97,6 +97,82 @@ describe('stored values changed elsewhere', () => {
 
     await waitFor(() => expect(gateway.seen.some((r) => r.call === 'PATCH /users/me')).toBe(true));
     expect(gateway.seen.find((r) => r.call === 'PATCH /users/me')?.body).toEqual({ displayName: 'Deniz K' });
+  });
+
+  it('saves nothing when the user changed nothing, even after typing and reverting', async () => {
+    let stored = { displayName: 'Deniz', phoneNumber: '+905550000000', city: 'İzmir' };
+    const gateway = installFakeGateway({
+      'GET /users/me': () => ({ status: 200, data: stored }),
+      'PATCH /users/me': (request) => ({ status: 200, data: { ...stored, ...(request.body as object) } }),
+    });
+    uninstall = gateway.uninstall;
+    const { queryClient } = renderWithProviders(
+      <ToastProvider>
+        <ProfileEditScreen />
+      </ToastProvider>,
+    );
+    fireEvent.changeText(await screen.findByDisplayValue('Deniz'), 'Deniz K');
+    fireEvent.changeText(screen.getByDisplayValue('Deniz K'), 'Deniz');
+
+    stored = { ...stored, displayName: 'Derya' };
+    await queryClient.invalidateQueries();
+    expect(await screen.findByDisplayValue('Derya')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Kaydet'));
+    await act(async () => undefined);
+    expect(gateway.seen.some((r) => r.call === 'PATCH /users/me')).toBe(false);
+  });
+
+  it('keeps what the user typed while a save was in flight', async () => {
+    const stored = { displayName: 'Deniz', phoneNumber: '+905550000000', city: 'İzmir' };
+    let answer: (reply: GatewayReply) => void = () => undefined;
+    const gateway = installFakeGateway({
+      'GET /users/me': () => ({ status: 200, data: stored }),
+      'PATCH /users/me': () => new Promise<GatewayReply>((resolve) => (answer = resolve)),
+    });
+    uninstall = gateway.uninstall;
+    renderWithProviders(
+      <ToastProvider>
+        <ProfileEditScreen />
+      </ToastProvider>,
+    );
+    fireEvent.changeText(await screen.findByDisplayValue('Deniz'), 'Deniz K');
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() => expect(gateway.seen.some((r) => r.call === 'PATCH /users/me')).toBe(true));
+
+    fireEvent.changeText(screen.getByDisplayValue('İzmir'), 'Bursa');
+    await act(async () => answer({ status: 200, data: { ...stored, displayName: 'Deniz K' } }));
+
+    expect(await screen.findByDisplayValue('Bursa')).toBeTruthy();
+    expect(screen.getByDisplayValue('Deniz K')).toBeTruthy();
+  });
+
+  it('sends the newer stored type when the user changed only the plate', async () => {
+    let stored = { vehicleType: 'SEDAN', plate: '35TST123' };
+    const gateway = installFakeGateway({
+      'GET /users/me/vehicle': () => ({ status: 200, data: stored }),
+      'PUT /users/me/vehicle': (request) => ({ status: 200, data: request.body }),
+    });
+    uninstall = gateway.uninstall;
+    const { queryClient } = renderWithProviders(
+      <ToastProvider>
+        <VehicleScreen />
+      </ToastProvider>,
+    );
+    fireEvent.changeText(await screen.findByDisplayValue('35TST123'), '35TST999');
+
+    stored = { vehicleType: 'SUV', plate: '35TST123' };
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'GET /users/me/vehicle')).toHaveLength(2));
+    expect(screen.getByDisplayValue('35TST999')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() =>
+      expect(gateway.seen.find((r) => r.call === 'PUT /users/me/vehicle')?.body).toEqual({
+        vehicleType: 'SUV',
+        plate: '35TST999',
+      }),
+    );
   });
 
   it('shows the refetched vehicle while the user has changed nothing', async () => {

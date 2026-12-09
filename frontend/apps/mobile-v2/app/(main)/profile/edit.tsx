@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -18,6 +19,40 @@ import { useAuthStore } from '@/state/authStore';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
+interface ProfileFields {
+  displayName: string;
+  phoneNumber: string;
+  city: string;
+}
+
+const PROFILE_FIELDS: (keyof ProfileFields)[] = ['displayName', 'phoneNumber', 'city'];
+const EMPTY_FIELDS: ProfileFields = { displayName: '', phoneNumber: '', city: '' };
+
+function storedFields(profile: Profile): ProfileFields {
+  return {
+    displayName: profile.displayName ?? '',
+    phoneNumber: profile.phoneNumber ?? '',
+    city: profile.city ?? '',
+  };
+}
+
+/** Each field the user has not changed since `before` takes the newer stored value. */
+function followUntouched(current: ProfileFields, before: ProfileFields | null, stored: ProfileFields): ProfileFields {
+  const next = { ...current };
+  for (const field of PROFILE_FIELDS) {
+    if (before === null || current[field] === before[field]) next[field] = stored[field];
+  }
+  return next;
+}
+
+function changedFields(current: ProfileFields, stored: ProfileFields): UpdateProfileRequest {
+  const body: UpdateProfileRequest = {};
+  for (const field of PROFILE_FIELDS) {
+    if (current[field].trim() !== stored[field].trim()) body[field] = current[field].trim();
+  }
+  return body;
+}
+
 export default function ProfileEditScreen() {
   const theme = useTheme();
   const t = useT();
@@ -28,52 +63,34 @@ export default function ProfileEditScreen() {
   const { colors } = theme;
 
   const profile = useQuery(myProfileQueryOptions());
-  // Save sends every field, so the form needs the stored ones first.
+  // Save sends what differs from the stored values, so the form needs them first.
   const screenState = queryScreenState(profile);
-  const [displayName, setDisplayName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
-  // The stored values the form shows, and whether the user has typed since: a cached profile
-  // fills the form at once, and a refetch with newer values replaces it until the user types.
-  const loaded = useRef<{ displayName: string; phoneNumber: string; city: string } | null>(null);
-  const edited = useRef(false);
+  const [values, setValues] = useState<ProfileFields>(EMPTY_FIELDS);
+  // The stored values the form was last filled from. A field still equal to them follows every
+  // newer stored value; a field the user changed keeps their text.
+  const loaded = useRef<ProfileFields | null>(null);
 
   useEffect(() => {
-    if (profile.data && !edited.current) {
-      const stored = {
-        displayName: profile.data.displayName ?? '',
-        phoneNumber: profile.data.phoneNumber ?? '',
-        city: profile.data.city ?? '',
-      };
-      loaded.current = stored;
-      setDisplayName(stored.displayName);
-      setPhone(stored.phoneNumber);
-      setCity(stored.city);
-    }
+    if (!profile.data) return;
+    const stored = storedFields(profile.data);
+    const before = loaded.current;
+    loaded.current = stored;
+    setValues((current) => followUntouched(current, before, stored));
   }, [profile.data]);
 
-  const edit = (setter: (value: string) => void) => (value: string) => {
-    edited.current = true;
-    setter(value);
-  };
+  const setField = (field: keyof ProfileFields) => (value: string) =>
+    setValues((current) => ({ ...current, [field]: value }));
+
+  // Only the fields the user changed: an omitted field stays as stored, so a value changed
+  // elsewhere is never written back with an older one.
+  const changes = loaded.current ? changedFields(values, loaded.current) : {};
+  const nothingToSave = Object.keys(changes).length === 0;
+  const { displayName, phoneNumber: phone, city } = values;
 
   const save = useMutation({
-    mutationFn: () => {
-      // Only the fields the user changed: an omitted field stays as stored, so a value changed
-      // elsewhere meanwhile is not overwritten with the one this form loaded.
-      const next = { displayName: displayName.trim(), phoneNumber: phone.trim(), city: city.trim() };
-      const before = loaded.current;
-      const body = before
-        ? Object.fromEntries(
-            (Object.keys(next) as (keyof typeof next)[])
-              .filter((field) => next[field] !== before[field].trim())
-              .map((field) => [field, next[field]]),
-          )
-        : next;
-      return usersApi.updateMyProfile(Object.keys(body).length > 0 ? body : { displayName: next.displayName });
-    },
+    mutationFn: (body: UpdateProfileRequest) => usersApi.updateMyProfile(body),
     onSuccess: (updated) => {
-      edited.current = false;
+      // The refill that follows keeps anything typed while the request was in flight.
       queryClient.setQueryData(meKeys.profile(), updated);
       toast.show(t('profile.account.saved'), 'success');
     },
@@ -117,22 +134,22 @@ export default function ProfileEditScreen() {
             label={t('profile.account.displayName')}
             placeholder={t('profile.account.displayNamePlaceholder')}
             value={displayName}
-            onChangeText={edit(setDisplayName)}
+            onChangeText={setField('displayName')}
             maxLength={50}
           />
           <TextField
             label={t('profile.account.phone')}
             keyboardType="phone-pad"
             value={phone}
-            onChangeText={edit(setPhone)}
+            onChangeText={setField('phoneNumber')}
             maxLength={32}
           />
-          <TextField label={t('profile.account.city')} value={city} onChangeText={edit(setCity)} maxLength={80} />
+          <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
           <Button
             label={t('common.save')}
-            onPress={() => save.mutate()}
+            onPress={() => save.mutate(changes)}
             loading={save.isPending}
-            disabled={displayName.trim().length < 2}
+            disabled={nothingToSave || ('displayName' in changes && displayName.trim().length < 2)}
           />
         </ScrollView>
       )}
