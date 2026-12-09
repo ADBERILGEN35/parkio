@@ -16,7 +16,7 @@ import {
   recentParkingAttemptKey,
   recordRecentParkingAfterPark,
 } from '@/data/parking/recordRecentParkingAfterPark';
-import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { freshActiveParkingSessionQueryOptions } from '@/data/query-options/parking';
 import { recordOutcomeForSelectedCandidate } from '@/services/rankingEvaluationCorrelation';
 import {
   trackParkHereFailed,
@@ -115,7 +115,7 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
       } catch (error) {
         if (isActiveParkingSessionConflict(error)) {
           try {
-            await queryClient.fetchQuery(activeParkingSessionQueryOptions(sdk));
+            await queryClient.fetchQuery(freshActiveParkingSessionQueryOptions(sdk));
           } catch {
             // ignore
           }

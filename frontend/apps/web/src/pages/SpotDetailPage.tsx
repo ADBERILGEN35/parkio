@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
+import { createIdempotencyKey, isParkioApiError, type ParkioApiError } from '@parkio/api-client';
 import {
   MODERATION_REASONS,
   VERIFICATION_RESULTS,
@@ -27,11 +27,12 @@ import {
   type ReportSpotFormValues,
   type VerifySpotFormValues,
 } from '@parkio/validation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { SpotMap } from '@/components/map/SpotMap';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
@@ -44,12 +45,14 @@ import {
   useReportSpotMutation,
   useVerifySpotMutation,
 } from '@/data/hooks/useParkingMutations';
+import { parkingKeys } from '@/data/keys';
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
-import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { freshActiveParkingSessionQueryOptions } from '@/data/query-options/parking';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -77,10 +80,23 @@ function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
  * All data from `GET /parking/spots/{id}`; photo via parking-mediated signed URL only.
  */
 export function SpotDetailPage() {
-  const { t } = useTranslation('parking');
+  const { t } = useTranslation(['parking', 'map']);
   const { spotId } = useParams<{ spotId: string }>();
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
+  const spot = spotQuery.data;
+  // A failed re-read keeps the spot that is on screen. 404 then means it left discovery (taken,
+  // expired or removed): the page stays, says so and offers no more actions.
+  const refreshError = spot && spotQuery.isError ? spotQuery.error : null;
+  const gone = isParkioApiError(refreshError) && refreshError.status === 404;
+  const nowMs = useDiscoveryClock();
+  const expiresAtMs = spot?.expiresAt ? Date.parse(spot.expiresAt) : Number.NaN;
+  const ranOutSinceRead = expiresAtMs <= nowMs && spotQuery.dataUpdatedAt < expiresAtMs;
+  const { refetch } = spotQuery;
+  useEffect(() => {
+    // What an expired spot becomes for this viewer is the server's answer: ask for it once.
+    if (ranOutSinceRead) void refetch();
+  }, [ranOutSinceRead, refetch]);
 
   return (
     <div className="mx-auto w-full max-w-7xl px-md py-lg text-on-background md:px-xl">
@@ -94,9 +110,27 @@ export function SpotDetailPage() {
         </Link>
       </nav>
 
+      {spot && gone && !TERMINAL_STATUSES.includes(spot.status) ? (
+        <p
+          role="status"
+          data-testid="spot-gone"
+          className="m-0 mb-lg rounded-2xl bg-surface-container px-md py-sm text-body-md text-on-surface"
+        >
+          {t('spotDetail.spotGone')}
+        </p>
+      ) : refreshError && !gone ? (
+        <RefreshFailedNotice
+          testId="spot-refresh-failed"
+          className="mb-lg"
+          message={t('spotRefreshFailed', { ns: 'map' })}
+          retryLabel={t('spotDetail.retry')}
+          onRetry={() => void refetch()}
+        />
+      ) : null}
+
       {spotQuery.isPending ? (
         <SpotDetailSkeleton />
-      ) : spotQuery.isError ? (
+      ) : !spot ? (
         <Surface level="raised" className="rounded-3xl p-xl">
           {isParkioApiError(spotQuery.error) && spotQuery.error.status === 404 ? (
             <EmptyState
@@ -115,21 +149,21 @@ export function SpotDetailPage() {
             <SpotPhotoHero spotId={spotId as string} />
 
             <div className="order-3 flex flex-col gap-lg lg:order-none">
-              <SpotOverviewSection spot={spotQuery.data} />
-              <SpotAttributesSection spot={spotQuery.data} />
-              <CommunitySignalSection spot={spotQuery.data} />
+              <SpotOverviewSection spot={spot} />
+              <SpotAttributesSection spot={spot} />
+              <CommunitySignalSection spot={spot} />
             </div>
 
             <div className="order-4 lg:order-none">
-              <SpotMapSection spot={spotQuery.data} />
+              <SpotMapSection spot={spot} />
             </div>
           </div>
 
           {/* Mobile order-2: summary + actions between hero and details; desktop sticky right rail */}
           <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
             <div className="flex flex-col gap-lg lg:sticky lg:top-20">
-              <TrustStatusPanel spot={spotQuery.data} />
-              <PremiumActionCard spot={spotQuery.data} />
+              <TrustStatusPanel spot={spot} nowMs={nowMs} />
+              <PremiumActionCard key={spot.id} spot={spot} unavailable={gone} />
             </div>
           </aside>
         </div>
@@ -177,7 +211,7 @@ function PremiumSection({
 }
 
 /** Sticky trust/status panel — only fields present on the spot response. */
-function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
+function TrustStatusPanel({ spot, nowMs }: { spot: PublicSpot; nowMs: number }) {
   const { t } = useTranslation('parking');
   const freshness = getTrustFreshnessVisual(spot.updatedAt);
   const metrics = readOptionalMetrics(spot);
@@ -189,7 +223,7 @@ function TrustStatusPanel({ spot }: { spot: PublicSpot }) {
     ? t('spotDetail.notPublished')
     : awaitingReview || !spot.expiresAt
       ? t('spotDetail.lifetimeNotStarted')
-      : formatRemaining(spot.expiresAt);
+      : formatRemaining(spot.expiresAt, undefined, new Date(nowMs));
   // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
   // it has no freshness: it shows its real age, the time since it was submitted (#808).
   const showsSubmissionAge = awaitingReview || reviewFailed;
@@ -530,7 +564,7 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
  * their own (`/parking/my-spots`, as mobile does) and is told why instead of offered verify and
  * claim (#810). Until that list answers, the actions show and the backend guard still applies.
  */
-function PremiumActionCard({ spot }: { spot: PublicSpot }) {
+function PremiumActionCard({ spot, unavailable }: { spot: PublicSpot; unavailable: boolean }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
@@ -540,6 +574,8 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
   const [confirmingClaim, setConfirmingClaim] = useState(false);
+  // One key for every attempt at this spot's claim, so a retry after a lost answer is replayed.
+  const [claimKey] = useState(createIdempotencyKey);
 
   const {
     register: registerVerify,
@@ -564,7 +600,14 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
   const pending =
     verifyMutation.isPending || claimMutation.isPending || reportMutation.isPending;
   const terminal = TERMINAL_STATUSES.includes(spot.status);
-  const disabled = pending || terminal;
+  const disabled = pending || terminal || unavailable;
+
+  // A refusal usually means the spot changed under this page (taken, expired): read it again.
+  const rereadAfterRefusal = (error: unknown) => {
+    if (isParkioApiError(error) && (error.status === 404 || error.status === 409)) {
+      void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spot.id) });
+    }
+  };
 
   const onVerify = handleVerifySubmit((values) => {
     verifyMutation.mutate(values, {
@@ -573,13 +616,14 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         showSuccess(t('spotDetail.verifySubmitted'));
       },
       onError: (error) => {
+        rereadAfterRefusal(error);
         showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.verifyError'));
       },
     });
   });
 
   const onClaim = () => {
-    claimMutation.mutate(undefined, {
+    claimMutation.mutate({ idempotencyKey: claimKey }, {
       onSuccess: () => {
         setClaimed(true);
         setConfirmingClaim(false);
@@ -587,9 +631,10 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
       },
       onError: (error) => {
         setConfirmingClaim(false);
+        rereadAfterRefusal(error);
         if (isActiveParkingSessionConflict(error)) {
           void queryClient
-            .fetchQuery(activeParkingSessionQueryOptions(sdk))
+            .fetchQuery(freshActiveParkingSessionQueryOptions(sdk))
             .catch(() => undefined);
           showInfo(t('spotDetail.claimAlreadyActive'));
           return;

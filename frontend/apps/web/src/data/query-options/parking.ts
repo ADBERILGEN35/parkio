@@ -91,6 +91,14 @@ export function activeParkingSessionQueryOptions(sdk: ParkioSdk) {
 }
 
 /**
+ * The same read for a moment when the cached answer is known to be out of date (a claim has just
+ * started a session, or a 409 says one exists): it reaches the server however fresh the cache is.
+ */
+export function freshActiveParkingSessionQueryOptions(sdk: ParkioSdk) {
+  return queryOptions({ ...activeParkingSessionQueryOptions(sdk), staleTime: 0 });
+}
+
+/**
  * Effective confirm / reminder / auto-complete windows from parking-service.
  * Long staleTime — config is env-driven and changes only on redeploy.
  */

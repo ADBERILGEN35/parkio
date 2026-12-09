@@ -20,6 +20,7 @@
   "searchNearby": "Yakında ara",
   "searching": "Aranıyor...",
   "searchThisArea": "Bu alanda ara",
+  "spotRefreshFailed": "Park yeri yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
   "searchPlaceholder": "Parkio’da ara",
   "placeSearchLabel": "Konum ara",
   "placeSearchPlaceholder": "Sokak, mahalle veya yer arayın...",

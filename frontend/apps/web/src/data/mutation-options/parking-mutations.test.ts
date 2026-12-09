@@ -2,6 +2,7 @@ import type { CreateSpotRequest, ParkingSessionResponse, PublicSpot, Spot } from
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, reportsKeys } from '@/data/keys';
+import { createWebQueryClient } from '@/providers/query-client';
 import { createTestQueryClient } from '@/test/utils';
 import {
   createClaimSpotMutationOptions,
@@ -82,8 +83,9 @@ describe('parking mutation options', () => {
     client.setQueryData(parkingKeys.spot(spotId), publicSpot);
     client.setQueryData(parkingKeys.activeSession(), null);
     const options = createClaimSpotMutationOptions(sdk, client, spotId);
-    const updated = await options.mutationFn();
+    const updated = await options.mutationFn({ idempotencyKey: 'claim-key-1' });
     await options.onSuccess(updated);
+    expect(sdk.parkingApi.claimSpot).toHaveBeenCalledWith(spotId, 'claim-key-1');
     expect(updated.status).toBe('FILLED');
     expect(client.getQueryData<PublicSpot>(parkingKeys.spot(spotId))?.status).toBe('FILLED');
     expect(sdk.parkingApi.getActiveParkingSession).toHaveBeenCalledOnce();
@@ -92,6 +94,27 @@ describe('parking mutation options', () => {
     expect(client.getQueryData(parkingKeys.activeSession())).not.toMatchObject({
       id: spotId,
     });
+  });
+
+  it('claim reads the session from the server although "no session" was cached a moment ago', async () => {
+    const sdk = createSdk();
+    // The application's client: an answer stays fresh for 30 s.
+    const client = createWebQueryClient();
+    client.setQueryData(parkingKeys.activeSession(), null);
+    const options = createClaimSpotMutationOptions(sdk, client, spotId);
+    await options.onSuccess(await options.mutationFn({ idempotencyKey: 'claim-key-1' }));
+    expect(client.getQueryData(parkingKeys.activeSession())).toEqual(communityActiveSession);
+  });
+
+  it('claim succeeds when the session cannot be read, and leaves it to be read again', async () => {
+    const sdk = createSdk();
+    vi.mocked(sdk.parkingApi.getActiveParkingSession).mockRejectedValue(new Error('offline'));
+    const client = createTestQueryClient();
+    client.setQueryData(parkingKeys.activeSession(), null);
+    const options = createClaimSpotMutationOptions(sdk, client, spotId);
+    await options.onSuccess(await options.mutationFn({ idempotencyKey: 'claim-key-1' }));
+    expect(client.getQueryData<PublicSpot>(parkingKeys.spot(spotId))?.status).toBe('FILLED');
+    expect(client.getQueryState(parkingKeys.activeSession())?.isInvalidated).toBe(true);
   });
 
   it('create invalidates my-spots and nearby roots', async () => {

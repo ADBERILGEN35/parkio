@@ -1,9 +1,10 @@
 import type { PublicSpot, Spot } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { parkingKeys } from '@/data/keys';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
@@ -67,6 +68,21 @@ function useSpotHandlers() {
         expiresAt: '2026-06-11T10:05:00Z',
       }),
     ),
+  );
+}
+
+const spotGone = () =>
+  HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 });
+
+/** The first read of the spot answers `first`; each later one the next of `later` (the last repeats). */
+function useSpotReads(first: () => PublicSpot, ...later: Array<() => Response>) {
+  let reads = 0;
+  useSpotHandlers();
+  server.use(
+    http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+      reads += 1;
+      return reads === 1 ? HttpResponse.json(first()) : later[Math.min(reads - 2, later.length - 1)]();
+    }),
   );
 }
 
@@ -190,7 +206,7 @@ describe('SpotDetailPage', () => {
       }),
     );
 
-    renderSpotDetail();
+    const { queryClient } = renderSpotDetail();
     const user = userEvent.setup();
 
     // First tap only reveals the confirmation — no request fires yet.
@@ -202,6 +218,40 @@ describe('SpotDetailPage', () => {
       await screen.findByText('Parked — your session is active and the spot is marked filled.'),
     ).toBeInTheDocument();
     await waitFor(() => expect(activeFetches).toBeGreaterThanOrEqual(1));
+
+    // A filled spot is hidden from everyone but its owner: the claimer's next read answers 404.
+    server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, spotGone));
+    await queryClient.invalidateQueries({ queryKey: parkingKeys.spot(SPOT_ID) });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(parkingKeys.spot(SPOT_ID))?.status).toBe('error'),
+    );
+    expect(screen.getByRole('heading', { name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('spot-gone')).not.toBeInTheDocument();
+  });
+
+  it('repeats a claim whose answer was lost under the same idempotency key', async () => {
+    useSpotHandlers();
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'));
+        return keys.length === 1
+          ? HttpResponse.error()
+          : HttpResponse.json({ ...spot, status: 'FILLED' });
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+    for (const attempt of [1, 2]) {
+      await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+      await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+      await waitFor(() => expect(keys).toHaveLength(attempt));
+    }
+
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it('lets the user cancel an unintended claim without firing a request', async () => {
@@ -265,6 +315,57 @@ describe('SpotDetailPage', () => {
     await waitFor(() => expect(activeFetches).toBeGreaterThanOrEqual(1));
     // Spot must not flip to claimed UI when personal claim was rejected.
     expect(screen.queryByText(/your session is active and the spot is marked filled/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the spot, says it is gone and stops offering actions once a claim was refused', async () => {
+    useSpotReads(() => spot, spotGone);
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_CLAIMABLE', 'Not claimable'), { status: 409 }),
+      ),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+
+    expect(await screen.findByTestId('spot-gone')).toHaveTextContent(
+      'This spot was not found — it may have expired or been removed.',
+    );
+    expect(screen.getByRole('heading', { name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeDisabled();
+  });
+
+  it('keeps the spot and offers a retry when a later read of it fails', async () => {
+    useSpotReads(
+      () => spot,
+      () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Down'), { status: 503 }),
+      () => HttpResponse.json(spot),
+    );
+    const { queryClient } = renderSpotDetail();
+    await screen.findByRole('heading', { name: 'Test Street 1' });
+
+    await queryClient.invalidateQueries({ queryKey: parkingKeys.spot(SPOT_ID) });
+
+    const notice = await screen.findByTestId('spot-refresh-failed');
+    expect(screen.getByRole('heading', { name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeEnabled();
+    await userEvent.setup().click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('spot-refresh-failed')).not.toBeInTheDocument());
+  });
+
+  it('asks the server what became of the spot when its countdown runs out', async () => {
+    useSpotReads(() => ({ ...spot, expiresAt: new Date(Date.now() + 400).toISOString() }), spotGone);
+    renderSpotDetail();
+    await screen.findByRole('heading', { name: 'Test Street 1' });
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    // The page reads its clock again when the tab is shown, as well as every 30 s.
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(await screen.findByTestId('spot-gone')).toBeInTheDocument();
   });
 
   it('keeps spot details visible when the photo is unavailable', async () => {
