@@ -322,9 +322,10 @@ Public `POST /resend-verification` and `POST /forgot-password` absorb
 `202` / `200` respectively — eligible, unknown and ineligible accounts stay
 indistinguishable. Both send first and store the new token only once the provider has
 taken the message. The request cooldown is given back only when the provider answered
-with an error status, which says it did not take the message. After a time-out or a
-broken connection the message may still have gone out, so the cooldown stays and a
-repeated request cannot send a second one.
+with an error status, which says it did not take the message. After a time-out, a
+broken connection or a `502`, `504` or `524` (sent by a proxy in front of the provider)
+the message may still have gone out, so the cooldown stays and a repeated request
+cannot send a second one.
 Admin resend still maps delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
 Register commits the account first and sends afterwards: a failed delivery is logged,
 the answer stays `201`, and the link can be requested again.

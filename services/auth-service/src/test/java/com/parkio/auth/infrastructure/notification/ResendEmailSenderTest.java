@@ -13,6 +13,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.parkio.auth.domain.EmailLocale;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -296,6 +297,36 @@ class ResendEmailSenderTest {
         assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
                 .isInstanceOfSatisfying(EmailDeliveryException.class,
                         failure -> assertThat(failure.refusedByProvider()).isTrue());
+    }
+
+    /** A proxy in front of the provider sends these without knowing whether the provider took the message. */
+    @ParameterizedTest(name = "status {0} leaves open whether the message went out")
+    @ValueSource(ints = {502, 504, 524})
+    void aProxyStatusDoesNotSayTheMessageWasNotTaken(int status) {
+        server.expect(requestTo("https://api.resend.test/emails"))
+                .andRespond(withStatus(HttpStatusCode.valueOf(status)));
+
+        assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        failure -> assertThat(failure.refusedByProvider()).isFalse())
+                .hasMessageContaining(String.valueOf(status));
+
+        server.verify();
+        assertThat(registry.counter("email_sent").count()).isZero();
+        assertThat(registry.counter("email_failed").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void aBrokenConnectionDoesNotSayTheMessageWasNotTaken() {
+        server.expect(requestTo("https://api.resend.test/emails"))
+                .andRespond(withException(new SocketException("Connection reset")));
+
+        assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        failure -> assertThat(failure.refusedByProvider()).isFalse());
+
+        server.verify();
+        assertThat(registry.counter("email_failed").count()).isEqualTo(1.0);
     }
 
     @Test
