@@ -226,29 +226,40 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
   const roles = useAuthStore((s) => s.roles);
   const unread = isUnreadNotification(notification);
 
-  const markRead = useMutation({
+  // `quiet`: marked while following the row to its page, where a toast would only distract.
+  const markRead = useMutation<AppNotification, unknown, boolean>({
     mutationFn: () => notificationsApi.markRead(notification.id),
-    onSuccess: (updated) => {
+    onSuccess: (updated, quiet) => {
       queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
       // The badge's count comes from the server, which now counts one fewer.
       void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
-      showSuccess(t('notifications.markReadSuccess'));
+      if (!quiet) showSuccess(t('notifications.markReadSuccess'));
     },
-    onError: () => showError(t('notifications.markReadError')),
+    onError: (_error, quiet) => {
+      if (!quiet) showError(t('notifications.markReadError'));
+    },
   });
 
   const smartReturnAction = smartReturnNotificationAction(notification, navigate, roles, t);
   const decisionAction = decisionNotificationAction(notification, navigate, t);
-  const followUpAction = followUpNotificationAction(notification, navigate, roles, t);
+  const followUpAction = followUpNotificationAction(
+    notification,
+    (to) => {
+      if (unread) markRead.mutate(true);
+      navigate(to);
+    },
+    roles,
+    t,
+  );
   const action = smartReturnAction || decisionAction || followUpAction || unread ? (
     <div className="flex flex-wrap gap-sm">
       {smartReturnAction}
       {decisionAction}
       {followUpAction}
       {unread ? (
-        <MarkReadButton onClick={() => markRead.mutate()} pending={markRead.isPending} />
+        <MarkReadButton onClick={() => markRead.mutate(false)} pending={markRead.isPending} />
       ) : null}
     </div>
   ) : null;

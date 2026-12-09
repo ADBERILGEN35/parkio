@@ -177,7 +177,7 @@ describe('NotificationsPage', () => {
   });
 
   it('shows a rejected share in the app language and opens My spots from it', async () => {
-    useNotificationHandlers([
+    const rows: AppNotification[] = [
       {
         id: 'spot-rejected',
         type: 'SYSTEM',
@@ -195,7 +195,8 @@ describe('NotificationsPage', () => {
         createdAt: '2026-06-11T09:00:00Z',
         readAt: null,
       },
-    ]);
+    ];
+    useNotificationHandlers(rows);
     renderNotifications();
     const user = userEvent.setup();
 
@@ -206,6 +207,8 @@ describe('NotificationsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Open My spots' }));
 
     expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
+    // Following the row counts as reading it.
+    await waitFor(() => expect(rows[0]?.status).toBe('READ'));
   });
 
   it('opens the map from a parking session reminder', async () => {
