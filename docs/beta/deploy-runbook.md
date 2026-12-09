@@ -105,7 +105,10 @@ PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh
   no scheme, no `localhost`/`127.0.0.1`/`10.0.2.2`/`*.local`/`example.com`.
 - `VITE_API_BASE_URL`: HTTPS and its host must equal `PARKIO_DOMAIN`.
 - `PARKIO_CORS_ALLOWED_ORIGINS`: HTTPS origins only, never `*`;
-  `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie).
+  `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie). Only the app's own origins: auth-service
+  lets these origins use the refresh cookie.
+- `PARKIO_CORS_PUBLIC_ORIGINS`: the marketing site's origin (production: `https://parkio.dev`). It may
+  post the public waitlist form without credentials and nothing else; keep it out of the list above.
 - `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`: must equal `https://$PARKIO_MEDIA_DOMAIN`
   exactly (SigV4 signs the Host header; the compose default `http://localhost:9000`
   breaks all media if left unset).

@@ -268,7 +268,10 @@ Point **three** records at the VPS public IP:
 - `PARKIO_DOMAIN` (e.g. `api.beta.example.com`) → gateway / API
 - `PARKIO_MEDIA_DOMAIN` (e.g. `media.beta.example.com`) → media (private MinIO via Caddy)
 
-Set `PARKIO_CORS_ALLOWED_ORIGINS` to the SPA origin (`https://${PARKIO_WEB_DOMAIN}`).
+Set `PARKIO_CORS_ALLOWED_ORIGINS` to the SPA origin (`https://${PARKIO_WEB_DOMAIN}`). A marketing site
+that posts the public waitlist form goes in `PARKIO_CORS_PUBLIC_ORIGINS` instead: that list allows the
+waitlist POSTs without credentials, while auth-service lets every origin of the first list use the
+refresh cookie.
 Build-time `VITE_API_BASE_URL` must be `https://${PARKIO_DOMAIN}/api/v1`.
 
 ### Web SPA container

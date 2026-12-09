@@ -112,6 +112,10 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 GATEWAY_ALLOWED = {
+    # GW-03 (#904): the marketing origin moves from the credentialed list to the public one. The check
+    # below pins both lists of the example and requires auth-service to read the same credentialed list.
+    "PARKIO_CORS_PUBLIC_ORIGINS",
+    "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT",
     "PARKIO_WAITLIST_OPS_NOTIFICATIONS_CONTRACT_VERSION",
@@ -194,6 +198,7 @@ MODERATION_DEFAULTS = {
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
 AUTH_ALLOWED = {
+    "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_REGISTRATION_MODE",
     "PARKIO_REGISTRATION_INVITE_CREATION_ENABLED",
     "PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN",
@@ -224,6 +229,9 @@ YAML_PINNED = {
         "PARKIO_USER_STATUS_CACHE_TTL", "PARKIO_USER_STATUS_TIMEOUT",
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
+        # #904: body limits per kind of route and the media route's response timeout.
+        "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
+        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
     ),
     # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
     "auth-service": (
@@ -237,6 +245,10 @@ YAML_PINNED = {
         "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
+        # #914: upload slots, the wait for one, and the per-account daily limit.
+        "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
+        "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
+        "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
@@ -451,6 +463,11 @@ for svc_name, keys in sorted(YAML_PINNED.items()):
             drift.append(f"{k}: compose={senv.get(k)!r} yml={sorted(defaults)!r}")
     check(f"{svc_name} mapped settings equal application.yml defaults by example/default",
           not drift, "; ".join(drift) or f"{len(keys)} keys")
+check("marketing origin only in the gateway's public CORS list; auth-service reads the same credentialed list",
+      genv.get("PARKIO_CORS_ALLOWED_ORIGINS") == "https://app.parkio.dev"
+      and aenv.get("PARKIO_CORS_ALLOWED_ORIGINS") == genv.get("PARKIO_CORS_ALLOWED_ORIGINS")
+      and genv.get("PARKIO_CORS_PUBLIC_ORIGINS") == "https://parkio.dev",
+      f"allowed={genv.get('PARKIO_CORS_ALLOWED_ORIGINS')} public={genv.get('PARKIO_CORS_PUBLIC_ORIGINS')}")
 check("gateway and auth-service resolve the same JWT issuer and audience",
       genv.get("PARKIO_JWT_ISSUER") == aenv.get("PARKIO_JWT_ISSUER")
       and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
