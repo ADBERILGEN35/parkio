@@ -18,9 +18,10 @@ import {
 } from '@parkio/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
+import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { ProductCard } from './ProductCard';
 
@@ -82,6 +83,9 @@ function SpotResultCardImpl({
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
   const discovery = typeof onSelect === 'function';
+  const { search } = useLocation();
+  // From a map list the spot page links back to the same map search.
+  const detailState = discovery ? mapLinkState(search) : undefined;
   const compatibility = getVehicleCompatibility(spot.suitableVehicleTypes, userVehicleType, t);
 
   return (
@@ -100,6 +104,7 @@ function SpotResultCardImpl({
       <div className="flex items-start justify-between gap-xs">
         <Link
           to={`/spots/${spot.id}`}
+          state={detailState}
           className="block min-w-0 flex-1 break-words text-body-md font-semibold leading-snug text-on-surface no-underline hover:text-primary hover:underline"
         >
           {address}
@@ -218,6 +223,7 @@ function SpotResultCardImpl({
         <div className="mt-sm flex items-center gap-sm">
           <Link
             to={`/spots/${spot.id}`}
+          state={detailState}
             className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
           >
             <Icon name="arrow_forward" className="text-[16px] leading-none" />
