@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { createCorrelationId } from '@parkio/api-client';
 import { Button, LoadingState } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import i18n from 'i18next';
@@ -6,12 +7,22 @@ import type { AuthStore } from '@/auth/auth-store';
 import { frontendConfig } from '@/config/env';
 import { reportFrontendError } from '@/observability/errorReporting';
 
+/** Holds the time of this tab's last automatic reload, across the reload itself. */
 const CHUNK_RELOAD_KEY = 'parkio.chunk-reload-attempted';
+/**
+ * At most one automatic reload in this long. A chunk that is still missing after the reload fails
+ * again within seconds, and then the fallback shows instead of another reload.
+ */
+const CHUNK_RELOAD_INTERVAL_MS = 5 * 60_000;
 const CHUNK_ERROR_PATTERNS = [
   /failed to fetch dynamically imported module/i,
+  // Firefox
+  /error loading dynamically imported module/i,
   /loading chunk \d+ failed/i,
   /loading css chunk \d+ failed/i,
   /importing a module script failed/i,
+  // Vite, for the stylesheet of a lazy chunk
+  /unable to preload css/i,
 ];
 
 interface ErrorBoundaryProps {
@@ -39,24 +50,34 @@ function readAuthDestination(authStore: AuthStore): '/map' | '/login' {
   return authStore.getState().isAuthenticated ? '/map' : '/login';
 }
 
+/** Whether an automatic reload may happen now; if so, it is recorded as this tab's last one. */
+function claimChunkReload(): boolean {
+  try {
+    const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY));
+    if (Math.abs(Date.now() - lastReloadAt) < CHUNK_RELOAD_INTERVAL_MS) {
+      return false;
+    }
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+    return true;
+  } catch {
+    // Storage is blocked, so the reload could not be remembered: every page load would repeat it.
+    return false;
+  }
+}
+
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null, traceId: null, chunkReloading: false };
 
   static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
     return {
       error: toError(error),
-      traceId: crypto.randomUUID(),
+      // Not crypto.randomUUID: a page served over plain HTTP has none, and a throw here unmounts the app.
+      traceId: createCorrelationId(),
     };
   }
 
-  componentDidMount(): void {
-    if (!this.state.error) {
-      sessionStorage.removeItem(CHUNK_RELOAD_KEY);
-    }
-  }
-
   componentDidCatch(error: unknown, info: ErrorInfo): void {
-    const traceId = this.state.traceId ?? crypto.randomUUID();
+    const traceId = this.state.traceId ?? createCorrelationId();
     const chunkError = isChunkLoadError(error);
 
     reportFrontendError(error, {
@@ -69,8 +90,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         : 'anonymous',
     });
 
-    if (chunkError && sessionStorage.getItem(CHUNK_RELOAD_KEY) !== '1') {
-      sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
+    if (chunkError && claimChunkReload()) {
       this.setState({ chunkReloading: true });
       window.location.reload();
     }
