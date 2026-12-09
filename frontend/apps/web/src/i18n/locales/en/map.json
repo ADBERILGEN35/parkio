@@ -19,6 +19,7 @@
   "limit": "Limit (default 10)",
   "searchNearby": "Search nearby",
   "searching": "Searching...",
+  "searchThisArea": "Search this area",
   "searchPlaceholder": "Search Parkio",
   "placeSearchLabel": "Search location",
   "placeSearchPlaceholder": "Search street, neighborhood, or place...",

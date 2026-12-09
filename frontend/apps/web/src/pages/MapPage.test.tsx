@@ -64,8 +64,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutMunicipalMarkers,
     onViewCenterChange,
     recenterRequest = 0,
+    resultFocusRequest,
   }: {
     recenterRequest?: number;
+    resultFocusRequest?: { latitude: number; longitude: number; token: number } | null;
     center: { lat: number; lng: number };
     onPickCenter: (lat: number, lng: number) => void;
     spots?: PublicSpot[];
@@ -91,6 +93,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
       <span data-testid="stub-recenter-request">{recenterRequest}</span>
+      <span data-testid="stub-result-focus">
+        {resultFocusRequest
+          ? `${resultFocusRequest.latitude},${resultFocusRequest.longitude}#${resultFocusRequest.token}`
+          : ''}
+      </span>
       <span data-testid="stub-spot-count">{spots.length}</span>
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
@@ -99,6 +106,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button type="button" onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 })}>
         stub-pan-to-ankara
+      </button>
+      {/* A settled view about 110 m north of the centre the page gave the map. */}
+      <button type="button" onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng })}>
+        stub-nudge-map
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -2716,6 +2727,46 @@ describe('MapPage searches where the user points the map', () => {
       expect(screen.getByTestId('stub-recenter-request')).toHaveTextContent(String(requests + 1)),
     );
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+  });
+
+  it('offers "Search this area" once the map settles away from the search, and searches there', async () => {
+    serveSpotOnlyAt('39.9208');
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-nudge-map' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-pan-to-ankara' }));
+    await user.click(await screen.findByRole('button', { name: 'Search this area' }));
+
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    expect(screen.getByTestId('map-center')).toHaveTextContent('39.9208,32.8541');
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+  });
+
+  it('brings a result into view each time "show on map" is pressed in the list', async () => {
+    const desktop = stubDesktopQuery(true);
+    try {
+      serveSpotOnlyAt('38.5');
+      locateAt(38.5, 27.2);
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      const showOnMap = await screen.findByRole('button', { name: 'Show Stub Address 7 on map' });
+
+      await user.click(showOnMap);
+      const first = screen.getByTestId('stub-result-focus').textContent ?? '';
+      expect(first).toMatch(/^41\.51,29\.51#\d+$/);
+
+      // Already selected, and the user has panned away again: the map still goes back to it.
+      await user.click(showOnMap);
+      expect(screen.getByTestId('stub-result-focus')).toHaveTextContent(/^41\.51,29\.51#\d+$/);
+      expect(screen.getByTestId('stub-result-focus')).not.toHaveTextContent(first);
+    } finally {
+      desktop.restore();
+    }
   });
 
   it('keeps the place the user chose when the first location answer arrives late', async () => {

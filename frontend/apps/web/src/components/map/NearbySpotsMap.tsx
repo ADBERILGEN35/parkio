@@ -60,6 +60,8 @@ export interface NearbySpotsMapProps {
   onSelectParkedCar?: () => void;
   /** Imperative flyTo request from card / recenter / marker. */
   parkedCarFocusRequest?: ParkedCarFocusRequest | null;
+  /** The same kind of request for a result chosen outside the map (the list's "show on map"). */
+  resultFocusRequest?: ParkedCarFocusRequest | null;
   /** Compact floating recenter control; omitted when there is no ACTIVE session. */
   onFocusParkedCar?: () => void;
   /** Accessible region label for the interactive map surface. */
@@ -268,6 +270,7 @@ export function NearbySpotsMap({
   parkedCarSelected = false,
   onSelectParkedCar,
   parkedCarFocusRequest = null,
+  resultFocusRequest = null,
   onFocusParkedCar,
   ariaLabel,
   ariaDescription,
@@ -516,6 +519,7 @@ export function NearbySpotsMap({
           />
         ) : null}
         <ParkedCarFocus request={parkedCarFocusRequest} />
+        <ParkedCarFocus request={resultFocusRequest} />
         {showFloatingControls && onLocate ? (
           <MapFloatingControls
             onLocate={onLocate}

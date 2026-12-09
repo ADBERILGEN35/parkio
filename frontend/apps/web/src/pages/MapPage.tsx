@@ -32,6 +32,7 @@ import {
   DEFAULT_MAP_ZOOM,
   LOCATED_ZOOM,
   isValidLatLng,
+  type LatLng,
 } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
@@ -133,6 +134,9 @@ function optionalNumber(value: unknown): number | undefined {
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
+
+/** How far the map must settle from the searched centre before "search this area" is offered (as on mobile). */
+const SEARCH_AREA_THRESHOLD_METERS = 250;
 
 /**
  * The space the phone bottom sheet leaves free at the top of the page for `overlay`: the overlay's
@@ -272,6 +276,7 @@ export function MapPage({
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
   const [parkedCarFocusRequest, setParkedCarFocusRequest] =
     useState<ParkedCarFocusRequest | null>(null);
+  const [resultFocusRequest, setResultFocusRequest] = useState<ParkedCarFocusRequest | null>(null);
   const parkedFocusTokenRef = useRef(0);
   const isApplyingUrlStateRef = useRef(false);
   const initialUrlWriteDoneRef = useRef(false);
@@ -529,6 +534,17 @@ export function MapPage({
     [isDesktop],
   );
 
+  /** The list's "show on map": the marker comes into view on every press, selected already or not. */
+  const showResultOnMap = useCallback((result: { latitude: number; longitude: number } | undefined) => {
+    if (!result) return;
+    parkedFocusTokenRef.current += 1;
+    setResultFocusRequest({
+      latitude: result.latitude,
+      longitude: result.longitude,
+      token: parkedFocusTokenRef.current,
+    });
+  }, []);
+
   // Strip assistant URL params when the feature flag is off.
   useEffect(() => {
     if (smartParkingAssistantEnabled) return;
@@ -734,6 +750,29 @@ export function MapPage({
   // parking search's centre (#811).
   const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(center);
 
+  // "Search this area": offered once the map settles away from the searched centre. Only the
+  // answer is state, so settling again on the same side of the threshold does not re-render.
+  const areaAnchor = searchCenter ?? center;
+  const areaAnchorRef = useRef(areaAnchor);
+  areaAnchorRef.current = areaAnchor;
+  const settledViewRef = useRef<LatLng | null>(null);
+  const [viewMovedAway, setViewMovedAway] = useState(false);
+  const areaKey = `${areaAnchor.lat},${areaAnchor.lng},${recenterRequest}`;
+  const [seenAreaKey, setSeenAreaKey] = useState(areaKey);
+  if (seenAreaKey !== areaKey) {
+    // The page is moving the map to a new search centre: nothing to offer until it settles again.
+    setSeenAreaKey(areaKey);
+    setViewMovedAway(false);
+  }
+  const handleViewCenterChange = useCallback(
+    (next: LatLng) => {
+      onViewCenterChange(next);
+      settledViewRef.current = next;
+      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > SEARCH_AREA_THRESHOLD_METERS);
+    },
+    [onViewCenterChange],
+  );
+
   const applyCoords = useCallback((lat: number, lng: number) => {
     setValue('lat', Number(lat.toFixed(6)), { shouldValidate: true });
     setValue('lng', Number(lng.toFixed(6)), { shouldValidate: true });
@@ -786,6 +825,11 @@ export function MapPage({
     applyCoords(point.lat, point.lng);
     setCenterLabel(t('selectedMapPoint'));
     runSearch({ ...point, ...currentOptionalSearchFields() }, { reveal: false });
+  };
+
+  const searchThisArea = () => {
+    const view = settledViewRef.current;
+    if (view) handlePickCenter(view.lat, view.lng);
   };
 
   /**
@@ -997,7 +1041,10 @@ export function MapPage({
           availableSourceLabels={municipalSourceLabels}
           availableFacilityTypes={municipalFacilityTypes}
           selectedId={selectedMunicipalId}
-          onSelect={(id) => handleSelectMunicipalWithAssistant(id, 'list')}
+          onSelect={(id) => {
+            handleSelectMunicipalWithAssistant(id, 'list');
+            showResultOnMap(visibleMunicipalFacilities.find((facility) => facility.id === id));
+          }}
           selectionFromMap={selectionOrigin === 'map'}
           freshnessClock={municipalFreshnessClock}
           showRefreshFailedNotice={isDesktop}
@@ -1016,7 +1063,10 @@ export function MapPage({
           onSortChange={setSort}
           sortOptions={sortOptions}
           selectedId={selectedId}
-          onSelect={(id) => handleSelectSpotWithAssistant(id, 'list')}
+          onSelect={(id) => {
+            handleSelectSpotWithAssistant(id, 'list');
+            showResultOnMap(visibleSpots.find((spot) => spot.id === id));
+          }}
           selectionFromMap={selectionOrigin === 'map'}
           userVehicleType={vehicleQuery.data?.vehicleType ?? null}
           siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate}
@@ -1026,6 +1076,18 @@ export function MapPage({
       ) : null}
     </>
   );
+  const searchAreaControl =
+    viewMovedAway && !assistant.destination && !mapUnavailable ? (
+      <button
+        type="button"
+        data-testid="map-search-this-area"
+        onClick={searchThisArea}
+        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+      >
+        <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+        {t('searchThisArea')}
+      </button>
+    ) : null;
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
@@ -1107,12 +1169,13 @@ export function MapPage({
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
             municipalFreshnessClock={municipalFreshnessClock}
-            onViewCenterChange={onViewCenterChange}
+            onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');
               focusParkedCar();
             }}
             parkedCarFocusRequest={parkedCarFocusRequest}
+            resultFocusRequest={resultFocusRequest}
             onFocusParkedCar={
               activeSessionNeedsConfirmation
                 ? undefined
@@ -1146,7 +1209,7 @@ export function MapPage({
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
-          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
+          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
             <h2 className="m-0 text-title-lg text-on-surface">{t('title')}</h2>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
@@ -1253,6 +1316,12 @@ export function MapPage({
               <div className="mt-sm">{advancedForm}</div>
             </details>
           </div>
+          {searchAreaControl ? (
+            // Centred over the map, between this panel and the 400px results sidebar.
+            <div className="flex min-w-0 flex-1 justify-center self-start pr-[400px]">
+              {searchAreaControl}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div ref={setPhoneTopOverlay} className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm">
@@ -1328,6 +1397,8 @@ export function MapPage({
               <span className="truncate">{t('near', { label: centerLabel })}</span>
             </p>
           ) : null}
+
+          {searchAreaControl}
 
           {showSmartReturnReadyBanner ? (
             <div className="pointer-events-auto mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">

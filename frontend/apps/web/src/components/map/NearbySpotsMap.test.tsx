@@ -1,6 +1,7 @@
 import type { PublicSpot } from '@parkio/types';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { axe } from 'jest-axe';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { renderWithProviders } from '@/test/utils';
@@ -9,6 +10,8 @@ import { NearbySpotsMap } from './NearbySpotsMap';
 // The props each render passed to the stubbed map, for the attribution checks.
 const mapProps = vi.hoisted(() => [] as Record<string, unknown>[]);
 const trackProductEvent = vi.hoisted(() => vi.fn());
+// The map instance the children get from useMap(): none, unless a test provides one.
+const mapInstance = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 
 // MapLibre/WebGL cannot run in jsdom. Stub react-map-gl with lightweight DOM so
 // the React-driven markers can be asserted without a real GL canvas.
@@ -31,7 +34,7 @@ vi.mock('react-map-gl/maplibre', () => ({
       {children}
     </div>
   ),
-  useMap: () => ({ current: null }),
+  useMap: () => ({ current: mapInstance.current }),
 }));
 
 vi.mock('@/services/productAnalytics', () => ({
@@ -122,6 +125,41 @@ describe('NearbySpotsMap', () => {
     act(() => onMoveEnd({ viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 13 } }));
 
     expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 });
+  });
+
+  it('moves the map for a repeated recentre request and for a result chosen in the list', () => {
+    const easeTo = vi.fn();
+    const flyTo = vi.fn();
+    mapInstance.current = { easeTo, flyTo, getZoom: () => 12 };
+    function Page() {
+      const [request, setRequest] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setRequest((count) => count + 1)}>
+            ask again
+          </button>
+          <NearbySpotsMap
+            center={{ lat: 41, lng: 29 }}
+            zoom={15}
+            spots={spots}
+            onPickCenter={() => undefined}
+            recenterRequest={request}
+            resultFocusRequest={request ? { latitude: 41.11, longitude: 29.11, token: request } : null}
+          />
+        </>
+      );
+    }
+    try {
+      renderWithProviders(<Page />);
+      easeTo.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: 'ask again' }));
+
+      expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [29, 41], zoom: 15 }));
+      expect(flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: [29.11, 41.11] }));
+    } finally {
+      mapInstance.current = null;
+    }
   });
 
   it('renders a marker for each spot plus the search-center indicator', () => {
