@@ -20,6 +20,7 @@ import com.parkio.user.domain.UserStatus;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
 import com.parkio.user.domain.place.PlaceDestinationSource;
+import com.parkio.user.domain.place.PlaceIdentity;
 import com.parkio.user.domain.place.SavedPlace;
 import com.parkio.user.domain.place.SavedPlaceKind;
 import java.time.Clock;
@@ -209,6 +210,31 @@ class SavedPlaceApplicationServiceTest {
         SavedPlace home = service.upsertHome(AUTH, 41.0, 29.0, null, PlaceDestinationSource.MAP_PIN, null, null);
         assertThat(home.latitude()).isEqualTo(41.0);
         assertThat(places.findAllByUserProfileId(PROFILE)).hasSize(1);
+    }
+
+    @Test
+    void movingTheHomePinDropsTheSearchResultItCameFrom() {
+        service.upsertHome(AUTH, 41.01, 28.97, "Ev", PlaceDestinationSource.GEOCODING,
+                PlaceIdentity.of("osm-nominatim", "N42"), "Konak, Izmir");
+
+        service.mirrorLegacyHomeToSavedPlace(PROFILE, 41.20, 29.10, "Ev");
+
+        SavedPlace home = places.findByUserProfileIdAndKind(PROFILE, SavedPlaceKind.HOME).orElseThrow();
+        assertThat(home.latitude()).isEqualTo(41.20);
+        assertThat(home.placeIdentity()).isNull();
+        assertThat(home.subtitle()).isNull();
+    }
+
+    @Test
+    void savingTheSameHomePinKeepsTheSearchResultItCameFrom() {
+        service.upsertHome(AUTH, 41.01, 28.97, "Ev", PlaceDestinationSource.GEOCODING,
+                PlaceIdentity.of("osm-nominatim", "N42"), "Konak, Izmir");
+
+        service.mirrorLegacyHomeToSavedPlace(PROFILE, 41.01, 28.97, "Ev");
+
+        SavedPlace home = places.findByUserProfileIdAndKind(PROFILE, SavedPlaceKind.HOME).orElseThrow();
+        assertThat(home.placeIdentity()).isEqualTo(PlaceIdentity.of("osm-nominatim", "N42"));
+        assertThat(home.subtitle()).isEqualTo("Konak, Izmir");
     }
 
     @Test

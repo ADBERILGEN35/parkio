@@ -199,13 +199,16 @@ public class SavedPlaceApplicationService {
                 savedPlaces.findByUserProfileIdAndKind(userProfileId, SavedPlaceKind.HOME);
         if (existing.isPresent()) {
             SavedPlace home = existing.get();
+            // A moved pin is no longer the search result it came from: keep its identity and subtitle only
+            // while the coordinates stay the same.
+            boolean moved = home.latitude() != latitude || home.longitude() != longitude;
             home.replaceLocation(
                     homeLabel,
                     latitude,
                     longitude,
                     PlaceDestinationSource.SYSTEM,
-                    home.placeIdentity(),
-                    home.subtitle(),
+                    moved ? null : home.placeIdentity(),
+                    moved ? null : home.subtitle(),
                     now);
             savedPlaces.save(home);
             return;
