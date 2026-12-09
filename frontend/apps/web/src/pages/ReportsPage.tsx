@@ -14,7 +14,7 @@ import {
 } from '@parkio/ui';
 import { createAppealSchema, type CreateAppealFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -29,6 +29,9 @@ import { showError, showSuccess } from '@/lib/toast';
 
 const TEXTAREA_CLASS =
   'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
+
+// moderation-service stores at most 1000 characters of an appeal note; a longer one is refused.
+const APPEAL_NOTE_MAX_CHARS = 1000;
 
 const APPEAL_STATUS_TONE: Record<AppealStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -301,9 +304,11 @@ function AppealForm({
   const { t } = useTranslation(['parking', 'common']);
   const queryClient = useQueryClient();
 
+  const noteCounterId = useId();
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<CreateAppealFormValues>({
     resolver: zodResolver(createAppealSchema),
@@ -321,15 +326,28 @@ function AppealForm({
       void queryClient.invalidateQueries({ queryKey: reportsKeys.casesAboutMe() });
       onSubmitted(appeal);
     },
-    onError: () => showError(t('reports.appealError')),
+    onError: (error) => {
+      if (isFinalAppealError(error)) {
+        // The list was stale: refresh it so the decision no longer offers an appeal. The inline
+        // message below explains why, so no second, generic toast.
+        void queryClient.invalidateQueries({ queryKey: reportsKeys.casesAboutMe() });
+        return;
+      }
+      showError(t('reports.appealError'));
+    },
   });
 
   const onSubmit = handleSubmit((values) => appealMutation.mutate(values));
+  const appealClosed = appealMutation.isError && isFinalAppealError(appealMutation.error);
+  const noteLength = watch('note')?.length ?? 0;
 
   return (
     <>
       <form onSubmit={onSubmit}>
-        <fieldset disabled={appealMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
+        <fieldset
+          disabled={appealMutation.isPending || appealClosed}
+          className="m-0 flex flex-col gap-sm border-0 p-0"
+        >
           <Input
             label={t('reports.caseId')}
             readOnly
@@ -340,8 +358,17 @@ function AppealForm({
 
           <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
             {t('reports.noteLabel')}
-            <textarea rows={3} className={TEXTAREA_CLASS} {...register('note')} />
+            <textarea
+              rows={3}
+              maxLength={APPEAL_NOTE_MAX_CHARS}
+              aria-describedby={noteCounterId}
+              className={TEXTAREA_CLASS}
+              {...register('note')}
+            />
           </label>
+          <p id={noteCounterId} className="m-0 self-end text-label-sm text-on-surface-variant">
+            {t('reports.noteCounter', { count: noteLength, max: APPEAL_NOTE_MAX_CHARS })}
+          </p>
           {errors.note ? (
             <p className="m-0 text-label-sm text-error">{errors.note.message}</p>
           ) : null}
@@ -371,10 +398,14 @@ function mapAppealError(
   if (error.status === 404) {
     return t('reports.caseNotFound');
   }
-  if (error.status === 409) {
-    if (error.code === 'DUPLICATE_APPEAL') return t('reports.duplicateAppeal');
-    if (error.code === 'CASE_NOT_APPEALABLE') return t('reports.caseNotAppealable');
-    return t('reports.caseNotResolved');
-  }
+  if (error.code === 'DUPLICATE_APPEAL') return t('reports.duplicateAppeal');
+  if (error.code === 'CASE_NOT_APPEALABLE') return t('reports.caseNotAppealable');
+  if (error.code === 'CASE_NOT_RESOLVED') return t('reports.caseNotResolved');
   return null;
+}
+
+/** Errors after which this decision cannot be appealed from this form any more. */
+function isFinalAppealError(error: unknown): boolean {
+  const code = (error as Partial<ParkioApiError> | null)?.code;
+  return code === 'DUPLICATE_APPEAL' || code === 'CASE_NOT_APPEALABLE';
 }
