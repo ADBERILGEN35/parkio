@@ -4,6 +4,7 @@ import { Redirect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { isParkioApiError } from '@parkio/api-client';
 import {
   hasAdminRole,
   hasPrivilegedRole,
@@ -53,6 +54,8 @@ export default function ModerationQueueScreen() {
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<Section>('cases');
   const [status, setStatus] = useState<ModerationStatus>('OPEN');
+  // The spinner is for the user's own pull only, not for the minute poll.
+  const [pulling, setPulling] = useState(false);
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -63,7 +66,8 @@ export default function ModerationQueueScreen() {
     queryKey: moderationKeys.cases(status),
     queryFn: () => moderationApi.getModerationCases(status),
     enabled: staff,
-    refetchInterval: 60_000,
+    // Closed statuses only grow and nobody acts on them: no need to download them every minute.
+    refetchInterval: status === 'OPEN' || status === 'IN_REVIEW' ? 60_000 : false,
   });
   const appeals = useQuery({
     queryKey: moderationKeys.appeals(),
@@ -79,7 +83,13 @@ export default function ModerationQueueScreen() {
       void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
     },
     // Appeal resolution is ADMIN-only in moderation-service.
-    onError: (error) => toast.show(describeResolutionError(error, t, true), 'error'),
+    onError: (error) => {
+      toast.show(describeResolutionError(error, t, true), 'error');
+      // A refused appeal was usually decided meanwhile: show the list as it is now.
+      if (isParkioApiError(error) && error.status >= 400 && error.status < 500) {
+        void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
+      }
+    },
   });
 
   if (!staff) {
@@ -137,8 +147,11 @@ export default function ModerationQueueScreen() {
               data={cases.data}
               keyExtractor={(item) => item.id}
               contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
-              refreshing={cases.isRefetching}
-              onRefresh={() => void cases.refetch()}
+              refreshing={pulling}
+              onRefresh={() => {
+                setPulling(true);
+                void cases.refetch().finally(() => setPulling(false));
+              }}
               renderItem={({ item }) => (
                 <CaseRow
                   moderationCase={item}

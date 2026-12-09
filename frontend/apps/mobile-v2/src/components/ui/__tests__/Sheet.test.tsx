@@ -1,5 +1,5 @@
-import { StyleSheet } from 'react-native';
-import { fireEvent } from '@testing-library/react-native';
+import { Keyboard, Platform, StyleSheet } from 'react-native';
+import { act, fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { Sheet } from '../Sheet';
 import { Button } from '../Button';
@@ -23,7 +23,7 @@ describe('Sheet hit targets', () => {
     const panel = getByTestId('sheet-panel');
 
     expect(host).toBeTruthy();
-    expect(host.props.style).toEqual(expect.objectContaining({ flex: 1 }));
+    expect(StyleSheet.flatten(host.props.style)).toEqual(expect.objectContaining({ flex: 1 }));
 
     const backdropStyle = StyleSheet.flatten(backdrop.props.style);
     expect(backdropStyle).toEqual(expect.objectContaining({ flex: 1 }));
@@ -99,5 +99,40 @@ describe('Sheet hit targets', () => {
 
     // Sanity: tree still renders a host with exactly two layout children.
     expect(UNSAFE_root).toBeTruthy();
+  });
+});
+
+describe('Sheet and the keyboard', () => {
+  it('drops the bottom inset gap while the keyboard is up, and restores it after', () => {
+    const listeners = new Map<string, () => void>();
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, listener: () => void) => {
+      listeners.set(event, listener);
+      return { remove: jest.fn() };
+    }) as never);
+    const { getByTestId } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+    const panelPadding = () => StyleSheet.flatten(getByTestId('sheet-panel').props.style).paddingBottom;
+    const [showEvent, hideEvent] =
+      Platform.OS === 'ios' ? ['keyboardWillShow', 'keyboardWillHide'] : ['keyboardDidShow', 'keyboardDidHide'];
+
+    // The test harness has a 34 px bottom inset.
+    expect(panelPadding()).toBe(34 + 16);
+    act(() => listeners.get(showEvent)?.());
+    expect(panelPadding()).toBe(16);
+    act(() => listeners.get(hideEvent)?.());
+    expect(panelPadding()).toBe(34 + 16);
+    jest.restoreAllMocks();
+  });
+
+  it('names the backdrop in the app language', () => {
+    const { getByTestId } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+    expect(getByTestId('sheet-backdrop').props.accessibilityLabel).toBe('Kapat');
   });
 });

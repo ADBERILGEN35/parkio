@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { PublicExploreSummary } from '../PublicExploreSummary';
@@ -81,5 +82,26 @@ describe('PublicExploreSummary contextual copy', () => {
     fireEvent.press(getByText('+3 otopark daha'));
     expect(onHidden).toHaveBeenCalledTimes(1);
     expect(queryByText(/\+3 daha$/)).toBeNull();
+  });
+});
+
+describe('PublicExploreSummary retry', () => {
+  it('offers the retry after a failed load as a real button', () => {
+    const onRetry = jest.fn();
+    const { getByRole } = renderWithProviders(
+      <PublicExploreSummary
+        visible
+        loading={false}
+        error
+        visibleCount={0}
+        origin="area"
+        onRetry={onRetry}
+      />,
+    );
+    const retry = getByRole('button', { name: 'Tekrar dene' });
+    // A text link with no padding is far below the 44 pt touch target.
+    expect(StyleSheet.flatten(retry.props.style).height).toBeGreaterThanOrEqual(44);
+    fireEvent.press(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
