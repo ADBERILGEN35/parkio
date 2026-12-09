@@ -107,6 +107,8 @@ export type AnalyticsMapErrorCode =
   | 'style_failed'
   | 'bridge_error'
   | 'timeout'
+  // The map's renderer process ended (mobile WebView `renderer-gone`), as opposed to a load failure.
+  | 'renderer_gone'
   | 'unknown';
 
 export type AnalyticsAuthFailureReason =
