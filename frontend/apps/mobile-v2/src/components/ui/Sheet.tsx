@@ -17,6 +17,13 @@ export interface SheetProps {
 /** Live mount counter for diagnostic builds (no PII). */
 let sheetMountCount = 0;
 
+/** Diagnostics for development builds only: release builds wrote them to logcat on every sheet. */
+function debugLog(message: string): void {
+  if (__DEV__) {
+    console.info(message);
+  }
+}
+
 /**
  * Action bottom sheet. Modal-based.
  *
@@ -33,27 +40,27 @@ export function Sheet({ visible, onClose, title, children }: SheetProps) {
 
   useEffect(() => {
     sheetMountCount += 1;
-    console.info(`[ShareSheet] Sheet mounted id=${instanceId} count=${sheetMountCount} visible=${visible}`);
+    debugLog(`[ShareSheet] Sheet mounted id=${instanceId} count=${sheetMountCount} visible=${visible}`);
     return () => {
       sheetMountCount = Math.max(0, sheetMountCount - 1);
-      console.info(`[ShareSheet] Sheet unmounted id=${instanceId} count=${sheetMountCount}`);
+      debugLog(`[ShareSheet] Sheet unmounted id=${instanceId} count=${sheetMountCount}`);
     };
   }, [instanceId]);
 
   useEffect(() => {
     if (visible) {
-      console.info(`[ShareSheet] Sheet visible=true id=${instanceId} mounts=${sheetMountCount}`);
+      debugLog(`[ShareSheet] Sheet visible=true id=${instanceId} mounts=${sheetMountCount}`);
     }
   }, [visible, instanceId]);
 
   const handleBackdropPress = () => {
-    console.info('[ShareSheet] backdrop press');
-    console.info('[ShareSheet] close requested');
+    debugLog('[ShareSheet] backdrop press');
+    debugLog('[ShareSheet] close requested');
     onClose();
   };
 
   const handleRequestClose = () => {
-    console.info('[ShareSheet] close requested');
+    debugLog('[ShareSheet] close requested');
     onClose();
   };
 
