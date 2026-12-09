@@ -564,6 +564,30 @@ class PushDeliveryWorkerTest {
         assertThat(attempts.byId.get(attempt.id()).failureReason()).isEqualTo("DEVICE_TOKEN_INACTIVE");
     }
 
+    /** A notification or token that is gone cannot be sent later either: FAILED at once, not after five tries. */
+    @Test
+    void attemptsWhoseNotificationOrTokenIsGoneFailWithoutRetry() {
+        UUID user = UUID.randomUUID();
+        DeviceToken token = deviceTokens.save(DeviceToken.register(user, SECRET_TOKEN, DevicePlatform.ANDROID, NOW));
+        NotificationDeliveryAttempt noNotification = attempts.save(NotificationDeliveryAttempt.pending(
+                UUID.randomUUID(), user, NotificationChannel.PUSH, token.id(), NOW));
+        NotificationDeliveryAttempt noToken = attempts.save(NotificationDeliveryAttempt.pending(
+                persistNotification(user).id(), user, NotificationChannel.PUSH, null, NOW));
+        PushDeliveryWorker worker = worker(new NoopPushNotificationSender(), 5);
+
+        worker.processPendingBatch();
+
+        assertThat(attempts.byId.get(noNotification.id())).satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(a.failureReason()).isEqualTo("NOTIFICATION_NOT_FOUND");
+            assertThat(a.attemptCount()).isEqualTo(1);
+        });
+        assertThat(attempts.byId.get(noToken.id())).satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(a.failureReason()).isEqualTo("MISSING_DEVICE_TOKEN");
+        });
+    }
+
     /**
      * Simulates two replicas: while worker 1 holds the claim (blocked mid-send), worker 2
      * polls and must see nothing. The fake repository enforces the same exclusivity the
