@@ -1,18 +1,22 @@
 package com.parkio.user.presentation;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
+import com.parkio.user.application.command.UpdateSmartReturnSettingsCommand;
 import com.parkio.user.domain.UserPreference;
 import java.time.Clock;
 import java.time.Instant;
@@ -21,6 +25,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -96,6 +101,31 @@ class UserControllerSmartReturnFlagTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.message").value("expectedReturnAt must be at most 7 days ahead"));
+    }
+
+    @Test
+    void clearHomeIsPassedToTheServiceAndOldRequestsDoNotClear() throws Exception {
+        UserApplicationService userService = mock(UserApplicationService.class);
+        when(userService.updateMySmartReturnSettings(eq(USER_ID), any()))
+                .thenReturn(UserPreference.createDefault(UUID.randomUUID()));
+        MockMvc mvc = mvc(userService, true);
+
+        mvc.perform(put("/api/v1/users/me/smart-return/settings")
+                        .header(USER_ID_HEADER, USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":false,\"clearHome\":true}"))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/v1/users/me/smart-return/settings")
+                        .header(USER_ID_HEADER, USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":false,\"homeLatitude\":null,\"homeLongitude\":null}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<UpdateSmartReturnSettingsCommand> commands =
+                ArgumentCaptor.forClass(UpdateSmartReturnSettingsCommand.class);
+        verify(userService, times(2)).updateMySmartReturnSettings(eq(USER_ID), commands.capture());
+        assertThat(commands.getAllValues()).extracting(UpdateSmartReturnSettingsCommand::clearHome)
+                .containsExactly(true, false);
     }
 
     private static MockMvc mvc(UserApplicationService userService, boolean enabled) {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.user.application.port.OutboxEventAppender;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
+import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.user.infrastructure.persistence.jpa.OutboxEventJpaRepository;
@@ -53,6 +54,22 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 event.authUserId(),
                 NotificationsSwitchChangedEvent.TYPE,
                 serialize(event, NotificationsSwitchChangedEvent.TYPE),
+                event.occurredAt(),
+                KafkaTraceContextSupport.currentOutboxTraceContext(),
+                false);
+        jpa.save(entity);
+    }
+
+    /** Keyed by the authUserId like the notifications switch, so one user's language changes stay in order. */
+    @Override
+    public void append(PreferredLocaleChangedEvent event) {
+        OutboxEventEntity entity = new OutboxEventEntity(
+                UUID.randomUUID(),
+                event.eventId(),
+                PreferredLocaleChangedEvent.AGGREGATE_TYPE,
+                event.authUserId(),
+                PreferredLocaleChangedEvent.TYPE,
+                serialize(event, PreferredLocaleChangedEvent.TYPE),
                 event.occurredAt(),
                 KafkaTraceContextSupport.currentOutboxTraceContext(),
                 false);

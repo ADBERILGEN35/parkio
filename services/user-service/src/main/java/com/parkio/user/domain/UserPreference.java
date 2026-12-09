@@ -95,8 +95,13 @@ public final class UserPreference {
 
     /** Creates the default preferences for a newly-created profile. */
     public static UserPreference createDefault(UUID userProfileId) {
+        return createDefault(userProfileId, PreferredLocale.DEFAULT);
+    }
+
+    /** Default preferences in the language chosen at registration ({@code null}: the product default). */
+    public static UserPreference createDefault(UUID userProfileId, PreferredLocale preferredLocale) {
         return new UserPreference(UUID.randomUUID(), userProfileId, DEFAULT_RADIUS_METERS, true,
-                PreferredLocale.DEFAULT, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
+                preferredLocale, false, null, null, null, null, DEFAULT_SMART_RETURN_LEAD_MINUTES,
                 null, SmartReturnTodayStatus.UNKNOWN, null, null, null, null, null, null, null, null);
     }
 
@@ -326,6 +331,21 @@ public final class UserPreference {
         if (this.smartReturnEnabled) {
             this.smartReturnEnabled = false;
         }
+    }
+
+    /**
+     * Ends today's answer or plan, with its return check, when the user removes the home: a check that was
+     * claimed with the old coordinates no longer matches the plan's claim, so its completion records nothing.
+     */
+    public void clearTodayPlan() {
+        this.smartReturnTodayStatus = SmartReturnTodayStatus.UNKNOWN;
+        this.todayExpectedReturnAt = null;
+        this.todayReturnCheckClaimedAt = null;
+        this.todayReturnCheckClaimExpiresAt = null;
+        this.todayReturnCheckCompletedAt = null;
+        this.todayNotificationSentAt = null;
+        this.smartReturnTodayDate = null;
+        this.smartReturnAnsweredDate = null;
     }
 
     /** Mirrors SavedPlace(HOME) into legacy columns without toggling enablement. */

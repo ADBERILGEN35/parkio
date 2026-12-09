@@ -119,7 +119,7 @@ public class UserController {
         requireSmartReturnEnabled();
         UpdateSmartReturnSettingsCommand command = new UpdateSmartReturnSettingsCommand(
                 request.enabled(), request.homeLatitude(), request.homeLongitude(), request.homeLabel(),
-                request.defaultReturnTime(), request.reminderLeadMinutes());
+                request.defaultReturnTime(), request.reminderLeadMinutes(), Boolean.TRUE.equals(request.clearHome()));
         return SmartReturnSettingsResponse.from(userService.updateMySmartReturnSettings(requireUserId(userId), command));
     }
 
@@ -191,7 +191,7 @@ public class UserController {
     /**
      * Public profile lookup. The {@code {userId}} path variable is the platform-wide
      * user id — i.e. the {@code authUserId} — not the internal {@code user_profiles.id},
-     * which never leaves this service.
+     * which is never accepted as input.
      */
     @Operation(summary = "Get public profile by user id")
     @GetMapping("/{userId}/public-profile")
