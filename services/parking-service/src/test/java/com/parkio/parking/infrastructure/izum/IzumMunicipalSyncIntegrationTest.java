@@ -12,6 +12,8 @@ import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +55,7 @@ class IzumMunicipalSyncIntegrationTest {
     @Autowired MunicipalFacilityRepository facilities;
     @Autowired MunicipalOccupancySnapshotRepository snapshots;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MeterRegistry meterRegistry;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -302,6 +305,8 @@ class IzumMunicipalSyncIntegrationTest {
         ((ObjectNode) feed.get(7)).put("provider", "P".repeat(257));
         RESPONSE_STATUS.set(200);
         RESPONSE_BODY.set(feed.toString().getBytes(StandardCharsets.UTF_8));
+        double repeatedBefore = rejectedRecords("ufid_repeated");
+        double namelessBefore = rejectedRecords("name_missing");
 
         var result = sync.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
 
@@ -312,6 +317,14 @@ class IzumMunicipalSyncIntegrationTest {
         assertThat(result.occupancyInserted()).isEqualTo(10);
         // A feed with bad records is not trusted to say which facilities left it.
         assertThat(result.recordsDeactivated()).isZero();
+        // The run reports each record the adapter rejected once, by reason.
+        assertThat(rejectedRecords("ufid_repeated") - repeatedBefore).isEqualTo(1.0);
+        assertThat(rejectedRecords("name_missing") - namelessBefore).isEqualTo(1.0);
+    }
+
+    private double rejectedRecords(String reason) {
+        Counter counter = meterRegistry.find(IzumRejectedRecordObserver.METRIC).tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private static byte[] fixture(String path) throws IOException {

@@ -44,11 +44,13 @@ class IzumLiveContractProbeTest {
     void everyRecordOfTheOfficialFeedIsAccepted() {
         JsonNode feed = liveFeed();
         ObjectMapper mapper = new ObjectMapper();
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
         IzumMunicipalParkingAdapter adapter = new IzumMunicipalParkingAdapter(
                 null, mapper, new IzumRecordValidator(), new IzumNormalizer(mapper),
-                new IzumStatusObserver(new SimpleMeterRegistry()));
+                new IzumStatusObserver(registry), new IzumRejectedRecordObserver(registry));
 
-        assertThat(adapter.normalizeFacilities(feed, Instant.now())).as("accepted records").hasSize(feed.size());
+        // The occupancy pass names each rejected record and its reasons in the log.
+        assertThat(adapter.normalizeOccupancy(feed, Instant.now())).as("accepted records").hasSize(feed.size());
     }
 
     private static JsonNode liveFeed() {

@@ -9,6 +9,7 @@ import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
+import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.client.IzumParkingClient;
 import java.time.Instant;
 import java.io.IOException;
@@ -28,15 +29,18 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
     private final IzumRecordValidator validator;
     private final IzumNormalizer normalizer;
     private final IzumStatusObserver statusObserver;
+    private final IzumRejectedRecordObserver rejectedRecordObserver;
 
     public IzumMunicipalParkingAdapter(
             IzumParkingClient client, ObjectMapper objectMapper,
-            IzumRecordValidator validator, IzumNormalizer normalizer, IzumStatusObserver statusObserver) {
+            IzumRecordValidator validator, IzumNormalizer normalizer, IzumStatusObserver statusObserver,
+            IzumRejectedRecordObserver rejectedRecordObserver) {
         this.client = client;
         this.objectMapper = objectMapper;
         this.validator = validator;
         this.normalizer = normalizer;
         this.statusObserver = statusObserver;
+        this.rejectedRecordObserver = rejectedRecordObserver;
     }
 
     @Override public String sourceKey() { return SOURCE_KEY; }
@@ -70,31 +74,52 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
     @Override
     public List<NormalizedMunicipalFacility> normalizeFacilities(JsonNode payload, Instant fetchedAt) {
         List<NormalizedMunicipalFacility> result = new ArrayList<>();
-        Set<String> seenUfids = new HashSet<>();
-        for (IzumParkingRecordDto record : records(payload)) {
-            // One car park listed twice: the first record wins, the repeat counts as rejected.
-            if (validator.validate(record).valid() && seenUfids.add(record.ufid())) {
-                result.add(normalizer.facility(record));
-            }
+        for (IzumParkingRecordDto record : accept(payload).records()) {
+            result.add(normalizer.facility(record));
         }
         return result;
     }
 
-    /** Normalizes one sync run's occupancy, and reports statuses outside the known vocabulary. */
+    /**
+     * Normalizes one sync run's occupancy, and reports statuses outside the known vocabulary and the
+     * records the run rejected. The reports are made here because a run normalizes its occupancy once
+     * and its facilities twice (once more to count the valid ones).
+     */
     @Override
     public List<NormalizedMunicipalOccupancy> normalizeOccupancy(JsonNode payload, Instant fetchedAt) {
+        Accepted accepted = accept(payload);
         List<NormalizedMunicipalOccupancy> result = new ArrayList<>();
-        List<IzumParkingRecordDto> valid = new ArrayList<>();
-        Set<String> seenUfids = new HashSet<>();
-        for (IzumParkingRecordDto record : records(payload)) {
-            if (validator.validate(record).valid() && seenUfids.add(record.ufid())) {
-                valid.add(record);
-                result.add(normalizer.occupancy(record, fetchedAt));
-            }
+        for (IzumParkingRecordDto record : accepted.records()) {
+            result.add(normalizer.occupancy(record, fetchedAt));
         }
-        statusObserver.observe(valid);
+        statusObserver.observe(accepted.records());
+        rejectedRecordObserver.observe(accepted.rejections());
         return result;
     }
+
+    /** The valid records, the first one of each ufid, and why the others were left out. */
+    private Accepted accept(JsonNode payload) {
+        List<IzumParkingRecordDto> records = new ArrayList<>();
+        List<IzumRejectedRecordObserver.Rejection> rejections = new ArrayList<>();
+        Set<String> seenUfids = new HashSet<>();
+        for (IzumParkingRecordDto record : records(payload)) {
+            MunicipalRecordValidation validation = validator.validate(record);
+            if (!validation.valid()) {
+                rejections.add(new IzumRejectedRecordObserver.Rejection(
+                        record == null ? null : record.ufid(), validation.errors()));
+            } else if (!seenUfids.add(record.ufid())) {
+                // One car park listed twice: the first record wins, the repeat counts as rejected.
+                rejections.add(new IzumRejectedRecordObserver.Rejection(
+                        record.ufid(), List.of(IzumRejectedRecordObserver.REPEATED_UFID)));
+            } else {
+                records.add(record);
+            }
+        }
+        return new Accepted(records, rejections);
+    }
+
+    private record Accepted(
+            List<IzumParkingRecordDto> records, List<IzumRejectedRecordObserver.Rejection> rejections) {}
 
     private List<IzumParkingRecordDto> records(JsonNode payload) {
         try {
