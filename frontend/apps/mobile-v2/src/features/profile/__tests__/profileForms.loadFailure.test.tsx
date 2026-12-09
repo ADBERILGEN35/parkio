@@ -90,7 +90,7 @@ describe('stored values changed elsewhere', () => {
 
     stored = { ...stored, city: 'Ankara' };
     await queryClient.invalidateQueries();
-    expect(await screen.findByDisplayValue('Ankara')).toBeTruthy();
+    expect(await screen.findByDisplayValue('Ankara', { normalizer: (value) => value })).toBeTruthy();
 
     fireEvent.changeText(screen.getByDisplayValue('Deniz'), 'Deniz K');
     fireEvent.press(screen.getByText('Kaydet'));
@@ -195,6 +195,8 @@ describe('stored values changed elsewhere', () => {
     fireEvent.changeText(await screen.findByDisplayValue('35TST123'), '35abc123');
     fireEvent.press(screen.getByText('Kaydet'));
     await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'PUT /users/me/vehicle')).toHaveLength(1));
+    // The field shows the plate as stored.
+    expect(await screen.findByDisplayValue('35ABC123')).toBeTruthy();
 
     stored = { vehicleType: 'SEDAN', plate: '06XYZ789' };
     await queryClient.invalidateQueries();
@@ -229,6 +231,8 @@ describe('stored values changed elsewhere', () => {
     fireEvent.changeText(await screen.findByDisplayValue('İzmir'), 'Ankara ');
     fireEvent.press(screen.getByText('Kaydet'));
     await waitFor(() => expect(gateway.seen.filter((r) => r.call === 'PATCH /users/me')).toHaveLength(1));
+    // The field shows the city as stored, without the trailing space.
+    expect(await screen.findByDisplayValue('Ankara', { normalizer: (value) => value })).toBeTruthy();
 
     stored = { ...stored, city: 'Bursa' };
     await queryClient.invalidateQueries();

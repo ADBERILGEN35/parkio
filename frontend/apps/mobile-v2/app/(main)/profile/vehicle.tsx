@@ -61,7 +61,8 @@ export default function VehicleScreen() {
   }, [vehicle.data]);
 
   const save = useMutation({
-    mutationFn: () => {
+    // `sentPlate`: the plate as typed when Save was pressed.
+    mutationFn: (_sentPlate: string) => {
       // The request replaces the whole vehicle: a field the user did not touch takes the latest
       // stored value, so a change made elsewhere is not written back with an older one.
       const before = loaded.current;
@@ -73,8 +74,10 @@ export default function VehicleScreen() {
         plate: plateTouched || !latest ? plate.trim() || null : latest.plate,
       });
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, sentPlate) => {
       queryClient.setQueryData(meKeys.vehicle(), updated);
+      // Show the plate as stored ("35abc123" is stored as "35ABC123"), unless the user typed since.
+      setPlate((current) => (current === sentPlate ? (updated.plate ?? '') : current));
       toast.show(t('profile.vehicle.saved'), 'success');
     },
     onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
@@ -143,7 +146,7 @@ export default function VehicleScreen() {
             onChangeText={setPlate}
             maxLength={16}
           />
-          <Button label={t('common.save')} onPress={() => save.mutate()} loading={save.isPending} />
+          <Button label={t('common.save')} onPress={() => save.mutate(plate)} loading={save.isPending} />
         </ScrollView>
       )}
     </SafeAreaView>

@@ -10,6 +10,7 @@ import { ModeratorNote } from './ModeratorNote';
 import { TechnicalDetailsAccordion, type TechnicalDetailRow } from './TechnicalDetailsAccordion';
 import {
   getRejectionPresentation,
+  isKnownRejectionCode,
   type RejectionPresentationVariant,
 } from '@/lib/getRejectionPresentation';
 import { useLocale, useT, type Translator } from '@/i18n/LocaleProvider';
@@ -57,7 +58,8 @@ export function DecisionCard({
   const { locale } = useLocale();
   const theme = useTheme();
   const { colors } = theme;
-  // Which moderator decided is for staff: the owner of a rejected spot must not see their id.
+  // Account ids, raw codes, policy versions and the technical block are for staff: the owner of a
+  // rejected spot gets sentences only.
   const staffViewer = useAuthStore((s) => hasPrivilegedRole(s.user?.roles ?? []));
 
   if (!rejection) {
@@ -76,16 +78,21 @@ export function DecisionCard({
   const subtitle =
     presentation.variant === 'SYSTEM_MIGRATION' ? t('decision.subtitle.SYSTEM_MIGRATION') : null;
 
+  // A code without a sentence in the catalogue would show the server's own (English, internal)
+  // text: the owner gets the neutral sentence instead.
+  const message =
+    staffViewer || isKnownRejectionCode(presentation.code) ? presentation.message : t('rejection.codes.UNKNOWN');
+
   const metadataItems: DecisionMetadataItem[] = [
     { label: t('rejection.sourceLabel'), value: presentation.sourceLabel },
-    ...(presentation.code
+    ...(presentation.code && staffViewer
       ? [{ label: t('rejection.code'), value: presentation.code, mono: true }]
       : []),
     {
       label: t('rejection.rejectedAt'),
       value: formatDateTime(rejection.rejectedAt, locale),
     },
-    ...(rejection.policyVersion
+    ...(rejection.policyVersion && staffViewer
       ? [
           {
             label: t('rejection.policyVersion'),
@@ -123,7 +130,6 @@ export function DecisionCard({
     <View
       testID="moderation-decision-card"
       accessibilityLabel={presentation.title}
-      accessibilityHint={presentation.variant}
     >
       <Card
         tone={presentation.variant === 'SYSTEM_MIGRATION' ? 1 : 0}
@@ -154,7 +160,7 @@ export function DecisionCard({
         </View>
 
         <AppText variant="bodyLg" testID="spot-rejection-message">
-          {presentation.message}
+          {message}
         </AppText>
 
         <ModeratorNote note={presentation.moderatorNote} />
@@ -179,7 +185,7 @@ export function DecisionCard({
 
         <DecisionMetadata items={metadataItems} />
 
-        <TechnicalDetailsAccordion rows={technicalRows} />
+        {staffViewer ? <TechnicalDetailsAccordion rows={technicalRows} /> : null}
       </Card>
     </View>
   );
