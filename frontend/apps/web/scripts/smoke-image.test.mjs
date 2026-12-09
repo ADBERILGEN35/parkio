@@ -53,7 +53,14 @@ function buildFixtureImage(scenario) {
         'map $request_uri $smoke_request_path { ~^(?<path>[^?]*) $path; default "-"; }',
         `log_format no_query '$remote_addr "$request_method $smoke_request_path" $status';`,
       ];
-  const accessLog = scenario === 'query-in-access-log' ? '' : '  access_log /var/log/nginx/access.log no_query;';
+  const accessLog = {
+    'query-in-access-log': '',
+    'access-log-off': '  access_log off;',
+  }[scenario] ?? '  access_log /var/log/nginx/access.log no_query;';
+  // "$uri/" sends a directory without an index to nginx's 403 and an error log line.
+  const spaFallback = scenario === 'request-in-error-log'
+    ? 'try_files $uri $uri/ /index.html;'
+    : 'try_files $uri /index.html;';
   const manifestLocation = scenario === 'untyped-manifest'
     ? ''
     : '  location = /manifest.webmanifest { types { } default_type application/manifest+json; }';
@@ -69,12 +76,14 @@ function buildFixtureImage(scenario) {
       '  listen 80;',
       '  root /usr/share/nginx/html;',
       accessLog,
+      '  log_not_found off;',
       `  ${csp}`,
       '  location = /privacy { return 302 https://parkio.dev/privacy/; }',
       '  location = /terms { return 302 https://parkio.dev/terms/; }',
       `  location = /explore { ${csp} ${exploreCache} try_files /explore/index.html =404; }`,
+      `  location = /explore/ { ${csp} ${noCache} try_files /explore/index.html =404; }`,
       mapLocation,
-      '  location / { try_files $uri $uri/ /index.html; }',
+      `  location / { ${spaFallback} }`,
       `  location = /index.html { ${csp} ${noCache} }`,
       manifestLocation,
       '}',
@@ -142,6 +151,8 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['explore-without-cache-policy', false, /\/explore must be served with Cache-Control: no-cache/],
     ['untyped-manifest', false, /\/manifest\.webmanifest must be application\/manifest\+json/],
     ['query-in-access-log', false, /access log must not record the query string or the referrer/],
+    ['request-in-error-log', false, /must not end in an nginx error log line/],
+    ['access-log-off', false, /access log did not record the probe requests/],
   ];
 
   try {

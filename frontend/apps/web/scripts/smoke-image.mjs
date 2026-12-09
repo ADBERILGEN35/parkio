@@ -166,7 +166,7 @@ async function checkPublicStaticSurface() {
 
   // Each HTML entry names the hashed bundles of this release. An entry the browser may reuse
   // without asking keeps loading the previous release after a deploy, when its chunks are gone.
-  for (const path of ['/', '/explore', '/map']) {
+  for (const path of ['/', '/explore', '/explore/', '/map']) {
     const response = path === '/explore' ? explore : await fetch(`${baseUrl}${path}`);
     const cacheControl = response.headers.get('cache-control') ?? '(none)';
     console.log(`smoke-image: cache ${path} = ${cacheControl}`);
@@ -194,26 +194,49 @@ async function checkPublicStaticSurface() {
 
 // Reset, verification and invite links carry a one-time token in the query string, and the pages
 // they open send it again as the referrer of their asset requests. The container log is collected
-// and kept, so neither the query nor the referrer may be written to it.
-async function checkAccessLogPrivacy() {
+// and kept, so neither may be written to it: not by the access log, and not by an error log line,
+// which prints the request line and the referrer of the request it is about.
+async function checkLogPrivacy() {
   const canary = 'smoke-log-canary';
-  await fetch(`${baseUrl}/reset-password?token=${canary}`, {
-    headers: { referer: `${baseUrl}/verify-email?token=${canary}` },
-  });
-  let logs = '';
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  const referer = `${baseUrl}/verify-email?token=${canary}`;
+  // A page, a missing asset and a directory without an index: the request shapes that reach
+  // the access log, the "not found" path and the "directory index" path of nginx.
+  const probes = ['/reset-password', '/assets/smoke-log-probe.js', '/icons/'];
+  for (const path of probes) {
+    await fetch(`${baseUrl}${path}?token=${canary}`, { headers: { referer }, redirect: 'manual' });
+  }
+  // The request line of a probe as any access log format writes it: the path, then a space, the
+  // closing quote or, in a format that keeps the query, the question mark.
+  const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const recorded = (log, path) => new RegExp(`GET ${escapeRegExp(path)}[ "?]`).test(log);
+  let accessLog = '';
+  let errorLog = '';
+  for (let attempt = 0; attempt < 25; attempt += 1) {
     const result = spawnSync(docker, ['logs', containerName], { encoding: 'utf8' });
     if (result.status !== 0) {
       failures.push('could not read the container log to check that it records no query string');
       return;
     }
-    logs = `${result.stdout}${result.stderr}`;
-    if (logs.includes('/reset-password')) break;
+    accessLog = result.stdout;
+    errorLog = result.stderr;
+    if (probes.every((path) => recorded(accessLog, path))) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  console.log(`smoke-image: access log query/referrer = ${logs.includes(canary) ? 'RECORDED' : 'absent'}`);
-  if (logs.includes(canary)) {
+  const inAccessLog = accessLog.includes(canary);
+  const inErrorLog = errorLog.includes(canary);
+  const unrecorded = probes.filter((path) => !recorded(accessLog, path));
+  console.log(
+    `smoke-image: log query/referrer: access=${inAccessLog ? 'RECORDED' : 'absent'} error=${inErrorLog ? 'RECORDED' : 'absent'} probes=${probes.length - unrecorded.length}/${probes.length}`,
+  );
+  if (inAccessLog) {
     failures.push('the access log must not record the query string or the referrer (one-time tokens travel there)');
+  }
+  if (inErrorLog) {
+    failures.push('a request with a query string or a referrer must not end in an nginx error log line (it prints both)');
+  }
+  // Without this the check would pass on an image that logs nothing, or before the lines arrive.
+  if (!inAccessLog && unrecorded.length > 0) {
+    failures.push(`the access log did not record the probe requests (${unrecorded.join(', ')}), so the log check proved nothing`);
   }
 }
 
@@ -340,7 +363,7 @@ async function main() {
     // ---- 4: crawler/static files and legal redirects must be readable in the image ----
     await checkPublicStaticSurface();
 
-    await checkAccessLogPrivacy();
+    await checkLogPrivacy();
 
     // ---- 5: the SPA must actually mount ----
     const mount = await checkMount();

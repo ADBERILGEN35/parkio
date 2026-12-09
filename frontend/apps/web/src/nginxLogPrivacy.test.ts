@@ -4,34 +4,60 @@ import { describe, expect, it } from 'vitest';
 
 const nginx = readFileSync(resolve(__dirname, '../nginx.conf'), 'utf8').replace(/\r\n/g, '\n');
 
+/** Directives only: comments in the template must not satisfy or fail a check. */
+const directives = nginx
+  .split('\n')
+  .filter((line) => !line.trim().startsWith('#'))
+  .join('\n');
+
 /**
  * Password reset, e-mail verification and invite links carry a one-time token in the query string,
  * and the pages they open send it again as the referrer of their asset requests. The container log
- * is collected and kept, so the access log may record neither.
+ * is collected and kept, so it may record neither. The image smoke test (scripts/smoke-image.mjs)
+ * proves the same on the running image with a canary.
  */
-describe('nginx access log', () => {
-  const accessLog = nginx.match(/^\s*access_log\s+(\S+)\s+(\w+)\s*;/m);
-  const formatName = accessLog?.[2] ?? '';
-  const format =
-    nginx.match(new RegExp(`log_format\\s+${formatName}\\s+([^;]+);`))?.[1] ?? '';
-
-  it('uses a named format declared in the template instead of the stock one', () => {
-    expect(accessLog).not.toBeNull();
-    expect(formatName).not.toBe('main');
-    expect(format).not.toBe('');
-  });
-
-  it.each(['$request ', '$request"', '$request_uri', '$args', '$query_string', '$http_referer'])(
-    'does not log %s',
-    (variable) => {
-      expect(format).not.toContain(variable);
-    },
+describe('nginx log privacy', () => {
+  const accessLogs = [...directives.matchAll(/^\s*access_log\s+([^;]+);/gm)].map((match) =>
+    match[1].trim().split(/\s+/),
+  );
+  const formats = new Map(
+    [...directives.matchAll(/log_format\s+(\w+)\s+([^;]+);/g)].map((match) => [match[1], match[2]]),
   );
 
-  it('logs the path without the query through a map on the original request', () => {
-    const map = nginx.match(/map\s+\$request_uri\s+\$(\w+)\s*\{([^}]*)\}/);
+  it('writes every access log in a format declared in the template, never the stock one', () => {
+    expect(accessLogs.length).toBeGreaterThan(0);
+    for (const [, formatName] of accessLogs) {
+      expect(formatName, 'access_log without a format uses the stock "combined" line').toBeDefined();
+      expect(formats.has(formatName), `log_format ${formatName} is not declared here`).toBe(true);
+    }
+  });
+
+  it('keeps the request line, the query string, the referrer and the body out of every format', () => {
+    // $request_method and $request_time are fine: the word boundary keeps them out of the match.
+    const forbidden =
+      /\$\{?(?:request|request_uri|request_body\w*|args|is_args|query_string|http_referer|arg_\w+)\b/;
+    expect(formats.size).toBeGreaterThan(0);
+    for (const [name, format] of formats) {
+      expect(forbidden.exec(format)?.[0], `log_format ${name}`).toBeUndefined();
+    }
+  });
+
+  it('logs the requested path without the query through a map on the original request', () => {
+    const map = /map\s+\$request_uri\s+\$(\w+)\s*\{([^}]*)\}/.exec(directives);
     expect(map).not.toBeNull();
     expect(map?.[2]).toContain('[^?]*');
-    expect(format).toContain(`$${map?.[1]}`);
+    for (const [, formatName] of accessLogs) {
+      expect(formats.get(formatName)).toContain(`$${map?.[1]}`);
+    }
+  });
+
+  it('does not report a missing file in the error log, which prints the request line and referrer', () => {
+    expect(directives).toMatch(/^\s*log_not_found\s+off;/m);
+  });
+
+  it('never resolves a route to a directory, which would end in a 403 and an error log line', () => {
+    const fallback = /location\s+\/\s*\{([^}]*)\}/.exec(directives)?.[1] ?? '';
+    expect(fallback).toContain('try_files $uri /index.html;');
+    expect(directives).not.toContain('$uri/');
   });
 });

@@ -30,15 +30,15 @@ const NO_CACHE = 'add_header Cache-Control "no-cache";';
  * The image smoke test (scripts/smoke-image.mjs) checks the same headers on the running image.
  */
 describe('web image cache policy', () => {
-  it.each(['= /explore', '= /index.html', '= /explore/index.html'])(
+  it.each(['= /explore', '= /explore/', '= /index.html', '= /explore/index.html'])(
     'location %s revalidates the HTML entry on every load',
     (selector) => {
       expect(locationBody(selector), `nginx.conf has no "location ${selector}"`).toContain(NO_CACHE);
     },
   );
 
-  it('serves the static public entry for /explore', () => {
-    expect(locationBody('= /explore')).toContain('try_files /explore/index.html =404;');
+  it.each(['= /explore', '= /explore/'])('location %s serves the static public entry', (selector) => {
+    expect(locationBody(selector)).toContain('try_files /explore/index.html =404;');
   });
 
   it('revalidates the service worker and the manifest, and types the manifest', () => {
