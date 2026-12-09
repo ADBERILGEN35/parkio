@@ -22,6 +22,7 @@ import {
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -46,8 +47,6 @@ const TYPE_ICON: Record<NotificationType, React.ComponentProps<typeof MaterialCo
   SMART_RETURN_AVAILABLE: 'home-map-marker',
 };
 
-const SPOT_DEEPLINK = /^\/spots\/([0-9a-fA-F-]{36})$/;
-
 /** In-app deep link per type/metadata (backend also sends `metadata.deeplink`). */
 function routeFor(notification: AppNotification): string {
   // A decision about the user names its case: open that case's appeal (#667).
@@ -62,12 +61,8 @@ function routeFor(notification: AppNotification): string {
     return '/(main)/(tabs)/map';
   }
   if (deeplink === '/reports') return '/(main)/reports';
-  // The owner's shared spots, where a rejected or unreviewed share says why.
-  if (deeplink === '/my-spots') return '/(main)/(tabs)/my-spots';
-  // The trust score is shown on the profile.
-  if (deeplink === '/profile') return '/(main)/(tabs)/profile';
-  const spotId = SPOT_DEEPLINK.exec(deeplink)?.[1];
-  if (spotId) return `/(main)/spots/${spotId}`;
+  const owned = ownedDeeplinkRoute(deeplink);
+  if (owned) return owned;
   switch (notification.type) {
     case 'LEVEL_UP':
     case 'POINT_EARNED':
