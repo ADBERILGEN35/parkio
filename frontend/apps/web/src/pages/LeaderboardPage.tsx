@@ -8,7 +8,7 @@ import {
   Surface,
   cn,
 } from '@parkio/ui';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -57,6 +57,7 @@ function isOwnEntry(entry: LeaderboardEntry, myUserId: string | null): boolean {
 export function LeaderboardPage() {
   const { gamificationApi } = useParkioSdk();
   const { t } = useTranslation('parking');
+  const queryClient = useQueryClient();
   const [limitStep, setLimitStep] = useState(0);
   const limit = LIMIT_STEPS[limitStep]!;
 
@@ -76,7 +77,16 @@ export function LeaderboardPage() {
   });
   const myUserId = myProgress.data?.userId ?? null;
 
-  const entries = query.data ?? [];
+  // A failed "show more" keeps the rows of the previous step on screen, with the error beside them.
+  const previousRows =
+    limitStep > 0
+      ? queryClient.getQueryData<LeaderboardEntry[]>(
+          gamificationKeys.leaderboard(LIMIT_STEPS[limitStep - 1]!),
+        )
+      : undefined;
+  const moreFailed = query.data === undefined && query.isError && previousRows !== undefined;
+  const rows = query.data ?? (moreFailed ? previousRows : undefined);
+  const entries = rows ?? [];
   // A shorter answer than asked for means every ranked driver is already listed.
   const canShowMore =
     limitStep < LIMIT_STEPS.length - 1 && !query.isPlaceholderData && entries.length >= limit;
@@ -103,7 +113,7 @@ export function LeaderboardPage() {
 
       {query.isPending ? (
         <LeaderboardSkeleton />
-      ) : query.data === undefined ? (
+      ) : rows === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : entries.length === 0 ? (
         <EmptyState
@@ -124,10 +134,15 @@ export function LeaderboardPage() {
           {rest.length > 0 ? <RankingTable rows={rest} myUserId={myUserId} /> : null}
 
           <div className="flex flex-col items-center gap-sm">
-            {canShowMore || loadingMore ? (
+            {moreFailed ? <FriendlyApiErrorMessage error={query.error} /> : null}
+            {canShowMore || loadingMore || moreFailed ? (
               <button
                 type="button"
-                onClick={() => setLimitStep((step) => Math.min(step + 1, LIMIT_STEPS.length - 1))}
+                onClick={() =>
+                  moreFailed
+                    ? void query.refetch()
+                    : setLimitStep((step) => Math.min(step + 1, LIMIT_STEPS.length - 1))
+                }
                 disabled={query.isFetching}
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-lg py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
               >

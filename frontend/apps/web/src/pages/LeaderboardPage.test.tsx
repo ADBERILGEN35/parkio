@@ -4,7 +4,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
@@ -236,6 +236,29 @@ describe('LeaderboardPage', () => {
     expect(requestedLimits).toEqual(['10', '20']);
     // Twelve of twenty asked for: every ranked driver is listed, nothing more to show.
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the loaded rows and shows the error when "Show more" fails', async () => {
+    const topTen = rankedRows(10);
+    useLeaderboardHandlers();
+    server.use(
+      http.get(`${API_BASE}/gamification/leaderboard`, ({ request }) => {
+        const limit = new URL(request.url).searchParams.get('limit');
+        return limit === '20'
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 })
+          : HttpResponse.json(topTen);
+      }),
+    );
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    expect(await screen.findByText('Showing top 10')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Driver 1000')).toBeInTheDocument();
+    expect(screen.getByText('Showing top 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
   });
 
   it('shows the empty state when there are no ranked users', async () => {
