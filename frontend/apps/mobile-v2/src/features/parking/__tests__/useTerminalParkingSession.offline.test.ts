@@ -17,6 +17,7 @@ jest.mock('@/services/api', () => ({
 
 const SESSION_ID = 'd431ad5a-f8ce-4be2-b4dc-248b47990b39';
 const completeSession = parkingApi.completeParkingSession as jest.Mock;
+const cancelSession = parkingApi.cancelParkingSession as jest.Mock;
 const getActive = parkingApi.getActiveParkingSession as jest.Mock;
 
 function renderTerminal() {
@@ -61,5 +62,32 @@ describe('useTerminalParkingSession without a connection', () => {
     });
     expect(result.current.phase).toBe('ambiguousComplete');
     expect(result.current.busy).toBe(false);
+  });
+  it.each([
+    ['complete', completeSession],
+    ['cancel', cancelSession],
+  ] as const)('%s keeps its key across an offline tap, so the server can replay the first answer', async (op, send) => {
+    send.mockRejectedValueOnce(new NetworkError());
+    getActive.mockResolvedValue({ id: SESSION_ID, status: 'ACTIVE' });
+    const { result } = renderTerminal();
+    await act(async () => {
+      await result.current[op](SESSION_ID);
+    });
+    expect(result.current.phase).toBe(op === 'complete' ? 'ambiguousComplete' : 'ambiguousCancel');
+    const firstKey = send.mock.calls[0][1];
+
+    act(() => onlineManager.setOnline(false));
+    await act(async () => {
+      await result.current[op](SESSION_ID);
+    });
+    expect(result.current.phase).toBe('offline');
+
+    act(() => onlineManager.setOnline(true));
+    send.mockResolvedValueOnce({ id: SESSION_ID, status: op === 'complete' ? 'COMPLETED' : 'CANCELLED' });
+    await act(async () => {
+      await result.current[op](SESSION_ID);
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1]).toBe(firstKey);
   });
 });

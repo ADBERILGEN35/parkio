@@ -338,7 +338,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
       const reuse =
         operationRef.current === 'complete' &&
         Boolean(completeKeyRef.current) &&
-        (phase === 'ambiguousComplete' || phase === 'rejected');
+        (phase === 'ambiguousComplete' || phase === 'rejected' || phase === 'offline');
       await runTerminal('complete', targetSessionId, reuse);
     },
     [phase, runTerminal],
@@ -349,7 +349,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
       const reuse =
         operationRef.current === 'cancel' &&
         Boolean(cancelKeyRef.current) &&
-        (phase === 'ambiguousCancel' || phase === 'rejected');
+        (phase === 'ambiguousCancel' || phase === 'rejected' || phase === 'offline');
       await runTerminal('cancel', targetSessionId, reuse);
     },
     [phase, runTerminal],
