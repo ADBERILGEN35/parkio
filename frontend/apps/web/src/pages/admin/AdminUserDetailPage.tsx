@@ -10,8 +10,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
-import { describeLocalizedApiError } from '@/i18n/map-api-error';
-import { showError, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 
 type PendingAction =
@@ -78,14 +77,16 @@ export function AdminUserDetailPage() {
       await qc.invalidateQueries({ queryKey: adminKeys.dashboard() });
     },
     onError: async (error) => {
-      // The shared catalogue's message for the code (#674); an error's own message is never shown.
-      showError(
-        isParkioApiError(error) ? describeLocalizedApiError(error, t).message : t('users.toast.actionFailed'),
-      );
-      // 403 / 404 / 409: the account (or the admin's rights) changed meanwhile, e.g. in another
-      // tab: close the dialog and show the account as it is now, with the refusal above it. Any
-      // other failure (400, 422, 429, offline) stays in the dialog with the typed reason.
-      if (isParkioApiError(error) && [403, 404, 409].includes(error.status)) {
+      // Shown, and announced, by the alert in the dialog or above the account: no second toast.
+      // The account (or the admin's rights) changed meanwhile, e.g. in another tab: auth-service
+      // says so with 400 INVALID_ADMIN_ACTION ("already suspended", "being deleted", ...) or with
+      // 403 / 404 / 409. Close the dialog and show the account as it is now, with the refusal
+      // above it. Anything else (a validation error, a rate limit, offline) stays in the dialog
+      // with the typed reason.
+      if (
+        isParkioApiError(error) &&
+        (error.code === 'INVALID_ADMIN_ACTION' || [403, 404, 409].includes(error.status))
+      ) {
         setRefusal(error);
         setPending(null);
         await qc.invalidateQueries({ queryKey: adminKeys.userDetail(id) });
@@ -203,7 +204,7 @@ export function AdminUserDetailPage() {
       <div className="flex flex-col gap-lg">
         {refusal ? (
           <div className="flex flex-col gap-xs">
-            <FriendlyApiErrorMessage error={refusal} />
+            <FriendlyApiErrorMessage error={refusal} fallback={t('users.toast.actionFailed')} />
             <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
           </div>
         ) : null}
@@ -377,7 +378,11 @@ export function AdminUserDetailPage() {
         description={dialogCopy.description}
         confirmLabel={dialogCopy.confirmLabel}
         busy={mutate.isPending}
-        error={mutate.isError ? <FriendlyApiErrorMessage error={mutate.error} /> : undefined}
+        error={
+          mutate.isError ? (
+            <FriendlyApiErrorMessage error={mutate.error} fallback={t('users.toast.actionFailed')} />
+          ) : undefined
+        }
         onCancel={() => setPending(null)}
         onConfirm={(reason) => mutate.mutate(reason)}
       />

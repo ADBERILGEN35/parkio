@@ -322,7 +322,7 @@ describe('AdminUserDetailPage action errors', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Askıya al' }));
   }
 
-  it('toasts a refused action from the error catalogue, never the backend text', async () => {
+  it('announces a refused action once, from the error catalogue, never the backend text', async () => {
     const backendText = 'Cannot remove or demote the final SUPER_ADMIN.';
     suspendUser.mockRejectedValue(
       toParkioError(409, {
@@ -336,10 +336,11 @@ describe('AdminUserDetailPage action errors', () => {
 
     await suspendWithReason();
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(API_ERROR_CATALOGUE.LAST_SUPER_ADMIN.tr);
+    expect(screen.queryByText(backendText)).not.toBeInTheDocument();
+    // The alert speaks; a toast with the same text would say it twice.
+    expect(toast.showError).not.toHaveBeenCalled();
   });
 
   function apiError(status: number, code: string) {
@@ -351,13 +352,17 @@ describe('AdminUserDetailPage action errors', () => {
     });
   }
 
-  // E2E-WD-39: another tab suspended the account first.
-  it('closes the dialog after a conflict and shows the account as it is now, with the reason', async () => {
+  // E2E-WD-39: another tab suspended the account first. auth-service answers 400
+  // INVALID_ADMIN_ACTION ("already suspended"); a 409 means the same.
+  it.each([
+    [400, 'INVALID_ADMIN_ACTION'],
+    [409, 'INVALID_ADMIN_ACTION'],
+  ])('closes the dialog after a %i %s and shows the account as it is now, with the reason', async (status, code) => {
     getUser.mockReset().mockResolvedValueOnce(lastSuperAdmin).mockResolvedValue({
       ...lastSuperAdmin,
       user: { ...lastSuperAdmin.user, status: 'SUSPENDED' },
     });
-    suspendUser.mockRejectedValue(apiError(409, 'INVALID_ADMIN_ACTION'));
+    suspendUser.mockRejectedValue(apiError(status, code));
     renderPage(['SUPER_ADMIN']);
 
     await suspendWithReason();
@@ -379,6 +384,7 @@ describe('AdminUserDetailPage action errors', () => {
   });
 
   it.each([
+    [400, 'MALFORMED_REQUEST'],
     [422, 'VALIDATION_ERROR'],
     [429, 'RATE_LIMITED'],
   ])('keeps the dialog and the typed reason after a %i, with the error inside it', async (status, code) => {
@@ -388,21 +394,22 @@ describe('AdminUserDetailPage action errors', () => {
     await suspendWithReason();
 
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(new RegExp(code))).toBeInTheDocument();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(code);
+    expect(toast.showError).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
     expect(screen.queryByText(/İşlem reddedildi/)).not.toBeInTheDocument();
     expect(getUser).toHaveBeenCalledTimes(1);
   });
 
-  it('toasts the generic failure for an error without an API response', async () => {
+  it('shows the generic failure in the dialog for an error without an API response', async () => {
     suspendUser.mockRejectedValue(new Error('socket hang up'));
     renderPage(['SUPER_ADMIN']);
 
     await suspendWithReason();
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith('İşlem başarısız');
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith('socket hang up');
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('İşlem başarısız');
+    expect(screen.queryByText('socket hang up')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Test nedeni');
   });
 });
