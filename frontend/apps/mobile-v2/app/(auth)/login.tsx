@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { AccountNotVerifiedError } from '@parkio/api-client';
@@ -41,8 +41,12 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [notVerified, setNotVerified] = useState(false);
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
+  // The keyboard's submit key is not disabled like the button, and two presses can land in one
+  // frame: a second sign-in would open a second session.
+  const inFlight = useRef(false);
 
   const submit = async () => {
+    if (inFlight.current) return;
     const parsed = loginSchema.safeParse({ email: email.trim(), password });
     if (!parsed.success) {
       trackProductEvent('auth_login_attempted');
@@ -50,6 +54,7 @@ export default function LoginScreen() {
       setError({ message: t('auth.login.invalid'), traceId: null });
       return;
     }
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     setNotVerified(false);
@@ -82,6 +87,7 @@ export default function LoginScreen() {
         setError(describeApiError(raw, t));
       }
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
