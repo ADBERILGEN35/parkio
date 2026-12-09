@@ -238,8 +238,9 @@ export const tr = {
   'auth.checkEmail.title': 'E-postanızı kontrol edin',
   'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
   'auth.checkEmail.resend': 'Tekrar gönder',
-  'auth.checkEmail.resendIn': 'Tekrar gönder ({seconds} sn)',
-  'auth.checkEmail.resent': 'Doğrulama e-postası gönderildi.',
+  'auth.checkEmail.resendIn': 'Tekrar gönder ({time})',
+  'auth.checkEmail.resent':
+    'İsteğiniz alındı. Son {minutes} dakikada bağlantı gönderilmediyse yenisi yolda.',
   'auth.checkEmail.wrongEmail': 'Yanlış adres mi? Değiştir',
   'auth.checkEmail.openLink':
     'E-postadaki bağlantıyı açarak hesabınızı doğrulayın, ardından bu uygulamada giriş yapın.',
@@ -1354,8 +1355,9 @@ export const en: Record<TranslationKey, string> = {
   'auth.checkEmail.title': 'Check your email',
   'auth.checkEmail.body': 'We sent a verification link to {email}.',
   'auth.checkEmail.resend': 'Resend',
-  'auth.checkEmail.resendIn': 'Resend ({seconds}s)',
-  'auth.checkEmail.resent': 'Verification email sent.',
+  'auth.checkEmail.resendIn': 'Resend ({time})',
+  'auth.checkEmail.resent':
+    'Request received. If no link was sent in the last {minutes} minutes, a new one is on its way.',
   'auth.checkEmail.wrongEmail': 'Wrong address? Change it',
   'auth.checkEmail.openLink': 'Open the link in the email to verify your account, then sign in in this app.',
   'auth.verify.title': 'Email verification',

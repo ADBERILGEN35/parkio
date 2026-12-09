@@ -16,6 +16,11 @@ import {
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
 import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 import {
+  recordVerificationResend,
+  VERIFICATION_RESEND_COOLDOWN_MINUTES,
+  verificationResendWaitSeconds,
+} from '@/features/auth/verificationResend';
+import {
   isRegistrationSignupAllowed,
   useRegistrationMode,
 } from '@/features/auth/useRegistrationMode';
@@ -99,13 +104,22 @@ export default function LoginScreen() {
   };
 
   const resendVerification = async () => {
-    try {
-      await authApi.resendVerification({ email: email.trim(), locale });
-      toast.show(t('auth.checkEmail.resent'), 'success');
-      router.push({ pathname: '/(auth)/check-email', params: { email: email.trim() } });
-    } catch (raw) {
-      toast.show(describeApiError(raw, t).message, 'error');
+    const address = email.trim();
+    // Inside the server's cooldown a request sends nothing: the check-email screen shows the wait.
+    if (verificationResendWaitSeconds(address) === 0) {
+      try {
+        await authApi.resendVerification({ email: address, locale });
+        recordVerificationResend(address);
+        toast.show(
+          t('auth.checkEmail.resent', { minutes: VERIFICATION_RESEND_COOLDOWN_MINUTES }),
+          'success',
+        );
+      } catch (raw) {
+        toast.show(describeApiError(raw, t).message, 'error');
+        return;
+      }
     }
+    router.push({ pathname: '/(auth)/check-email', params: { email: address } });
   };
 
   return (
