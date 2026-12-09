@@ -703,7 +703,7 @@ describe('UploadPage', () => {
 
     await completePhotoStep(user);
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Nevzat Ayaz Lisesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
     await user.click(screen.getByText('Advanced coordinates'));
     // A trailing zero is the same point: the place and its address stay.
     await user.type(screen.getByLabelText('Latitude'), '0');
@@ -720,7 +720,7 @@ describe('UploadPage', () => {
     // Searching again fills the address as before; an address typed by the user survives typing.
     await user.clear(screen.getByLabelText('Search location'));
     await user.type(screen.getByLabelText('Search location'), 'vali');
-    await user.click(await screen.findByRole('button', { name: /Vali Konağı Caddesi/ }));
+    await user.click(await screen.findByRole('option', { name: /Vali Konağı Caddesi/ }));
     expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Konağı Caddesi, Konak, İzmir');
     await user.clear(screen.getByLabelText('Address (optional)'));
     await user.type(screen.getByLabelText('Address (optional)'), 'Typed by me');
