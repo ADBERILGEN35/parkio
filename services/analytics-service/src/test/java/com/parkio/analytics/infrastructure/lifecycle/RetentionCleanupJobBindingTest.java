@@ -58,6 +58,36 @@ class RetentionCleanupJobBindingTest {
         assertThat(jdbc.invocations).hasSize(1);
     }
 
+    @Test
+    void theScheduledRunReturnsAtOnceAndDoesNotOverlap() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        JdbcTemplate blocking = new JdbcTemplate() {
+            @Override
+            public int update(String sql, Object... args) {
+                started.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return 0;
+            }
+        };
+        RetentionCleanupJob job = new RetentionCleanupJob(
+                blocking, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
+                Duration.ofDays(7), Duration.ofDays(30), 10, Duration.ofMinutes(2));
+        try {
+            assertThat(job.startCleanup()).isTrue();
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            // The caller (the shared scheduler thread) is free while the deletes still run.
+            assertThat(job.startCleanup()).isFalse();
+        } finally {
+            release.countDown();
+            job.destroy();
+        }
+    }
+
     private static final class CapturingJdbcTemplate extends JdbcTemplate {
         private final List<Invocation> invocations = new ArrayList<>();
         private final int[] deletedPerCall;

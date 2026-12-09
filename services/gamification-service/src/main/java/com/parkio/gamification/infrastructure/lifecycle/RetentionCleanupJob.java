@@ -4,6 +4,12 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -13,11 +19,14 @@ import org.springframework.stereotype.Component;
 /**
  * Deletes published outbox rows and processed inbox rows past their retention. Each run deletes
  * in batches until a table has no expired rows left or its time budget is spent, so a backlog
- * drains within a few runs instead of one batch per run.
+ * drains within a few runs instead of one batch per run. The deletes run on a thread of their own:
+ * the scheduler has one thread, shared with the outbox relay, which must keep publishing meanwhile.
  */
 @Component
 @EnableScheduling
-public class RetentionCleanupJob {
+public class RetentionCleanupJob implements DisposableBean {
+
+    private static final Logger log = LoggerFactory.getLogger(RetentionCleanupJob.class);
 
     private static final String OUTBOX_DELETE = """
             DELETE FROM outbox_events WHERE id IN (
@@ -42,6 +51,12 @@ public class RetentionCleanupJob {
     private final Duration inboxRetention;
     private final int batchSize;
     private final Duration maxRunPerTable;
+    private final AtomicBoolean running = new AtomicBoolean();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "retention-cleanup");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public RetentionCleanupJob(
             JdbcTemplate jdbc, Clock clock,
@@ -62,6 +77,37 @@ public class RetentionCleanupJob {
     }
 
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
+    public void scheduledCleanup() {
+        startCleanup();
+    }
+
+    /** Hands the run to the cleanup thread and returns at once; skipped while a run is still going. */
+    boolean startCleanup() {
+        if (!running.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            worker.execute(() -> {
+                try {
+                    cleanup();
+                } catch (RuntimeException e) {
+                    log.error("Retention cleanup failed", e);
+                } finally {
+                    running.set(false);
+                }
+            });
+            return true;
+        } catch (RuntimeException e) {
+            running.set(false);
+            throw e;
+        }
+    }
+
+    @Override
+    public void destroy() {
+        worker.shutdownNow();
+    }
+
     public void cleanup() {
         cleanupOutbox();
         cleanupInbox();
