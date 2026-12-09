@@ -167,7 +167,7 @@
                 # the upload: the rate limiter's Redis key holds the route id next to the client
                 # key, so a second route would give uploads a bucket of their own. Written like
                 # the global timeout above (RouteResponseTimeoutMetadata), which takes the
-                # default below when the variable is set but empty.
+                # default below when the variable is set but empty. Keep both 120s values equal.
                 response-timeout: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:120s}
                 response-timeout-default: 120s
               filters:
