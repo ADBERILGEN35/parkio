@@ -578,6 +578,14 @@ export const tr = {
   'share.upload.ready': 'Fotoğraf hazır',
   'share.upload.failed': 'Yükleme başarısız',
   'share.upload.duplicate': 'Bu fotoğraf daha önce kullanıldı. Yeni bir fotoğraf çekin veya başka bir fotoğraf seçin.',
+  'share.upload.progressiveTooLarge':
+    'Bu fotoğraf kayıtlı olduğu biçimde çok büyük. Başka bir fotoğraf seçin ya da fotoğrafı küçültüp yeniden kaydedin.',
+  'share.upload.quotaExceeded':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. En geç 24 saat içinde yeniden yükleyebilirsiniz.',
+  'share.upload.quotaExceededHours':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {hours} saat sonra yeniden yükleyebilirsiniz.',
+  'share.upload.quotaExceededMinutes':
+    'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {minutes} dakika sonra yeniden yükleyebilirsiniz.',
   'share.upload.chooseAnother': 'Başka fotoğraf seç',
   'share.review.changePhoto': 'Fotoğrafı değiştir',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
@@ -1726,6 +1734,13 @@ export const en: Record<TranslationKey, string> = {
   'share.upload.ready': 'Photo ready',
   'share.upload.failed': 'Upload failed',
   'share.upload.duplicate': 'This photo has already been used. Take a new photo or choose another one.',
+  'share.upload.progressiveTooLarge':
+    'This photo is too large in the format it was saved in. Choose another photo, or make it smaller and save it again.',
+  'share.upload.quotaExceeded': 'You have reached the daily photo upload limit. You can upload again within 24 hours.',
+  'share.upload.quotaExceededHours':
+    'You have reached the daily photo upload limit. You can upload again in about {hours} hours.',
+  'share.upload.quotaExceededMinutes':
+    'You have reached the daily photo upload limit. You can upload again in about {minutes} minutes.',
   'share.upload.chooseAnother': 'Choose another photo',
   'share.review.changePhoto': 'Change photo',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
