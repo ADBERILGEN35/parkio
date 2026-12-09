@@ -45,6 +45,12 @@ export function VehicleCard() {
   );
 }
 
+/** user-service stores the plate trimmed and upper-cased. */
+function normalizeVehicleValue(key: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return key === 'plate' ? value.trim().toUpperCase() : value.trim();
+}
+
 function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
@@ -76,7 +82,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues);
+  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
   const typeLabelId = useId();
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;

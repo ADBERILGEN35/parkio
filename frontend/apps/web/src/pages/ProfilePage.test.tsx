@@ -484,6 +484,100 @@ describe('ProfilePage', () => {
     expect(bodies[1]).toEqual({ city: 'Ankara' });
   });
 
+  it('shows the plate as stored after saving it in lower case', async () => {
+    useProfileHandlers();
+    server.use(
+      http.put(`${API_BASE}/users/me/vehicle`, async ({ request }) => {
+        const body = (await request.json()) as VehicleProfile;
+        return HttpResponse.json({ ...body, plate: body.plate?.trim().toUpperCase() ?? null });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    await user.type(await screen.findByLabelText(/Plate/), '34abc123');
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Plate/)).toHaveValue('34ABC123');
+  });
+
+  it('treats a name saved with a trailing space as saved', async () => {
+    useProfileHandlers();
+    let stored: Profile = { ...profile };
+    server.use(
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<Profile>;
+        stored = { ...stored, ...body, displayName: body.displayName?.trim() ?? stored.displayName };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const name = await screen.findByLabelText('Display name');
+    await user.clear(name);
+    await user.type(name, 'Ada ');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Display name')).toHaveValue('Ada');
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+
+  it('keeps an edit made after a slow save as unsaved', async () => {
+    useProfileHandlers();
+    let release: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<Profile>;
+        await answered;
+        return HttpResponse.json({ ...profile, ...body });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const city = await screen.findByLabelText('City');
+    await user.clear(city);
+    await user.type(city, 'Ankara');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    // The form is disabled while the save runs.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
+    release();
+    await screen.findByText('Saved.');
+    await user.type(screen.getByLabelText('City'), ' Merkez');
+
+    expect(screen.getByLabelText('City')).toHaveValue('Ankara Merkez');
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled();
+  });
+
+  it('keeps a shown field message through a background refresh', async () => {
+    useProfileHandlers();
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.clear(await screen.findByLabelText('Display name'));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(
+      await screen.findByText('Your display name can be changed but not removed.'),
+    ).toBeInTheDocument();
+
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
+    );
+    await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
+    await waitFor(() => expect(screen.getByLabelText('City')).toHaveValue('Ankara'));
+
+    expect(screen.getByText('Your display name can be changed but not removed.')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('Test Driver')).not.toBeInTheDocument();
+  });
+
   it('offers no profile save while nothing was changed', async () => {
     useProfileHandlers();
     renderProfile();
