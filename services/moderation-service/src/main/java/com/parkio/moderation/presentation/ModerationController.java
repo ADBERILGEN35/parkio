@@ -59,6 +59,8 @@ public class ModerationController {
     private static final String ROLES_HEADER = "X-User-Roles";
     private static final Set<String> MODERATOR_ROLES = Set.of("MODERATOR", "ADMIN", "SUPER_ADMIN");
     private static final Set<String> ADMIN_ROLES = Set.of("ADMIN", "SUPER_ADMIN");
+    private static final String SUPER_ADMIN_ROLE = "SUPER_ADMIN";
+    private static final int MAX_PAGE = 10_000;
 
     private final ModerationApplicationService moderationService;
 
@@ -117,15 +119,21 @@ public class ModerationController {
 
     // --- Moderator/admin endpoints ---
 
-    @Operation(summary = "List moderation cases (moderator)")
+    @Operation(summary = "List moderation cases (moderator)",
+            description = "Without status: still-open cases first, then the rest, newest first. "
+                    + "OPEN or IN_REVIEW without page/size: every such case. Otherwise paged: page from 0, "
+                    + "size 1-200 (default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/cases")
     public List<CaseResponse> listCases(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @RequestParam(value = "status", required = false) ModerationStatus status) {
+            @RequestParam(value = "status", required = false) ModerationStatus status,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
-        return moderationService.listCases(status).stream()
+        requireValidPage(page);
+        return moderationService.listCases(status, page, size).stream()
                 .map(CaseResponse::from)
                 .toList();
     }
@@ -149,7 +157,7 @@ public class ModerationController {
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
             @PathVariable("caseId") UUID caseId) {
         UUID moderatorId = requireModerator(userId, roles);
-        return CaseResponse.from(moderationService.assignCase(caseId, moderatorId));
+        return CaseResponse.from(moderationService.assignCase(caseId, moderatorId, hasSuperAdminRole(roles)));
     }
 
     @Operation(summary = "Resolve moderation case (moderator)")
@@ -168,7 +176,8 @@ public class ModerationController {
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
         }
         return CaseResponse.from(moderationService.resolveCase(
-                new ResolveCaseCommand(caseId, moderatorId, request.action(), request.note(), isAdmin)));
+                new ResolveCaseCommand(caseId, moderatorId, request.action(), request.note(), isAdmin,
+                        hasSuperAdminRole(roles))));
     }
 
     /**
@@ -188,14 +197,19 @@ public class ModerationController {
                 spotId, moderatorId, request.decision().action(), request.note())));
     }
 
-    @Operation(summary = "List appeals (moderator)")
+    @Operation(summary = "List appeals (moderator)",
+            description = "OPEN appeals first, then the rest, newest first. Paged: page from 0, size 1-200 "
+                    + "(default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/appeals")
     public List<AppealResponse> listAppeals(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
-            @RequestHeader(value = ROLES_HEADER, required = false) String roles) {
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
-        return moderationService.listAppeals().stream()
+        requireValidPage(page);
+        return moderationService.listAppeals(page, size).stream()
                 .map(AppealResponse::from)
                 .toList();
     }
@@ -212,7 +226,8 @@ public class ModerationController {
         // account), so it is reserved to ADMIN — moderators may review the queue only.
         UUID adminId = requireAdmin(userId, roles);
         return AppealResponse.from(
-                moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(), true));
+                moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(), true,
+                        hasSuperAdminRole(roles)));
     }
 
     // --- Auth helpers ---
@@ -255,6 +270,17 @@ public class ModerationController {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN, "Admin role required.");
         }
         return userId;
+    }
+
+    private static boolean hasSuperAdminRole(String rolesHeader) {
+        return parseRoles(rolesHeader).contains(SUPER_ADMIN_ROLE);
+    }
+
+    /** A page past {@value #MAX_PAGE} (or below 0) is refused: its offset would overflow. */
+    private static void requireValidPage(Integer page) {
+        if (page != null && (page < 0 || page > MAX_PAGE)) {
+            throw new InvalidRequestParameterException("page must be between 0 and " + MAX_PAGE + ".");
+        }
     }
 
     private static boolean hasAdminRole(String rolesHeader) {
