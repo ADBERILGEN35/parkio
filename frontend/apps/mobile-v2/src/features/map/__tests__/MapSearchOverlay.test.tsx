@@ -111,7 +111,7 @@ describe('MapSearchOverlay panel and chosen place', () => {
   };
 
   it('closes the open panel with Android Back instead of leaving the screen', () => {
-    const handlers: Array<() => boolean | null | undefined> = [];
+    const handlers: (() => boolean | null | undefined)[] = [];
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
       handlers.push(handler);
       return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };

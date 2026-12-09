@@ -28,7 +28,7 @@ function loadPage() {
   const pageScript = scripts.at(-1) ?? '';
 
   const handlers: Record<string, Handler[]> = {};
-  const calls: Array<{ op: string; options: Record<string, unknown> }> = [];
+  const calls: { op: string; options: Record<string, unknown> }[] = [];
   const record = (op: string) => (options: Record<string, unknown>) => calls.push({ op, options });
   const fakeMap = {
     on: (name: string, handler: Handler) => {
@@ -43,7 +43,7 @@ function loadPage() {
     getZoom: () => 14,
     getContainer: () => ({ clientHeight: 800 }),
   };
-  const posted: Array<Record<string, unknown>> = [];
+  const posted: Record<string, unknown>[] = [];
   const maplibregl = {
     Map: function FakeMap() {
       return fakeMap;
