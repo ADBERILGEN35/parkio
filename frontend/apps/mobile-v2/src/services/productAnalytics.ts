@@ -25,6 +25,7 @@ import {
 } from '@parkio/types';
 import { sanitizeSpaTelemetryParams } from '@parkio/validation';
 import Constants from 'expo-constants';
+import { installedAppVersion } from '@/config/appVersion';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 
 export type ProductAnalyticsEventName =
@@ -132,7 +133,7 @@ function ensureClient(): ProductAnalyticsClient {
     posthog: apiKey && host ? { apiKey, host } : undefined,
     idleTimeoutMs: 60_000,
     heartbeatIntervalMs: 0,
-    appVersion: Constants.expoConfig?.version,
+    appVersion: installedAppVersion().version ?? undefined,
   });
   return client;
 }
