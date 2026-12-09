@@ -34,6 +34,48 @@ function renderPage() {
   });
 }
 
+describe('AdminDashboardPage numbers', () => {
+  function useLargeNumbers() {
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/dashboard`, () =>
+        HttpResponse.json({ ...dashboard, totalUsers: 12345, verificationConversionRate: 0.456 }),
+      ),
+      http.get(`${API_BASE}/analytics/overview`, () =>
+        HttpResponse.json({
+          totalParkingCreated: 23456,
+          totalParkingVerified: 0,
+          totalParkingClaimed: 0,
+          totalParkingRejected: 0,
+          totalPointsEarned: 1000000,
+          totalLevelUps: 0,
+          totalNotificationsCreated: 0,
+        }),
+      ),
+    );
+  }
+
+  it('groups the numbers in the app language', async () => {
+    useLargeNumbers();
+    renderPage();
+
+    expect(await screen.findByText('12,345')).toBeInTheDocument();
+    expect(screen.getByText('46%')).toBeInTheDocument();
+    expect(await screen.findByText('23,456')).toBeInTheDocument();
+    expect(screen.getByText('1,000,000')).toBeInTheDocument();
+  });
+
+  it('groups them in Turkish', async () => {
+    await withLocale('tr');
+    useLargeNumbers();
+    renderPage();
+
+    expect(await screen.findByText('12.345')).toBeInTheDocument();
+    expect(screen.getByText('%46')).toBeInTheDocument();
+    expect(await screen.findByText('1.000.000')).toBeInTheDocument();
+  });
+});
+
 // #809: the verification counts leave out erased accounts, so the page says so; otherwise verified
 // plus unverified, short of the total, reads as an error.
 describe('AdminDashboardPage verification counts', () => {

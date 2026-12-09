@@ -7,7 +7,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
   '',
@@ -18,9 +20,18 @@ const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
 
 function formatInstant(value: string | null | undefined, fallback: string): string {
   if (!value) return fallback;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return fallback;
-  return date.toLocaleString();
+  if (Number.isNaN(new Date(value).getTime())) return fallback;
+  return formatAppInstant(value);
+}
+
+/** A range whose start is after its end can match nothing. */
+function impossibleRange(from: string, to: string): boolean {
+  return Boolean(from && to) && Date.parse(from) > Date.parse(to);
+}
+
+/** The server always writes the header line; a file with nothing after it holds no subscription. */
+function csvHasRows(csv: string): boolean {
+  return csv.split(/\r?\n/).filter((line) => line.trim() !== '').length > 1;
 }
 
 const UTF8_BOM = '\uFEFF';
@@ -49,6 +60,7 @@ export function AdminWaitlistPage() {
   const [exportError, setExportError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
   const [exportTruncation, setExportTruncation] = useState<{ matching: number; limit: number } | null>(null);
+  const [exportEmpty, setExportEmpty] = useState(false);
   const [confirmedFrom, setConfirmedFrom] = useState('');
   const [confirmedTo, setConfirmedTo] = useState('');
 
@@ -56,6 +68,8 @@ export function AdminWaitlistPage() {
   const createdFrom = params.get('createdFrom') ?? '';
   const createdTo = params.get('createdTo') ?? '';
   const page = Number(params.get('page') ?? '0') || 0;
+  const createdRangeInvalid = impossibleRange(createdFrom, createdTo);
+  const confirmedRangeInvalid = impossibleRange(confirmedFrom, confirmedTo);
 
   const summaryQuery = useQuery({
     queryKey: adminKeys.waitlistSummary(),
@@ -72,6 +86,7 @@ export function AdminWaitlistPage() {
         page,
         size: 20,
       }),
+    enabled: !createdRangeInvalid,
   });
 
   function update(next: Record<string, string>) {
@@ -87,12 +102,22 @@ export function AdminWaitlistPage() {
   async function onExportConfirmed() {
     setExportError(null);
     setExportTruncation(null);
+    setExportEmpty(false);
+    if (confirmedRangeInvalid) return;
     setExporting(true);
     try {
       const result = await waitlistApi.exportConfirmedCsv({
         confirmedFrom: confirmedFrom || undefined,
         confirmedTo: confirmedTo || undefined,
       });
+      // The row count, when the server sends it, decides; otherwise the file's own lines do.
+      const empty =
+        !result.truncated &&
+        (result.matchingRows !== undefined ? result.matchingRows === 0 : !csvHasRows(result.csv));
+      if (empty) {
+        setExportEmpty(true);
+        return;
+      }
       downloadCsv('parkio-waitlist-confirmed.csv', result.csv);
       if (result.truncated) {
         setExportTruncation({ matching: result.matchingRows ?? 0, limit: result.rowLimit ?? 0 });
@@ -114,7 +139,11 @@ export function AdminWaitlistPage() {
         {summaryQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : summaryQuery.isError ? (
-          <FriendlyApiErrorMessage error={summaryQuery.error} />
+          <RetryableErrorAlert
+            error={summaryQuery.error}
+            onRetry={summaryQuery.refetch}
+            retrying={summaryQuery.isFetching}
+          />
         ) : (
           <div className="flex flex-wrap gap-md">
             <SoftBadge>{t('waitlist.counts.pending', { count: summaryQuery.data.pending })}</SoftBadge>
@@ -186,10 +215,24 @@ export function AdminWaitlistPage() {
               onChange={(e) => setConfirmedTo(fromLocalDateTimeInput(e.target.value))}
             />
           </div>
-          <Button type="button" onClick={() => void onExportConfirmed()} disabled={exporting}>
+          <Button
+            type="button"
+            onClick={() => void onExportConfirmed()}
+            disabled={exporting || confirmedRangeInvalid}
+          >
             {exporting ? t('waitlist.exporting') : t('waitlist.exportConfirmed')}
           </Button>
         </div>
+        {confirmedRangeInvalid ? (
+          <p role="alert" className="mb-0 mt-sm text-body-md text-error">
+            {t('waitlist.rangeInvalid')}
+          </p>
+        ) : null}
+        {exportEmpty ? (
+          <p role="status" className="mb-0 mt-sm text-body-md font-semibold text-on-surface">
+            {t('waitlist.exportEmpty')}
+          </p>
+        ) : null}
         {exportError ? (
           <div className="mt-sm">
             <FriendlyApiErrorMessage error={exportError} />
@@ -204,10 +247,28 @@ export function AdminWaitlistPage() {
       </Card>
 
       <Card title={t('waitlist.subscriptions')} className="mt-lg">
-        {listQuery.isPending ? (
+        {createdRangeInvalid ? (
+          <p role="alert" className="m-0 text-body-md text-error">
+            {t('waitlist.rangeInvalid')}
+          </p>
+        ) : listQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : listQuery.isError ? (
-          <FriendlyApiErrorMessage error={listQuery.error} />
+          <RetryableErrorAlert error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
+        ) : listQuery.data.content.length === 0 && page > 0 && listQuery.data.totalElements > 0 ? (
+          // A page past the last one (an old link, or the last row changed status): offer the last page.
+          <EmptyState
+            title={t('users.pagination.beyondLast')}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => update({ page: String(Math.max(listQuery.data.totalPages - 1, 0)) })}
+              >
+                {t('users.pagination.lastPage')}
+              </Button>
+            }
+          />
         ) : listQuery.data.content.length === 0 ? (
           <EmptyState title={t('waitlist.emptyTitle')} description={t('waitlist.emptyDescription')} />
         ) : (

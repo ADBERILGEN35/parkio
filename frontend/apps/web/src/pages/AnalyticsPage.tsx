@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ParkioApiError } from '@parkio/api-client';
-import type { AnalyticsMetricType } from '@parkio/types';
+import type { AnalyticsMetricType, ParkioLocale } from '@parkio/types';
 import {
   Button,
   Card,
@@ -19,9 +19,12 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
-import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { analyticsKeys } from '@/data/keys';
+import { INTL_LOCALE } from '@/i18n/config';
+import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { formatNumber } from '@/lib/format';
 import i18n from 'i18next';
+import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /**
  * Platform analytics dashboard (ADMIN via manifest policy + gateway). KPI
@@ -44,6 +47,20 @@ export function AnalyticsPage() {
       </div>
     </PageShell>
   );
+}
+
+function intlLocale(): string {
+  return INTL_LOCALE[i18n.language as ParkioLocale] ?? INTL_LOCALE.tr;
+}
+
+/**
+ * analytics-service books a day in UTC (`2026-12-09`). It is shown as that calendar day, in the
+ * app language, and the column says UTC: an event at 01:30 Istanbul time is on the day before.
+ */
+function formatUtcDay(day: string): string {
+  const time = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(time)) return day;
+  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(time);
 }
 
 const METRIC_ICON: Record<AnalyticsMetricType, string> = {
@@ -76,30 +93,30 @@ function OverviewCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
           <MetricCard
             label={t('overview.spotsCreated')}
-            value={query.data.totalParkingCreated}
+            value={formatNumber(query.data.totalParkingCreated)}
             icon="add_location_alt"
           />
           <MetricCard
             label={t('overview.verifications')}
-            value={query.data.totalParkingVerified}
+            value={formatNumber(query.data.totalParkingVerified)}
             icon="verified"
           />
-          <MetricCard label={t('overview.claims')} value={query.data.totalParkingClaimed} icon="how_to_reg" />
+          <MetricCard label={t('overview.claims')} value={formatNumber(query.data.totalParkingClaimed)} icon="how_to_reg" />
           <MetricCard
             label={t('overview.rejections')}
-            value={query.data.totalParkingRejected}
+            value={formatNumber(query.data.totalParkingRejected)}
             icon="cancel"
           />
-          <MetricCard label={t('overview.pointsEarned')} value={query.data.totalPointsEarned} icon="stars" />
-          <MetricCard label={t('overview.levelUps')} value={query.data.totalLevelUps} icon="military_tech" />
+          <MetricCard label={t('overview.pointsEarned')} value={formatNumber(query.data.totalPointsEarned)} icon="stars" />
+          <MetricCard label={t('overview.levelUps')} value={formatNumber(query.data.totalLevelUps)} icon="military_tech" />
           <MetricCard
             label={t('overview.notifications')}
-            value={query.data.totalNotificationsCreated}
+            value={formatNumber(query.data.totalNotificationsCreated)}
             icon="notifications"
           />
         </div>
@@ -122,7 +139,7 @@ function DailyCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="calendar_month" title={t('daily.emptyTitle')} />
       ) : (
@@ -134,14 +151,14 @@ function DailyCard() {
             t('daily.headers.sum'),
           ]}
         >
-          {query.data.map((row) => (
+          {newestDayFirst(query.data).map((row) => (
             <tr key={`${row.date}-${row.metricType}`} className="border-t border-outline-variant/30">
-              <Td>{row.date}</Td>
+              <Td>{formatUtcDay(row.date)}</Td>
               <Td>
                 <MetricLabel type={row.metricType} />
               </Td>
-              <Td>{row.eventCount}</Td>
-              <Td>{row.sumValue}</Td>
+              <Td>{formatNumber(row.eventCount)}</Td>
+              <Td>{formatNumber(row.sumValue)}</Td>
             </tr>
           ))}
         </DataTable>
@@ -164,7 +181,7 @@ function ParkingCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="filter_alt" title={t('parking.emptyTitle')} />
       ) : (
@@ -176,8 +193,8 @@ function ParkingCard() {
               <Td>
                 <MetricLabel type={row.metricType} />
               </Td>
-              <Td>{row.eventCount}</Td>
-              <Td>{row.sumValue}</Td>
+              <Td>{formatNumber(row.eventCount)}</Td>
+              <Td>{formatNumber(row.sumValue)}</Td>
             </tr>
           ))}
         </DataTable>
@@ -200,7 +217,7 @@ function MetricsCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="analytics" title={t('metrics.emptyTitle')} />
       ) : (
@@ -216,8 +233,8 @@ function MetricsCard() {
               <Td>
                 <MetricLabel type={row.metricType} />
               </Td>
-              <Td>{row.totalCount}</Td>
-              <Td>{row.totalValue}</Td>
+              <Td>{formatNumber(row.totalCount)}</Td>
+              <Td>{formatNumber(row.totalValue)}</Td>
             </tr>
           ))}
         </DataTable>
@@ -253,7 +270,11 @@ function UserLookupCard() {
     enabled: lookupUserId !== null,
   });
 
-  const onSubmit = handleSubmit((values) => setLookupUserId(values.userId));
+  const onSubmit = handleSubmit((values) => {
+    // The same id again (after a failure, say) asks again; a new id starts its own query.
+    if (values.userId === lookupUserId) void query.refetch();
+    else setLookupUserId(values.userId);
+  });
 
   return (
     <Card title={t('userLookup.title')}>
@@ -267,7 +288,10 @@ function UserLookupCard() {
             label={t('userLookup.userIdLabel')}
             placeholder={t('userLookup.userIdPlaceholder')}
             className="font-mono"
-            error={errors.userId?.message}
+            error={fieldErrorMessage(t, errors.userId, {
+              label: t('userLookup.userIdLabel'),
+              issues: { invalid_string: 'userLookup.invalidId' },
+            })}
             {...register('userId')}
           />
           <div className="flex flex-wrap gap-sm">
@@ -293,7 +317,12 @@ function UserLookupCard() {
         </div>
       ) : query.isError ? (
         <div className="mt-sm">
-          <FriendlyApiErrorMessage error={query.error} mapper={(error) => mapUserLookupError(t, error)} />
+          <RetryableErrorAlert
+            error={query.error}
+            mapper={(error) => mapUserLookupError(t, error)}
+            onRetry={query.refetch}
+            retrying={query.isFetching}
+          />
         </div>
       ) : query.data.length === 0 ? (
         <div className="mt-sm">
@@ -313,14 +342,21 @@ function UserLookupCard() {
                 <Td>
                   <MetricLabel type={row.metricType} />
                 </Td>
-                <Td>{row.eventCount}</Td>
-                <Td>{row.sumValue}</Td>
+                <Td>{formatNumber(row.eventCount)}</Td>
+                <Td>{formatNumber(row.sumValue)}</Td>
               </tr>
             ))}
           </DataTable>
         </div>
       )}
     </Card>
+  );
+}
+
+/** Today's rows first; the server sends the whole history oldest first. */
+function newestDayFirst<T extends { date: string; metricType: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) =>
+    a.date === b.date ? a.metricType.localeCompare(b.metricType) : a.date < b.date ? 1 : -1,
   );
 }
 

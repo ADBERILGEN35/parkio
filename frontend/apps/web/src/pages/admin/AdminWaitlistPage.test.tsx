@@ -24,12 +24,12 @@ vi.mock('@/app/AppRuntimeContext', async () => {
   };
 });
 
-function renderPage() {
+function renderPage(path = '/admin/waitlist') {
   return renderWithProviders(
     <Routes>
       <Route path="/admin/waitlist" element={<AdminWaitlistPage />} />
     </Routes>,
-    { authRoles: ['ADMIN'], initialEntries: ['/admin/waitlist'] },
+    { authRoles: ['ADMIN'], initialEntries: [path] },
   );
 }
 
@@ -148,5 +148,66 @@ describe('AdminWaitlistPage confirmed export', () => {
 
     await waitFor(() => expect(exportConfirmedCsv).toHaveBeenCalled());
     expect(screen.queryByText(/Only the first/)).not.toBeInTheDocument();
+  });
+});
+
+describe('AdminWaitlistPage dead ends', () => {
+  beforeEach(() => {
+    adminSummary.mockReset().mockResolvedValue({ pending: 0, confirmed: 0, withdrawn: 0, total: 0 });
+    adminList.mockReset().mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    exportConfirmedCsv.mockReset();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:export'), revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  });
+
+  it('saves no file and says so when no confirmed subscription matches', async () => {
+    exportConfirmedCsv.mockResolvedValue({ csv: '\uFEFFemail,confirmed_at\r\n', truncated: false });
+    await withLocale('en');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export confirmed CSV' }));
+
+    expect(await screen.findByText(/Nothing to export/)).toHaveAttribute('role', 'status');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('sends no request for a range whose start is after its end', async () => {
+    await withLocale('en');
+    renderPage('/admin/waitlist?createdFrom=2026-12-09T10:00:00.000Z&createdTo=2026-12-01T10:00:00.000Z');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The start of the range is after its end');
+    expect(adminList).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Confirmed from'), { target: { value: '2026-12-09T00:00' } });
+    fireEvent.change(screen.getByLabelText('Confirmed before'), { target: { value: '2026-12-01T00:00' } });
+    expect(screen.getByRole('button', { name: 'Export confirmed CSV' })).toBeDisabled();
+    expect(exportConfirmedCsv).not.toHaveBeenCalled();
+  });
+
+  it('offers the last page on a page past the end', async () => {
+    adminList.mockImplementation(async ({ page }: { page: number }) => ({
+      content: [],
+      page,
+      size: 20,
+      totalElements: 21,
+      totalPages: 2,
+    }));
+    await withLocale('en');
+    renderPage('/admin/waitlist?page=5');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Go to the last page' }));
+
+    await waitFor(() => expect(adminList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })));
+  });
+
+  it('asks again from a failed list', async () => {
+    adminList.mockRejectedValueOnce(new Error('offline'));
+    await withLocale('en');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('No subscriptions match')).toBeInTheDocument();
+    expect(adminList).toHaveBeenCalledTimes(2);
   });
 });

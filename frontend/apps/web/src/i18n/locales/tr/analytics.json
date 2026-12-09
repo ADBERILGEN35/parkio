@@ -14,7 +14,7 @@
     "title": "Günlük anlık görüntüler",
     "emptyTitle": "Henüz günlük anlık görüntü yok",
     "headers": {
-      "date": "Tarih",
+      "date": "Tarih (UTC)",
       "metric": "Metrik",
       "events": "Olaylar",
       "sum": "Toplam"
@@ -43,6 +43,7 @@
     "info": "Yalnızca kendi analitiğinizi görebilirsiniz. Moderatör veya yönetici olsanız bile başka bir kullanıcının kimliği reddedilir.",
     "userIdLabel": "Kullanıcı kimliği",
     "userIdPlaceholder": "00000000-0000-0000-0000-000000000000",
+    "invalidId": "Tam bir kullanıcı kimliği (UUID) girin.",
     "fetch": "Analitiği getir",
     "loading": "Yükleniyor…",
     "useMyId": "Kimliğimi kullan",

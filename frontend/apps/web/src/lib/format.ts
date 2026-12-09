@@ -14,6 +14,16 @@ export function formatInstant(value: string, locale?: ParkioLocale): string {
   return date.toLocaleString(INTL_LOCALE[resolveLocale(locale)]);
 }
 
+/**
+ * A count, sum or share in the app language's grouping (`12.345` in Turkish, `12,345` in English);
+ * float noise is cut at two decimals unless `options` says otherwise.
+ */
+export function formatNumber(value: number, options?: Intl.NumberFormatOptions, locale?: ParkioLocale): string {
+  return new Intl.NumberFormat(INTL_LOCALE[resolveLocale(locale)], { maximumFractionDigits: 2, ...options }).format(
+    value,
+  );
+}
+
 /** `STREET_PARKING` → `Street parking`. Tolerant of unknown enum values. */
 export function humanizeEnum(value: string): string {
   const words = value.toLowerCase().split('_').join(' ');
