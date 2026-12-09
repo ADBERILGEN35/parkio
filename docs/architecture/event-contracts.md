@@ -513,6 +513,45 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotRejectionApplied: notification-service consumer
+
+The payload and the producer's rules are in the section `ParkingSpotRejectionAppliedEvent`. This is
+how `notification-service` consumes it.
+
+- **Consumer:** `ParkingEventsKafkaConsumer`, group `parkio.notification`, topic `parkio.parking.spot`.
+  Before the producer ships, the type is simply never seen; nothing else depends on it.
+- **Dedupe:** the inbox claims `eventId`, so a redelivery creates nothing.
+- **Erasure:** the owner fence runs before anything is written. An owner erased after the event
+  was written, or the erasure sentinel as owner, gets nothing: no notification, no push attempt,
+  no per-spot key.
+- **Notice:** one in-app notification (plus one push attempt per active device token, as for
+  every notification) of type `SYSTEM`, metadata `messageKey=spotRejected`, `source` (`AI` or
+  `MODERATOR`), `reasonCode`, `parkingSpotId`, `deeplink=/my-spots`. The title and body are
+  rendered in the owner's language and differ by `source`. A `reasonCode` the service does not
+  know is stored as `OTHER`. No penalty and no other side effect.
+- **One notice per rejected spot:** the same decision can also arrive as moderation-service's
+  `ParkingSpotRejectedByModerator` (when it names the owner) or as a legacy `ParkingSpotRejected`.
+  Each of the three handlers claims the inbox key `nameUUIDFromBytes("SpotRejectionNotice|" +
+  parkingSpotId)` (event type `SpotRejectionNotice`) in the transaction that creates the notice,
+  and creates none when the key is already claimed. `REJECTED` is terminal, so one notice per
+  spot is one per rejection. The notice's id is derived from the spot as well
+  (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`).
+- **Order:** for a case rejection that names the owner the order is deterministic, not a race:
+  moderation-service emits `ParkingSpotRejectedByModerator` first, parking-service consumes and
+  applies it, and only then writes `ParkingSpotRejectionApplied`. So the moderator's notice
+  (`WARNING`, `spotRejectedByModerator`) always exists first. When `ParkingSpotRejectionApplied`
+  finds the key claimed, it rewrites that notice in place into its own shape (type, title, body,
+  metadata, `deeplink=/my-spots`), keeping the row's id, read state and creation time, with no
+  second push; if the row no longer exists it does nothing. In the other order (the applied
+  notice first) the moderator and legacy handlers add nothing.
+- **Key lifetime:** the key lives as long as inbox rows
+  (`parkio.lifecycle.retention.inbox-retention`, 30 days). A dead-letter replay or a consumer
+  offset reset of one of these events after that would notify the owner again.
+- **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
+  than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
+  listener's error handler retries the record twice and then publishes it to
+  `parkio.dlt.notification` and moves on, so the partition is not blocked.
+
 ## ParkingSpotReviewFailedEvent
 
 - **Producer:** `parking-service`, when a spot moves to its terminal `REVIEW_FAILED` state: it

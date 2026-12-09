@@ -56,4 +56,31 @@ class LocalizedNotificationCatalogTest {
         assertThat(tr.body()).isEqualTo("Tebrikler — 4. seviyeye ulaştınız.");
         assertThat(en.body()).isEqualTo("Congratulations — you reached level 4.");
     }
+
+    /** The owner's rejection notice names the kind of decider; the reason is shown on the owner's spots. */
+    @Test
+    void spotRejectedRendersTrAndEnPerSource() {
+        Map<String, String> ai = Map.of("source", "AI", "reasonCode", "IMAGE_TOO_DARK");
+        Map<String, String> moderator = Map.of("source", "MODERATOR", "reasonCode", "MANUAL_MODERATOR_REJECTION");
+
+        NotificationTemplate.RenderedContent trAi =
+                LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.TR, ai);
+        NotificationTemplate.RenderedContent trModerator =
+                LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.TR, moderator);
+        NotificationTemplate.RenderedContent enAi =
+                LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.EN, ai);
+        NotificationTemplate.RenderedContent enModerator =
+                LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.EN, moderator);
+
+        assertThat(trAi.title()).isEqualTo("Paylaşımınız reddedildi").isEqualTo(trModerator.title());
+        assertThat(trAi.body()).isEqualTo("Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için"
+                + " park yeri yayınlanmadı. Nedenini Yerlerim sayfasında görebilirsiniz.");
+        assertThat(trModerator.body()).isEqualTo("Paylaştığınız park yeri bir moderatör tarafından reddedildi."
+                + " Nedenini Yerlerim sayfasında görebilirsiniz.");
+        assertThat(enAi.title()).isEqualTo("Your shared spot was rejected").isEqualTo(enModerator.title());
+        assertThat(enAi.body()).isEqualTo("The photo of the parking spot you shared did not pass the automatic check,"
+                + " so the spot was not published. You can see why in My spots.");
+        assertThat(enModerator.body())
+                .isEqualTo("The parking spot you shared was rejected by a moderator. You can see why in My spots.");
+    }
 }
