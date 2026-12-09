@@ -23,6 +23,11 @@ const FLAGS = [
 ];
 const ALLOWED_ENVS = new Set(['development', 'hosted-beta', 'production']);
 
+/** The URL as written, without user-info: a value such as http://user:pw@host must not print its credentials. */
+function withoutUserInfo(raw) {
+  return String(raw ?? '').replace(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)?[^/?#]*@/, '$1');
+}
+
 function fail(message) {
   console.error(`[validate-release-env] ${message}`);
   process.exit(1);
@@ -112,12 +117,13 @@ if (process.env.EXPO_PUBLIC_APP_ENV !== expectedAppEnv) {
   );
 }
 
+const shownApiUrl = withoutUserInfo(process.env.EXPO_PUBLIC_API_BASE_URL);
 let apiUrl;
 try {
   apiUrl = new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
 } catch {
   fail(
-    `EXPO_PUBLIC_API_BASE_URL must be a valid URL; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+    `EXPO_PUBLIC_API_BASE_URL must be a valid URL; got "${shownApiUrl}".`,
   );
 }
 
@@ -131,7 +137,7 @@ if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'ht
   const optedIn = process.env[CLEARTEXT_OPT_IN] === '1';
   if (!optedIn) {
     fail(
-      `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${process.env.EXPO_PUBLIC_API_BASE_URL}". ` +
+      `EXPO_PUBLIC_API_BASE_URL must use https outside development; got "${shownApiUrl}". ` +
         `A local end-to-end build against the emulator's host may set ${CLEARTEXT_OPT_IN}=1.`,
     );
   }
@@ -140,7 +146,7 @@ if (process.env.EXPO_PUBLIC_APP_ENV !== 'development' && apiUrl.protocol !== 'ht
   }
   if (apiUrl.protocol !== 'http:' || !LOCAL_API_HOSTS.has(apiUrl.hostname)) {
     fail(
-      `${CLEARTEXT_OPT_IN} only allows http to ${[...LOCAL_API_HOSTS].join(', ')}; got "${process.env.EXPO_PUBLIC_API_BASE_URL}".`,
+      `${CLEARTEXT_OPT_IN} only allows http to ${[...LOCAL_API_HOSTS].join(', ')}; got "${shownApiUrl}".`,
     );
   }
   console.warn(

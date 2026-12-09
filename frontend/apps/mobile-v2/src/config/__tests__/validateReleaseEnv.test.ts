@@ -116,6 +116,25 @@ describe('validate-release-env', () => {
     expect(result.stdout).not.toContain('user:pw');
   });
 
+  it('prints no user-info in its refusals either', () => {
+    const refusals = [
+      // not a URL
+      validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'https://user:pw@exa mple.test/api' }),
+      // cleartext outside development
+      validate('hosted-beta', { EXPO_PUBLIC_API_BASE_URL: 'http://user:pw@api.example.test/api/v1' }),
+      // cleartext to a host the opt-in does not cover
+      validate('hosted-beta', {
+        EXPO_PUBLIC_API_BASE_URL: 'http://user:pw@api.example.test/api/v1',
+        PARKIO_ALLOW_CLEARTEXT_API: '1',
+      }),
+    ];
+    for (const result of refusals) {
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('mple.test');
+      expect(result.stderr).not.toContain('user:pw');
+    }
+  });
+
   it('refuses a profile it does not know', () => {
     expect(validate('staging-typo').status).toBe(1);
   });
