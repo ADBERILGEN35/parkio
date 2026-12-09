@@ -1,7 +1,7 @@
 import { AUTH_USER_STATUSES, type AuthUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -46,15 +46,30 @@ export function AdminUsersPage() {
   const q = params.get('q') ?? '';
   const status = (params.get('status') ?? '') as AuthUserStatus | '';
   const page = Number(params.get('page') ?? '0') || 0;
-  const searchedQ = useDebouncedValue(q, SEARCH_DEBOUNCE_MS);
+  // What is typed; it reaches the address (and the request) after a pause, with page 0 at the
+  // same moment, so no request is sent for the old search on the first page.
+  const [draft, setDraft] = useState(q);
+  const searchedDraft = useDebouncedValue(draft, SEARCH_DEBOUNCE_MS);
+  const latest = useRef({ q, params, setParams });
+  latest.current = { q, params, setParams };
+  useEffect(() => setDraft(q), [q]);
+  useEffect(() => {
+    const current = latest.current;
+    if (searchedDraft === current.q) return;
+    const merged = new URLSearchParams(current.params);
+    if (searchedDraft) merged.set('q', searchedDraft);
+    else merged.delete('q');
+    merged.set('page', '0');
+    current.setParams(merged, { replace: true });
+  }, [searchedDraft]);
 
   const query = useQuery({
-    queryKey: adminKeys.users(searchedQ, status, page),
+    queryKey: adminKeys.users(q, status, page),
     // The table stays while the next page or search loads.
     placeholderData: keepPreviousData,
     queryFn: () =>
       adminApi.listUsers({
-        q: searchedQ || undefined,
+        q: q || undefined,
         status: status || undefined,
         page,
         size: 20,
@@ -62,15 +77,14 @@ export function AdminUsersPage() {
       }),
   });
 
-  /** `replace`: typing in the search edits the current history entry instead of adding one. */
-  function update(next: Record<string, string>, options?: { replace?: boolean }) {
+  function update(next: Record<string, string>) {
     const merged = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
       if (!v) merged.delete(k);
       else merged.set(k, v);
     }
     if (!('page' in next)) merged.set('page', '0');
-    setParams(merged, options);
+    setParams(merged);
   }
 
   return (
@@ -81,14 +95,14 @@ export function AdminUsersPage() {
           <div className="min-w-0 flex-1">
             <Input
               label={t('users.searchLabel')}
-              value={q}
+              value={draft}
               onChange={(e) => {
                 const id = e.target.value.trim();
                 if (USER_ID_PATTERN.test(id)) {
                   navigate(`/admin/users/${id.toLowerCase()}`);
                   return;
                 }
-                update({ q: e.target.value }, { replace: true });
+                setDraft(e.target.value);
               }}
               placeholder={t('users.searchPlaceholder')}
             />

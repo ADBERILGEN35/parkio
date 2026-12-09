@@ -144,6 +144,29 @@ describe('AdminUsersPage search and paging', () => {
     expect(router.state.location.search).toBe('?q=leav&page=0');
   });
 
+  it('sends no request for the old search on the first page when typing on a later page', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(`${params.get('q') ?? ''}@${params.get('page')}`);
+        return HttpResponse.json(page([ERASING_USER]));
+      }),
+    );
+    const { router } = renderWithProviders(<AdminUsersPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/admin/users?q=old&page=3'],
+    });
+    await screen.findByRole('table');
+
+    await userEvent.setup().type(screen.getByRole('textbox', { name: /Search by email/ }), 'x');
+
+    await waitFor(() => expect(requests).toContain('oldx@0'));
+    expect(requests).toEqual(['old@3', 'oldx@0']);
+    expect(router.state.location.search).toBe('?q=oldx&page=0');
+  });
+
   it('offers the last page for a page past the end', async () => {
     const pages: Array<string | null> = [];
     server.use(
