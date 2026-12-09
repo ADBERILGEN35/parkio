@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
+import { staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
 
 const errorReportingProvider = process.env.VITE_FRONTEND_ERROR_REPORTING ?? 'disabled';
 const sourcemap = errorReportingProvider === 'disabled' ? false : 'hidden';
@@ -14,6 +15,7 @@ export default defineConfig({
   plugins: [
     react(),
     serviceWorkerVersionPlugin(),
+    staffOnDemandPlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
   ],
   resolve: {
