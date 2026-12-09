@@ -115,6 +115,8 @@ class ParkingEventsKafkaConsumerTest {
         payload.put("source", "MODERATOR");
         payload.put("reasonCode", "MANUAL_MODERATOR_REJECTION");
         payload.put("occurredAt", occurredAt);
+        // A field a later producer version may append; production reads with fail-on-unknown-properties off.
+        payload.put("addedInALaterVersion", "ignored");
 
         consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload), null, ack);
 
