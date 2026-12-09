@@ -92,7 +92,8 @@ export default {
         'container-margin': '20px',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        // 'Inter Variable' is the self-hosted face (src/styles/index.css); 'Inter' an installed copy.
+        sans: ['"Inter Variable"', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
       },
       fontSize: {
         'display-lg': ['48px', { lineHeight: '1.1', letterSpacing: '-0.02em', fontWeight: '700' }],
