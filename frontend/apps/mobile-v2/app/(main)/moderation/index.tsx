@@ -54,6 +54,8 @@ export default function ModerationQueueScreen() {
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<Section>('cases');
   const [status, setStatus] = useState<ModerationStatus>('OPEN');
+  // The spinner is for the user's own pull only, not for the minute poll.
+  const [pulling, setPulling] = useState(false);
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -145,8 +147,11 @@ export default function ModerationQueueScreen() {
               data={cases.data}
               keyExtractor={(item) => item.id}
               contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
-              refreshing={cases.isRefetching}
-              onRefresh={() => void cases.refetch()}
+              refreshing={pulling}
+              onRefresh={() => {
+                setPulling(true);
+                void cases.refetch().finally(() => setPulling(false));
+              }}
               renderItem={({ item }) => (
                 <CaseRow
                   moderationCase={item}
