@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   CancellationError,
@@ -121,18 +121,19 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
 
   // A permission granted later (in Settings, read again when the app is back) ends the refusal
   // the control shows; it would otherwise keep offering Settings until the app restarts.
-  const previousStatusRef = useRef(location.status);
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  useEffect(() => {
-    const previous = previousStatusRef.current;
-    previousStatusRef.current = location.status;
-    if (previous === 'granted' || location.status !== 'granted') return;
-    if (phaseRef.current === 'permissionDeniedAsk' || phaseRef.current === 'permissionDeniedSettings') {
-      recheckPermissionRef.current = false;
-      clearAttempt();
+  // A key of a refused attempt is dropped by the next start; a later start asks the system again,
+  // which answers at once for a granted permission.
+  const [seenStatus, setSeenStatus] = useState(location.status);
+  if (seenStatus !== location.status) {
+    setSeenStatus(location.status);
+    if (
+      location.status === 'granted' &&
+      (phase === 'permissionDeniedAsk' || phase === 'permissionDeniedSettings')
+    ) {
+      setAttemptKey(null);
+      setPhase('idle');
     }
-  }, [clearAttempt, location.status]);
+  }
 
   const stillSameUser = useCallback((startedUserId: string | null, startedEpoch: number) => {
     const state = useAuthStore.getState();
