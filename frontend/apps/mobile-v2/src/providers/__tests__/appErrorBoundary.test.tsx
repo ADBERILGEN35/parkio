@@ -208,6 +208,18 @@ describe('recorded error messages', () => {
     expect(record.message).toContain('[token]');
   });
 
+  // A parse error can carry a whole HTML body: redaction must not stall the crash handler on it.
+  it('are redacted quickly however long the message is', async () => {
+    const huge = `parse failed: ${'w'.repeat(60_000)} ${'x.'.repeat(20_000)}`;
+    const started = Date.now();
+
+    await recordAppError(new Error(huge), 'global');
+
+    expect(Date.now() - started).toBeLessThan(1_000);
+    const [record] = await readRecentAppErrors();
+    expect(record.message.length).toBeLessThanOrEqual(200);
+  });
+
   it('are forgotten when cleared at sign-out', async () => {
     await recordAppError(new Error('first'), 'global');
 

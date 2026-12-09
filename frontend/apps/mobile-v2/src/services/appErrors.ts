@@ -19,6 +19,12 @@ const LOG_KEY = 'app-error-log';
 const LOG_LIMIT = 20;
 /** Messages can quote server data; keep only enough to recognise the error. */
 const MESSAGE_LIMIT = 200;
+/**
+ * Redaction reads at most this much: an error can carry a whole response body, and the patterns
+ * must not stall the crash handler on it. Generous enough that redaction still sees whole tokens
+ * around the final cut.
+ */
+const REDACTION_INPUT_LIMIT = 2_000;
 
 let writes: Promise<void> = Promise.resolve();
 
@@ -39,7 +45,7 @@ function describe(error: unknown): { name: string; message: string } {
   const raw = error instanceof Error ? error.message : String(error);
   return {
     name: error instanceof Error ? error.name || 'Error' : typeof error,
-    message: redactErrorMessage(raw).slice(0, MESSAGE_LIMIT),
+    message: redactErrorMessage(raw.slice(0, REDACTION_INPUT_LIMIT)).slice(0, MESSAGE_LIMIT),
   };
 }
 
