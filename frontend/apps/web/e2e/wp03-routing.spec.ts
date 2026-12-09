@@ -943,7 +943,8 @@ test.describe('WP-03 canonical routing acceptance', () => {
       '/login': 'Welcome back',
       '/register': 'Create your account',
       '/forgot-password': 'Reset your password',
-      '/reset-password': 'Choose a new password',
+      // Visited without a token: the page explains the link cannot be used instead of a dead form.
+      '/reset-password': 'This link cannot be used',
       '/check-email': 'Check your email',
       '/verify-email': 'Verify your email',
       '/privacy': 'Privacy Policy',
@@ -1018,7 +1019,8 @@ test.describe('WP-03 canonical routing acceptance', () => {
       '/login': 'Welcome back',
       '/register': 'Create your account',
       '/forgot-password': 'Reset your password',
-      '/reset-password': 'Choose a new password',
+      // Visited without a token: the page explains the link cannot be used instead of a dead form.
+      '/reset-password': 'This link cannot be used',
       '/check-email': 'Check your email',
       '/verify-email': 'Verify your email',
       '/preparing': /Preparing your account|Parkio/,
