@@ -40,6 +40,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { useForm, type DefaultValues, type UseFormRegisterReturn } from 'react-hook-form';
 import i18n from 'i18next';
@@ -402,6 +403,16 @@ export function UploadPage() {
 
   const goBack = () => setStep((s) => Math.max(s - 1, STEP_PHOTO));
 
+  // A new step moves focus to its heading: keyboard and screen-reader users start at its top,
+  // and a repeated Enter on "Continue" cannot land on "Upload & create spot".
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownStepRef = useRef(step);
+  useEffect(() => {
+    if (shownStepRef.current === step) return;
+    shownStepRef.current = step;
+    headingRef.current?.focus();
+  }, [step]);
+
   const submitCreate = handleSubmit(async (formValues) => {
     setSubmitError(null);
 
@@ -494,7 +505,7 @@ export function UploadPage() {
     <>
       {leaveConfirmDialog}
     <WizardContainer>
-      <WizardHeader step={step} />
+      <WizardHeader step={step} headingRef={headingRef} />
 
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
@@ -508,6 +519,8 @@ export function UploadPage() {
                 type="file"
                 accept={ACCEPTED_TYPES}
                 aria-label={t("upload.spotPhotoAria")}
+                // The visible drop zone and buttons open it; a 1 px tab stop would be invisible.
+                tabIndex={-1}
                 className="sr-only"
                 onChange={onFileChange}
               />
@@ -848,12 +861,21 @@ export function UploadPage() {
             </Button>
 
             {step < STEP_REVIEW ? (
-              <Button type="button" onClick={() => void goNext()} disabled={preparingPhoto}>
+              <Button key="next" type="button" onClick={() => void goNext()} disabled={preparingPhoto}>
                 {t('upload.next')}
                 <Icon name="arrow_forward" className="text-[16px] leading-none" />
               </Button>
             ) : (
-              <Button type="button" onClick={() => void submitCreate()} disabled={pending}>
+              <Button
+                key="submit"
+                type="button"
+                // The second click of a double click on "Continue" must not share unseen.
+                onClick={(event) => {
+                  if (event.detail > 1) return;
+                  void submitCreate();
+                }}
+                disabled={pending}
+              >
                 {pending ? (
                   <Icon
                     name="progress_activity"
@@ -887,7 +909,13 @@ function WizardContainer({ children }: { children: ReactNode }) {
   );
 }
 
-function WizardHeader({ step }: { step: number }) {
+function WizardHeader({
+  step,
+  headingRef,
+}: {
+  step: number;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
   const { t } = useTranslation('media');
   const progress = ((step + 1) / TOTAL_STEPS) * 100;
   const stepTitles = [
@@ -903,7 +931,11 @@ function WizardHeader({ step }: { step: number }) {
         {t('upload.title')}
       </p>
       <div className="mt-sm flex flex-wrap items-end justify-between gap-sm">
-        <h1 className="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="m-0 text-headline-lg-mobile text-on-surface focus:outline-none md:text-headline-lg"
+        >
           {stepTitles[step]}
         </h1>
         <span className="text-label-md font-semibold text-on-surface-variant">

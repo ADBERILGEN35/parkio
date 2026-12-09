@@ -1,7 +1,7 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
 import type { MediaApi, ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -241,6 +241,23 @@ describe('UploadPage', () => {
     expect(await screen.findByText('Choose a photo to upload')).toBeInTheDocument();
     // Still on the Photo step — navigation was blocked.
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+  });
+
+  it('moves focus to the new step and ignores the second click of a double click on the summary', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    await completeLocationStep(user);
+    await completeDetailsStep(user);
+
+    // The click that arrived on the Review step is the tail of a double click.
+    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }), { detail: 2 });
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: '4. Review' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
   it('moves forward and backward through the wizard steps', async () => {
