@@ -1251,6 +1251,33 @@ describe('ProfilePage', () => {
       expect(screen.queryByRole('button', { name: 'Delete saved home area' })).not.toBeInTheDocument();
     });
 
+    it('moves focus to the Smart Return heading after the home is deleted', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves();
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 2, name: 'Smart Return' })).toHaveFocus(),
+      );
+    });
+
+    it('gives focus back to the delete button when the home was not deleted', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves({ honoursClear: false });
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(showError).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Delete saved home area' })).toHaveFocus(),
+      );
+    });
+
     it('does not report a deletion the server did not make', async () => {
       useProfileHandlers(emptyVehicle, serverSettings);
       captureClearableSaves({ honoursClear: false });

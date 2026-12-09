@@ -30,7 +30,8 @@ function findRouteTarget(): { element: HTMLElement; rank: number } | null {
   return null;
 }
 
-function focusTarget(target: HTMLElement) {
+/** Focus a heading or region that is not focusable itself, with the route focus style. */
+export function focusTarget(target: HTMLElement) {
   const hadTabIndex = target.hasAttribute('tabindex');
   const previousTabIndex = target.getAttribute('tabindex');
   if (!hadTabIndex) target.setAttribute('tabindex', '-1');

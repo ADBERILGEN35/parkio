@@ -15,6 +15,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { focusTarget } from '@/components/routeFocus';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
@@ -41,6 +42,9 @@ export interface SmartReturnCardProps {
   autoFocusToday?: boolean;
 }
 
+const SMART_RETURN_HEADING_ID = 'smart-return-heading';
+const DELETE_HOME_BUTTON_ID = 'smart-return-delete-home';
+
 export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps) {
   const { t } = useTranslation('settings');
   const query = useMySmartReturnTodayQuery();
@@ -48,6 +52,7 @@ export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps
   return (
     <SettingsSectionCard
       title={t('smartReturn.title')}
+      headingId={SMART_RETURN_HEADING_ID}
       icon="home_pin"
       description={t('smartReturn.description')}
     >
@@ -639,22 +644,29 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
 
   const deleteHome = () => {
     setConfirming(false);
-    mutation.mutate(
-      { enabled: false, clearHome: true },
-      {
+    // mutateAsync settles even when this control has unmounted (the settings view closes on success).
+    mutation.mutateAsync({ enabled: false, clearHome: true }).then(
+      (next) => {
         // A user-service older than clearHome answers 200 and keeps the home: that is no deletion.
-        onSuccess: (next) =>
-          next.homeLatitude !== null || next.homeLongitude !== null
-            ? showError(t('smartReturn.deleteHomeFailed'))
-            : showSuccess(t('smartReturn.homeDeleted')),
-        onError: () => showError(t('smartReturn.saveError')),
+        // The card may re-render in another view, so focus is placed by id, not by element.
+        if (next.homeLatitude !== null || next.homeLongitude !== null) {
+          showError(t('smartReturn.deleteHomeFailed'));
+          requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
+          return;
+        }
+        showSuccess(t('smartReturn.homeDeleted'));
+        // The button is gone: give focus to the card's heading instead of the page body.
+        const heading = document.getElementById(SMART_RETURN_HEADING_ID);
+        if (heading) focusTarget(heading);
       },
+      () => showError(t('smartReturn.saveError')),
     );
   };
 
   return (
     <>
       <Button
+        id={DELETE_HOME_BUTTON_ID}
         type="button"
         variant="ghost"
         onClick={() => setConfirming(true)}
