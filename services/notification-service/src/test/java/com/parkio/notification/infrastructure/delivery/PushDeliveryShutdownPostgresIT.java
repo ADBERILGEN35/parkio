@@ -86,7 +86,7 @@ class PushDeliveryShutdownPostgresIT {
         try {
             batch = new TransactionTemplate(context.getBean(PlatformTransactionManager.class))
                     .execute(status -> List.of(pendingPushAttempt(context), pendingPushAttempt(context)));
-            // A scheduled tick has claimed both attempts and waits on Expo for its first send.
+            // A scheduled tick has claimed one of the attempts and waits on Expo for its send.
             assertThat(SILENT_EXPO.awaitRequestHead(WAIT)).as("the tick's first send reached Expo").isTrue();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -184,6 +184,11 @@ class PushDeliveryShutdownPostgresIT {
         @Override
         public List<NotificationDeliveryAttempt> claimDue(Instant now, int limit) {
             return delegate.claimDue(now, limit);
+        }
+
+        @Override
+        public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            return delegate.expirePendingCreatedBefore(cutoff, reason, now);
         }
 
         @Override
