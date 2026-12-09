@@ -103,6 +103,8 @@ public class MediaProperties {
         private int maxConcurrent = 2;
         /** How long an upload waits for its turn before it is answered 503 with Retry-After. */
         private Duration maxWait = Duration.ofSeconds(5);
+        /** Uploads one account may make in any 24 hours; the next is answered 429. Zero switches it off. */
+        private int dailyLimit = 50;
 
         public int getMaxConcurrent() {
             return maxConcurrent;
@@ -118,6 +120,14 @@ public class MediaProperties {
 
         public void setMaxWait(Duration maxWait) {
             this.maxWait = maxWait;
+        }
+
+        public int getDailyLimit() {
+            return dailyLimit;
+        }
+
+        public void setDailyLimit(int dailyLimit) {
+            this.dailyLimit = dailyLimit;
         }
     }
 

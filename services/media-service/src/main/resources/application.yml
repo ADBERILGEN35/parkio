@@ -202,6 +202,8 @@ parkio:
     upload:
       max-concurrent: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:2}
       max-wait: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:5s}
+      # Uploads one account may make in any 24 hours; the next is answered 429. 0 switches it off.
+      daily-limit: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:50}
     # Only types the runtime can decode for normalization (ImageIO has no WebP reader);
     # the clients' allow-lists mirror this one.
     allowed-content-types:

@@ -146,7 +146,8 @@ public class MediaInfrastructureConfig {
                 properties.getMaxFileSize().toBytes(),
                 properties.getMaxImageWidth(),
                 properties.getMaxImageHeight(),
-                properties.getMaxImagePixels());
+                properties.getMaxImagePixels(),
+                properties.getUpload().getDailyLimit());
     }
 
     /**

@@ -5,6 +5,7 @@ import com.parkio.media.domain.MediaFile;
 import com.parkio.media.domain.MediaStatus;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
 import com.parkio.media.infrastructure.persistence.mapper.MediaPersistenceMapper;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -53,5 +54,10 @@ public class MediaFileRepositoryAdapter implements MediaFileRepository {
         }
         return jpa.findFirstByOwnerUserIdAndChecksumAndStatusNot(ownerUserId, checksum, MediaStatus.DELETED)
                 .map(MediaPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public long countUploadedSince(UUID ownerUserId, Instant since) {
+        return jpa.countByOwnerUserIdAndCreatedAtAfter(ownerUserId, since);
     }
 }

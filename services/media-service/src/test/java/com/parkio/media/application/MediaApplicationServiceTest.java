@@ -91,13 +91,55 @@ class MediaApplicationServiceTest {
         meterRegistry = new SimpleMeterRegistry();
         ownerFence = new FakeMediaOwnerFence();
         objectWrites = new FakeObjectWriteLedger();
+        service = serviceWithDailyLimit(0);
+    }
+
+    private MediaApplicationService serviceWithDailyLimit(int dailyUploadLimit) {
         MediaUploadConstraints constraints = new MediaUploadConstraints(
-                Set.of("image/jpeg", "image/png"), MAX_SIZE, 1_000, 1_000, 1_000_000);
+                Set.of("image/jpeg", "image/png"), MAX_SIZE, 1_000, 1_000, 1_000_000, dailyUploadLimit);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new MediaApplicationService(mediaFiles, validationResults, storage,
+        return new MediaApplicationService(mediaFiles, validationResults, storage,
                 new ImageIoImageNormalizer(constraints), scanner, outbox,
                 new MediaRejectionRecorder(outbox), constraints,
                 new MediaAccessUrlPolicy(ACCESS_URL_TTL), ownerFence, objectWrites, clock, meterRegistry);
+    }
+
+    @Test
+    void anUploadPastTheDailyLimitIsRefusedBeforeTheScanAndStoresNothing() {
+        MediaApplicationService limited = serviceWithDailyLimit(2);
+        UUID owner = UUID.randomUUID();
+        limited.upload(jpeg(owner, new byte[]{71, 71, 71}));
+        limited.upload(jpeg(owner, new byte[]{72, 72, 72}));
+
+        assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{73, 73, 73})))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.RATE_LIMITED);
+
+        assertThat(scanner.scanCount).isEqualTo(2);
+        assertThat(storage.objects).hasSize(2);
+        assertThat(outbox.events).hasSize(2).allMatch(MediaUploadedEvent.class::isInstance);
+    }
+
+    @Test
+    void theDailyLimitCountsDeletedUploadsButNotOlderOnesOrAnotherAccounts() {
+        MediaApplicationService limited = serviceWithDailyLimit(2);
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        MediaFile yesterday = MediaFile.create(owner, "bucket", "media/" + owner + "/old.jpg", "image/jpeg", 10,
+                "checksum-of-an-older-upload", null, NOW.minus(Duration.ofHours(25)));
+        mediaFiles.byId.put(yesterday.id(), yesterday);
+        limited.upload(jpeg(other, new byte[]{74, 74, 74}));
+        limited.upload(jpeg(other, new byte[]{75, 75, 75}));
+
+        MediaUploadResult first = limited.upload(jpeg(owner, new byte[]{76, 76, 76}));
+        limited.delete(first.mediaId(), owner);
+        limited.upload(jpeg(owner, new byte[]{77, 77, 77}));
+
+        assertThatThrownBy(() -> limited.upload(jpeg(owner, new byte[]{78, 78, 78})))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.RATE_LIMITED);
     }
 
     @Test
@@ -1084,6 +1126,12 @@ class MediaApplicationServiceTest {
         public Optional<MediaFile> findLiveDuplicateForUpload(UUID ownerUserId, String checksum) {
             return byId.values().stream().filter(m -> m.isOwnedBy(ownerUserId)
                     && m.checksum().equals(checksum) && !m.isDeleted()).findFirst();
+        }
+
+        @Override
+        public long countUploadedSince(UUID ownerUserId, Instant since) {
+            return byId.values().stream()
+                    .filter(m -> m.isOwnedBy(ownerUserId) && m.createdAt().isAfter(since)).count();
         }
     }
 

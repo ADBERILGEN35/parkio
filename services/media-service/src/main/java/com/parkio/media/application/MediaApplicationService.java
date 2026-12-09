@@ -171,6 +171,15 @@ public class MediaApplicationService {
                     "File content does not match the declared image type.");
         }
 
+        // Before the scan: an account past its daily limit costs one count, not a scan and a decode.
+        if (constraints.limitsDailyUploads()
+                && mediaFiles.countUploadedSince(ownerUserId,
+                        clock.instant().minus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW))
+                        >= constraints.dailyUploadLimit()) {
+            throw new MediaException(MediaErrorCode.RATE_LIMITED,
+                    "Daily upload limit reached. Please try again later.");
+        }
+
         // Malware scan BEFORE storing: infected/unscanned bytes never reach storage.
         // Fail-closed — a scan that cannot run rejects the upload (no media becomes READY).
         MediaScanner.ScanReport scanReport;

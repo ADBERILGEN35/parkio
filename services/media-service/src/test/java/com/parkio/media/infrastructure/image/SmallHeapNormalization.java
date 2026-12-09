@@ -28,7 +28,7 @@ public final class SmallHeapNormalization {
         byte[] photo = Files.readAllBytes(Path.of(args[0]));
         int threads = Integer.parseInt(args[1]);
         ImageIoImageNormalizer normalizer = new ImageIoImageNormalizer(new MediaUploadConstraints(
-                Set.of("image/jpeg", "image/png"), 10L * 1024 * 1024, 8000, 8000, 40_000_000L));
+                Set.of("image/jpeg", "image/png"), 10L * 1024 * 1024, 8000, 8000, 40_000_000L, 0));
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
             List<Future<NormalizedImage>> results = new ArrayList<>();

@@ -1,6 +1,7 @@
 package com.parkio.media.application.port;
 
 import com.parkio.media.domain.MediaFile;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,4 +19,7 @@ public interface MediaFileRepository {
      * the file the earlier one committed. Must be called inside a transaction.
      */
     Optional<MediaFile> findLiveDuplicateForUpload(UUID ownerUserId, String checksum);
+
+    /** Files {@code ownerUserId} uploaded after {@code since}, deleted ones included. */
+    long countUploadedSince(UUID ownerUserId, Instant since);
 }

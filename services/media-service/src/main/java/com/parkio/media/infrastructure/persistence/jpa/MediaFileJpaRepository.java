@@ -2,6 +2,7 @@ package com.parkio.media.infrastructure.persistence.jpa;
 
 import com.parkio.media.domain.MediaStatus;
 import com.parkio.media.infrastructure.persistence.entity.MediaFileEntity;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,8 @@ public interface MediaFileJpaRepository extends JpaRepository<MediaFileEntity, U
             UUID ownerUserId, String checksum, MediaStatus status);
 
     long countByStatus(MediaStatus status);
+
+    long countByOwnerUserIdAndCreatedAtAfter(UUID ownerUserId, Instant createdAt);
 
     List<MediaFileEntity> findByOwnerUserId(UUID ownerUserId);
 }

@@ -28,7 +28,7 @@ class ImageIoImageNormalizerTest {
             'R', Color.RED, 'G', Color.GREEN, 'B', Color.BLUE, 'Y', Color.YELLOW);
 
     private final ImageIoImageNormalizer normalizer = new ImageIoImageNormalizer(new MediaUploadConstraints(
-            Set.of("image/jpeg", "image/png"), 10L * 1024 * 1024, 8000, 8000, 40_000_000L));
+            Set.of("image/jpeg", "image/png"), 10L * 1024 * 1024, 8000, 8000, 40_000_000L, 0));
 
     @Test
     void aPhotoLargerThanTheStoredSizeIsScaledToALongestEdgeOf2048() throws IOException {

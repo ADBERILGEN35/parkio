@@ -20,5 +20,7 @@ public enum MediaErrorCode {
     /** The owner's account is erased or being erased; media writes are refused (mapped to 403). */
     ACCOUNT_ERASED,
     /** The upload cannot be taken right now and nothing was stored; retry later (mapped to 503). */
-    SERVICE_UNAVAILABLE
+    SERVICE_UNAVAILABLE,
+    /** The account reached its daily upload limit; nothing was scanned or stored (mapped to 429). */
+    RATE_LIMITED
 }
