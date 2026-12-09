@@ -58,7 +58,33 @@ describe('AppShell navigation', () => {
     const desktopHeader = home.closest('header');
     expect(desktopHeader).not.toBeNull();
     expect(within(desktopHeader!).getByRole('link', { name: 'Map' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+    // The desktop header and the phone bar each name their menu (only one is shown at a time).
+    expect(within(desktopHeader!).getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+    expect(screen.getAllByRole('navigation', { name: 'Primary' })).toHaveLength(2);
+  });
+
+  it('starts with a skip link that moves focus to the page content without a history entry', async () => {
+    useNavHandlers();
+    const { router } = renderShell();
+    const user = userEvent.setup();
+
+    const entry = router.state.location.key;
+    await user.tab();
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    // The stub page has no heading, so the main region takes focus.
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(router.state.location.pathname).toBe('/map');
+    expect(router.state.location.hash).toBe('');
+    expect(router.state.location.key).toBe(entry);
+  });
+
+  it('lets keyboard users reach and scroll the main region even when a page has nothing focusable', () => {
+    useNavHandlers();
+    renderShell();
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '0');
   });
 
   it('preserves PUSH semantics for explicit user navigation', async () => {

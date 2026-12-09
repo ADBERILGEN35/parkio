@@ -44,10 +44,15 @@ export function DesktopNav() {
           aria-label={t('homeAria')}
         >
           <BrandMark size={28} className="select-none" />
-          {t('brand')}
+          {/* Below lg the logo alone, so the menu links fit a tablet-width header. */}
+          <span className="hidden lg:inline">{t('brand')}</span>
         </Link>
 
-        <nav className="flex min-w-0 flex-1 items-center gap-xs overflow-x-auto hide-scrollbar">
+        {/* A visible scrollbar: links that still do not fit (staff roles, long labels) stay discoverable. */}
+        <nav
+          aria-label={t('primaryAria')}
+          className="flex min-w-0 flex-1 items-center gap-xs overflow-x-auto thin-scrollbar"
+        >
           {primaryNav.filter((item) => item.id !== ROUTE_IDS.PROFILE).map((item) => (
             <DesktopNavLink key={item.to} to={item.to}>
               {item.label}
@@ -72,7 +77,7 @@ export function DesktopNav() {
             className="inline-flex items-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95"
           >
             <Icon name={uploadItem.icon} className="text-[16px] leading-none" />
-            {t('shareSpot')}
+            <span className="sr-only lg:not-sr-only">{t('shareSpot')}</span>
           </Link>
           <DesktopNavLink to={profileItem.to}>
             {profileItem.label}

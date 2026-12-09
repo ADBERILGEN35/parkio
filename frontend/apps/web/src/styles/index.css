@@ -139,6 +139,11 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+  /* A scroller whose overflow stays visible and can be dragged, unlike .hide-scrollbar. */
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--color-outline-variant)) transparent;
+  }
 
   /*
    * Safe-area helpers (notches / home indicators). `pb-safe` keeps content clear
