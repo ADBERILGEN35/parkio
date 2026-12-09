@@ -825,7 +825,7 @@ class AccountErasureApplicationServiceTest {
     @Test
     void restoreReplayMovesTheSessionEpochAndASecondReplayChangesNothing() {
         long epochInTheBackup = user.sessionEpoch();
-        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
         when(passwordHasher.hash(anyString())).thenReturn("replacement-hash");
 
         service.replayLocalErasureForRestore(user.id(), NOW);
@@ -836,6 +836,24 @@ class AccountErasureApplicationServiceTest {
         assertThat(epochAfterTheReplay).isGreaterThan(epochInTheBackup);
         assertThat(user.sessionEpoch()).isEqualTo(epochAfterTheReplay);
         verify(users, times(1)).save(user);
+    }
+
+    /**
+     * A refresh locks the account row and then writes its token. The replay takes them in the same order, or
+     * it could miss the token a refresh is writing, or the two could wait for each other until PostgreSQL
+     * ends one of them.
+     */
+    @Test
+    void restoreReplayLocksTheAccountBeforeItEndsTheSessions() {
+        when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.hash(anyString())).thenReturn("replacement-hash");
+
+        service.replayLocalErasureForRestore(user.id(), NOW);
+
+        InOrder order = inOrder(users, refreshTokens);
+        order.verify(users).findByIdForUpdate(user.id());
+        order.verify(refreshTokens).revokeAllActiveForUser(
+                eq(user.id()), eq(RefreshTokenRevocationReason.ACCOUNT_ERASURE), any(Instant.class));
     }
 
     private AccountErasureApplicationService serviceWithClock(Clock clock) {

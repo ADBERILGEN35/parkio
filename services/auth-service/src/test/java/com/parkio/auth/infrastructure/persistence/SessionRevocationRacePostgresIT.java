@@ -44,6 +44,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -91,6 +92,7 @@ class SessionRevocationRacePostgresIT {
     @Autowired private AuthUserRepository users;
     @Autowired private RefreshTokenRepository refreshTokens;
     @Autowired private RoleJpaRepository roles;
+    @Autowired private TransactionTemplate transactions;
 
     @MockitoBean private LoginFailureTracker loginFailures;
     @MockitoSpyBean private PasswordHasher passwordHasher;
@@ -190,6 +192,25 @@ class SessionRevocationRacePostgresIT {
                 () -> erasure.requestDeletion(user.id(), PASSWORD));
     }
 
+    /**
+     * A restore replay that ended the sessions before it locked the account would wait for the token the
+     * rotation is replacing and never see the new one, which is written after its statement began. With the
+     * steps in another order the two would wait for each other until PostgreSQL ended one of them.
+     */
+    @Test
+    void aRotationBeingIssuedIsRevokedByARestoreReplay() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        String current = login(user);
+        Gate issuing = pauseWhileIssuing();
+
+        Throwable rotation = assertNoSessionSurvives(user, issuing,
+                () -> auth.refresh(new RefreshTokenCommand(current)),
+                () -> transactions.executeWithoutResult(
+                        status -> erasure.replayLocalErasureForRestore(user.id(), Instant.now())));
+
+        assertThat(rotation).isNull();
+    }
+
     /** The revocation commits while the login is parked between its password check and its token. */
     private void assertRefusedLoginLeavesNoSession(AuthUser user, Runnable endEverySession) throws Exception {
         Gate checked = pauseAfterPasswordCheck();
@@ -206,9 +227,10 @@ class SessionRevocationRacePostgresIT {
     /**
      * The revocation starts while the issuer is parked just before its token is written. It may finish at
      * once or wait for the issuer; either way no token of the account may be active once both are done.
+     * Returns what the issuer ended with, null when it succeeded.
      */
-    private void assertNoSessionSurvives(AuthUser user, Gate gate, Callable<?> issuer, Runnable endEverySession)
-            throws Exception {
+    private Throwable assertNoSessionSurvives(
+            AuthUser user, Gate gate, Callable<?> issuer, Runnable endEverySession) throws Exception {
         Future<?> issuing = threads.submit(issuer);
         assertThat(gate.reached.await(20, TimeUnit.SECONDS)).isTrue();
         Future<?> revoking = threads.submit(endEverySession);
@@ -219,9 +241,10 @@ class SessionRevocationRacePostgresIT {
         }
         gate.open.countDown();
 
-        outcome(issuing);
+        Throwable issued = outcome(issuing);
         assertThat(outcome(revoking)).isNull();
         assertThat(refreshTokens.countActiveForUser(user.id(), Instant.now())).isZero();
+        return issued;
     }
 
     private Gate pauseAfterPasswordCheck() {
