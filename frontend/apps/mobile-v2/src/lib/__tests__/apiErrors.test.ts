@@ -187,6 +187,15 @@ describe('describeApiError with the wait the server asked for', () => {
     expect(describeApiError(waiting(500, 'NOT_A_CATALOGUED_CODE', 30), t).message).toBe(tr['common.error.generic']);
   });
 
+  it('names no time for a wait of a day or more, which the client cannot tell apart', () => {
+    expect(describeApiError(waiting(503, 'SERVICE_UNAVAILABLE', 10 * 24 * 3600), t).message).toBe(
+      API_ERROR_CATALOGUE.SERVICE_UNAVAILABLE.tr,
+    );
+    expect(describeApiError(waiting(503, 'SERVICE_UNAVAILABLE', 23 * 3600), t).message).toBe(
+      `${API_ERROR_CATALOGUE.SERVICE_UNAVAILABLE.tr} Yaklaşık 23 saat sonra yeniden deneyebilirsiniz.`,
+    );
+  });
+
   it('leaves the daily upload limit to its own sentence', () => {
     expect(describeApiError(waiting(429, 'MEDIA_QUOTA_EXCEEDED', 600), t).message).toBe(
       tr['common.error.rateLimited'],

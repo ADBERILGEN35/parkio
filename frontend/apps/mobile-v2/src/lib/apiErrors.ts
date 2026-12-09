@@ -8,6 +8,7 @@ import {
 } from '@parkio/api-client';
 import { isCataloguedErrorCode } from '@parkio/types';
 import type { Translator } from '@/i18n/LocaleProvider';
+import { retryAfterMs } from './retryAfter';
 
 export interface FriendlyApiError {
   message: string;
@@ -38,8 +39,10 @@ const OWN_WAIT_CODES = new Set(['MEDIA_QUOTA_EXCEEDED']);
 function waitSentence(error: ParkioApiError, t: Translator): string | null {
   if (error.status !== 429 && error.status !== 503) return null;
   if (OWN_WAIT_CODES.has(error.code)) return null;
-  const seconds = error.retryAfterSeconds;
-  if (seconds === undefined || seconds < 2) return null;
+  const waitMs = retryAfterMs(error);
+  if (waitMs === null) return null;
+  const seconds = Math.ceil(waitMs / 1000);
+  if (seconds < 2) return null;
   if (seconds <= 90) return t('common.error.retryAfterSeconds', { seconds });
   const minutes = Math.ceil(seconds / 60);
   if (minutes <= 120) return t('common.error.retryAfterMinutes', { minutes });

@@ -1,4 +1,4 @@
-import { RateLimitError } from '@parkio/api-client';
+import { RateLimitError, toParkioError } from '@parkio/api-client';
 import { retryAfterMs } from '../retryAfter';
 
 const body = { code: 'MEDIA_QUOTA_EXCEEDED', message: 'limit', traceId: 'trace-test', timestamp: '2026-12-09T10:00:00Z' };
@@ -20,6 +20,14 @@ describe('retryAfterMs', () => {
     expect(retryAfterMs(new RateLimitError(body))).toBeNull();
     const error = new RateLimitError(body, { cause: { response: { headers: { 'retry-after': 'soon' } } } });
     expect(retryAfterMs(error)).toBeNull();
+  });
+
+  it('ignores a wait the api-client capped at a day, since the server may have asked for more', () => {
+    // What the api-client makes of a `Retry-After` of ten days: its one-day cap.
+    const capped = toParkioError(429, body, { retryAfterMs: 24 * 3_600_000 });
+    expect(retryAfterMs(capped as RateLimitError)).toBeNull();
+    const hour = toParkioError(429, body, { retryAfterMs: 3_600_000 });
+    expect(retryAfterMs(hour as RateLimitError)).toBe(3_600_000);
   });
 
   it('ignores a wait longer than a day', () => {
