@@ -58,4 +58,17 @@ describe('AuthSplitLayout', () => {
     expect(await screen.findByRole('group', { name: 'Language' })).toBeInTheDocument();
     expect(useLocaleStore.getState().locale).toBe('en');
   });
+
+  it('leaves the language to the account for a signed-in user, as on the legal pages', async () => {
+    renderWithProviders(
+      <AuthSplitLayout title="Terms" subtitle="Draft">
+        <p>Text</p>
+      </AuthSplitLayout>,
+      { authRoles: ['USER'] },
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Terms' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Language' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Türkçe' })).not.toBeInTheDocument();
+  });
 });

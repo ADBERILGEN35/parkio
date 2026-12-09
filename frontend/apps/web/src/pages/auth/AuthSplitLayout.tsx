@@ -1,6 +1,7 @@
 import type { ParkioLocale } from '@parkio/types';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '@/auth/store';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { useLinkLocale } from '@/i18n/useLinkLocale';
@@ -26,6 +27,8 @@ export function AuthSplitLayout({
 }) {
   // Every signed-out page honours a link's `?lang=`, as the e-mail links set it.
   useLinkLocale();
+  // Signed in, the account's language is the source: a switch here would change only this browser.
+  const signedIn = useAuthStore((s) => s.isAuthenticated);
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-md py-xl text-on-background">
       <div
@@ -42,7 +45,7 @@ export function AuthSplitLayout({
 
         <section className="flex items-center justify-center p-lg sm:p-xl">
           <div className="w-full max-w-md">
-            <LanguageSwitch />
+            {signedIn ? null : <LanguageSwitch />}
             <header className="mb-lg">
               <h1 className="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
                 {title}
