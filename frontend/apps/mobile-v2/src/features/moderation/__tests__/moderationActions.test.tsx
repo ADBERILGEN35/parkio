@@ -32,6 +32,8 @@ jest.mock('@/services/api', () => ({
     getSpot: jest.fn(),
     getSpotMediaAccessUrl: jest.fn(),
   },
+  // The case screen also lists the case's reports; these tests are about its decisions.
+  apiClient: { get: jest.fn(async () => ({ data: [] })) },
 }));
 
 const getModerationCase = moderationApi.getModerationCase as jest.Mock;

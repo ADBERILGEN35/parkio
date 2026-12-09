@@ -28,6 +28,7 @@ import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
 import { MODERATION_NOTE_MAX_LENGTH, caseActionsFor } from '@/features/moderation/caseActions';
 import { describeResolutionError } from '@/features/moderation/moderationError';
+import { CaseReportsSection } from '@/features/moderation/StaffReports';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -246,6 +247,8 @@ export default function ModerationCaseScreen() {
               </AppText>
             </Card>
           )}
+
+          <CaseReportsSection caseId={caseId} />
 
           {/* Resolution */}
           <Card style={styles.card}>
