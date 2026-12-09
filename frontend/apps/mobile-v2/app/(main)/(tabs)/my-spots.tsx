@@ -40,7 +40,11 @@ export default function MySpotsScreen() {
       setFocused(true);
       // Nothing polled while hidden: a list that is shown again loads again when it is stale.
       if (shownBefore.current) {
-        void queryClient.refetchQueries({ queryKey: mySpotsQueryOptions().queryKey, stale: true });
+        // A load that is already running is kept, not restarted per tab switch.
+        void queryClient.refetchQueries(
+          { queryKey: mySpotsQueryOptions().queryKey, stale: true },
+          { cancelRefetch: false },
+        );
       }
       shownBefore.current = true;
       return () => setFocused(false);

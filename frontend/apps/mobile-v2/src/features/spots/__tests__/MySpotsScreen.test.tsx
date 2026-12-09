@@ -113,6 +113,32 @@ describe('MySpotsScreen', () => {
     await waitFor(() => expect(getMySpots).toHaveBeenCalledTimes(2));
   });
 
+  it('does not restart a load that is running when the tab is shown again', async () => {
+    renderWithProviders(<MySpotsScreen />);
+    await screen.findByText('Synthetic street 39');
+    let finish: (value: Spot[]) => void = () => {};
+    const aborted: boolean[] = [];
+    getMySpots.mockImplementation(({ signal }: { signal?: AbortSignal } = {}) => {
+      const index = aborted.push(false) - 1;
+      signal?.addEventListener('abort', () => (aborted[index] = true));
+      return new Promise((resolve) => (finish = resolve));
+    });
+    fireEvent(screen.UNSAFE_getByType(FlatList), 'refresh');
+    await waitFor(() => expect(getMySpots).toHaveBeenCalledTimes(2));
+    for (let i = 0; i < 3; i += 1) {
+      act(() => mockFocus.blur?.());
+      act(() => {
+        mockFocus.blur = mockFocus.focus?.();
+      });
+    }
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getMySpots).toHaveBeenCalledTimes(2);
+    expect(aborted).toEqual([false]);
+    await act(async () => finish(SPOTS));
+  });
+
   it('shows the pull spinner only for a pull', async () => {
     const { queryClient } = renderWithProviders(<MySpotsScreen />);
     await screen.findByText('Synthetic street 39');
