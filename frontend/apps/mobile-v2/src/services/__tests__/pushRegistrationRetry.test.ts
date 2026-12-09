@@ -206,4 +206,36 @@ describe('push registration after a failure', () => {
 
     expect(useAuthStore.getState().sessionEndReason).toBeNull();
   });
+
+  it("never touches the next session's registration from a clean-up that outlived its limit", async () => {
+    const lateAnswer = deferred<{ id: string }>();
+    mockRegisterDeviceToken.mockReturnValueOnce(lateAnswer.promise);
+    jest.useFakeTimers();
+    try {
+      void registerForPushNotifications();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Sign-out gives up on the clean-up at its limit and ends the session.
+      const signingOut = unregisterPushToken();
+      await jest.advanceTimersByTimeAsync(PUSH_UNREGISTER_LIMIT_MS);
+      await signingOut;
+      useAuthStore.getState().clearSession();
+
+      // The same account signs in again and registers the same device token.
+      signIn('account-a');
+      mockRegisterDeviceToken.mockResolvedValueOnce({ id: 'backend-token-next' });
+      const next = await registerForPushNotifications();
+      expect(next?.backendTokenId).toBe('backend-token-next');
+
+      // Only now does the first session's registration answer.
+      lateAnswer.resolve({ id: 'backend-token-late' });
+      await jest.advanceTimersByTimeAsync(0);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockDeactivateDeviceToken).not.toHaveBeenCalled();
+      expect(await registerForPushNotifications()).not.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

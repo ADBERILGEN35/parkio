@@ -288,36 +288,56 @@ export function hasPushRegistration(): boolean {
  */
 export async function unregisterPushToken(): Promise<void> {
   const release = useAuthStore.getState().beginUserSignOut();
+  const sessionEpoch = useAuthStore.getState().sessionEpoch;
+  let limitPassed = false;
+  // After the limit or once the session has ended, the clean-up sends nothing and changes
+  // nothing: by then the state may belong to the next session.
+  const stale = () => limitPassed || useAuthStore.getState().sessionEpoch !== sessionEpoch;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const limit = new Promise<void>((settle) => {
-    timer = setTimeout(settle, PUSH_UNREGISTER_LIMIT_MS);
+    timer = setTimeout(() => {
+      limitPassed = true;
+      settle();
+    }, PUSH_UNREGISTER_LIMIT_MS);
   });
   try {
-    await Promise.race([deactivateThisSessionsToken(), limit]);
+    await Promise.race([deactivateThisSessionsToken(sessionEpoch, stale), limit]);
   } finally {
     if (timer) clearTimeout(timer);
     release();
   }
 }
 
-async function deactivateThisSessionsToken(): Promise<void> {
-  const sessionEpoch = useAuthStore.getState().sessionEpoch;
-  // A registration still running for this session would otherwise land after the sign-out.
-  if (attemptInFlight?.sessionEpoch === sessionEpoch) {
-    await attemptInFlight.promise.catch(() => null);
-  }
+async function deactivateThisSessionsToken(
+  sessionEpoch: number,
+  stale: () => boolean,
+): Promise<void> {
+  // Read before any wait: this session's registration, token and running attempt.
   let backendTokenId = registration?.backendTokenId ?? null;
-  const pending =
+  const pendingFor = () =>
     unconfirmed && unconfirmed.sessionEpoch === sessionEpoch ? unconfirmed.token : null;
+  let pending = pendingFor();
+  const running = attemptInFlight?.sessionEpoch === sessionEpoch ? attemptInFlight.promise : null;
   forgetRegistration();
   failures = null;
   try {
+    if (running) {
+      // A registration still running for this session would otherwise land after the sign-out.
+      const late = await running.catch(() => null);
+      if (stale()) return;
+      backendTokenId = late?.backendTokenId ?? backendTokenId;
+      pending = pending ?? pendingFor();
+      forgetRegistration();
+    }
     // The server may hold a token whose id never reached the app: registering it again (an
     // upsert by token) returns the id to deactivate.
     if (!backendTokenId && pending) {
-      backendTokenId = (
-        await notificationsApi.registerDeviceToken(pending, Platform.OS === 'ios' ? 'IOS' : 'ANDROID')
-      ).id;
+      const confirmed = await notificationsApi.registerDeviceToken(
+        pending,
+        Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
+      );
+      if (stale()) return;
+      backendTokenId = confirmed.id;
     }
     if (!backendTokenId) return;
     await notificationsApi.deactivateDeviceToken(backendTokenId);
