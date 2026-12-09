@@ -87,3 +87,37 @@ describe('AdminUsersPage account status', () => {
     await waitFor(() => expect(statusFilters.at(-1)).toBe('ERASED'));
   });
 });
+
+// auth-service matches the search text against e-mail addresses only.
+describe('AdminUsersPage search', () => {
+  it('opens the user page for a pasted user id instead of searching for it', async () => {
+    const requests: Array<string | null> = [];
+    useUserListHandler([ERASING_USER]);
+    server.use(
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get('q'));
+        return HttpResponse.json(page([ERASING_USER]));
+      }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderPage();
+
+    const search = await screen.findByRole('textbox', { name: 'Search by email, or paste a user id' });
+    await user.click(search);
+    await user.paste(` ${ERASED_USER.id.toUpperCase()} `);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/admin/users/${ERASED_USER.id}`));
+    expect(requests.every((q) => q === null)).toBe(true);
+  });
+
+  it('searches by e-mail for any other text', async () => {
+    useUserListHandler([ERASING_USER]);
+    const user = userEvent.setup();
+    const { router } = renderPage();
+
+    await user.type(await screen.findByRole('textbox', { name: 'Search by email, or paste a user id' }), 'leav');
+
+    await waitFor(() => expect(router.state.location.search).toContain('q=leav'));
+    expect(router.state.location.pathname).toBe('/admin/users');
+  });
+});
