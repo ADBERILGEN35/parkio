@@ -1015,6 +1015,7 @@ export default function MapScreen() {
         level={policy.data?.currentLevel ?? null}
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
+        closeOnBack={focused}
       />
 
       {showRecommendations && assistant.destination ? (

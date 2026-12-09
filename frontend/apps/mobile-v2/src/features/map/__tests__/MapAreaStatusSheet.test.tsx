@@ -1,4 +1,5 @@
-import { fireEvent } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MapAreaStatusSheet } from '../MapAreaStatusSheet';
 
@@ -21,6 +22,35 @@ describe('MapAreaStatusSheet', () => {
 
     fireEvent.press(getByText('Park yeri paylaş'));
     expect(onShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses the expanded sheet with Android Back instead of leaving the screen', () => {
+    const handlers: Array<() => boolean | null | undefined> = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      handlers.push(handler);
+      return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };
+    });
+    const { getAllByLabelText, queryByText } = renderWithProviders(
+      <MapAreaStatusSheet
+        visible
+        radiusLabel="1 km"
+        level={2}
+        lastRefreshedAt={null}
+        onShare={() => undefined}
+      />,
+    );
+    expect(handlers).toHaveLength(0);
+    fireEvent.press(getAllByLabelText('Genişlet')[0]);
+
+    let handled: boolean | null | undefined;
+    act(() => {
+      handled = handlers.at(-1)?.();
+    });
+
+    expect(handled).toBe(true);
+    expect(queryByText('Bölge durumu')).toBeNull();
+    expect(handlers).toHaveLength(0);
+    jest.restoreAllMocks();
   });
 
   it('expands and collapses via the expand control', () => {
