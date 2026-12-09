@@ -13,7 +13,7 @@ import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
-import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
@@ -101,7 +101,7 @@ export function ParkHereStartControl({ className }: ParkHereStartControlProps) {
       } catch (error) {
         if (isActiveParkingSessionConflict(error)) {
           try {
-            await queryClient.fetchQuery(activeParkingSessionQueryOptions(sdk));
+            await refetchActiveParkingSession(queryClient, sdk);
           } catch {
             // Cache may still be empty; toast still explains the conflict.
           }

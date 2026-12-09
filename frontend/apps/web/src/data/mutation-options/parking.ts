@@ -2,13 +2,13 @@ import { createIdempotencyKey } from '@parkio/api-client';
 import type { CreateReportRequest, CreateSpotRequest, PublicSpot, Spot, VerificationResult } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ParkioSdk } from '@/app/sdk';
-import { parkingKeys, reportsKeys } from '@/data/keys';
+import { reportsKeys } from '@/data/keys';
 import {
   applyParkingSpotUpdate,
   syncAfterSpotCreate,
   syncAfterSpotLifecycleMutation,
 } from '@/data/parking/spotCache';
-import { freshActiveParkingSessionQueryOptions } from '@/data/query-options/parking';
+import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 
 export type VerifySpotMutationInput = {
   result: VerificationResult;
@@ -31,33 +31,21 @@ export function createVerifySpotMutationOptions(
   };
 }
 
-export type ClaimSpotMutationInput = {
-  /**
-   * Owned by the caller for all its attempts at this claim: when an answer is lost, the retry is
-   * replayed by the server instead of refused as a second claim of a spot this user already filled.
-   */
-  idempotencyKey: string;
-};
-
 export function createClaimSpotMutationOptions(
   sdk: ParkioSdk,
   queryClient: QueryClient,
   spotId: string,
 ) {
   return {
-    mutationFn: ({ idempotencyKey }: ClaimSpotMutationInput): Promise<PublicSpot> =>
-      sdk.parkingApi.claimSpot(spotId, idempotencyKey),
+    mutationFn: (): Promise<PublicSpot> =>
+      sdk.parkingApi.claimSpot(spotId, createIdempotencyKey()),
     onSuccess: async (updated: PublicSpot) => {
       applyParkingSpotUpdate(queryClient, updated);
       await syncAfterSpotLifecycleMutation(queryClient);
       // Backend claim atomically creates an ACTIVE COMMUNITY ParkingSession; the claim
       // response is still PublicSpot-only, so restore via the canonical active query
       // (same intent as mobile-v2 SpotActions — never synthesize a session from the spot).
-      // The claim stands whatever this read answers: a failure only leaves the session to be
-      // read again by whoever shows it next.
-      await queryClient.fetchQuery(freshActiveParkingSessionQueryOptions(sdk)).catch(() =>
-        queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession(), refetchType: 'none' }),
-      );
+      await refetchActiveParkingSession(queryClient, sdk);
     },
   };
 }
