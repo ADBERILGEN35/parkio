@@ -567,7 +567,8 @@ function SmartReturnSettingsForm({
     );
   });
 
-  const turnOff = () => mutation.mutate({ enabled: false }, toastCallbacks);
+  // Turning the feature off also forgets the stored home (USER-05); an older server ignores clearHome.
+  const turnOff = () => mutation.mutate({ enabled: false, clearHome: true }, toastCallbacks);
 
   return (
     <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">

@@ -1151,6 +1151,29 @@ describe('ProfilePage', () => {
       expect(screen.queryByText('We could not save your settings. Please try again.')).not.toBeInTheDocument();
     });
 
+    it('forgets the home area when Smart Return is turned off', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      const saves: unknown[] = [];
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+          const body = (await request.json()) as { enabled?: boolean; clearHome?: boolean };
+          saves.push(body);
+          const cleared = body.clearHome ? { homeLatitude: null, homeLongitude: null, homeLabel: null } : {};
+          return HttpResponse.json({ ...serverSettings, enabled: body.enabled ?? true, ...cleared });
+        }),
+      );
+      renderProfile();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+      expect(screen.getAllByText('Konak').length).toBeGreaterThan(0);
+      await user.click(screen.getByRole('button', { name: 'Turn off Smart Return' }));
+
+      await waitFor(() => expect(saves).toEqual([{ enabled: false, clearHome: true }]));
+      await waitFor(() => expect(screen.queryByText('Konak')).not.toBeInTheDocument());
+    });
+
     it('edits the loaded time and saves the new one', async () => {
       useProfileHandlers(emptyVehicle, serverSettings);
       const saves = captureSettingsSaves();
