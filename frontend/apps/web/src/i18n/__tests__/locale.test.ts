@@ -52,11 +52,12 @@ describe('i18n locale resolution', () => {
     expect(document.documentElement.lang).toBe('tr');
   });
 
-  it('switches locale immediately via store', async () => {
+  it('switches the store at once and the document once English is shown', async () => {
     await initI18n('tr');
     useLocaleStore.getState().setLocale('en');
     expect(useLocaleStore.getState().locale).toBe('en');
-    expect(document.documentElement.lang).toBe('en');
+    // <html lang> follows the language shown, which may need the English catalogue file first.
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
   });
 
   it('formats relative time by locale', async () => {

@@ -1,5 +1,6 @@
 package com.parkio.gateway.infrastructure.web;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -65,7 +66,11 @@ class RateLimitedResponseIntegrationTest {
         when(sessionEpochClient.fetchCurrentEpoch(USER_ID)).thenReturn(Mono.just(0L));
         when(userStatusClient.fetchStatus(USER_ID)).thenReturn(Mono.just(UserStatusLookup.found("ACTIVE")));
         when(redisRateLimiter.isAllowed(anyString(), anyString())).thenReturn(Mono.just(new RateLimiter.Response(
-                false, Map.of("X-RateLimit-Remaining", "0", "X-RateLimit-Burst-Capacity", "5"))));
+                false, Map.of(
+                        "X-RateLimit-Remaining", "0",
+                        "X-RateLimit-Burst-Capacity", "5",
+                        "X-RateLimit-Replenish-Rate", "2",
+                        "X-RateLimit-Requested-Tokens", "5"))));
     }
 
     @Test
@@ -80,6 +85,9 @@ class RateLimitedResponseIntegrationTest {
                 .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
                 .expectHeader().valueEquals("X-RateLimit-Remaining", "0")
                 .expectHeader().valueEquals("X-RateLimit-Burst-Capacity", "5")
+                // Five tokens at two per second: the bucket holds this request again in three seconds.
+                .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "3")
+                .expectHeader().value(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, containsString(HttpHeaders.RETRY_AFTER))
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("RATE_LIMITED")
@@ -97,6 +105,7 @@ class RateLimitedResponseIntegrationTest {
                 .expectStatus().isEqualTo(429)
                 .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-rate-limited-user")
                 .expectHeader().valueEquals("X-RateLimit-Remaining", "0")
+                .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "3")
                 .expectHeader().doesNotExist(HttpHeaders.CACHE_CONTROL)
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("RATE_LIMITED")

@@ -25,6 +25,9 @@
     "daysLeft_one": "{{count}}d left",
     "daysLeft_other": "{{count}}d left"
   },
+  "language": {
+    "englishUnavailable": "English could not be loaded, so the page is shown in Turkish. Check your connection and choose English again."
+  },
   "status": {
     "online": "Online",
     "offline": "Offline"
