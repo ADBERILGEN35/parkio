@@ -14,6 +14,7 @@ import {
   peekPendingAuthGateIntent,
 } from '@/features/auth/authGateIntents';
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
+import { knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
 import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 import {
   recordVerificationResend,
@@ -42,7 +43,7 @@ export default function LoginScreen() {
   const toast = useToast();
   const registrationMode = useRegistrationMode();
   const signupAllowed = isRegistrationSignupAllowed(registrationMode);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(knownAuthEmail);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notVerified, setNotVerified] = useState(false);
@@ -134,7 +135,10 @@ export default function LoginScreen() {
         autoComplete="email"
         keyboardType="email-address"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(value) => {
+          setEmail(value);
+          rememberAuthEmail(value);
+        }}
       />
       <TextField
         label={t('auth.password')}

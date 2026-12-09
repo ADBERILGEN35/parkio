@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
+import { rememberAuthEmail } from '@/features/auth/knownEmail';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { registrationErrorField } from '@/features/auth/registrationErrors';
 import { stashPendingProfile } from '@/features/auth/pendingProfile';
@@ -93,6 +94,7 @@ export default function RegisterScreen() {
       await authApi.register({ ...parsed.data, locale });
       // Display name is applied via PATCH /users/me after the first login
       // (registration alone cannot authenticate — email must be verified).
+      rememberAuthEmail(parsed.data.email);
       await stashPendingProfile({ email: parsed.data.email, displayName: trimmedName });
       trackProductEvent('auth_signup_api_succeeded');
       router.replace({ pathname: '/(auth)/check-email', params: { email: parsed.data.email } });

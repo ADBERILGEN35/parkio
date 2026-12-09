@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
+import { knownAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
@@ -17,7 +18,7 @@ export default function ForgotPasswordScreen() {
   const t = useT();
   const { locale } = useLocale();
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(knownAuthEmail);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<{ message: string; traceId: string | null } | null>(null);
@@ -73,7 +74,10 @@ export default function ForgotPasswordScreen() {
         autoComplete="email"
         keyboardType="email-address"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(value) => {
+          setEmail(value);
+          rememberAuthEmail(value);
+        }}
         error={error?.message ?? null}
         traceId={error?.traceId ?? null}
         onSubmitEditing={submit}
