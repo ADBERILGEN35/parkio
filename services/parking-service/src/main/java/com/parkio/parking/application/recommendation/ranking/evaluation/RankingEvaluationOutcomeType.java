@@ -12,6 +12,11 @@ public enum RankingEvaluationOutcomeType {
         if (raw == null || raw.isBlank()) {
             throw new IllegalArgumentException("outcomeType required");
         }
-        return RankingEvaluationOutcomeType.valueOf(raw.trim());
+        try {
+            return RankingEvaluationOutcomeType.valueOf(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            // valueOf's message names the internal enum class; callers echo this message.
+            throw new IllegalArgumentException("outcomeType is not supported");
+        }
     }
 }

@@ -104,6 +104,10 @@ public class RecommendationController {
         if (request == null || request.evaluationId() == null) {
             throw new ParkingException(ParkingErrorCode.INVALID_RANKING_EVALUATION_OUTCOME);
         }
+        // An absent ordinal must not be read as rank 1: that would inflate the top-1 rate.
+        if (request.candidateOrdinal() == null) {
+            throw new ParkingException(ParkingErrorCode.INVALID_RANKING_EVALUATION_OUTCOME);
+        }
         if (request.outcomeType() == null || request.outcomeType().isBlank()) {
             throw new ParkingException(ParkingErrorCode.INVALID_RANKING_EVALUATION_OUTCOME);
         }
@@ -111,7 +115,7 @@ public class RecommendationController {
         try {
             result = rankingEvaluationService.recordOutcome(
                     request.evaluationId(),
-                    request.candidateOrdinal(),
+                    request.candidateOrdinal().intValue(),
                     request.parsedOutcomeType(),
                     request.parsedPlatform(),
                     request.latencyBucket());
