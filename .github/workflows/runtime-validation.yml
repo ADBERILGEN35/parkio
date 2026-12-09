@@ -411,7 +411,19 @@ jobs:
           set -euo pipefail
           mkdir -p runtime-validation-artifacts
           headers=runtime-validation-artifacts/spa-login-headers.txt
-          # Caddy issues an internal certificate for *.localhost names.
+          # Caddy issues an internal certificate for *.localhost names, shortly after it starts. Wait
+          # (at most 60 s) until the TLS handshake for each edge name succeeds; any HTTP answer counts.
+          # This only waits for readiness: the assertions below are unchanged.
+          for name in app.runtime-validation.localhost media.runtime-validation.localhost; do
+            deadline=$((SECONDS + 60))
+            until curl -sS -k -o /dev/null --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/"; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::Caddy did not complete a TLS handshake for $name within 60 s" >&2
+                exit 1
+              fi
+              sleep 2
+            done
+          done
           curl -sS -k --resolve app.runtime-validation.localhost:443:127.0.0.1 \
             -D "$headers" -o /dev/null https://app.runtime-validation.localhost/login
           grep -i '^content-security-policy:' "$headers" | tee runtime-validation-artifacts/spa-csp.txt

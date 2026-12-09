@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -68,7 +69,7 @@ class AiValidationControllerTest {
         UUID mediaId = UUID.randomUUID();
         AiValidationResult result = new DeterministicAiValidator()
                 .validate(mediaId, null, UUID.randomUUID(), CLOCK.instant());
-        when(service.createManualValidation(any(), any(), any())).thenReturn(result);
+        when(service.createManualValidation(any(), any())).thenReturn(result);
 
         mockMvc.perform(post("/api/v1/ai-validations/manual")
                         .header("X-User-Id", UUID.randomUUID().toString())
@@ -77,6 +78,48 @@ class AiValidationControllerTest {
                         .content("{\"mediaId\":\"" + mediaId + "\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.mediaId").value(mediaId.toString()));
+    }
+
+    @Test
+    void manualEndpointRefusesASpotIdAndRunsNothing() throws Exception {
+        mockMvc.perform(post("/api/v1/ai-validations/manual")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType("application/json")
+                        .content("{\"mediaId\":\"" + UUID.randomUUID() + "\",\"parkingSpotId\":\""
+                                + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("parkingSpotId"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void malformedIdReturns400NotAServerError() throws Exception {
+        mockMvc.perform(get("/api/v1/ai-validations/{validationId}", "not-a-uuid")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void unknownPathReturns404NotAServerError() throws Exception {
+        mockMvc.perform(get("/api/v1/ai-validations/media/{mediaId}/no-such-path", UUID.randomUUID())
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void wrongMethodReturns405NotAServerError() throws Exception {
+        mockMvc.perform(delete("/api/v1/ai-validations/manual")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
 
     @Test

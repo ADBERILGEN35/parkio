@@ -187,6 +187,8 @@ export const moderationKeys = {
   cases: (statusFilter: string) => [...moderationKeys.all, 'cases', statusFilter] as const,
   caseDetail: (caseId: string) => [...moderationKeys.all, 'case', caseId] as const,
   appeals: () => [...moderationKeys.all, 'appeals'] as const,
+  caseReports: (caseId: string) => [...moderationKeys.all, 'case', caseId, 'reports'] as const,
+  reportsWithoutCase: () => [...moderationKeys.all, 'reports', 'withoutCase'] as const,
 };
 
 export const analyticsKeys = {

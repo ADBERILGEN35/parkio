@@ -32,6 +32,7 @@ import {
   DEFAULT_MAP_ZOOM,
   LOCATED_ZOOM,
   isValidLatLng,
+  type LatLng,
 } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
@@ -58,7 +59,6 @@ import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import {
-  EMPTY_FILTERS,
   availableMunicipalFacilityTypes,
   availableMunicipalSourceLabels,
   availableSorts,
@@ -87,6 +87,11 @@ import {
   type MapDiscoveryUrlState,
 } from '@/lib/mapDiscoveryUrlState';
 import {
+  parseMapSearchUrlState,
+  serializeMapSearchUrlState,
+  type MapSearchUrlState,
+} from '@/lib/mapSearchUrlState';
+import {
   parseAssistantUrlState,
   serializeAssistantUrlState,
   stripAssistantUrlParams,
@@ -94,7 +99,6 @@ import {
 } from '@/lib/assistantUrlState';
 import { ASSISTANT_RECOMMEND_RADIUS_METERS } from '@/lib/recommendationPresentation';
 import {
-  DEFAULT_MUNICIPAL_RADIUS_METERS,
   clampMunicipalRadiusMeters,
   isValidMunicipalRadiusMeters,
 } from '@/lib/municipalDiscoveryRadius';
@@ -118,6 +122,20 @@ const NearbySpotsMap = lazy(() =>
 type GeoStatus = 'idle' | 'locating' | 'error';
 type DiscoverySelectionOrigin = 'map' | 'list' | 'control' | 'system';
 
+/**
+ * Where the searched centre came from. The label is derived from it, and only a centre the user
+ * chose (`place`, `point`) goes into the URL: the device position and the saved home do not.
+ */
+type CenterSource =
+  | { kind: 'place' | 'destination'; label: string }
+  | { kind: 'point' | 'location' | 'home' };
+
+const CENTER_LABEL_KEYS = {
+  point: 'selectedMapPoint',
+  location: 'currentLocation',
+  home: 'savedHome',
+} as const;
+
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
 function parseCoord(value: unknown): number {
   if (value === '' || value === null || value === undefined) return Number.NaN;
@@ -133,6 +151,14 @@ function optionalNumber(value: unknown): number | undefined {
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
+
+/**
+ * "Search this area" is offered once the map settles farther from the searched centre than the
+ * larger of this distance and this share of the visible map's width. The share keeps a drag of
+ * a few pixels at city zoom, which is hundreds of metres, from offering it.
+ */
+const SEARCH_AREA_MIN_DISTANCE_METERS = 250;
+const SEARCH_AREA_VIEW_WIDTH_SHARE = 0.15;
 
 /**
  * The space the phone bottom sheet leaves free at the top of the page for `overlay`: the overlay's
@@ -225,28 +251,72 @@ export function MapPage({
     onUrlStateChange: setAssistantUrlState,
   });
   const smartReturnMode = searchParams.get('smartReturn') === '1';
-  const [params, setParams] = useState<NearbySearchParams | null>(null);
+  // The search the URL named when the page opened: a reload, Back from a detail page, a shared link.
+  const [initialSearch] = useState(() => {
+    const fromUrl = parseMapSearchUrlState(searchParams);
+    return {
+      ...fromUrl,
+      // A selection needs its layer.
+      spotId: persistedMapUiState.communityLayerVisible ? fromUrl.spotId : null,
+      facilityId:
+        municipalDiscoveryEnabled && persistedMapUiState.municipalLayerVisible
+          ? fromUrl.facilityId
+          : null,
+    };
+  });
+  const restoredSelection = initialSearch.spotId !== null || initialSearch.facilityId !== null;
+  const [params, setParams] = useState<NearbySearchParams | null>(() =>
+    initialSearch.center
+      ? {
+          lat: initialSearch.center.lat,
+          lng: initialSearch.center.lng,
+          radius: initialSearch.radius,
+          limit: initialSearch.limit,
+        }
+      : null,
+  );
   /** Municipal discovery radius — independent of community form `radius`. */
   const [municipalRadiusMeters, setMunicipalRadiusMeters] = useState(
-    DEFAULT_MUNICIPAL_RADIUS_METERS,
+    initialSearch.municipalRadiusMeters,
   );
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
-  const [mapZoom, setMapZoom] = useState(DEFAULT_MAP_ZOOM);
-  const [centerLabel, setCenterLabel] = useState<string | null>(null);
+  const [mapZoom, setMapZoom] = useState(initialSearch.center ? LOCATED_ZOOM : DEFAULT_MAP_ZOOM);
+  // Bumped when the user asks to be taken somewhere (locate, a chosen place): the map goes there
+  // even when the centre and zoom it is given are the ones it already had.
+  const [recenterRequest, setRecenterRequest] = useState(0);
+  const [centerSource, setCenterSource] = useState<CenterSource | null>(() => {
+    if (!initialSearch.center) return null;
+    return initialSearch.center.label
+      ? { kind: 'place', label: initialSearch.center.label }
+      : { kind: 'point' };
+  });
+  const centerLabel =
+    centerSource === null
+      ? null
+      : 'label' in centerSource
+        ? centerSource.label
+        : t(CENTER_LABEL_KEYS[centerSource.kind]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [smartReturnBannerOpen, setSmartReturnBannerOpen] = useState(true);
 
   // Discovery state (selection is shared by map markers, the preview card, and
   // the result list; filters/sort are client-side presentation only).
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
-  const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(null);
-  const [filters, setFilters] = useState<SpotFilters>(EMPTY_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSearch.spotId);
+  const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(
+    initialSearch.facilityId,
+  );
+  // A selection restored from the URL counts as made on the map: the list brings its card into view.
+  const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(
+    restoredSelection ? 'map' : null,
+  );
+  // The selection the URL named, for as long as the answers that hold it or not are awaited.
+  const awaitedSelectionRef = useRef(initialSearch.spotId ?? initialSearch.facilityId);
+  const [filters, setFilters] = useState<SpotFilters>(initialSearch.filters);
   const [municipalFilters, setMunicipalFilters] = useState<MunicipalFacilityFilters>(
     persistedMapUiState.municipalFilters,
   );
-  const [sort, setSort] = useState<SpotSort | null>(null);
+  const [sort, setSort] = useState<SpotSort | null>(initialSearch.sort);
   /** Dual-inventory layer visibility (WEB-MUNI-05) — presentation only. */
   const [communityLayerVisible, setCommunityLayerVisible] = useState(
     persistedMapUiState.communityLayerVisible,
@@ -254,7 +324,11 @@ export function MapPage({
   const [municipalLayerVisible, setMunicipalLayerVisible] = useState(
     persistedMapUiState.municipalLayerVisible,
   );
-  const [sheetState, setSheetState] = useState<SheetState>('collapsed');
+  // A restored search opens its results on phones as a new one does; with a restored selection
+  // the sheet stays down, out of the preview's way.
+  const [sheetState, setSheetState] = useState<SheetState>(
+    initialSearch.center && !restoredSelection ? 'half' : 'collapsed',
+  );
   // The sidebar and the sheet cover every corner of the map canvas, so the map's attribution is shown in
   // them instead: in the sidebar's footer, or in the sheet's always-visible peek (Asana 1219145771874977).
   const [attributionTarget, setAttributionTarget] = useState<HTMLElement | null>(null);
@@ -269,6 +343,7 @@ export function MapPage({
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
   const [parkedCarFocusRequest, setParkedCarFocusRequest] =
     useState<ParkedCarFocusRequest | null>(null);
+  const [resultFocusRequest, setResultFocusRequest] = useState<ParkedCarFocusRequest | null>(null);
   const parkedFocusTokenRef = useRef(0);
   const isApplyingUrlStateRef = useRef(false);
   const initialUrlWriteDoneRef = useRef(false);
@@ -476,6 +551,37 @@ export function MapPage({
     () => mapDiscoveryUrlStateKey(persistedStateFromComponent, urlStateOptions),
     [persistedStateFromComponent, urlStateOptions],
   );
+  const searchUrlState = useMemo<MapSearchUrlState>(() => {
+    const chosen = centerSource?.kind === 'place' || centerSource?.kind === 'point';
+    return {
+      center:
+        params && chosen
+          ? {
+              lat: params.lat,
+              lng: params.lng,
+              label: centerSource.kind === 'place' ? centerSource.label : null,
+            }
+          : null,
+      // Until the first search has run, the form still holds what the URL said.
+      radius: params ? params.radius : initialSearch.radius,
+      limit: params ? params.limit : initialSearch.limit,
+      municipalRadiusMeters,
+      sort,
+      filters,
+      spotId: selectedId,
+      facilityId: selectedMunicipalId,
+    };
+  }, [
+    centerSource,
+    filters,
+    initialSearch.limit,
+    initialSearch.radius,
+    municipalRadiusMeters,
+    params,
+    selectedId,
+    selectedMunicipalId,
+    sort,
+  ]);
   const visibleMunicipalFacilities = useMemo(
     () => filterMunicipalFacilities(municipalFacilities, municipalFilters, municipalFreshnessClock),
     [municipalFacilities, municipalFilters, municipalFreshnessClock],
@@ -525,6 +631,17 @@ export function MapPage({
     },
     [isDesktop],
   );
+
+  /** The list's "show on map": the marker comes into view on every press, selected already or not. */
+  const showResultOnMap = useCallback((result: { latitude: number; longitude: number } | undefined) => {
+    if (!result) return;
+    parkedFocusTokenRef.current += 1;
+    setResultFocusRequest({
+      latitude: result.latitude,
+      longitude: result.longitude,
+      token: parkedFocusTokenRef.current,
+    });
+  }, []);
 
   // Strip assistant URL params when the feature flag is off.
   useEffect(() => {
@@ -658,39 +775,77 @@ export function MapPage({
       return;
     }
 
+    const currentKey = searchParams.toString();
+    // Compared as parsed values: the same layers and filters written in another order, as after
+    // another owner's write or in a hand-written URL, are not a change of them.
+    const layersChanged =
+      mapDiscoveryUrlStateKey(
+        parseMapDiscoveryUrlState(searchParams, urlStateOptions),
+        urlStateOptions,
+      ) !== persistedStateFromComponentKey;
     const nextSearchParams = serializeMapDiscoveryUrlState(
-      searchParams,
+      serializeMapSearchUrlState(searchParams, searchUrlState),
       persistedStateFromComponent,
       urlStateOptions,
     );
-    const currentKey = searchParams.toString();
     const nextKey = nextSearchParams.toString();
     if (currentKey === nextKey) {
       initialUrlWriteDoneRef.current = true;
       return;
     }
 
-    setSearchParams(nextSearchParams, { replace: !initialUrlWriteDoneRef.current });
+    // The search itself never adds a history entry: Back leaves the map, it does not replay it.
+    setSearchParams(nextSearchParams, {
+      replace: !initialUrlWriteDoneRef.current || !layersChanged,
+    });
     initialUrlWriteDoneRef.current = true;
   }, [
     persistedMapUiStateKey,
     persistedStateFromComponent,
     persistedStateFromComponentKey,
     searchParams,
+    searchUrlState,
     setSearchParams,
     urlStateOptions,
   ]);
 
+  // A selection goes once the answers for the current search do not hold it. Not before they are
+  // there: a selection restored from the URL is still waiting for them, and the answer kept on
+  // screen from the previous search says nothing about this one.
+  const municipalAnswersSettled =
+    municipalSearch.isSuccess &&
+    !municipalSearch.isPlaceholderData &&
+    !roadsideSearch.isLoading &&
+    !roadsideSearch.isPlaceholderData;
   useEffect(() => {
     if (selectedMunicipalId === null) {
       return;
     }
+    if (!municipalAnswersSettled) return;
+    const namedByUrl = awaitedSelectionRef.current === selectedMunicipalId;
+    if (namedByUrl) awaitedSelectionRef.current = null;
     const stillVisible = visibleMunicipalFacilities.some((facility) => facility.id === selectedMunicipalId);
     if (!stillVisible) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
+      // The phone sheet stayed down for a preview that will not come: open it, as a search does.
+      if (namedByUrl && !isDesktop) setSheetState('half');
     }
-  }, [selectedMunicipalId, visibleMunicipalFacilities]);
+  }, [isDesktop, municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
+  // A spot that is only filtered out of the list stays selected; one the search no longer
+  // returns, or one that expired, does not.
+  const spotAnswerSettled = search.isSuccess && !search.isPlaceholderData;
+  useEffect(() => {
+    if (selectedId === null) return;
+    if (!spotAnswerSettled) return;
+    const namedByUrl = awaitedSelectionRef.current === selectedId;
+    if (namedByUrl) awaitedSelectionRef.current = null;
+    if (!spotsWithDistance.some((spot) => spot.id === selectedId)) {
+      setSelectedId(null);
+      setSelectionOrigin(null);
+      if (namedByUrl && !isDesktop) setSheetState('half');
+    }
+  }, [isDesktop, selectedId, spotAnswerSettled, spotsWithDistance]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -702,30 +857,93 @@ export function MapPage({
     watch,
     getValues,
     formState: { errors },
-  } = useForm<NearbySearchFormValues>({ resolver: zodResolver(nearbySearchSchema) });
+  } = useForm<NearbySearchFormValues>({
+    resolver: zodResolver(nearbySearchSchema),
+    defaultValues: {
+      ...(initialSearch.center
+        ? {
+            lat: Number(initialSearch.center.lat.toFixed(6)),
+            lng: Number(initialSearch.center.lng.toFixed(6)),
+          }
+        : {}),
+      radius: initialSearch.radius,
+      limit: initialSearch.limit,
+    },
+  });
 
+  // True once any search has been committed; the on-mount location answer must not replace it.
+  const searchCommittedRef = useRef(initialSearch.center !== null);
   const runSearch = useCallback(
-    (values: NearbySearchParams) => {
+    (values: NearbySearchParams, { reveal = true }: { reveal?: boolean } = {}) => {
+      searchCommittedRef.current = true;
       setParams(values);
+      if (!reveal) return;
       if (!isDesktop) setSheetState('half');
       setAdvancedOpen(false);
     },
     [isDesktop],
   );
+  // Without a position nothing is searched, so a selection the URL named can never be found.
+  const dropUnsearchableSelection = useCallback(() => {
+    if (searchCommittedRef.current || awaitedSelectionRef.current === null) return;
+    awaitedSelectionRef.current = null;
+    setSelectedId(null);
+    setSelectedMunicipalId(null);
+    setSelectionOrigin(null);
+  }, []);
 
-  const onSubmit = handleSubmit((values) => runSearch(values));
+  const onSubmit = handleSubmit((values) => {
+    // Coordinates typed into the form are a chosen point. Unchanged ones keep their source, so
+    // a new radius around the device position does not put that position into the URL.
+    const moved =
+      !params ||
+      Math.abs(values.lat - params.lat) > 1e-6 ||
+      Math.abs(values.lng - params.lng) > 1e-6;
+    if (moved) setCenterSource({ kind: 'point' });
+    runSearch(values);
+  });
 
   // Empty inputs must not read as 0,0 (Number('') === 0) — that opened the map
   // on empty ocean off the African coast.
   const latValue = parseCoord(watch('lat'));
   const lngValue = parseCoord(watch('lng'));
-  const hasCenter = isValidLatLng(latValue, lngValue);
+  // In range as well as finite: the map throws on a latitude beyond 90, typed here before any
+  // validation runs, and takes the whole page down with it.
+  const hasCenter =
+    isValidLatLng(latValue, lngValue) && Math.abs(latValue) <= 90 && Math.abs(lngValue) <= 180;
   // Never open on empty ocean: fall back to the İzmir beta center until the user
   // locates/picks coordinates (this fallback is shown only — not auto-searched).
   const center = hasCenter ? { lat: latValue, lng: lngValue } : DEFAULT_MAP_CENTER;
   // Place search prefers the area the user is looking at, which panning can move away from the
   // parking search's centre (#811).
   const { visibleCenter, onViewCenterChange } = useVisibleMapCenter(center);
+
+  // "Search this area": offered once the map settles away from the searched centre. Only the
+  // answer is state, so settling again on the same side of the threshold does not re-render.
+  const areaAnchor = searchCenter ?? center;
+  const areaAnchorRef = useRef(areaAnchor);
+  areaAnchorRef.current = areaAnchor;
+  const settledViewRef = useRef<LatLng | null>(null);
+  const [viewMovedAway, setViewMovedAway] = useState(false);
+  const areaKey = `${areaAnchor.lat},${areaAnchor.lng},${recenterRequest}`;
+  const [seenAreaKey, setSeenAreaKey] = useState(areaKey);
+  if (seenAreaKey !== areaKey) {
+    // The page is moving the map to a new search centre: nothing to offer until it settles again.
+    setSeenAreaKey(areaKey);
+    setViewMovedAway(false);
+  }
+  const handleViewCenterChange = useCallback(
+    (next: LatLng, viewWidthMeters: number) => {
+      onViewCenterChange(next);
+      settledViewRef.current = next;
+      const threshold = Math.max(
+        SEARCH_AREA_MIN_DISTANCE_METERS,
+        SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
+      );
+      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > threshold);
+    },
+    [onViewCenterChange],
+  );
 
   const applyCoords = useCallback((lat: number, lng: number) => {
     setValue('lat', Number(lat.toFixed(6)), { shouldValidate: true });
@@ -744,7 +962,8 @@ export function MapPage({
   const selectPlace = (result: GeocodeResult) => {
     applyCoords(result.lat, result.lng);
     setMapZoom(LOCATED_ZOOM);
-    setCenterLabel(result.secondary || result.primary);
+    setRecenterRequest((request) => request + 1);
+    setCenterSource({ kind: 'place', label: result.primary || result.secondary });
     runSearch({ lat: result.lat, lng: result.lng, ...currentOptionalSearchFields() });
   };
 
@@ -760,7 +979,7 @@ export function MapPage({
     lastAssistantDestKeyRef.current = key;
     applyCoords(assistant.destination.latitude, assistant.destination.longitude);
     setMapZoom(LOCATED_ZOOM);
-    setCenterLabel(assistant.destination.label);
+    setCenterSource({ kind: 'destination', label: assistant.destination.label });
     runSearch({
       lat: assistant.destination.latitude,
       lng: assistant.destination.longitude,
@@ -769,66 +988,91 @@ export function MapPage({
     if (!isDesktop) setSheetState('half');
   }, [applyCoords, assistant.destination, isDesktop, runSearch]);
 
-  /** Map click / manual coordinate edits update the same center source of truth. */
+  /**
+   * A click on the map background moves the search to that point. It searches quietly: the
+   * sheet and an open coordinate form stay as they are, since the user is working on the map.
+   */
   const handlePickCenter = (lat: number, lng: number) => {
-    applyCoords(lat, lng);
-    setCenterLabel(t('selectedMapPoint'));
+    const point = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    applyCoords(point.lat, point.lng);
+    setCenterSource({ kind: 'point' });
+    runSearch({ ...point, ...currentOptionalSearchFields() }, { reveal: false });
+  };
+
+  const searchThisArea = () => {
+    const view = settledViewRef.current;
+    if (view) handlePickCenter(view.lat, view.lng);
   };
 
   /**
-   * Resolve the browser location. `autoSearch` is used by the on-mount attempt
-   * to immediately run a nearby search; the manual "Use my location" button
-   * only fills coordinates and lets the user press Search.
+   * Resolve the browser location, take the map there and search around it. `initial` marks
+   * the on-mount attempt: its answer is dropped when the user has searched somewhere in the
+   * meantime (a chosen place, a picked point), so a slow fix never overrides that choice.
    */
   const runGeolocation = useCallback(
-    ({ autoSearch }: { autoSearch: boolean }) => {
+    ({ initial }: { initial: boolean }) => {
       const geolocation =
         typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
       if (!geolocation) {
         setGeoStatus('error');
         setGeoError(t('geoUnavailable'));
+        dropUnsearchableSelection();
         return;
       }
       setGeoStatus('locating');
       setGeoError(null);
       geolocation.getCurrentPosition(
         (position) => {
+          setGeoStatus('idle');
+          if (initial && searchCommittedRef.current) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
           setValue('lat', lat, { shouldValidate: true });
           setValue('lng', lng, { shouldValidate: true });
           setMapZoom(LOCATED_ZOOM);
-          setCenterLabel(t('currentLocation'));
-          setGeoStatus('idle');
-          if (autoSearch) {
-            runSearch({ lat, lng, ...currentOptionalSearchFields() });
-          }
+          setRecenterRequest((request) => request + 1);
+          setCenterSource({ kind: 'location' });
+          // A selection restored from the URL keeps the phone sheet down for its preview.
+          runSearch(
+            { lat, lng, ...currentOptionalSearchFields() },
+            { reveal: !(initial && restoredSelection) },
+          );
         },
         (error) => {
           setGeoStatus('error');
           setGeoError(
             error.code === error.PERMISSION_DENIED ? t('geoDenied') : t('geoFailed'),
           );
+          dropUnsearchableSelection();
         },
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [currentOptionalSearchFields, runSearch, setValue, t],
+    [
+      currentOptionalSearchFields,
+      dropUnsearchableSelection,
+      restoredSelection,
+      runSearch,
+      setValue,
+      t,
+    ],
   );
 
-  // Attempt geolocation exactly once per mount so the map opens on a useful view.
+  // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
+  // URL names the place to search: that needs no device position, and no permission prompt.
   const autoLocatedRef = useRef(false);
   useEffect(() => {
     if (smartReturnMode) return;
     if (autoLocatedRef.current) return;
     autoLocatedRef.current = true;
-    runGeolocation({ autoSearch: true });
-  }, [runGeolocation, smartReturnMode]);
+    if (initialSearch.center) return;
+    runGeolocation({ initial: true });
+  }, [initialSearch.center, runGeolocation, smartReturnMode]);
 
   // Only a new home area moves the map: a refetch that changes the rest, such as today's state after
   // user-service rolls it over at midnight (#717), must not pull a moved map back home. The effect also
-  // re-runs when `runSearch` changes with the breakpoint or `t` with the language, so it remembers the
-  // pair it last applied and moves only for a different one (#738). Leaving the mode forgets it.
+  // re-runs when `runSearch` changes with the breakpoint, so it remembers the pair it last applied
+  // and moves only for a different one (#738). Leaving the mode forgets it.
   const appliedSmartReturnHomeRef = useRef<string | null>(null);
   useEffect(() => {
     if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
@@ -840,11 +1084,11 @@ export function MapPage({
     appliedSmartReturnHomeRef.current = home;
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
-    setCenterLabel(t('savedHome'));
+    setCenterSource({ kind: 'home' });
     runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, radius: 1000 });
-  }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude, t]);
+  }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude]);
 
-  const locate = () => runGeolocation({ autoSearch: false });
+  const locate = () => runGeolocation({ initial: false });
 
   const mapCommunitySpots = communityLayerVisible ? visibleSpots : [];
   const mapMunicipalFacilities =
@@ -984,7 +1228,10 @@ export function MapPage({
           availableSourceLabels={municipalSourceLabels}
           availableFacilityTypes={municipalFacilityTypes}
           selectedId={selectedMunicipalId}
-          onSelect={(id) => handleSelectMunicipalWithAssistant(id, 'list')}
+          onSelect={(id) => {
+            handleSelectMunicipalWithAssistant(id, 'list');
+            showResultOnMap(visibleMunicipalFacilities.find((facility) => facility.id === id));
+          }}
           selectionFromMap={selectionOrigin === 'map'}
           freshnessClock={municipalFreshnessClock}
           showRefreshFailedNotice={isDesktop}
@@ -1003,7 +1250,10 @@ export function MapPage({
           onSortChange={setSort}
           sortOptions={sortOptions}
           selectedId={selectedId}
-          onSelect={(id) => handleSelectSpotWithAssistant(id, 'list')}
+          onSelect={(id) => {
+            handleSelectSpotWithAssistant(id, 'list');
+            showResultOnMap(visibleSpots.find((spot) => spot.id === id));
+          }}
           selectionFromMap={selectionOrigin === 'map'}
           userVehicleType={vehicleQuery.data?.vehicleType ?? null}
           siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate}
@@ -1013,6 +1263,18 @@ export function MapPage({
       ) : null}
     </>
   );
+  const searchAreaControl =
+    viewMovedAway && !assistant.destination && !mapUnavailable ? (
+      <button
+        type="button"
+        data-testid="map-search-this-area"
+        onClick={searchThisArea}
+        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+      >
+        <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+        {t('searchThisArea')}
+      </button>
+    ) : null;
   const advancedForm = (
     <form onSubmit={onSubmit}>
       <fieldset
@@ -1056,13 +1318,16 @@ export function MapPage({
   );
 
   return (
-    <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
+    // `clip`, where the browser has it: a hidden overflow can still be scrolled by script or by
+    // focus, which moved the search bar and the map out of the viewport for good.
+    <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
       {/* Full-bleed map canvas */}
       <div className="absolute inset-0 z-0">
         <Suspense fallback={<MapSearchSkeleton />}>
           <NearbySpotsMap
             center={center}
             zoom={mapZoom}
+            recenterRequest={recenterRequest}
             spots={mapUnavailable ? [] : mapCommunitySpots}
             municipalFacilities={mapUnavailable ? [] : mapMunicipalFacilities}
             onPickCenter={handlePickCenter}
@@ -1086,19 +1351,20 @@ export function MapPage({
             // Keep recenter reachable when ACTIVE even if a spot preview is selected.
             showFloatingControls={
               isDesktop ||
-              (selectedId === null && selectedMunicipalId === null) ||
+              (selectedSpot === null && selectedMunicipalFacility === null) ||
               Boolean(parkedCarCoords)
             }
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
             municipalFreshnessClock={municipalFreshnessClock}
-            onViewCenterChange={onViewCenterChange}
+            onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');
               focusParkedCar();
             }}
             parkedCarFocusRequest={parkedCarFocusRequest}
+            resultFocusRequest={resultFocusRequest}
             onFocusParkedCar={
               activeSessionNeedsConfirmation
                 ? undefined
@@ -1132,7 +1398,7 @@ export function MapPage({
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
-          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
+          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
             <h2 className="m-0 text-title-lg text-on-surface">{t('title')}</h2>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
@@ -1239,6 +1505,12 @@ export function MapPage({
               <div className="mt-sm">{advancedForm}</div>
             </details>
           </div>
+          {searchAreaControl ? (
+            // Centred over the map, between this panel and the 400px results sidebar.
+            <div className="flex min-w-0 flex-1 justify-center self-start pr-[400px]">
+              {searchAreaControl}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div ref={setPhoneTopOverlay} className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm">
@@ -1314,6 +1586,8 @@ export function MapPage({
               <span className="truncate">{t('near', { label: centerLabel })}</span>
             </p>
           ) : null}
+
+          {searchAreaControl}
 
           {showSmartReturnReadyBanner ? (
             <div className="pointer-events-auto mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">

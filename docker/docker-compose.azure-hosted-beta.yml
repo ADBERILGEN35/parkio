@@ -66,6 +66,12 @@ services:
       # CONNECT_TIMEOUT + READ_TIMEOUT >= MAX_RESPONSE_TIME, so raise MAX_RESPONSE_TIME with READ_TIMEOUT.
       PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE: ${PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE:-16MB}
       PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME: ${PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME:-30s}
+      # MunicipalFeedUnchangedTooLong threshold per source (municipal-parking-source-runbook.md); same
+      # default as application.yml, 0 disables the alert.
+      PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER: ${PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER:-4h}
+      PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER: ${PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER:-4h}
+      # Geocoding provider behind the gateway's search proxy (ADR-014); same default as application.yml.
+      PARKIO_GEOCODING_BASE_URL: ${PARKIO_GEOCODING_BASE_URL:-https://nominatim.openstreetmap.org}
       # #637: İSPARK, ANPARK, Konya and Kayseri have the same CL-F23 response bounds and startup rule as
       # İZUM, so each maps both bounds and MAX_RESPONSE_TIME can be raised with READ_TIMEOUT.
       # PROVIDER-ISTANBUL-01: İstanbul / İSPARK. Defaults remain false; enable independently of İZUM.

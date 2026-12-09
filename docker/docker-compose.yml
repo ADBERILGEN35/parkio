@@ -280,7 +280,7 @@ services:
       - --kafka.server=kafka:9092
       - --web.listen-address=:9308
       - --topic.filter=^parkio\..*
-      - --group.filter=^.*-service
+      - --group.filter=^parkio\..*
     ports: ["127.0.0.1:${KAFKA_EXPORTER_PORT:-9308}:9308"]
     networks: [parkio-backend, parkio-observability]
 

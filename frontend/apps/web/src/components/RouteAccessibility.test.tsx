@@ -3,6 +3,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RouteAccessibility } from './RouteAccessibility';
+import { createTestAppRuntime, createTestQueryClient, renderWithProviders } from '@/test/utils';
 
 function TestRoutes({ initialPath }: { initialPath: string }) {
   return (
@@ -19,6 +20,25 @@ function TestRoutes({ initialPath }: { initialPath: string }) {
 }
 
 describe('RouteAccessibility', () => {
+  it('keeps the suspended title on every path while the account is not active', async () => {
+    const runtime = createTestAppRuntime(createTestQueryClient(), ['/map']);
+    runtime.authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+    renderWithProviders(
+      <Routes>
+        <Route element={<RouteAccessibility />}>
+          <Route path="/map" element={<Link to="/profile">Profile</Link>} />
+          <Route path="/profile" element={<main><h1>Profile</h1></main>} />
+        </Route>
+      </Routes>,
+      { initialEntries: ['/map'], runtime },
+    );
+
+    await waitFor(() => expect(document.title).toBe('Parkio — Account not active'));
+    fireEvent.click(screen.getByRole('link', { name: 'Profile' }));
+    expect(await screen.findByRole('heading', { name: 'Profile' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Parkio — Account not active'));
+  });
+
   it('sets a meaningful document title', async () => {
     render(<TestRoutes initialPath="/login" />);
 

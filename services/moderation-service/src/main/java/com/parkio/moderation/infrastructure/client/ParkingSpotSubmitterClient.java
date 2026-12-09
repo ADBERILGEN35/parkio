@@ -3,8 +3,6 @@ package com.parkio.moderation.infrastructure.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.moderation.application.port.SpotSubmitterCheck;
-import com.parkio.moderation.domain.exception.ModerationErrorCode;
-import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.infrastructure.web.CorrelationIdFilter;
 import java.time.Duration;
 import java.util.UUID;
@@ -80,14 +78,16 @@ public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {
                 return Answer.UNKNOWN_SPOT;
             }
             log.warn("parking-service submitter check failed with status {}", ex.getStatusCode().value());
-            throw unavailable();
+            int status = ex.getStatusCode().value();
+            throw new Unavailable(status == HttpStatus.NOT_FOUND.value() ? FailureKind.NOT_FOUND_WITHOUT_CODE
+                    : status >= 500 ? FailureKind.SERVER_ERROR : FailureKind.CLIENT_ERROR);
         } catch (RestClientException ex) {
             log.warn("parking-service submitter check failed: {}", ex.getClass().getSimpleName());
-            throw unavailable();
+            throw new Unavailable(FailureKind.UNREACHABLE);
         }
         if (response == null || response.submittedByUser() == null) {
             log.warn("parking-service submitter check answered without submittedByUser");
-            throw unavailable();
+            throw new Unavailable(FailureKind.INVALID_ANSWER);
         }
         return response.submittedByUser() ? Answer.SUBMITTED : Answer.NOT_SUBMITTED;
     }
@@ -99,11 +99,6 @@ public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {
         } catch (Exception unreadable) {
             return null;
         }
-    }
-
-    private static ModerationException unavailable() {
-        return new ModerationException(ModerationErrorCode.PARKING_UNAVAILABLE,
-                "Could not check who submitted the spot. Please try again.");
     }
 
     /** Local copy of parking-service's internal answer: never shared across services. */

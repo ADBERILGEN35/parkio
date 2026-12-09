@@ -459,6 +459,12 @@ class PushDeliveryWorkerTest {
             public int markAllReadByUserId(UUID userId, Instant readAt) {
                 return notifications.markAllReadByUserId(userId, readAt);
             }
+
+            @Override
+            public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
+                                          Map<String, String> metadata) {
+                return notifications.rewriteContent(id, userId, type, title, body, metadata);
+            }
         };
         AtomicInteger sends = new AtomicInteger();
         // Like the Expo sender: a send started on an interrupted thread fails at once as an unknown outcome.
@@ -562,6 +568,30 @@ class PushDeliveryWorkerTest {
         worker.processPendingBatch();
 
         assertThat(attempts.byId.get(attempt.id()).failureReason()).isEqualTo("DEVICE_TOKEN_INACTIVE");
+    }
+
+    /** A notification or token that is gone cannot be sent later either: FAILED at once, not after five tries. */
+    @Test
+    void attemptsWhoseNotificationOrTokenIsGoneFailWithoutRetry() {
+        UUID user = UUID.randomUUID();
+        DeviceToken token = deviceTokens.save(DeviceToken.register(user, SECRET_TOKEN, DevicePlatform.ANDROID, NOW));
+        NotificationDeliveryAttempt noNotification = attempts.save(NotificationDeliveryAttempt.pending(
+                UUID.randomUUID(), user, NotificationChannel.PUSH, token.id(), NOW));
+        NotificationDeliveryAttempt noToken = attempts.save(NotificationDeliveryAttempt.pending(
+                persistNotification(user).id(), user, NotificationChannel.PUSH, null, NOW));
+        PushDeliveryWorker worker = worker(new NoopPushNotificationSender(), 5);
+
+        worker.processPendingBatch();
+
+        assertThat(attempts.byId.get(noNotification.id())).satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(a.failureReason()).isEqualTo("NOTIFICATION_NOT_FOUND");
+            assertThat(a.attemptCount()).isEqualTo(1);
+        });
+        assertThat(attempts.byId.get(noToken.id())).satisfies(a -> {
+            assertThat(a.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(a.failureReason()).isEqualTo("MISSING_DEVICE_TOKEN");
+        });
     }
 
     /**
@@ -761,6 +791,18 @@ class PushDeliveryWorkerTest {
                     .toList();
             unread.forEach(n -> n.markRead(readAt));
             return unread.size();
+        }
+
+        @Override
+        public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
+                                      Map<String, String> metadata) {
+            Notification existing = byId.get(id);
+            if (existing == null || !existing.userId().equals(userId)) {
+                return false;
+            }
+            byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
+                    existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
+            return true;
         }
     }
 

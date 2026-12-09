@@ -28,7 +28,9 @@ This service follows clean architecture. Source lives under
 - `GET /api/v1/users/{userId}/public-profile` resolves `{userId}` as the
   `authUserId`, and the response `userId` echoes that same `authUserId`.
 - **`user_profiles.id` is internal** to user-service (its database primary key). It
-  is never accepted as input nor exposed in any API response.
+  is never accepted as input. `GET /api/v1/users/me` still returns it as `id`
+  because the published client contract requires that field; clients must not use it
+  to reference a user (use `authUserId`).
 
 ## Internal endpoints (service-to-service only)
 
@@ -54,6 +56,9 @@ change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`
   the switch off. When notification-service's copy lags the switch, the operator command
   `scripts/notifications-switch-resync.sh` queues the current switch again, for every user or one
   user (#721; `docs/operations/disaster-recovery-runbook.md`).
+- `PreferredLocaleChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
+  whenever `preferredLocale` changes (`PATCH /api/v1/users/me/preferences`), so the account
+  language outside this service can follow the app language. No consumer yet (auth-service planned).
 
 ## Moderation account status (suspend / restore)
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
@@ -16,21 +16,44 @@ import { useShareDraftStore } from '../state/shareDraftStore';
 
 /** GPS accuracy worse than this asks the user to wait / adjust by hand. */
 const LOW_ACCURACY_M = 35;
+/** The address search shows at most this many suggestions. */
+const MAX_SUGGESTIONS = 5;
+
+export interface LocationStepProps {
+  /**
+   * Scrolls the wizard so that content `y` (relative to this step) is at the top: the address
+   * field and its suggestions must stay above the keyboard.
+   */
+  onRevealAddress?: (y: number) => void;
+}
+
+/** One row per distinct place text: the provider can return the same name several times. */
+function distinctPlaces(places: GeocodeResult[]): GeocodeResult[] {
+  const seen = new Set<string>();
+  return places.filter((place) => {
+    const key = `${place.primary}|${place.secondary ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /**
  * Step 2 — pinpoint + address (brief §12.5.5–6, and the flow gap this app
  * closes): GPS-accuracy gate, center-pin map adjust, free-text address, and a
  * place search whose picks move the pin.
  */
-export function LocationStep() {
+export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
   const mapRef = useRef<MapSurfaceHandle>(null);
-  const device = useLocation();
+  // Read again on return to the app: a permission granted in Settings then places the pin.
+  const device = useLocation({ refreshOnResume: true });
 
   const location = useShareDraftStore((s) => s.location);
   const manualEdited = useShareDraftStore((s) => s.manualLocationEdited);
+  const storedPinSource = useShareDraftStore((s) => s.pinSource);
   const addressText = useShareDraftStore((s) => s.addressText);
   const gpsAccuracy = useShareDraftStore((s) => s.gpsAccuracy);
   const setLocation = useShareDraftStore((s) => s.setLocation);
@@ -40,6 +63,16 @@ export function LocationStep() {
   const [searchQuery, setSearchQuery] = useState('');
   const places = usePlaceSearch(searchQuery);
   const seededRef = useRef(false);
+  // The step asks for the permission by itself once; a denial changes the status and must not ask again.
+  const askedRef = useRef(false);
+  // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
+  // by hand. A draft saved before the source was stored falls back to that flag.
+  const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
+  // A stored pin keeps its stored accuracy; only a fix taken for the pin may replace it.
+  const followDeviceRef = useRef(location === null);
+  const deviceAccuracyRef = useRef(device.accuracy);
+  const [addressFocused, setAddressFocused] = useState(false);
+  const addressYRef = useRef(0);
 
   // Seed from device GPS when the draft has no location yet.
   useEffect(() => {
@@ -51,9 +84,14 @@ export function LocationStep() {
       mapRef.current?.jumpTo({ lat: location.latitude, lng: location.longitude, zoom: LOCATED_ZOOM, silent: true });
       return;
     }
+    if (device.status !== 'granted') {
+      if (askedRef.current) return;
+      askedRef.current = true;
+    }
     void (async () => {
       const position = device.status === 'granted' ? await device.refresh() : await device.request();
-      if (seededRef.current) {
+      // The user may have dragged the map or picked an address while the fix was on its way.
+      if (seededRef.current || !followDeviceRef.current || useShareDraftStore.getState().location) {
         return;
       }
       if (position) {
@@ -67,13 +105,19 @@ export function LocationStep() {
   }, [device.status]);
 
   useEffect(() => {
-    setGpsAccuracy(device.accuracy);
+    deviceAccuracyRef.current = device.accuracy;
+    if (followDeviceRef.current) {
+      setGpsAccuracy(device.accuracy);
+    }
   }, [device.accuracy, setGpsAccuracy]);
 
   const goToMyLocation = async () => {
+    followDeviceRef.current = true;
     const position = device.status === 'granted' ? await device.refresh() : await device.request();
     if (position) {
-      setLocation({ latitude: position.lat, longitude: position.lng });
+      setLocation({ latitude: position.lat, longitude: position.lng }, { source: 'gps' });
+      // An unchanged accuracy does not run the effect above; a changed one corrects this there.
+      setGpsAccuracy(deviceAccuracyRef.current);
       mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
     }
   };
@@ -81,7 +125,10 @@ export function LocationStep() {
   const pickPlace = (place: GeocodeResult) => {
     setSearchQuery('');
     setAddressText(place.secondary ? `${place.primary}, ${place.secondary}` : place.primary);
-    setLocation({ latitude: place.lat, longitude: place.lng }, { manual: true });
+    seededRef.current = true;
+    followDeviceRef.current = false;
+    setLocation({ latitude: place.lat, longitude: place.lng }, { manual: true, source: 'address' });
+    Keyboard.dismiss();
     mapRef.current?.flyTo({ lat: place.lat, lng: place.lng, zoom: LOCATED_ZOOM, silent: true });
   };
 
@@ -89,7 +136,7 @@ export function LocationStep() {
     if (!location) {
       return { tone: colors.onSurfaceVariant, icon: 'crosshairs-question' as const, label: t('share.gps.searching') };
     }
-    if (gpsAccuracy !== null && gpsAccuracy > LOW_ACCURACY_M && !manualEdited) {
+    if (pinSource === 'gps' && gpsAccuracy !== null && gpsAccuracy > LOW_ACCURACY_M) {
       return {
         tone: colors.tertiary,
         icon: 'crosshairs-gps' as const,
@@ -97,15 +144,38 @@ export function LocationStep() {
         hint: t('share.gps.lowHint'),
       };
     }
-    if (manualEdited) {
+    if (pinSource === 'manual') {
       return { tone: colors.primary, icon: 'gesture-tap' as const, label: t('share.location.manualEdited') };
+    }
+    if (pinSource === 'address') {
+      return { tone: colors.primary, icon: 'map-marker-check-outline' as const, label: t('share.location.addressPicked') };
     }
     return {
       tone: colors.secondary,
       icon: 'crosshairs-gps' as const,
-      label: t('share.gps.good', { m: Math.round(gpsAccuracy ?? 10) }),
+      label:
+        gpsAccuracy === null
+          ? t('share.gps.located')
+          : t('share.gps.good', { m: Math.round(gpsAccuracy) }),
     };
   })();
+
+  const suggestions =
+    places.data && searchQuery.trim().length >= 3
+      ? distinctPlaces(places.data).slice(0, MAX_SUGGESTIONS)
+      : [];
+  const showSuggestions = suggestions.length > 0;
+
+  // The keyboard covers the lower half of the screen: keep the field and its suggestions above it.
+  useEffect(() => {
+    if (!addressFocused || !onRevealAddress) {
+      return;
+    }
+    const reveal = () => onRevealAddress(addressYRef.current);
+    reveal();
+    const subscription = Keyboard.addListener('keyboardDidShow', reveal);
+    return () => subscription.remove();
+  }, [addressFocused, showSuggestions, onRevealAddress]);
 
   const mapCenter = location
     ? { lat: location.latitude, lng: location.longitude }
@@ -141,6 +211,8 @@ export function LocationStep() {
           interactiveSpots={false}
           onMoveEnd={(event) => {
             if (event.byGesture) {
+              seededRef.current = true;
+              followDeviceRef.current = false;
               setLocation({ latitude: event.lat, longitude: event.lng }, { manual: true });
             }
           }}
@@ -164,44 +236,53 @@ export function LocationStep() {
       </AppText>
 
       {/* Address entry + search-driven suggestions */}
-      <TextField
-        label={t('share.location.address')}
-        placeholder={t('share.location.addressPlaceholder')}
-        helper={t('share.location.addressHelper')}
-        value={addressText}
-        onChangeText={(value) => {
-          setAddressText(value);
-          setSearchQuery(value);
+      <View
+        style={styles.addressBlock}
+        onLayout={(event) => {
+          addressYRef.current = event.nativeEvent.layout.y;
         }}
-        leadingIcon="map-search-outline"
-        maxLength={512}
-      />
-      {places.data && places.data.length > 0 && searchQuery.trim().length >= 3 ? (
-        <Card tone={1} padding={6}>
-          {places.data.slice(0, 5).map((place) => (
-            <Pressable
-              key={place.id}
-              onPress={() => pickPlace(place)}
-              accessibilityRole="button"
-              accessibilityLabel={place.primary}
-              style={({ pressed }) => [styles.placeRow, pressed && { opacity: 0.6 }]}
-            >
-              <MaterialCommunityIcons name="map-marker-outline" size={17} color={colors.onSurfaceVariant} />
-              <View style={styles.placeLabels}>
-                <AppText variant="bodySm" numberOfLines={1}>
-                  {place.primary}
-                </AppText>
-                {place.secondary ? (
-                  <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                    {place.secondary}
+      >
+        <TextField
+          label={t('share.location.address')}
+          placeholder={t('share.location.addressPlaceholder')}
+          helper={t('share.location.addressHelper')}
+          value={addressText}
+          onChangeText={(value) => {
+            setAddressText(value);
+            setSearchQuery(value);
+          }}
+          onFocus={() => setAddressFocused(true)}
+          onBlur={() => setAddressFocused(false)}
+          leadingIcon="map-search-outline"
+          maxLength={512}
+        />
+        {showSuggestions ? (
+          <Card tone={1} padding={6}>
+            {suggestions.map((place) => (
+              <Pressable
+                key={place.id}
+                onPress={() => pickPlace(place)}
+                accessibilityRole="button"
+                accessibilityLabel={place.primary}
+                style={({ pressed }) => [styles.placeRow, pressed && { opacity: 0.6 }]}
+              >
+                <MaterialCommunityIcons name="map-marker-outline" size={17} color={colors.onSurfaceVariant} />
+                <View style={styles.placeLabels}>
+                  <AppText variant="bodySm" numberOfLines={1}>
+                    {place.primary}
                   </AppText>
-                ) : null}
-              </View>
-              <MaterialCommunityIcons name="arrow-top-left" size={15} color={colors.outline} />
-            </Pressable>
-          ))}
-        </Card>
-      ) : null}
+                  {place.secondary ? (
+                    <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                      {place.secondary}
+                    </AppText>
+                  ) : null}
+                </View>
+                <MaterialCommunityIcons name="arrow-top-left" size={15} color={colors.outline} />
+              </Pressable>
+            ))}
+          </Card>
+        ) : null}
+      </View>
 
       {device.status === 'denied' && !location ? (
         <Button
@@ -218,6 +299,7 @@ export function LocationStep() {
 
 const styles = StyleSheet.create({
   container: { gap: 10 },
+  addressBlock: { gap: 10 },
   gpsRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   gpsLabels: { flex: 1, gap: 1 },
   mapWrap: { height: 260, borderRadius: 20, overflow: 'hidden' },

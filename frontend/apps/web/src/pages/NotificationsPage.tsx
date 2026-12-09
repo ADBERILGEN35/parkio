@@ -98,7 +98,7 @@ export function NotificationsPage() {
 
       {query.isPending ? (
         <NotificationSkeleton />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <Surface level="card" className="p-lg">
           <FriendlyApiErrorMessage error={query.error} />
         </Surface>

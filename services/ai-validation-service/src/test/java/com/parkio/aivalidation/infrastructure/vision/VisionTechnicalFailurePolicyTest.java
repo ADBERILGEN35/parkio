@@ -124,6 +124,38 @@ class VisionTechnicalFailurePolicyTest {
         assertThat(result.status()).isNotEqualTo(AiValidationStatus.FAILED);
     }
 
+    @ParameterizedTest
+    @EnumSource(VisionProviderException.Category.class)
+    void onlyTemporaryProviderFailuresAreMarkedTransient(VisionProviderException.Category category) {
+        provider.failure = new VisionProviderException(category, category.name());
+        AiValidationResult result = validator.validate(UUID.randomUUID(), null, null, NOW);
+        boolean temporary = switch (category) {
+            case TIMEOUT, HTTP_429, HTTP_5XX, UNAVAILABLE -> true;
+            case HTTP_4XX, MALFORMED_RESPONSE, MAX_TOKENS, REFUSAL -> false;
+        };
+        assertThat(DeterministicAiValidator.isTransientInfrastructureFailure(result)).isEqualTo(temporary);
+    }
+
+    @ParameterizedTest
+    @EnumSource(MediaContentException.Reason.class)
+    void onlyAnUnavailableMediaServiceIsMarkedTransient(MediaContentException.Reason reason) {
+        fetcher.failure = new MediaContentException(reason, reason.name());
+        AiValidationResult result = validator.validate(UUID.randomUUID(), null, null, NOW);
+        assertThat(DeterministicAiValidator.isTransientInfrastructureFailure(result))
+                .isEqualTo(reason == MediaContentException.Reason.UNAVAILABLE);
+    }
+
+    @Test
+    void unexpectedFailuresAndModelAnswersAreNotTransient() {
+        provider.runtimeFailure = new IllegalStateException("bug");
+        assertThat(DeterministicAiValidator.isTransientInfrastructureFailure(
+                validator.validate(UUID.randomUUID(), null, null, NOW))).isFalse();
+        provider.runtimeFailure = null;
+        provider.analysis = new VisionProviderClient.VisionAnalysis("UNCERTAIN", 0.4, "OTHER");
+        assertThat(DeterministicAiValidator.isTransientInfrastructureFailure(
+                validator.validate(UUID.randomUUID(), null, null, NOW))).isFalse();
+    }
+
     private void assertNeverFailed() {
         UUID mediaId = UUID.randomUUID();
         assertThat(classifier.classify(mediaId)).isEqualTo(Verdict.UNCERTAIN);

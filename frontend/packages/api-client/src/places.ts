@@ -40,6 +40,8 @@ import {
   upsertSavedPlaceRequestSchema,
 } from '@parkio/validation';
 import { ContractValidationError } from './errors';
+import type { ObservabilityPorts } from './observability';
+import { parseResponse } from './response-contract';
 import type { AxiosInstance } from 'axios';
 
 type ContractSchema<T> = {
@@ -76,26 +78,35 @@ function toConfirmBody(destination: Destination): ConfirmRecentDestinationReques
  * Places / Saved / Favourites / Recents client (WP-SPA-03/04/07).
  * Routes under `/api/v1/places/**` via gateway → user-service.
  */
-export function createPlacesApi(client: AxiosInstance) {
+export function createPlacesApi(client: AxiosInstance, observability?: ObservabilityPorts) {
+  const answer = (contract: string) => ({ contract: `places.${contract}`, observability });
+
   return {
     listSavedPlaces(signal?: AbortSignal): Promise<SavedPlace[]> {
       return client
         .get<SavedPlaceListResponse>('/places/saved', { signal })
-        .then((r) => parseContract(savedPlaceListResponseSchema, r.data).items);
+        .then(
+          (r) =>
+            parseResponse(
+              savedPlaceListResponseSchema,
+              r.data,
+              answer('savedPlaceListResponse'),
+            ).items,
+        );
     },
 
     upsertHome(body: UpsertSavedPlaceRequest, signal?: AbortSignal): Promise<SavedPlace> {
       parseContract(upsertSavedPlaceRequestSchema, body);
       return client
         .put<SavedPlace>('/places/saved/home', body, { signal })
-        .then((r) => parseContract(savedPlaceSchema, r.data));
+        .then((r) => parseResponse(savedPlaceSchema, r.data, answer('savedPlace')));
     },
 
     upsertWork(body: UpsertSavedPlaceRequest, signal?: AbortSignal): Promise<SavedPlace> {
       parseContract(upsertSavedPlaceRequestSchema, body);
       return client
         .put<SavedPlace>('/places/saved/work', body, { signal })
-        .then((r) => parseContract(savedPlaceSchema, r.data));
+        .then((r) => parseResponse(savedPlaceSchema, r.data, answer('savedPlace')));
     },
 
     /** Removes a saved place — home, work or custom — by its id (#684). */
@@ -112,13 +123,20 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(createCustomSavedPlaceRequestSchema, body);
       return client
         .post<SavedPlace>('/places/saved', body, { signal })
-        .then((r) => parseContract(savedPlaceSchema, r.data));
+        .then((r) => parseResponse(savedPlaceSchema, r.data, answer('savedPlace')));
     },
 
     listFavouriteParking(signal?: AbortSignal): Promise<FavouriteParking[]> {
       return client
         .get<FavouriteParkingListResponse>('/places/favourites/parking', { signal })
-        .then((r) => parseContract(favouriteParkingListResponseSchema, r.data).items);
+        .then(
+          (r) =>
+            parseResponse(
+              favouriteParkingListResponseSchema,
+              r.data,
+              answer('favouriteParkingListResponse'),
+            ).items,
+        );
     },
 
     addFavouriteParking(
@@ -128,7 +146,7 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(createFavouriteParkingRequestSchema, body);
       return client
         .post<FavouriteParking>('/places/favourites/parking', body, { signal })
-        .then((r) => parseContract(favouriteParkingSchema, r.data));
+        .then((r) => parseResponse(favouriteParkingSchema, r.data, answer('favouriteParking')));
     },
 
     /** Removes a favourite parking facility by the facility's id (#684). */
@@ -150,13 +168,26 @@ export function createPlacesApi(client: AxiosInstance) {
           paramsSerializer: { indexes: null },
           signal,
         })
-        .then((r) => parseContract(favouriteParkingStatusResponseSchema, r.data));
+        .then((r) =>
+          parseResponse(
+            favouriteParkingStatusResponseSchema,
+            r.data,
+            answer('favouriteParkingStatusResponse'),
+          ),
+        );
     },
 
     listFavouriteDestinations(signal?: AbortSignal): Promise<FavouriteDestination[]> {
       return client
         .get<FavouriteDestinationListResponse>('/places/favourites/destinations', { signal })
-        .then((r) => parseContract(favouriteDestinationListResponseSchema, r.data).items);
+        .then(
+          (r) =>
+            parseResponse(
+              favouriteDestinationListResponseSchema,
+              r.data,
+              answer('favouriteDestinationListResponse'),
+            ).items,
+        );
     },
 
     addFavouriteDestination(
@@ -166,7 +197,9 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(createFavouriteDestinationRequestSchema, body);
       return client
         .post<FavouriteDestination>('/places/favourites/destinations', body, { signal })
-        .then((r) => parseContract(favouriteDestinationSchema, r.data));
+        .then((r) =>
+          parseResponse(favouriteDestinationSchema, r.data, answer('favouriteDestination')),
+        );
     },
 
     updateFavouriteDestination(
@@ -177,7 +210,9 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(updateFavouriteDestinationRequestSchema, body);
       return client
         .put<FavouriteDestination>(`/places/favourites/destinations/${id}`, body, { signal })
-        .then((r) => parseContract(favouriteDestinationSchema, r.data));
+        .then((r) =>
+          parseResponse(favouriteDestinationSchema, r.data, answer('favouriteDestination')),
+        );
     },
 
     /** Removes a favourite destination by id (#684). */
@@ -190,7 +225,14 @@ export function createPlacesApi(client: AxiosInstance) {
     listRecentDestinations(signal?: AbortSignal): Promise<RecentDestination[]> {
       return client
         .get<RecentDestinationListResponse>('/places/recents/destinations', { signal })
-        .then((r) => parseContract(recentDestinationListResponseSchema, r.data).items);
+        .then(
+          (r) =>
+            parseResponse(
+              recentDestinationListResponseSchema,
+              r.data,
+              answer('recentDestinationListResponse'),
+            ).items,
+        );
     },
 
     /**
@@ -205,7 +247,7 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(confirmRecentDestinationRequestSchema, body);
       return client
         .post<RecentDestination>('/places/recents/destinations', body, { signal })
-        .then((r) => parseContract(recentDestinationSchema, r.data));
+        .then((r) => parseResponse(recentDestinationSchema, r.data, answer('recentDestination')));
     },
 
     deleteRecentDestination(id: string, signal?: AbortSignal): Promise<void> {
@@ -219,7 +261,14 @@ export function createPlacesApi(client: AxiosInstance) {
     listRecentParking(signal?: AbortSignal): Promise<RecentParking[]> {
       return client
         .get<RecentParkingListResponse>('/places/recents/parking', { signal })
-        .then((r) => parseContract(recentParkingListResponseSchema, r.data).items);
+        .then(
+          (r) =>
+            parseResponse(
+              recentParkingListResponseSchema,
+              r.data,
+              answer('recentParkingListResponse'),
+            ).items,
+        );
     },
 
     recordRecentParking(
@@ -229,7 +278,7 @@ export function createPlacesApi(client: AxiosInstance) {
       parseContract(recordRecentParkingRequestSchema, request);
       return client
         .post<RecentParking>('/places/recents/parking', request, { signal })
-        .then((r) => parseContract(recentParkingSchema, r.data));
+        .then((r) => parseResponse(recentParkingSchema, r.data, answer('recentParking')));
     },
 
     deleteRecentParking(id: string, signal?: AbortSignal): Promise<void> {

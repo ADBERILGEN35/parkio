@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInUp, FadeOutUp, LinearTransition } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
-import { radius, shadows } from '@/theme/tokens';
+import { darkColors, lightColors, radius, shadows, type ThemeColors } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
@@ -32,6 +32,15 @@ const TONE_ICON: Record<ToastTone, keyof typeof MaterialCommunityIcons.glyphMap>
   error: 'alert-circle-outline',
 };
 
+/**
+ * Tone icon colours. The pill uses the inverse surface, so the icons take the opposite theme's
+ * error and success inks, which are made for that surface.
+ */
+export function toastIconColor(tone: ToastTone, mode: 'light' | 'dark', colors: ThemeColors): string {
+  const inverse = mode === 'dark' ? lightColors : darkColors;
+  return tone === 'error' ? inverse.error : tone === 'success' ? inverse.secondary : colors.onInverseSurface;
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const counter = useRef(0);
@@ -47,6 +56,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       counter.current += 1;
       const id = counter.current;
       setToasts((current) => [...current.slice(-2), { id, message, tone }]);
+      // iOS has no live regions: say the message, as Android does through the host's live region.
+      if (Platform.OS === 'ios' && message) {
+        AccessibilityInfo.announceForAccessibility(message);
+      }
       setTimeout(() => dismiss(id), 3500);
     },
     [dismiss],
@@ -74,13 +87,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <MaterialCommunityIcons
                 name={TONE_ICON[toast.tone]}
                 size={18}
-                color={
-                  toast.tone === 'error'
-                    ? '#FFB4AB'
-                    : toast.tone === 'success'
-                      ? '#6CF8BB'
-                      : theme.colors.onInverseSurface
-                }
+                color={toastIconColor(toast.tone, theme.mode, theme.colors)}
               />
               <AppText
                 variant="bodyMd"

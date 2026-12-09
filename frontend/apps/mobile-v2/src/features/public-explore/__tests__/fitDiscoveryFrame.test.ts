@@ -24,6 +24,14 @@ describe('buildFitDiscoveryFrame', () => {
     );
   });
 
+  it('keeps pins below the cards drawn over the top of the map', () => {
+    const points = [{ lat: 38.45, lng: 27.1 }];
+    const anchor = { lat: 38.42, lng: 27.14 };
+    expect(buildFitDiscoveryFrame(anchor, points, { topPadding: 420 })?.padding.top).toBe(420);
+    // Never less than the default, also before the cards have been measured.
+    expect(buildFitDiscoveryFrame(anchor, points, { topPadding: 0 })?.padding.top).toBe(140);
+  });
+
   it('builds a stable revision from origin + ids', () => {
     expect(discoveryFrameRevision({ lat: 38.4237, lng: 27.1428 }, ['a', 'b'])).toBe(
       '38.423700,27.142800:a,b',

@@ -1,12 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderStartupFailure } from './app/startupFailure';
+// A static import puts the stylesheet into the entry HTML, so it loads with the first scripts.
+import './styles/index.css';
 
 const container = document.getElementById('root')!;
 
 async function bootstrap() {
-  await import('./styles/index.css');
-
   const [
     { App },
     { createWebAppRuntime },

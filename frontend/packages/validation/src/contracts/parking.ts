@@ -30,6 +30,7 @@ import {
   nonNegativeIntegerSchema,
   uuidSchema,
 } from './primitives';
+import type { UnknownEnumFallbacks } from './unknown-enum';
 
 export const spotRejectionSchema = z
   .object({
@@ -140,6 +141,8 @@ export const spotMediaAccessUrlResponseSchema = z
     mediaId: uuidSchema,
     accessUrl: z.string(),
     expiresAt: instantSchema,
+    // Any string: an unknown copy name is read as the original (effectiveMediaVariant).
+    variant: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<SpotMediaAccessUrlResponse>;
 
@@ -180,6 +183,17 @@ export const parkingSessionResponseSchema = z
     completionType: z.enum(PARKING_SESSION_COMPLETION_TYPES).nullable(),
   })
   .strip() satisfies z.ZodType<ParkingSessionResponse>;
+
+/** Display-only session fields a newer server may extend; an unknown status is not one of them. */
+export const parkingSessionResponseFallbacks = {
+  parkingSource: 'MANUAL',
+  completionType: null,
+} as const satisfies UnknownEnumFallbacks;
+
+export const parkingSessionHistoryResponseFallbacks = {
+  'items.*.parkingSource': 'MANUAL',
+  'items.*.completionType': null,
+} as const satisfies UnknownEnumFallbacks;
 
 export const parkingSessionHistoryResponseSchema = z
   .object({

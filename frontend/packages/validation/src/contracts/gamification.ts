@@ -81,6 +81,8 @@ export const leaderboardEntryResponseSchema = z
     userId: uuidSchema,
     totalPoints: integerSchema,
     currentLevel: nonNegativeIntegerSchema,
+    handle: z.string().nullable().optional(),
+    isMe: z.boolean().optional(),
   })
   .strip() satisfies z.ZodType<LeaderboardEntry>;
 

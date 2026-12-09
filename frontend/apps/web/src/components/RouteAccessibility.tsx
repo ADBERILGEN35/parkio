@@ -1,6 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation } from 'react-router-dom';
+import { AppRuntimeContext } from '@/app/AppRuntimeContext';
+import type { AuthState } from '@/auth/store';
 import { getRouteDocumentTitleKey } from '@/routing/route-manifest';
 import {
   noteAnalyticsInteraction,
@@ -14,20 +16,33 @@ import { focusRouteTarget, stopFollowingRouteFocus } from './routeFocus';
  * Sets a locale-aware `document.title` from the current route and keeps it
  * in sync when i18n language changes. Also drives Y04 screen_viewed + active-time.
  */
+function isSuspended(state: AuthState | undefined): boolean {
+  return state?.lifecycle === 'account-restricted' && state.restriction === 'ACCOUNT_NOT_ACTIVE';
+}
+
 export function RouteAccessibility() {
   const location = useLocation();
   const { t, i18n } = useTranslation('common');
+  // The suspended page replaces every route (RoutePolicyBoundary), so it names the tab on any path.
+  const authStore = useContext(AppRuntimeContext)?.authStore;
+  const subscribe = useCallback(
+    (onChange: () => void) => authStore?.subscribe(onChange) ?? (() => undefined),
+    [authStore],
+  );
+  const suspended = useSyncExternalStore(subscribe, () => isSuspended(authStore?.getState()));
 
   useEffect(() => {
     const applyTitle = () => {
-      document.title = t(getRouteDocumentTitleKey(location.pathname));
+      document.title = suspended
+        ? t('auth:suspended.documentTitle')
+        : t(getRouteDocumentTitleKey(location.pathname));
     };
     applyTitle();
     i18n.on('languageChanged', applyTitle);
     return () => {
       i18n.off('languageChanged', applyTitle);
     };
-  }, [location.pathname, t, i18n]);
+  }, [location.pathname, suspended, t, i18n]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(focusRouteTarget);
