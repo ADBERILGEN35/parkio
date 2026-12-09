@@ -207,6 +207,47 @@ class TrustShadowPersistencePostgresIT {
         }
     }
 
+    /**
+     * Most outcomes never become trust evidence (a spot that was just published, one that expired
+     * unseen), so they never get a ledger row, which is the claim's only checkpoint.
+     */
+    @Test
+    void outcomesThatAreNotTrustEvidenceDoNotHoldUpTheOnesBehindThem() {
+        UUID reporter = fixedReporter();
+        Instant oldest = Instant.parse("2026-07-28T09:00:00Z");
+        candidate(reporter, OutcomeClassification.UNKNOWN, OutcomeReason.VALIDATION_WINDOW_OPEN, 45, oldest);
+        candidate(reporter, OutcomeClassification.EXPIRED_WITHOUT_EVIDENCE,
+                OutcomeReason.TIME_EXPIRED_NO_EVIDENCE, 55, oldest.plusSeconds(60));
+        candidate(reporter, OutcomeClassification.LIKELY_INCORRECT,
+                OutcomeReason.COMMUNITY_FILLED_REPORTS, 65, oldest.plusSeconds(120));
+        ValidatedOutcomeForTrust evidence = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, oldest.plusSeconds(180));
+
+        // A batch smaller than the backlog in front of the evidence.
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(2));
+
+        assertThat(batch).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(evidence.outcomeRecord().recordId());
+    }
+
+    @Test
+    void outcomeThisBuildCannotReadDoesNotFailTheOutcomesClaimedWithIt() {
+        UUID reporter = fixedReporter();
+        ValidatedOutcomeForTrust unreadable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForTrust readable = candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z"));
+        jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
+                unreadable.outcomeRecord().recordId());
+
+        List<ValidatedOutcomeForTrust> batch = new TransactionTemplate(transactionManager)
+                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+
+        assertThat(batch).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+    }
+
     @Test
     void laterUpdateAppendsNewLedgerRowAndUpdatesDerivedSnapshot() {
         UUID reporter = fixedReporter();
