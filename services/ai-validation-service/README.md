@@ -56,7 +56,11 @@ rule and event contract are the same for every provider:
 | `gemini` | Gemini vision, key `PARKIO_AI_VISION_GEMINI_API_KEY` | Google Gemini API |
 | `claude` | Claude Haiku 5.5 (`claude-haiku-5-5`) via the official Anthropic Java SDK, key `PARKIO_AI_VISION_CLAUDE_API_KEY` | **with provider=claude photos are sent to Anthropic (US) for analysis** |
 
-The service refuses to start when the selected real provider has no API key of its own.
+The service refuses to start when the selected real provider has no API key of its own,
+and when `parkio.ai.vision.provider` is not one of `heuristic`, `gemini`, `claude` (a typo
+no longer falls back to the placeholder). With `heuristic` (also when the variable is unset)
+it logs a startup warning; the gauge `parkio_ai_vision_provider_info{provider="..."}` names
+the active provider in every mode.
 Provider failures (timeouts, 429/5xx, refusals, truncated or malformed output) fail
 closed, and an open circuit breaker (`geminiVision` / `claudeVision`) fails fast.
 Configuration, prompt and model pinning, failure handling and rollout:
@@ -76,7 +80,7 @@ user-facing photo/spot visibility stays in media-service and parking-service.
 | `GET /{validationId}` | **MODERATOR/ADMIN** — a single validation result (`404` if missing) |
 | `GET /media/{mediaId}` | **MODERATOR/ADMIN** — results for a media object (most recent first) |
 | `GET /parking/{parkingSpotId}` | **MODERATOR/ADMIN** — results for a parking spot (most recent first) |
-| `POST /manual` | **MODERATOR/ADMIN** — run a manual validation with the configured classifier for a `mediaId` (optional `parkingSpotId`) |
+| `POST /manual` | **MODERATOR/ADMIN** — run a manual validation with the configured classifier for a `mediaId`. The result is never linked to a spot, so no consumer applies it to one; a request that sets `parkingSpotId` is refused (`400 VALIDATION_FAILED`) |
 
 ## Event handling (inbox)
 
@@ -86,7 +90,14 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 
 - `MediaUploaded` → `handleMediaUploaded`: validate the media, record a result.
 - `ParkingSpotCreated` → `handleParkingSpotCreated`: validate the spot's photo and
-  link the result to the `parkingSpotId`.
+  link the result to the `parkingSpotId`. A temporary failure (provider timeout, 429,
+  5xx, connection failure or open breaker, media-service unavailable) is stored but not
+  emitted: parking-service re-requests the spot after its validation timeout.
+- `ParkingSpotModerationRetryRequested` → `handleModerationRetryRequested`: same as a
+  creation, but every outcome is emitted, so a lasting outage still ends in review.
+
+A spot result that reuses an earlier result of the same photo keeps that result's reason,
+rejection reason, assessments and moderation decision.
 
 Each completed validation appends an `AiValidationCompletedEvent` to the outbox
 (published atomically with the result; payload documented in the event registry).

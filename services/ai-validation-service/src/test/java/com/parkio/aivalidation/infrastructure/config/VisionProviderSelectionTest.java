@@ -35,7 +35,7 @@ class VisionProviderSelectionTest {
     }
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(Properties.class, VisionClassifierConfig.class,
+            .withUserConfiguration(Properties.class, VisionProviderGuard.class, VisionClassifierConfig.class,
                     VisionProviderHealthIndicator.class)
             .withBean(ObjectMapper.class, ObjectMapper::new)
             .withBean(RestClient.Builder.class, RestClient::builder)
@@ -133,15 +133,52 @@ class VisionProviderSelectionTest {
     }
 
     @Test
-    void heuristicAndUnknownProvidersWireNoVisionBeans() {
-        for (String provider : new String[] {"heuristic", "openai"}) {
+    void heuristicAndUnsetProvidersWireNoVisionBeansButReportTheProvider() {
+        runner.withPropertyValues("parkio.ai.vision.provider=heuristic")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean(VisionProviderClient.class);
+                    assertThat(context).doesNotHaveBean(VisionProviderHealthIndicator.class);
+                    assertThat(activeProviderGauge(context, "heuristic")).isEqualTo(1.0);
+                });
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(VisionProviderClient.class);
+            assertThat(activeProviderGauge(context, "heuristic")).isEqualTo(1.0);
+        });
+    }
+
+    @Test
+    void aRealProviderIsReportedByTheSameGauge() {
+        runner.withPropertyValues(
+                        "parkio.ai.vision.provider=claude",
+                        "parkio.ai.vision.claude.api-key=test-key")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(activeProviderGauge(context, "claude")).isEqualTo(1.0);
+                });
+    }
+
+    @Test
+    void anUnknownProviderFailsStartupAndNamesTheValue() {
+        for (String provider : new String[] {"openai", "claud", "anthropic"}) {
             runner.withPropertyValues("parkio.ai.vision.provider=" + provider)
                     .run(context -> {
-                        assertThat(context).hasNotFailed();
-                        assertThat(context).doesNotHaveBean(VisionProviderClient.class);
-                        assertThat(context).doesNotHaveBean(VisionProviderHealthIndicator.class);
+                        assertThat(context).hasFailed();
+                        assertThat(context.getStartupFailure()).rootCause()
+                                .isInstanceOf(IllegalStateException.class)
+                                .hasMessageContaining("parkio.ai.vision.provider")
+                                .hasMessageContaining(provider)
+                                .hasMessageContaining("heuristic, gemini, claude");
                     });
         }
-        runner.run(context -> assertThat(context).doesNotHaveBean(VisionProviderClient.class));
+    }
+
+    private static double activeProviderGauge(
+            org.springframework.boot.test.context.assertj.AssertableApplicationContext context, String provider) {
+        io.micrometer.core.instrument.Gauge gauge = context.getBean(MeterRegistry.class)
+                .find("parkio.ai.vision.provider.info").tag("provider", provider).gauge();
+        assertThat(gauge).as("provider gauge for %s", provider).isNotNull();
+        return gauge.value();
     }
 }
