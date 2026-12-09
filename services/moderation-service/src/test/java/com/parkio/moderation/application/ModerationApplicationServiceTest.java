@@ -111,7 +111,7 @@ class ModerationApplicationServiceTest {
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks, targetLock, spotOwners,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         uncheckedReports = new ArrayList<>();
-        intake = new ReportIntake(service, spotSubmitters, spotOwners, uncheckedReports::add);
+        intake = new ReportIntake(service, spotSubmitters, spotOwners, mediaSpots, uncheckedReports::add);
     }
 
     @Test
@@ -1665,6 +1665,43 @@ class ModerationApplicationServiceTest {
     }
 
     @Test
+    void aUserCannotReportAPhotoOfTheirOwnSpotWhenOnlyParkingKnowsTheOwner() {
+        UUID user = UUID.randomUUID();
+        UUID ownSpot = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        mediaSpots.link(photo, ownSpot, NOW);
+        spotSubmitters.submitterBySpot.put(ownSpot, user);
+
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(user, ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+        assertThat(spotSubmitters.askedAbout).containsExactly(ownSpot);
+        assertThat(reports.byId).isEmpty();
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        UserReport other = intake.file(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null));
+        assertThat(other.caseId()).isNotNull();
+    }
+
+    @Test
+    void aPhotoReportIsTakenUncheckedWhileParkingCannotSayWhoSharedItsSpot() {
+        UUID spot = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        mediaSpots.link(photo, spot, NOW);
+        spotSubmitters.unavailable = true;
+
+        UserReport report = intake.file(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.MEDIA,
+                photo, ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(report.caseId()).isNotNull();
+        assertThat(uncheckedReports).hasSize(1);
+    }
+
+    @Test
     void aQueueDecisionThatAnotherDecisionOvertookWhileItWaitedForTheSpotIsRefused() {
         UUID spot = UUID.randomUUID();
         UUID otherModerator = UUID.randomUUID();
@@ -1789,7 +1826,8 @@ class ModerationApplicationServiceTest {
         SpotSubmitterCheck wrongSecret = (spotId, userId) -> {
             throw new SpotSubmitterCheck.Unavailable(SpotSubmitterCheck.FailureKind.CLIENT_ERROR);
         };
-        ReportIntake misconfigured = new ReportIntake(service, wrongSecret, spotOwners, uncheckedReports::add);
+        ReportIntake misconfigured = new ReportIntake(service, wrongSecret, spotOwners, mediaSpots,
+                uncheckedReports::add);
 
         UserReport report = misconfigured.file(new CreateReportCommand(UUID.randomUUID(),
                 ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.WRONG_LOCATION, null));
