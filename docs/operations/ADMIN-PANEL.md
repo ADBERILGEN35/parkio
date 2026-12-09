@@ -73,21 +73,26 @@ The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway
 
 Legacy `/analytics` and `/moderation` redirect into `/admin/*`.
 
-### Re-sending suspensions (one-off, operator-run)
+### Re-sending suspensions (one-shot, owner's step)
 
-A service that consumes `UserSuspended` but was deployed after an account was suspended (gamification, which keeps suspended accounts off its leaderboards) never saw that suspension. auth-service can send `UserSuspended` once more for every account that is `SUSPENDED` now. `UserSuspendedReemissionRunner` is off by default, a dry run unless told otherwise, and never runs on a routine deploy.
+A service that consumes `UserSuspended` but was deployed after an account was suspended never saw that suspension. The consumer this is for is gamification (#896, branch `fix/gamification-analytics-consistency`), which keeps suspended accounts off its leaderboards: **#896 must be released first**. auth-service can then send `UserSuspended` once more for every account that is `SUSPENDED` now. Running it is the owner's step; it is never part of a deploy.
 
-What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case and moderator id the admin API uses, `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
+It is a one-shot command in the auth-service image, selected by the `suspension-reemission` profile: its own small context (database, outbox and inbox only) with no web server, no Kafka listener, no scheduler and no outbox relay, so it does not join a consumer group or serve anything next to the running service. It runs once, logs one line of counts and exits: `0` done, `1` a batch failed, `2` refused or could not start, `3` stopped at the batch cap (run it again). It is a dry run unless told otherwise.
+
+What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case and moderator id the admin API uses, `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. It only writes them to auth-service's outbox; the running auth-service publishes them. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
 
 1. **Dry run.** On the host, in the deployment directory, with the production file set:
    ```bash
-   docker compose <the production -f files> run --rm --no-deps      -e PARKIO_AUTH_SUSPENSION_REEMISSION_ENABLED=true      -e PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=true      auth-service 2>&1 | tee -ia suspension-reemission.log
+   docker compose <the production -f files> run --rm --no-deps \
+     -e SPRING_PROFILES_ACTIVE=suspension-reemission \
+     -e PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=true \
+     auth-service 2>&1 | tee -ia suspension-reemission.log; echo "exit=${PIPESTATUS[0]}"
    ```
-   Wait for the line `UserSuspended re-emission DRY_RUN batches=… scanned=… emitted=… alreadyEmitted=… complete=… failed=…`, then stop the container (Ctrl+C). `scanned` should equal `SELECT count(*) FROM auth_users WHERE status = 'SUSPENDED'`. The line holds counts only, no account ids.
-2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). `complete=false` or `failed=true`: run it again; what was sent is skipped (`alreadyEmitted`).
-3. **Check.** The outbox relay of the running auth-service publishes the events; `SELECT count(*) FROM outbox_events WHERE event_type = 'UserSuspended' AND published = false` drops to 0. In gamification, the suspended accounts leave the leaderboards.
+   The line `UserSuspended re-emission DRY_RUN batches=… scanned=… emitted=… alreadyEmitted=… complete=… failed=…` holds counts only, no account ids. `scanned` should equal `SELECT count(*) FROM auth_users WHERE status = 'SUSPENDED'`.
+2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). Exit `1` or `3`: run it again; what was sent is skipped (`alreadyEmitted`).
+3. **Check.** `SELECT count(*) FROM outbox_events WHERE event_type = 'UserSuspended' AND published = false` drops to 0 as the running auth-service publishes. In gamification, the suspended accounts leave the leaderboards.
 
-Run it after the consumer that needs it is deployed. Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.
+Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.
 
 ## Environment variables
 

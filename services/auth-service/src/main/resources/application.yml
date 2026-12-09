@@ -158,10 +158,10 @@ parkio:
       refresh-token-enabled: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:true}
       refresh-token-retention: ${PARKIO_REFRESH_TOKEN_RETENTION:P30D}
   auth:
-    # One-off, operator-run re-sending of UserSuspended for every suspended account (ADMIN-PANEL.md,
-    # "Re-sending suspensions"). Off by default and a dry run unless told otherwise; never on a routine deploy.
+    # One-shot re-sending of UserSuspended for every suspended account (ADMIN-PANEL.md, "Re-sending
+    # suspensions"): runs only under the suspension-reemission profile, in its own small context, and is a
+    # dry run unless told otherwise. Never part of a running service.
     suspension-reemission:
-      enabled: ${PARKIO_AUTH_SUSPENSION_REEMISSION_ENABLED:false}
       dry-run: ${PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN:true}
       batch-size: ${PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE:200}
       max-batches: ${PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES:50}
