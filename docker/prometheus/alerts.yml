@@ -791,6 +791,15 @@ groups:
           description: "{{ $value | printf \"%.0f\" }} trust outcome(s) in parking-service failed 5 or more trust shadow runs in a row and are left out for a day at a time. Trust is a shadow computation and nothing a user sees depends on it, but these outcomes are not counted until the cause is fixed. Read last_failure in trust_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the update keeps failing (see the parking-service logs). Do not delete the rows by hand."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiotrustoutcomessetaside"
 
+      - alert: ParkioOutcomeTriggerDeadLettered
+        expr: increase(parkio_parking_outcome_trigger_dead_lettered_total{service="parking-service"}[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outcome triggers dead-lettered ({{ $labels.stage }})"
+          description: "{{ $value | printf \"%.0f\" }} outcome trigger(s) in parking-service were dead-lettered in the last hour with stage {{ $labels.stage }}: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+
   - name: parkio-account-erasure
     rules:
       - alert: AccountErasureStuck

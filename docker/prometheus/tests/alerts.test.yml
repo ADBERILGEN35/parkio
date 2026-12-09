@@ -504,6 +504,32 @@ tests:
               description: "2 trust outcome(s) in parking-service failed 5 or more trust shadow runs in a row and are left out for a day at a time. Trust is a shadow computation and nothing a user sees depends on it, but these outcomes are not counted until the cause is fixed. Read last_failure in trust_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the update keeps failing (see the parking-service logs). Do not delete the rows by hand."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiotrustoutcomessetaside"
 
+  - name: a dead-lettered outcome trigger fires with its stage, and clears an hour later
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_outcome_trigger_dead_lettered_total{job="parkio-services",service="parking-service",stage="PERSISTENCE_FAILURE"}'
+        values: '0x10 1x130'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioOutcomeTriggerDeadLettered
+              severity: warning
+              job: parkio-services
+              service: parking-service
+              stage: PERSISTENCE_FAILURE
+            exp_annotations:
+              summary: "Outcome triggers dead-lettered (PERSISTENCE_FAILURE)"
+              description: "1 outcome trigger(s) in parking-service were dead-lettered in the last hour with stage PERSISTENCE_FAILURE: they failed max-processing-attempts runs (10 by default) and are never retried on their own, so their outcomes are not evaluated. Each trigger has its own transaction, so the rest of the queue goes on. UNREADABLE_TRIGGER means a trigger type this build cannot read (a rollback after a newer release, or a hand-edited row); PERSISTENCE_FAILURE means a database error (see the parking-service logs); another stage is an evaluation failure. Fix the cause, then redrive the rows as the runbook says."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiooutcometriggerdeadlettered"
+      - eval_time: 135m
+        alertname: ParkioOutcomeTriggerDeadLettered
+        exp_alerts: []
+
   - name: account erasure stuck fires after SLA
     interval: 1m
     input_series:
