@@ -12,9 +12,11 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
+import com.parkio.notification.application.event.UserRestoredEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
@@ -42,6 +44,7 @@ import com.parkio.notification.domain.exception.NotificationException;
 import com.parkio.notification.infrastructure.delivery.PushDeliveryWorker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -54,6 +57,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Behavioural unit tests for {@link NotificationApplicationService} using in-memory
@@ -86,7 +90,7 @@ class NotificationApplicationServiceTest {
         userLocales = new FakeUserLocalePort();
         ownerFence = new FakeOwnerFence();
         NotificationDeliveryService delivery =
-                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock);
+                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
                 inbox, outbox, delivery, userLocales, ownerFence, clock);
     }
@@ -107,7 +111,7 @@ class NotificationApplicationServiceTest {
         service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-abc", DevicePlatform.ANDROID));
         notificationsSwitch(user, false, NOW);
 
-        service.handleUserSuspended(new UserSuspendedEvent(
+        service.handleUserRestored(new UserRestoredEvent(
                 UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
         service.handlePointsEarned(new PointsEarnedEvent(
                 UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
@@ -128,6 +132,28 @@ class NotificationApplicationServiceTest {
             assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
             assertThat(a.userId()).isEqualTo(user);
         });
+    }
+
+    /**
+     * A suspension ends every session of the user, so no device of theirs keeps showing their pushes; the device
+     * registers again when the user signs in there again.
+     */
+    @Test
+    void aSuspensionDeactivatesTheUsersDeviceTokens() {
+        UUID user = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-phone", DevicePlatform.ANDROID));
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(user, "token-tablet", DevicePlatform.IOS));
+        service.registerDeviceToken(new RegisterDeviceTokenCommand(other, "token-other", DevicePlatform.IOS));
+
+        service.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+        service.handlePointsEarned(new PointsEarnedEvent(
+                UUID.randomUUID(), user, 5, "PARKING_VERIFIED", 25, null, NOW));
+
+        assertThat(deviceTokens.findActiveByUserId(user)).isEmpty();
+        assertThat(deviceTokens.findActiveByUserId(other)).hasSize(1);
+        assertThat(deliveryAttempts.byId.values()).noneMatch(a -> a.status() == DeliveryStatus.PENDING);
     }
 
     /** The switch has one writer, user-service's event: this service's preference API cannot set push. */
@@ -207,7 +233,8 @@ class NotificationApplicationServiceTest {
                     sent.add(message);
                     return PushSendResult.sent("provider-1");
                 },
-                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
+                TransactionOperations.withoutTransaction());
         worker.processPendingBatch();
 
         assertThat(sent).isEmpty();
@@ -226,6 +253,62 @@ class NotificationApplicationServiceTest {
 
         assertThat(token.active()).isTrue();
         assertThat(deviceTokens.byId).hasSize(1);
+    }
+
+    /** One account cannot fill the shared push queue by registering tokens without limit. */
+    @Test
+    void registeringBeyondTheLimitDeactivatesTheOldestTokens() {
+        UUID user = UUID.randomUUID();
+        for (int i = 0; i < NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS + 2; i++) {
+            registerAt(NOW.plusSeconds(i), user, "token-" + i);
+        }
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .hasSize(NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS)
+                .doesNotContain("token-0", "token-1")
+                .contains("token-11");
+    }
+
+    /** The device the user keeps using registers again on each start, so the cap does not drop it. */
+    @Test
+    void theCapKeepsATokenRegisteredAgainAndDropsTheStalest() {
+        UUID user = UUID.randomUUID();
+        for (int i = 0; i < NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS; i++) {
+            registerAt(NOW.plusSeconds(i), user, "token-" + i);
+        }
+        registerAt(NOW.plusSeconds(100), user, "token-0");
+
+        registerAt(NOW.plusSeconds(101), user, "token-new");
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .hasSize(NotificationApplicationService.MAX_ACTIVE_DEVICE_TOKENS)
+                .contains("token-0", "token-new")
+                .doesNotContain("token-1");
+    }
+
+    /** A suspension processed late does not end a session the user started after it (restored, signed in again). */
+    @Test
+    void aLateSuspensionLeavesTokensRegisteredAfterIt() {
+        UUID user = UUID.randomUUID();
+        registerAt(NOW.minusSeconds(60), user, "token-before");
+        registerAt(NOW.plusSeconds(60), user, "token-after");
+
+        serviceAt(NOW.plusSeconds(120)).handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), NOW));
+
+        assertThat(deviceTokens.findActiveByUserId(user)).extracting(DeviceToken::token)
+                .containsExactly("token-after");
+    }
+
+    private void registerAt(Instant at, UUID user, String token) {
+        serviceAt(at).registerDeviceToken(new RegisterDeviceTokenCommand(user, token, DevicePlatform.ANDROID));
+    }
+
+    private NotificationApplicationService serviceAt(Instant at) {
+        Clock later = Clock.fixed(at, ZoneOffset.UTC);
+        return new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox,
+                outbox, new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
+                userLocales, ownerFence, later);
     }
 
     @Test
@@ -351,7 +434,8 @@ class NotificationApplicationServiceTest {
                     sent.add(message);
                     return PushSendResult.sent("provider-" + sent.size());
                 },
-                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L);
+                clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
+                TransactionOperations.withoutTransaction());
 
         worker.processPendingBatch();
 
@@ -441,6 +525,63 @@ class NotificationApplicationServiceTest {
                 });
     }
 
+    /** A higher trust score is good news: not a warning, and not under the clients' moderation filters. */
+    @Test
+    void trustScoreIncreaseIsNotStoredAsAWarning() {
+        UUID user = UUID.randomUUID();
+
+        service.handleTrustScoreUpdated(new TrustScoreUpdatedEvent(
+                UUID.randomUUID(), user, 50, 52, "SPOT_VERIFIED", UUID.randomUUID(), NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.POINT_EARNED);
+                    assertThat(n.title()).isEqualTo("Güven puanınız yükseldi");
+                    assertThat(n.body()).isEqualTo("Güven puanınız 50 değerinden 52 değerine yükseldi.");
+                    assertThat(n.metadata()).containsEntry("messageKey", "trustIncreased")
+                            .containsEntry("previousScore", "50")
+                            .containsEntry("newScore", "52")
+                            .containsEntry("deeplink", "/profile")
+                            .doesNotContainKey("points");
+                });
+    }
+
+    /** A spot that could not be reviewed in time is the platform's failure: the owner is told, without a warning. */
+    @Test
+    void reviewFailedSpotTellsTheOwnerItWasNotPublished() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                UUID.randomUUID(), spotId, owner, "STALE_BEFORE_PUBLICATION", NOW));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+                    assertThat(n.title()).isEqualTo("Paylaşımınız incelenemedi");
+                    assertThat(n.metadata()).containsEntry("messageKey", "spotReviewFailed")
+                            .containsEntry("deeplink", "/my-spots");
+                });
+    }
+
+    /**
+     * parking-service re-emits old failures for moderation-service, and emits one for every spot an erased owner
+     * left: neither is news for the owner.
+     */
+    @Test
+    void reviewFailureReemissionsAndErasedOwnersCreateNoNotification() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                ParkingSpotReviewFailedEvent.reemissionEventId(spotId), spotId, owner,
+                "MODERATION_RETRIES_EXHAUSTED", NOW));
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, "OWNER_ERASED", NOW));
+
+        assertThat(notifications.byId).isEmpty();
+    }
+
     @Test
     void notificationCreationEnqueuesPushAttemptWhenActiveTokenExists() {
         UUID user = UUID.randomUUID();
@@ -454,6 +595,20 @@ class NotificationApplicationServiceTest {
             assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
             assertThat(a.userId()).isEqualTo(user);
         });
+    }
+
+    /** Only a rise is a level up; a drop after a penalty or an unchanged level is consumed without a notification. */
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0} -> {1} announces {2}")
+    @org.junit.jupiter.params.provider.CsvSource({"2, 3, true", "3, 2, false", "2, 2, false"})
+    void onlyALevelIncreaseIsAnnounced(int previousLevel, int newLevel, boolean announced) {
+        UUID user = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+
+        service.handleUserLevelChanged(new UserLevelChangedEvent(eventId, user, previousLevel, newLevel, 100, NOW));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(announced ? 1 : 0);
+        assertThat(outbox.events).hasSize(announced ? 1 : 0);
+        assertThat(inbox.tryClaim(eventId, "UserLevelChanged", NOW)).as("the event is claimed either way").isFalse();
     }
 
     @Test
@@ -593,6 +748,19 @@ class NotificationApplicationServiceTest {
         assertThat(updated.pushEnabled()).isTrue(); // the notifications switch, unchanged
         assertThat(updated.inAppEnabled()).isTrue(); // unchanged
         assertThat(preferences.byUser).containsKey(user);
+    }
+
+    /** A return check handed out again after a failed completion does not notify twice for the same return. */
+    @Test
+    void smartReturnAvailabilityIsCreatedOncePerExpectedReturn() {
+        UUID user = UUID.randomUUID();
+        Instant expectedReturn = NOW.plusSeconds(900);
+
+        assertThat(service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn)).isNotNull();
+        assertThat(service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn)).isNull();
+        service.createSmartReturnParkingAvailable(user, "Ev", expectedReturn.plusSeconds(86_400));
+
+        assertThat(notifications.findRecentByUserId(user, 10)).hasSize(2);
     }
 
     @Test
@@ -753,6 +921,15 @@ class NotificationApplicationServiceTest {
                     .filter(a -> a.nextAttemptAt() != null && !a.nextAttemptAt().isAfter(now))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            List<NotificationDeliveryAttempt> stale = byId.values().stream()
+                    .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
+                    .toList();
+            stale.forEach(a -> a.markSkipped(reason, now));
+            return stale.size();
         }
 
         @Override

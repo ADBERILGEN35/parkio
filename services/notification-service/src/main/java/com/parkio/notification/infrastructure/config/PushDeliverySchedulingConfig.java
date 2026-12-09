@@ -8,8 +8,9 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
- * The scheduler of the push delivery worker (#641). Every other {@code @Scheduled} job, the outbox relay among them,
- * keeps Spring Boot's default {@code taskScheduler} (one {@code scheduling-} thread). A delivery tick sends its batch
+ * The scheduler of the push delivery worker (#641). The outbox relay and the retention cleanup keep Spring Boot's
+ * default {@code taskScheduler} (one {@code scheduling-} thread); the Smart Return jobs have their own
+ * ({@link SmartReturnSchedulingConfig}). A delivery tick sends its batch
  * one attempt after another, so while Expo does not answer every send waits out the read timeout: about 8 minutes
  * with the defaults (100 sends x 5 s), about 100 minutes with the 60 s read-timeout limit. On the shared thread every
  * other job waited that long.

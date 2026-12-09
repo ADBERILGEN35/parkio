@@ -8,6 +8,7 @@ import com.parkio.notification.application.event.NotificationsSwitchChangedEvent
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
+import com.parkio.notification.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.PointsDeductedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
@@ -34,8 +35,10 @@ import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.domain.event.NotificationCreatedEvent;
 import com.parkio.notification.domain.exception.NotificationErrorCode;
 import com.parkio.notification.domain.exception.NotificationException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +64,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class NotificationApplicationService {
+
+    /**
+     * Active push tokens one user may hold. Each of the user's notifications queues one push per active token,
+     * and one worker sends every user's pushes, so an account cannot be allowed to register tokens without limit.
+     */
+    static final int MAX_ACTIVE_DEVICE_TOKENS = 10;
 
     private final NotificationRepository notifications;
     private final DeviceTokenRepository deviceTokens;
@@ -110,8 +119,15 @@ public class NotificationApplicationService {
         // location-based user targeting exists. No notification is created for now.
     }
 
+    /**
+     * Announces a level up. gamification-service also publishes a drop (after a penalty) as {@code UserLevelChanged},
+     * for user-service to lower the profile level; a drop or an unchanged level is claimed and not announced.
+     */
     public void handleUserLevelChanged(UserLevelChangedEvent event) {
         if (!claimEvent(event.eventId(), "UserLevelChanged")) {
+            return;
+        }
+        if (event.newLevel() <= event.previousLevel()) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.LEVEL_UP,
@@ -148,13 +164,14 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "TrustScoreUpdated")) {
             return;
         }
-        String direction = event.newScore() >= event.previousScore() ? "increased" : "decreased";
-        createInAppNotification(event.userId(), NotificationType.WARNING,
+        boolean increased = event.newScore() >= event.previousScore();
+        // Good news is filed with the other score gains, so the clients neither warn nor list it under moderation.
+        createInAppNotification(event.userId(), increased ? NotificationType.POINT_EARNED : NotificationType.WARNING,
                 Map.of(
-                        "messageKey", "trustChanged",
+                        "messageKey", increased ? "trustIncreased" : "trustChanged",
                         "previousScore", Integer.toString(event.previousScore()),
                         "newScore", Integer.toString(event.newScore()),
-                        "direction", direction),
+                        "direction", increased ? "increased" : "decreased"),
                 Map.of("deeplink", "/profile"));
     }
 
@@ -167,11 +184,39 @@ public class NotificationApplicationService {
                 Map.of("deeplink", spotDeeplink(event.parkingSpotId())));
     }
 
+    /**
+     * The owner's spot was never published because it could not be reviewed in time. Not a penalty, so not a
+     * warning; the link opens the owner's spots, where it can be shared again.
+     */
+    public void handleParkingSpotReviewFailed(ParkingSpotReviewFailedEvent event) {
+        if (!claimEvent(event.eventId(), ParkingSpotReviewFailedEvent.TYPE)) {
+            return;
+        }
+        if (event.isLiveFailure()) {
+            createInAppNotification(event.ownerUserId(), NotificationType.SYSTEM,
+                    Map.of("messageKey", "spotReviewFailed"),
+                    Map.of("deeplink", "/my-spots"));
+        }
+    }
+
     // --- Moderation action events (parkio.moderation.action) ---
 
+    /**
+     * A suspension ends every session of the user, so their devices stop receiving the user's pushes: the device
+     * that is signed out cannot deactivate its own token. The user's devices register again at their next sign-in.
+     * A token registered after the suspension (a late or replayed event, the user restored and signed in again)
+     * belongs to a session the suspension did not end, and stays active.
+     */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
             return;
+        }
+        Instant now = clock.instant();
+        for (DeviceToken token : deviceTokens.findActiveByUserId(event.userId())) {
+            if (event.occurredAt() == null || !token.lastRegisteredAt().isAfter(event.occurredAt())) {
+                token.deactivate(now);
+                deviceTokens.save(token);
+            }
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of("messageKey", "accountSuspended"),
@@ -279,13 +324,23 @@ public class NotificationApplicationService {
         }
         Instant now = clock.instant();
         tokenHandover.deactivateForOtherUsers(command.token(), command.userId(), now);
-        return deviceTokens.findByUserIdAndToken(command.userId(), command.token())
+        DeviceToken registered = deviceTokens.findByUserIdAndToken(command.userId(), command.token())
                 .map(existing -> {
                     existing.reactivate(now);
                     return deviceTokens.save(existing);
                 })
                 .orElseGet(() -> deviceTokens.save(
                         DeviceToken.register(command.userId(), command.token(), command.platform(), now)));
+        // Over the limit, the tokens not registered again for longest go: most likely reinstalled or replaced devices.
+        List<DeviceToken> others = deviceTokens.findActiveByUserId(command.userId()).stream()
+                .filter(token -> !token.id().equals(registered.id()))
+                .sorted(Comparator.comparing(DeviceToken::lastRegisteredAt))
+                .toList();
+        for (int i = 0; i < others.size() - (MAX_ACTIVE_DEVICE_TOKENS - 1); i++) {
+            others.get(i).deactivate(now);
+            deviceTokens.save(others.get(i));
+        }
+        return registered;
     }
 
     /** Deactivates the caller's own device token; another user's id is treated as not found. */
@@ -360,6 +415,19 @@ public class NotificationApplicationService {
         return createInAppNotification(userId, NotificationType.SMART_RETURN_PROMPT,
                 Map.of("messageKey", "smartReturnPrompt"),
                 Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return"));
+    }
+
+    /**
+     * Creates the "spots near home" notification once per expected return: a return check that user-service hands
+     * out again, because its completion failed, finds it already sent. Without an expected return there is no key.
+     */
+    public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel, Instant expectedReturnAt) {
+        if (expectedReturnAt != null && !claimEvent(UUID.nameUUIDFromBytes(
+                ("SmartReturnAvailable|" + userId + "|" + expectedReturnAt).getBytes(StandardCharsets.UTF_8)),
+                "SmartReturnAvailable")) {
+            return null;
+        }
+        return createSmartReturnParkingAvailable(userId, areaLabel);
     }
 
     public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel) {
