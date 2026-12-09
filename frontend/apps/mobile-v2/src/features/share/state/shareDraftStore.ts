@@ -91,6 +91,8 @@ interface PersistedDraft {
   photo: DraftPhoto | null;
   photoRevision: number;
   mediaId: string | null;
+  /** The server refused this photo as used before; kept so a resumed draft does not offer it again. */
+  photoAlreadyUsed?: boolean;
   location: DraftLocation | null;
   gpsAccuracy: number | null;
   manualLocationEdited: boolean;
@@ -170,6 +172,7 @@ const EMPTY: Omit<
   photo: null,
   photoRevision: 0,
   mediaId: null,
+  photoAlreadyUsed: false,
   location: null,
   gpsAccuracy: null,
   manualLocationEdited: false,
@@ -215,6 +218,7 @@ function persist(state: ShareDraftState): void {
     photo: state.photo,
     photoRevision: state.photoRevision,
     mediaId: state.mediaId,
+    photoAlreadyUsed: state.photoAlreadyUsed,
     location: state.location,
     gpsAccuracy: state.gpsAccuracy,
     manualLocationEdited: state.manualLocationEdited,
@@ -309,7 +313,12 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
             : null,
           hydrated: true,
           resumableDraft: true,
-          uploadPhase: recovered.mediaId && recovered.photo ? 'ready' : 'idle',
+          uploadPhase:
+            recovered.photo && recovered.photoAlreadyUsed
+              ? 'duplicate'
+              : recovered.mediaId && recovered.photo
+                ? 'ready'
+                : 'idle',
           uploadProgress: recovered.mediaId && recovered.photo ? 1 : 0,
           mediaId: recovered.photo ? recovered.mediaId : null,
         });
@@ -341,6 +350,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         },
         photoRevision,
         mediaId: null,
+        photoAlreadyUsed: false,
         uploadPhase: 'idle',
         uploadProgress: 0,
         uploadErrorCode: null,
@@ -364,18 +374,39 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     },
 
     clearPhoto: () =>
-      update({ photo: null, mediaId: null, uploadPhase: 'idle', uploadProgress: 0, uploadErrorCode: null }),
+      update({
+        photo: null,
+        mediaId: null,
+        photoAlreadyUsed: false,
+        uploadPhase: 'idle',
+        uploadProgress: 0,
+        uploadErrorCode: null,
+      }),
 
-    setUpload: (uploadPhase, uploadProgress, errorCode, retryAt) =>
-      set((state) => ({
+    setUpload: (uploadPhase, uploadProgress, errorCode, retryAt) => {
+      const next = {
         uploadPhase,
-        uploadProgress: uploadProgress ?? state.uploadProgress,
+        uploadProgress: uploadProgress ?? get().uploadProgress,
         uploadErrorCode: errorCode ?? null,
         uploadRetryAt: retryAt ?? null,
-      })),
+      };
+      if (uploadPhase === 'duplicate') {
+        // Saved with the draft: a resumed draft must not upload and offer this photo again.
+        update({ ...next, photoAlreadyUsed: true });
+      } else {
+        set(next);
+      }
+    },
 
     markPhotoAlreadyUsed: () =>
-      update({ mediaId: null, uploadPhase: 'duplicate', uploadProgress: 0, uploadErrorCode: null, step: 'photo' }),
+      update({
+        mediaId: null,
+        photoAlreadyUsed: true,
+        uploadPhase: 'duplicate',
+        uploadProgress: 0,
+        uploadErrorCode: null,
+        step: 'photo',
+      }),
 
     setUploadKey: (uploadKey) => {
       const current = get().photo;
