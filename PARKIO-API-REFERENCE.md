@@ -128,7 +128,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|
-| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize}`. 120 s timeout budget; 422 `MEDIA_INFECTED`, 503 `MEDIA_SCAN_UNAVAILABLE` |
+| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize}` (201; 200 with the owner's existing media when the same photo is uploaded again). 120 s timeout budget; 422 `MEDIA_INFECTED`, 422 `PROGRESSIVE_IMAGE_TOO_LARGE` (a JPEG stored in several scans that is too large to decode; a smaller or re-exported photo is accepted), 429 `MEDIA_QUOTA_EXCEEDED` (daily upload limit per account; `Retry-After` in seconds until a place comes free), 503 `MEDIA_SCAN_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` (every upload slot busy or storage unreachable; `Retry-After`) |
 
 ### Users & Smart Return
 | Call | Endpoint |
