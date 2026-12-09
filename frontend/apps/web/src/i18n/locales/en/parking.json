@@ -171,6 +171,7 @@
     "claimError": "Could not save that you parked here.",
     "reportError": "Could not submit report.",
     "duplicateReport": "You have already reported this spot for this reason.",
+    "reportOwnSpot": "You shared this spot, so you cannot report it.",
     "spotGone": "This spot was not found — it may have expired or been removed.",
     "alreadyVerified": "You have already verified this spot.",
     "actionUnavailable": "This spot is no longer available for this action."
@@ -329,6 +330,7 @@
     "markReadError": "Could not mark notification as read.",
     "setTodaysReturn": "Set today's return",
     "openMap": "Open map",
+    "openMySpots": "Open My spots",
     "content": {
       "levelUp": {
         "title": "Level up!",
@@ -337,6 +339,10 @@
       "pointEarned": {
         "title": "You earned points",
         "body": "You earned {{points}} points. Total: {{totalPoints}}."
+      },
+      "trustIncreased": {
+        "title": "Trust score up",
+        "body": "Your trust score increased from {{previousScore}} to {{newScore}}."
       },
       "smartReturnPrompt": {
         "title": "Are you driving today?",
@@ -388,6 +394,24 @@
         "moderationCaseResolved": {
           "title": "Update",
           "body": "A moderation case about your account was resolved."
+        },
+        "spotRejected": {
+          "title": "Your shared spot was rejected",
+          "bodyAi": "The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.",
+          "bodyModerator": "The parking spot you shared was rejected by a moderator.",
+          "reason": "Reason: {{reason}}"
+        },
+        "spotReviewFailed": {
+          "title": "Your spot could not be reviewed",
+          "body": "The parking spot you shared was not published because it could not be reviewed in time. You can share it again."
+        },
+        "parkingSessionReminder1": {
+          "title": "Is your vehicle still parked here?",
+          "body": "Your parking session is still active. Are you still parked?"
+        },
+        "parkingSessionReminder2": {
+          "title": "We'll end your parking session tomorrow",
+          "body": "We'll automatically end your parking session tomorrow unless you confirm."
         }
       }
     },

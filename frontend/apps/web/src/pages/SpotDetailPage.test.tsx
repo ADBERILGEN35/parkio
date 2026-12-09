@@ -1,11 +1,17 @@
 import type { PublicSpot, Spot } from '@parkio/types';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { parkingKeys } from '@/data/keys';
+import {
+  createTestAppRuntime,
+  createTestQueryClient,
+  renderWithProviders,
+  signInAs,
+} from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
 
 // Leaflet needs real DOM sizing/canvas that jsdom lacks; the map is not under test here.
@@ -36,13 +42,21 @@ const spot: PublicSpot = {
   updatedAt: '2026-06-11T09:00:00Z',
 };
 
-/** The viewer's own spots (`/parking/my-spots`): by default, none — the spot is someone else's. */
-function useMySpots(mySpots: Spot[] = []) {
+/**
+ * The viewer's own spots (`/parking/my-spots` and the single read `/parking/my-spots/{id}`):
+ * by default, none — the spot is someone else's. `listed: false` leaves them out of the capped
+ * list, as for an owner with more spots than the list returns.
+ */
+function useMySpots(mySpots: Spot[] = [], { listed = true }: { listed?: boolean } = {}) {
   let calls = 0;
   server.use(
-    http.get(`${API_BASE}/parking/my-spots`, () => {
+    http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json(listed ? mySpots : [])),
+    http.get(`${API_BASE}/parking/my-spots/:spotId`, ({ params }) => {
       calls += 1;
-      return HttpResponse.json(mySpots);
+      const own = mySpots.find((candidate) => candidate.id === params.spotId);
+      return own
+        ? HttpResponse.json(own)
+        : HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 });
     }),
   );
   return { calls: () => calls };
@@ -85,6 +99,35 @@ function renderSpotDetail() {
 describe('SpotDetailPage', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('titles the page with the spot and links back to the map search it came from', async () => {
+    useSpotHandlers();
+    renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['USER'],
+        initialEntries: [
+          { pathname: `/spots/${SPOT_ID}`, state: { mapSearch: '?lat=41.01&lng=29.02&sort=distance' } },
+        ],
+      },
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to map/i })).toHaveAttribute(
+      'href',
+      '/map?lat=41.01&lng=29.02&sort=distance',
+    );
+  });
+
+  it('links back to the plain map when opened from a copied link', async () => {
+    useSpotHandlers();
+    renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to map/i })).toHaveAttribute('href', '/map');
   });
 
   it('shows a friendly message when the spot is not found', async () => {
@@ -156,6 +199,92 @@ describe('SpotDetailPage', () => {
     expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
     expect(verifyCalls).toBe(0);
     expect(claimCalls).toBe(0);
+  });
+
+  it('recognises the owner even when the spot is beyond the capped my-spots list', async () => {
+    useSpotHandlers();
+    const mySpots = useMySpots([ownSpot(spot)], { listed: false });
+
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
+    expect(mySpots.calls()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows neither the forms nor the owner view while it asks whose spot it is', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(null);
+      }),
+    );
+
+    renderSpotDetail();
+
+    await screen.findByRole('heading', { level: 1 });
+    // Give a wrongly decided "not mine" the time to render its forms.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Verify — what did you observe/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
+    expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
+  });
+
+  it('asks whose spot it is together with the spot, not after it', async () => {
+    const mySpots = useMySpots();
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(spot);
+      }),
+    );
+
+    renderSpotDetail();
+
+    await waitFor(() => expect(mySpots.calls()).toBe(1));
+  });
+
+  it('offers the forms when the ownership read fails', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, () =>
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 }),
+      ),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByLabelText(/Verify — what did you observe/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Report this spot' })).toBeInTheDocument();
+    expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
+  });
+
+  it('knows an own spot at once from the cached my-spots list', async () => {
+    useSpotHandlers();
+    // The single read never answers: the cached list alone must decide.
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/:spotId`, async () => {
+        await delay('infinite');
+        return HttpResponse.json(null);
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    const runtime = createTestAppRuntime(queryClient, [`/spots/${SPOT_ID}`]);
+    signInAs(runtime, ['USER']);
+    queryClient.setQueryData(parkingKeys.mySpots(), [ownSpot(spot)]);
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      { runtime, initialEntries: [`/spots/${SPOT_ID}`] },
+    );
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading…' })).not.toBeInTheDocument();
   });
 
   it('keeps the verify form on a spot someone else shared (#810)', async () => {
@@ -347,7 +476,7 @@ describe('SpotDetailPage', () => {
 
     expect(await screen.findAllByText(/Less than a minute left/)).not.toHaveLength(0);
     expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Submit verification' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Submit verification' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'I parked here' })).toBeEnabled();
   });
 
@@ -485,6 +614,36 @@ describe('SpotDetailPage', () => {
     fireEvent.error(screen.getByRole('img', { name: 'Parking spot' }));
     expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
     expect(linkCalls).toBe(2);
+  });
+
+  it('asks for a reason in the app language and reloads a spot that is gone when reported', async () => {
+    useMySpots();
+    let spotReads = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+        spotReads += 1;
+        return HttpResponse.json(spot);
+      }),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () =>
+        HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 }),
+      ),
+      http.post(`${API_BASE}/moderation/reports`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 }),
+      ),
+    );
+
+    renderSpotDetail();
+    const user = userEvent.setup();
+    const submit = await screen.findByRole('button', { name: 'Report this spot' });
+
+    await user.click(submit);
+    expect(await screen.findByText('Select a reason…', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Select a reason')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('What is wrong with this spot?'), 'WRONG_LOCATION');
+    const readsBefore = spotReads;
+    await user.click(submit);
+    await waitFor(() => expect(spotReads).toBeGreaterThan(readsBefore));
   });
 
   it('limits a report description to what the server stores and shows the count', async () => {

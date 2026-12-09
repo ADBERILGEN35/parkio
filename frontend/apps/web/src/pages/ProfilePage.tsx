@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { frontendConfig } from '@/config/env';
 import { AccountCard } from './profile/AccountCard';
+import { LanguageCard } from './profile/LanguageCard';
 import { ImpactHero } from './profile/ImpactHero';
 import { PreferencesCard } from './profile/PreferencesCard';
 import { ProfileDetailsCard } from './profile/ProfileDetailsCard';
@@ -112,6 +113,7 @@ export function ProfilePage({
           {section === 'account' ? (
             <>
               <ProfileDetailsCard />
+              <LanguageCard />
               <AccountCard />
             </>
           ) : null}

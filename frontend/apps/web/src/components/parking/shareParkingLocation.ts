@@ -58,9 +58,11 @@ export async function shareParkingLocation(options: {
 
   if (canShare) {
     try {
+      // Share targets join `text` and `url` themselves; the link in both would appear twice.
+      const lead = options.lead.trim();
       await navigator.share({
         title: content.title,
-        text: content.text,
+        ...(lead ? { text: lead } : {}),
         url: content.url,
       });
       return { ok: true, method: 'share' };

@@ -252,6 +252,51 @@ test.describe('Mobile layout integrity', () => {
     expect(isBlack).toBe(false);
   });
 
+  test('profile does not move when its data arrives', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await login(page);
+    // Sum of layout shifts not caused by input, from the first paint of the next load.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shift: number };
+      w.__shift = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as unknown as Array<{ value: number; hadRecentInput: boolean }>) {
+          if (!entry.hadRecentInput) w.__shift += entry.value;
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    // The profile and the numbers arrive well after the page has painted.
+    const late = (body: unknown) => async (route: Route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    };
+    await page.route(
+      '**/api/v1/users/me',
+      late({
+        id: USER_ID,
+        authUserId: USER_ID,
+        email: user.email,
+        displayName: 'Test Driver',
+        phoneNumber: null,
+        city: 'Istanbul',
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      }),
+    );
+    await page.route(
+      '**/api/v1/users/me/stats',
+      late({ trustScore: 72, trustBand: 'HIGH_TRUST', totalPoints: 10, currentLevel: 1 }),
+    );
+
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { level: 2, name: 'Test Driver' })).toBeVisible();
+    await expect(page.getByLabel(/Görünen ad|Display name/)).toHaveValue('Test Driver');
+    await page.waitForTimeout(300);
+
+    const shift = await page.evaluate(() => (window as unknown as { __shift: number }).__shift);
+    expect(shift).toBeLessThan(0.02);
+  });
+
   test('every profile tab and the gamification hero fit uncut at 360 px', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await login(page);

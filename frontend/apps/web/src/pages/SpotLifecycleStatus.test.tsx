@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
 import { SpotDetailPage } from './SpotDetailPage';
@@ -98,8 +98,13 @@ function serveSpot(spot: PublicSpot) {
 }
 
 function renderDetail() {
-  // The action card asks which spots are the viewer's own (#810); here, none are.
-  server.use(http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([])));
+  // The action card asks whether the spot is the viewer's own (#810); here, it is not.
+  server.use(
+    http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([])),
+    http.get(`${API_BASE}/parking/my-spots/:spotId`, () =>
+      HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 }),
+    ),
+  );
   return renderWithProviders(
     <Routes>
       <Route path="/spots/:spotId" element={<SpotDetailPage />} />

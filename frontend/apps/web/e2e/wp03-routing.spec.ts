@@ -840,7 +840,7 @@ test.describe('WP-03 canonical routing acceptance', () => {
     await spaGoto(page, '/profile');
     await expect(page).toHaveTitle('Parkio — Profile');
     await page
-      .getByRole('tab', { name: 'Notifications' })
+      .getByRole('tab', { name: 'Profile & Account' })
       .click();
     await page.getByRole('radio', { name: 'Türkçe' }).click();
     await expect(page).toHaveURL(/\/profile$/);

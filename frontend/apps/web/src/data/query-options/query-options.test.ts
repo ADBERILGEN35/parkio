@@ -1,4 +1,7 @@
+import { NetworkError, ParkioApiError } from '@parkio/api-client';
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
+import { apiErrorBody } from '@/test/server';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
 import { myProfileQueryOptions, mySmartReturnQueryOptions } from './me';
@@ -6,6 +9,7 @@ import {
   DISCOVERY_REFETCH_INTERVAL_MS,
   mySpotsQueryOptions,
   nearbyMunicipalFacilitiesQueryOptions,
+  nearbyRoadsideSegmentsQueryOptions,
   nearbySpotsQueryOptions,
   spotDetailQueryOptions,
   spotMediaUrlStaleTime,
@@ -21,7 +25,9 @@ function createSdkMock(): ParkioSdk {
     parkingApi: {
       getMySpots: vi.fn(async () => []),
       getNearbySpots: vi.fn(async () => []),
+      getNearbyRoadsideSegments: vi.fn(async () => []),
       getSpot: vi.fn(async () => ({ id: 's1' })),
+      getSpotMediaAccessUrl: vi.fn(async () => ({ accessUrl: 'https://img.test/a' })),
     },
     moderationApi: {
       getMyReports: vi.fn(async () => []),
@@ -44,7 +50,7 @@ describe('me and parking query options', () => {
 
     const mySpots = mySpotsQueryOptions(sdk);
     await mySpots.queryFn!({ signal } as never);
-    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal });
+    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
 
     const reports = myReportsQueryOptions(sdk);
     await reports.queryFn!({ signal } as never);
@@ -78,17 +84,79 @@ describe('me and parking query options', () => {
     expect(facilities.refetchIntervalInBackground).not.toBe(true);
   });
 
+  it('does not ask again for roadside segments after the server said they are not published', () => {
+    const options = nearbyRoadsideSegmentsQueryOptions(createSdkMock(), {
+      lat: 38.42,
+      lng: 27.14,
+      radiusMeters: 1000,
+    } as never);
+    const after = (error: unknown) => ({ state: { error } }) as never;
+    const notPublished = new ParkioApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
+    for (const refetch of [options.refetchOnWindowFocus, options.refetchOnReconnect, options.refetchOnMount]) {
+      expect(typeof refetch).toBe('function');
+      expect((refetch as (query: never) => boolean)(after(notPublished))).toBe(false);
+      expect((refetch as (query: never) => boolean)(after(null))).toBe(true);
+    }
+  });
+
+  it('asks once for roadside segments across viewports while they are not published', async () => {
+    const sdk = createSdkMock();
+    const notPublished = new ParkioApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(notPublished);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const viewport = (lat: number) =>
+      nearbyRoadsideSegmentsQueryOptions(sdk, { lat, lng: 27.14, radiusMeters: 1000 } as never);
+
+    await expect(client.fetchQuery(viewport(38.42))).rejects.toBe(notPublished);
+    await expect(client.fetchQuery(viewport(38.43))).rejects.toBe(notPublished);
+
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for roadside segments after a server or connection failure', async () => {
+    // Past the memory of an earlier "not published" answer in this file.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000);
+    const sdk = createSdkMock();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments)
+      .mockRejectedValueOnce(new ParkioApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable')))
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const viewport = (lat: number) =>
+      nearbyRoadsideSegmentsQueryOptions(sdk, { lat, lng: 27.2, radiusMeters: 1000 } as never);
+
+    await expect(client.fetchQuery(viewport(38.5))).rejects.toBeInstanceOf(ParkioApiError);
+    await expect(client.fetchQuery(viewport(38.51))).rejects.toBeInstanceOf(NetworkError);
+    await expect(client.fetchQuery(viewport(38.52))).resolves.toEqual([]);
+
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(3);
+    later.mockRestore();
+  });
+
   it('polls the own-spots list', () => {
     expect(mySpotsQueryOptions(createSdkMock()).refetchInterval).toBe(30_000);
   });
 
+  it('asks for a bounded own-spots list', async () => {
+    const sdk = createSdkMock();
+    const signal = new AbortController().signal;
+    await mySpotsQueryOptions(sdk).queryFn!({ signal } as never);
+    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledWith({ signal, limit: 200 });
+  });
+
   it('reuses a signed photo link until shortly before it expires', () => {
     const now = Date.parse('2026-12-09T10:00:00Z');
-    // media-service signs links for 5 minutes.
-    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(270_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:03:00Z', now)).toBe(150_000);
     expect(spotMediaUrlStaleTime('2026-12-09T10:00:10Z', now)).toBe(0);
     expect(spotMediaUrlStaleTime(undefined, now)).toBe(240_000);
     expect(spotMediaUrlStaleTime('not a date', now)).toBe(240_000);
+  });
+
+  it('never reuses a photo link longer than the fallback, whatever the device clock says', () => {
+    const now = Date.parse('2026-12-09T10:00:00Z');
+    // A five-minute link read on a clock that runs ten minutes slow.
+    expect(spotMediaUrlStaleTime('2026-12-09T10:15:00Z', now)).toBe(240_000);
+    expect(spotMediaUrlStaleTime('2026-12-09T10:05:00Z', now)).toBe(240_000);
   });
 
   it('passes AbortSignal to spot detail reads', async () => {

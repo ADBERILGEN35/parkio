@@ -24,6 +24,8 @@ describe('shareParkingLocation', () => {
     const [payload] = share.mock.calls[0]!;
     expect(payload?.url).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
     expect(payload?.url).not.toMatch(/aaaaaaaa|session|user/i);
+    // Share targets append the url to the text, so the text must not carry it as well.
+    expect(payload?.text).toBe('My parking location:');
   });
 
   it('treats AbortError as cancellation without clipboard fallback', async () => {
