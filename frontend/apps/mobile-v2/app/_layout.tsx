@@ -17,6 +17,7 @@ import { AppProviders } from '@/providers/AppProviders';
 import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { bootstrapSession } from '@/services/auth';
+import { showsFloatingOfflinePill } from '@/features/auth/offlinePillPlacement';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
   initProductAnalytics,
@@ -188,7 +189,7 @@ function RootNavigator() {
         <Stack.Screen name="session-restore" />
       </Stack>
       {/* Floating overlay pill — rendered after the Stack so it paints on top. */}
-      <OfflineBanner />
+      {showsFloatingOfflinePill(pathname) ? <OfflineBanner /> : null}
     </>
   );
 }
