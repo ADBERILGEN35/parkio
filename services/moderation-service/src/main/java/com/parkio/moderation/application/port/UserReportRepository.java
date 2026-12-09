@@ -18,4 +18,16 @@ public interface UserReportRepository {
     boolean existsByReporterAndCaseId(UUID reporterUserId, UUID caseId);
 
     List<UserReport> findByReporterUserId(UUID reporterUserId);
+
+    /** Whether any user report fed the case. */
+    boolean existsByCaseId(UUID caseId);
+
+    /** One page of the reports that fed the case, newest first. For staff only: it names the reporters. */
+    List<UserReport> findByCaseId(UUID caseId, int page, int size);
+
+    /**
+     * One page of every report, newest first, or only of those that opened or fed no case. For staff
+     * only: it names the reporters.
+     */
+    List<UserReport> findRecent(boolean withoutCaseOnly, int page, int size);
 }

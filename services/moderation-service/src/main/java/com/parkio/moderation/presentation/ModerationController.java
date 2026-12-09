@@ -149,6 +149,42 @@ public class ModerationController {
         return CaseResponse.from(moderationService.getCase(caseId));
     }
 
+    @Operation(summary = "List the reports behind a moderation case (moderator)",
+            description = "Newest first, with reporter id, reason, description and time. Paged: page from 0, "
+                    + "size 1-200 (default 200).")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/cases/{caseId}/reports")
+    public List<ReportResponse> listCaseReports(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("caseId") UUID caseId,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        requireModerator(userId, roles);
+        requireValidPage(page);
+        return moderationService.listCaseReports(caseId, page, size).stream()
+                .map(ReportResponse::from)
+                .toList();
+    }
+
+    @Operation(summary = "List reports (moderator)",
+            description = "Newest first. withoutCase=true lists only the reports that opened or fed no case. "
+                    + "Paged: page from 0, size 1-200 (default 200).")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/reports")
+    public List<ReportResponse> listReports(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "withoutCase", required = false, defaultValue = "false") boolean withoutCase,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        requireModerator(userId, roles);
+        requireValidPage(page);
+        return moderationService.listReports(withoutCase, page, size).stream()
+                .map(ReportResponse::from)
+                .toList();
+    }
+
     @Operation(summary = "Assign moderation case (moderator)")
     @SecurityRequirement(name = "bearerAuth")
     @PostMapping("/cases/{caseId}/assign")

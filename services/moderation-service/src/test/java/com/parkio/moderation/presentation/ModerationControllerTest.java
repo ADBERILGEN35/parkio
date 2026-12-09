@@ -582,4 +582,70 @@ class ModerationControllerTest {
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
+
+    @Test
+    void aBodyThatIsNotJsonIsUnsupportedMediaTypeInTheServiceFormat() throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("targetType=USER"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        verify(service, never()).createReport(any());
+    }
+
+    // --- staff read the reports; a user never does ---
+
+    @Test
+    void staffReadTheReportsBehindACaseWithTheirReporters() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID reporter = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), reporter, ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
+                ModerationReason.FAKE_PHOTO, "not this street", caseId, CLOCK.instant());
+        when(service.listCaseReports(caseId, 1, 20)).thenReturn(List.of(report));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/" + caseId + "/reports").param("page", "1")
+                        .param("size", "20")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].reporterUserId").value(reporter.toString()))
+                .andExpect(jsonPath("$[0].reason").value("FAKE_PHOTO"))
+                .andExpect(jsonPath("$[0].description").value("not this street"))
+                .andExpect(jsonPath("$[0].caseId").value(caseId.toString()))
+                .andExpect(jsonPath("$[0].createdAt").exists());
+    }
+
+    @Test
+    void staffListTheReportsThatOpenedNoCase() throws Exception {
+        when(service.listReports(true, null, null)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/moderation/reports").param("withoutCase", "true")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        verify(service).listReports(true, null, null);
+    }
+
+    @Test
+    void aUserReadsNeitherTheReportsOfACaseNorTheStaffReportList() throws Exception {
+        mockMvc.perform(get("/api/v1/moderation/cases/" + UUID.randomUUID() + "/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "USER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "USER"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/moderation/reports").param("page", "-1")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        verify(service, never()).listCaseReports(any(), any(), any());
+        verify(service, never()).listReports(anyBoolean(), any(), any());
+    }
 }

@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
+import com.parkio.moderation.application.port.CaseTargetLock;
 import com.parkio.moderation.application.port.InboxEventRepository;
 import com.parkio.moderation.application.port.MediaSpotLinkRepository;
 import com.parkio.moderation.application.port.ModerationOwnerFence;
@@ -95,6 +96,7 @@ public class ModerationApplicationService {
     private final MediaSpotLinkRepository mediaSpots;
     private final SpotReviewFailureRepository spotReviewFailures;
     private final SpotModerationLock spotLock;
+    private final CaseTargetLock targetLock;
     private final SpotOwners spotOwners;
     private final Clock clock;
 
@@ -110,6 +112,7 @@ public class ModerationApplicationService {
                                         MediaSpotLinkRepository mediaSpots,
                                         SpotReviewFailureRepository spotReviewFailures,
                                         SpotModerationLock spotLock,
+                                        CaseTargetLock targetLock,
                                         SpotOwners spotOwners,
                                         Clock clock) {
         this.cases = cases;
@@ -124,6 +127,7 @@ public class ModerationApplicationService {
         this.mediaSpots = mediaSpots;
         this.spotReviewFailures = spotReviewFailures;
         this.spotLock = spotLock;
+        this.targetLock = targetLock;
         this.spotOwners = spotOwners;
         this.clock = clock;
     }
@@ -158,12 +162,16 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
                     "You have already reported this target for this reason.");
         }
+        if (command.targetType() == ModerationTargetType.PARKING_SPOT) {
+            refuseReportOnUnknownOrOwnSpot(command.targetId(), command.reporterUserId());
+        }
         Instant now = clock.instant();
         UserReport report = UserReport.create(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason(), command.description(), now);
 
         if (command.reason().isSerious()) {
-            lockIfSpot(command.targetType(), command.targetId());
+            // Two serious reports about one target at once must not both open a case, or both count.
+            lockTarget(command.targetType(), command.targetId());
             // One reporter counts once on a case, whatever reasons they pick.
             Optional<ModerationCase> active = cases.findActiveByTarget(command.targetType(), command.targetId());
             if (active.isPresent() && reports.existsByReporterAndCaseId(command.reporterUserId(), active.get().id())) {
@@ -257,6 +265,23 @@ public class ModerationApplicationService {
         return requireCase(caseId);
     }
 
+    /** A page of the reports that fed the case, newest first, for staff: with reporter, reason and text. */
+    @Transactional(readOnly = true)
+    public List<UserReport> listCaseReports(UUID caseId, Integer page, Integer size) {
+        requireCase(caseId);
+        return reports.findByCaseId(caseId, pageIndex(page), pageSize(size));
+    }
+
+    /**
+     * A page of reports for staff, newest first. With {@code withoutCaseOnly}, only the reports that
+     * opened or fed no case: those with a reason that opens no case, and those about a spot whose
+     * review had ended.
+     */
+    @Transactional(readOnly = true)
+    public List<UserReport> listReports(boolean withoutCaseOnly, Integer page, Integer size) {
+        return reports.findRecent(withoutCaseOnly, pageIndex(page), pageSize(size));
+    }
+
     public ModerationCase assignCase(UUID caseId, UUID moderatorId) {
         return assignCase(caseId, moderatorId, false);
     }
@@ -325,8 +350,9 @@ public class ModerationApplicationService {
      * {@code REJECT} rejects it. The decision is recorded like any case resolution (the case,
      * an append-only {@link ModerationDecision} and the resolution events) and reaches
      * parking-service through the same approval / rejection events. It resolves the spot's
-     * open case when it has one, and otherwise opens and resolves its
-     * {@link ModerationCase#openSpotReview spot review case}, so no case is left open behind it.
+     * open case when one is open and no user report fed it, and otherwise opens and resolves its
+     * {@link ModerationCase#openSpotReview spot review case}. A case users reported stays open for
+     * staff: the queue shows nothing about reports, so its decision must not dismiss them.
      *
      * <p>A moderator may not decide on a spot they submitted (owner decision, #808): parking-service,
      * which owns the spots, is asked first, and the decision is refused with
@@ -379,6 +405,7 @@ public class ModerationApplicationService {
         refuseIfSpotReviewEnded(command.spotId());
         Instant now = clock.instant();
         ModerationCase reviewCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, command.spotId())
+                .filter(openCase -> !reports.existsByCaseId(openCase.id()))
                 .orElseGet(() -> {
                     ModerationCase opened = cases.save(ModerationCase.openSpotReview(command.spotId(), now));
                     outbox.append(ModerationCaseOpenedEvent.of(opened, now));
@@ -491,7 +518,7 @@ public class ModerationApplicationService {
         return appeal;
     }
 
-    // --- Event handlers (invoked directly for now; a Kafka consumer will call them) ---
+    // --- Event handlers (called by the Kafka consumers in infrastructure/messaging) ---
 
     /** A community-rejected spot opens a case for moderator review/audit. */
     public void handleParkingSpotRejected(ParkingSpotRejectedEvent event) {
@@ -760,10 +787,44 @@ public class ModerationApplicationService {
         }
     }
 
-    /** Takes the spot's lock (#814) when the target is a spot. */
-    private void lockIfSpot(ModerationTargetType targetType, UUID targetId) {
+    /**
+     * Serializes the use cases that open or feed a case about the target: the spot's lock (#814) for
+     * a spot, a lock on the target for an account or a photo.
+     */
+    private void lockTarget(ModerationTargetType targetType, UUID targetId) {
         if (targetType == ModerationTargetType.PARKING_SPOT) {
             spotLock.lock(targetId);
+        } else {
+            targetLock.lock(targetType, targetId);
+        }
+    }
+
+    /**
+     * Refuses a report about a spot parking-service does not know ({@code SPOT_NOT_FOUND}) or one the
+     * reporter shared ({@code FORBIDDEN}). A spot {@code spot_owners} knows exists and has had its
+     * owner checked already, so parking-service is asked only about the others. When it cannot
+     * answer, the report is taken unchecked: refusing reports during an outage would lose safety
+     * signals, and no answer never means that the spot does not exist.
+     */
+    private void refuseReportOnUnknownOrOwnSpot(UUID spotId, UUID reporterId) {
+        if (spotOwners.findOwner(spotId).isPresent()) {
+            return;
+        }
+        SpotSubmitterCheck.Answer answer;
+        try {
+            answer = spotSubmitters.check(spotId, reporterId);
+        } catch (ModerationException unavailable) {
+            if (unavailable.errorCode() != ModerationErrorCode.PARKING_UNAVAILABLE) {
+                throw unavailable;
+            }
+            log.warn("Report on a spot taken unchecked: parking-service unavailable");
+            return;
+        }
+        if (answer == SpotSubmitterCheck.Answer.UNKNOWN_SPOT) {
+            throw new ModerationException(ModerationErrorCode.SPOT_NOT_FOUND, "There is no such spot to report.");
+        }
+        if (answer == SpotSubmitterCheck.Answer.SUBMITTED) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report a spot you shared.");
         }
     }
 
@@ -849,7 +910,7 @@ public class ModerationApplicationService {
 
     private void openCaseIfAbsent(ModerationTargetType targetType, UUID targetId, UUID ownerUserId,
                                   ModerationReason reason, ModerationSeverity severity) {
-        lockIfSpot(targetType, targetId);
+        lockTarget(targetType, targetId);
         if (spotReviewEnded(targetType, targetId)) {
             // #814: a late signal about a spot that will never be published opens no case.
             return;
