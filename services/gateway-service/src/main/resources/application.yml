@@ -161,6 +161,11 @@
               uri: ${PARKIO_MEDIA_SERVICE_URI:http://localhost:8084}
               predicates:
                 - Path=/api/v1/media/**
+              metadata:
+                # Milliseconds. The response timeout also covers sending the request body, and
+                # the apps give a photo upload 120 s on a slow uplink. On the route, not on a
+                # second one for the upload: a route has its own rate-limit bucket.
+                response-timeout: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT_MS:120000}
               filters:
                 - name: RequestRateLimiter
                   args:
