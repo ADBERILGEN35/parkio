@@ -53,13 +53,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
-    /** A request value outside what the endpoint accepts (for example an inverted date range). */
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
-        ApiError body = ApiError.of("INVALID_REQUEST", ex.getMessage(), clock.instant());
-        return ResponseEntity.badRequest().body(body);
-    }
-
     /** Database constraint violation (e.g. a duplicate source-event race). */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
@@ -96,6 +89,7 @@ public class GlobalExceptionHandler {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
         };
     }
 }

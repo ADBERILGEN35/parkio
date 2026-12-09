@@ -122,11 +122,23 @@ class AnalyticsControllerTest {
     @Test
     void anInvalidDailyRangeIsABadRequest() throws Exception {
         when(service.getDailySnapshots(LocalDate.parse("2026-05-31"), LocalDate.parse("2026-05-01")))
-                .thenThrow(new IllegalArgumentException("from must not be after to"));
+                .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
+                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
+                        "from must not be after to"));
 
         mockMvc.perform(get("/api/v1/analytics/daily?from=2026-05-31&to=2026-05-01").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void anInternalIllegalArgumentStaysAServerErrorWithoutItsMessage() throws Exception {
+        when(service.getMetrics()).thenThrow(new IllegalArgumentException("internal detail"));
+
+        mockMvc.perform(get("/api/v1/analytics/metrics").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.message").value("An unexpected error occurred."));
     }
 
     @Test

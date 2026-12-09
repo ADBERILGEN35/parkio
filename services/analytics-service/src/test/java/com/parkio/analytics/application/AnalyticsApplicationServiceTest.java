@@ -134,10 +134,10 @@ class AnalyticsApplicationServiceTest {
     void anInvertedOrTooLongDailyRangeIsRejected() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 service.getDailySnapshots(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.parkio.analytics.domain.exception.AnalyticsException.class);
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.parkio.analytics.domain.exception.AnalyticsException.class);
     }
 
     private void createdOn(String instant) {

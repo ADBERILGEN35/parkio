@@ -26,6 +26,8 @@ import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
 import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
+import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
+import com.parkio.analytics.domain.exception.AnalyticsException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -207,10 +209,11 @@ public class AnalyticsApplicationService {
         LocalDate end = to != null ? to : LocalDate.now(clock.withZone(ZoneOffset.UTC));
         LocalDate start = from != null ? from : end.minusDays(DAILY_WINDOW_DAYS - 1L);
         if (start.isAfter(end)) {
-            throw new IllegalArgumentException("from must not be after to");
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST, "from must not be after to");
         }
         if (ChronoUnit.DAYS.between(start, end) >= DAILY_WINDOW_DAYS) {
-            throw new IllegalArgumentException("The range may cover at most " + DAILY_WINDOW_DAYS + " days");
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST,
+                    "The range may cover at most " + DAILY_WINDOW_DAYS + " days");
         }
         return dailySnapshots.findBetween(start, end);
     }
