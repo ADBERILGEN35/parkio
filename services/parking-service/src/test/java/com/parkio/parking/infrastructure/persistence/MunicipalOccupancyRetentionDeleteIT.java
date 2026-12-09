@@ -10,6 +10,8 @@ import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -185,6 +189,54 @@ class MunicipalOccupancyRetentionDeleteIT {
         }
 
         assertThat(count()).as("the cancelled batch deleted nothing").isEqualTo(rows);
+    }
+
+    /**
+     * V47 builds its index with a plain CREATE INDEX, which needs a SHARE lock. Behind an open write it
+     * gives up after its lock_timeout (SQLSTATE 55P03) instead of waiting, while every later insert would
+     * queue behind it.
+     */
+    @Test
+    void v47GivesUpOnItsLockBehindAnOpenWriteInsteadOfQueueingTheInserts() throws Exception {
+        ClassPathResource v47 = new ClassPathResource(
+                "db/migration/V47__municipal_occupancy_snapshots_source_facility_index.sql");
+        jdbc.sql("DROP INDEX IF EXISTS idx_municipal_occupancy_snapshots_source_facility_fetched").update();
+        try (Connection writer = dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try (Statement write = writer.createStatement()) {
+                write.execute("LOCK TABLE municipal_occupancy_snapshots IN ROW EXCLUSIVE MODE");
+            }
+            Throwable failure = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+                try (Connection migration = dataSource.getConnection()) {
+                    migration.setAutoCommit(false);
+                    try {
+                        ScriptUtils.executeSqlScript(migration, v47);
+                        return null;
+                    } catch (RuntimeException failed) {
+                        return failed;
+                    } finally {
+                        migration.rollback();
+                    }
+                }
+            });
+            writer.rollback();
+
+            assertThat(sqlStates(failure)).as("SQLSTATEs of the failed V47 run").contains("55P03");
+        } finally {
+            try (Connection migration = dataSource.getConnection()) {
+                ScriptUtils.executeSqlScript(migration, v47);
+            }
+        }
+    }
+
+    private static List<String> sqlStates(Throwable failure) {
+        List<String> states = new ArrayList<>();
+        for (Throwable node = failure; node != null; node = node.getCause()) {
+            if (node instanceof SQLException sql) {
+                states.add(sql.getSQLState());
+            }
+        }
+        return states;
     }
 
     @Test
