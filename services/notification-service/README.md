@@ -98,7 +98,8 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   for the spot owner, with `source`, `reasonCode` (unknown → `OTHER`) and a link to
   `/my-spots`. The legacy `ParkingSpotRejected` (`WARNING`) and moderation's
   `ParkingSpotRejectedByModerator` (`WARNING`, owner known) tell the owner about the same
-  rejection; a per-spot inbox key lets only the first of the three create a notification
+  rejection; a per-spot inbox key lets only the first of the three create a notification,
+  and `ParkingSpotRejectionApplied` rewrites an earlier moderator or legacy notice in place
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
 - `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
   preference (see "The notifications switch" below); `UserProfileCreated` on the same

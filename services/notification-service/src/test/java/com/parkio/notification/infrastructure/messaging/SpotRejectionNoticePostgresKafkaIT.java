@@ -142,18 +142,37 @@ class SpotRejectionNoticePostgresKafkaIT {
                 .satisfies(row -> assertThat((String) row.get("metadata")).contains("\"reasonCode\":\"OTHER\""));
     }
 
+    /** The causal order of a case rejection: the moderator's notice is rewritten in place, read state kept. */
     @Test
-    void moderatorDecisionFirstThenAppliedRejectionGivesOneNotice() throws Exception {
+    void moderatorDecisionFirstThenAppliedRejectionRewritesTheNotice() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
 
         awaitClaimed(sendModeratorRejection(spotId, owner));
+        jdbc.update("UPDATE notifications SET status = 'READ', read_at = now() WHERE user_id = ?", owner);
+        Map<String, Object> before = jdbc.queryForMap(
+                "SELECT id, created_at, read_at FROM notifications WHERE user_id = ?", owner);
+        long attemptsBefore = attempts(owner);
         UUID applied = UUID.randomUUID();
         sendRejectionApplied(applied, spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
         awaitClaimed(applied);
 
-        assertThat(notices(owner)).singleElement().satisfies(row ->
-                assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejectedByModerator\""));
+        assertThat(jdbc.queryForList("SELECT id, type, status, created_at, read_at, metadata FROM notifications"
+                + " WHERE user_id = ?", owner)).singleElement().satisfies(row -> {
+            assertThat(row.get("id")).isEqualTo(before.get("id"));
+            assertThat(row.get("type")).isEqualTo("SYSTEM");
+            assertThat(row.get("status")).isEqualTo("READ");
+            assertThat(row.get("created_at")).isEqualTo(before.get("created_at"));
+            assertThat(row.get("read_at")).isEqualTo(before.get("read_at"));
+            assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejected\"")
+                    .contains("\"source\":\"MODERATOR\"").contains("\"deeplink\":\"/my-spots\"");
+        });
+        assertThat(attempts(owner)).isEqualTo(attemptsBefore);
+    }
+
+    private long attempts(UUID owner) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notification_delivery_attempts WHERE user_id = ?",
+                Long.class, owner);
     }
 
     @Test

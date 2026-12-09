@@ -807,20 +807,60 @@ class NotificationApplicationServiceTest {
     }
 
     /**
-     * A moderator's rejection reaches this service twice: moderation-service's decision and parking-service's
-     * applied rejection. The owner hears about it once, whichever arrives first.
+     * A case rejection reaches this service twice, always in this order: moderation-service's decision, then
+     * parking-service's applied rejection, written after parking-service applied that decision. The owner keeps
+     * one notice, rewritten into the applied rejection's shape, with its read state and without a second push.
      */
     @Test
-    void moderatorDecisionThenAppliedRejectionGivesOneNotice() {
+    void moderatorDecisionThenAppliedRejectionRewritesTheNoticeInPlace() {
         UUID owner = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
-
+        register(owner, "ExponentPushToken[rewrite]");
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spotId, owner));
-        service.handleParkingSpotRejectionApplied(
-                rejectionApplied(spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION"));
+        Notification first = notifications.findRecentByUserId(owner, 10).get(0);
+        service.markRead(owner, first.id());
+        int attemptsBefore = deliveryAttempts.byId.size();
+        ParkingSpotRejectionAppliedEvent applied =
+                rejectionApplied(spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
 
-        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
-                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejectedByModerator"));
+        service.handleParkingSpotRejectionApplied(applied);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(first.id());
+            assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+            assertThat(n.title()).isEqualTo("Paylaşımınız reddedildi");
+            assertThat(n.body()).contains("moderatör");
+            assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
+                    .containsEntry("source", "MODERATOR")
+                    .containsEntry("reasonCode", "MANUAL_MODERATOR_REJECTION")
+                    .containsEntry("parkingSpotId", spotId.toString())
+                    .containsEntry("deeplink", "/my-spots");
+            assertThat(n.status()).isEqualTo(NotificationStatus.READ);
+            assertThat(n.readAt()).isEqualTo(NOW);
+            assertThat(n.createdAt()).isEqualTo(first.createdAt());
+        });
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(attemptsBefore);
+
+        Notification rewritten = notifications.findRecentByUserId(owner, 10).get(0);
+        service.handleParkingSpotRejectionApplied(applied); // redelivery
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().isSameAs(rewritten);
+    }
+
+    @Test
+    void anErasedOwnerGetsNothingFromEitherOrder() {
+        UUID erased = UUID.randomUUID();
+        ownerFence.erased.add(erased);
+        UUID moderatorFirst = UUID.randomUUID();
+        UUID appliedFirst = UUID.randomUUID();
+
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(moderatorFirst, erased));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(moderatorFirst, erased, "MODERATOR", "OTHER"));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(appliedFirst, erased, "MODERATOR", "OTHER"));
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(appliedFirst, erased));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test
@@ -851,7 +891,7 @@ class NotificationApplicationServiceTest {
 
         assertThat(notifications.findRecentByUserId(owner, 10)).hasSize(2)
                 .extracting(n -> n.metadata().get("messageKey"))
-                .containsExactlyInAnyOrder("spotRejectedIllegal", "spotRejected");
+                .containsExactly("spotRejected", "spotRejected");
     }
 
     /** A queue decision names no owner, so the applied rejection is the owner's only notice. */
@@ -1026,6 +1066,18 @@ class NotificationApplicationServiceTest {
                     .toList();
             unread.forEach(n -> n.markRead(readAt));
             return unread.size();
+        }
+
+        @Override
+        public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
+                                      Map<String, String> metadata) {
+            Notification existing = byId.get(id);
+            if (existing == null || !existing.userId().equals(userId)) {
+                return false;
+            }
+            byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
+                    existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
+            return true;
         }
     }
 
