@@ -92,7 +92,8 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 - `ParkingSpotCreated` → `handleParkingSpotCreated`: validate the spot's photo and
   link the result to the `parkingSpotId`. A temporary failure (provider timeout, 429,
   5xx, connection failure or open breaker, media-service unavailable) is stored but not
-  emitted: parking-service re-requests the spot after its validation timeout.
+  emitted: parking-service re-requests the spot after its validation timeout. A stored
+  photo that cannot be decoded (`media_undecodable`) is answered at once, as before.
 - `ParkingSpotModerationRetryRequested` → `handleModerationRetryRequested`: same as a
   creation, but every outcome is emitted, so a lasting outage still ends in review.
 

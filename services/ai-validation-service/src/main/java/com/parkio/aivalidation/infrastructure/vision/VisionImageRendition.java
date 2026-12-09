@@ -44,7 +44,7 @@ public final class VisionImageRendition {
                                  int maxSourceEdge, int targetLongestEdge, float jpegQuality,
                                  long maxOutputBytes) {
         if (source == null || source.length == 0) {
-            throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE, "empty image");
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE, "empty image");
         }
         Decoded decoded = decode(source, contentType, maxDecodedPixels, maxSourceEdge, targetLongestEdge);
         int orientation = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("jpeg")
@@ -94,7 +94,7 @@ public final class VisionImageRendition {
                                   long maxDecodedPixels, int maxSourceEdge, int targetLongestEdge) {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
             if (input == null) {
-                throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+                throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                         "unable to open image stream");
             }
             Iterator<ImageReader> readers = contentType == null || contentType.isBlank()
@@ -113,7 +113,7 @@ public final class VisionImageRendition {
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0) {
-                    throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+                    throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                             "invalid image dimensions");
                 }
                 if (width > maxSourceEdge || height > maxSourceEdge
@@ -128,7 +128,7 @@ public final class VisionImageRendition {
                 }
                 BufferedImage image = reader.read(0, param);
                 if (image == null) {
-                    throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+                    throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                             "image decode returned null");
                 }
                 return new Decoded(image, width, height);
@@ -138,7 +138,7 @@ public final class VisionImageRendition {
         } catch (MediaContentException ex) {
             throw ex;
         } catch (IOException | RuntimeException ex) {
-            throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                     "unable to decode image", ex);
         }
     }

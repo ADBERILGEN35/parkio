@@ -17,6 +17,15 @@ import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.DeterministicAiValidator;
 import com.parkio.aivalidation.domain.event.AiValidationCompletedEvent;
 import com.parkio.aivalidation.domain.exception.AiValidationException;
+import com.parkio.aivalidation.infrastructure.config.VisionProperties;
+import com.parkio.aivalidation.infrastructure.vision.ClaimedRegion;
+import com.parkio.aivalidation.infrastructure.vision.MediaContentException;
+import com.parkio.aivalidation.infrastructure.vision.MediaContentFetcher;
+import com.parkio.aivalidation.infrastructure.vision.VisionContentRiskClassifier;
+import com.parkio.aivalidation.infrastructure.vision.VisionMetrics;
+import com.parkio.aivalidation.infrastructure.vision.VisionProviderClient;
+import com.parkio.aivalidation.infrastructure.vision.VisionProviderException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -184,6 +193,92 @@ class AiValidationApplicationServiceTest {
     }
 
     @Test
+    void retryAfterAStoredTemporaryFailureAsksTheProviderAgainAndSendsItsAnswer() {
+        AtomicInteger providerCalls = new AtomicInteger();
+        AtomicReference<RuntimeException> providerFailure = new AtomicReference<>(
+                new VisionProviderException(VisionProviderException.Category.TIMEOUT, "timeout"));
+        VisionProviderClient provider = new VisionProviderClient() {
+            @Override
+            public String providerId() {
+                return "claude";
+            }
+
+            @Override
+            public String modelId() {
+                return "test-model";
+            }
+
+            @Override
+            public VisionAnalysis analyze(byte[] imageBytes, String contentType, ClaimedRegion claimedRegion) {
+                providerCalls.incrementAndGet();
+                RuntimeException failure = providerFailure.get();
+                if (failure != null) {
+                    throw failure;
+                }
+                return new VisionAnalysis("LIKELY_PARKING", 0.92, "CLEAR_USABLE_SPACE");
+            }
+        };
+        MediaContentFetcher fetcher = mediaId -> new MediaContentFetcher.MediaContent(
+                new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1}, "image/jpeg");
+        useRealVisionClassifier(fetcher, provider);
+        UUID mediaId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotCreated(new ParkingSpotCreatedEvent(
+                UUID.randomUUID(), spotId, UUID.randomUUID(), mediaId, 41.0, 29.0, "ACTIVE", NOW));
+
+        assertThat(outbox.events).isEmpty();
+        assertThat(results.findByParkingSpotId(spotId)).singleElement()
+                .satisfies(stored -> assertThat(stored.status()).isEqualTo(AiValidationStatus.WARNING));
+
+        providerFailure.set(null);
+        service.handleModerationRetryRequested(new ParkingSpotModerationRetryRequestedEvent(
+                UUID.randomUUID(), spotId, UUID.randomUUID(), mediaId, 1, NOW.plusSeconds(300), NOW));
+
+        assertThat(providerCalls.get()).isEqualTo(2);
+        assertThat(outbox.events).singleElement().satisfies(event -> {
+            assertThat(event.parkingSpotId()).isEqualTo(spotId);
+            assertThat(event.status()).isEqualTo(AiValidationStatus.PASSED);
+        });
+    }
+
+    @Test
+    void anUndecodablePhotoOnSpotCreationIsAnsweredAtOnce() {
+        AtomicInteger providerCalls = new AtomicInteger();
+        VisionProviderClient provider = new VisionProviderClient() {
+            @Override
+            public String providerId() {
+                return "claude";
+            }
+
+            @Override
+            public String modelId() {
+                return "test-model";
+            }
+
+            @Override
+            public VisionAnalysis analyze(byte[] imageBytes, String contentType, ClaimedRegion claimedRegion) {
+                providerCalls.incrementAndGet();
+                return new VisionAnalysis("LIKELY_PARKING", 0.92, "CLEAR_USABLE_SPACE");
+            }
+        };
+        MediaContentFetcher fetcher = mediaId -> {
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE, "unable to decode image");
+        };
+        useRealVisionClassifier(fetcher, provider);
+        UUID spotId = UUID.randomUUID();
+
+        service.handleParkingSpotCreated(new ParkingSpotCreatedEvent(
+                UUID.randomUUID(), spotId, UUID.randomUUID(), UUID.randomUUID(), 41.0, 29.0, "ACTIVE", NOW));
+
+        assertThat(providerCalls.get()).isZero();
+        assertThat(outbox.events).singleElement().satisfies(event -> {
+            assertThat(event.parkingSpotId()).isEqualTo(spotId);
+            assertThat(event.status()).isEqualTo(AiValidationStatus.WARNING);
+        });
+    }
+
+    @Test
     void transientProviderFailureOnRetryIsStillAnsweredForReview() {
         useClassifier(new AtomicReference<>(ContentClassification.infrastructure("http_5xx")));
         UUID spotId = UUID.randomUUID();
@@ -200,7 +295,8 @@ class AiValidationApplicationServiceTest {
     @Test
     void permanentProviderFailureOnSpotCreationIsFinal() {
         for (String reason : List.of("http_4xx", "refusal", "max_tokens", "malformed_response",
-                "media_not_found", "media_too_large", "media_unsupported_type", "unexpected")) {
+                "media_not_found", "media_too_large", "media_unsupported_type", "media_undecodable",
+                "unexpected")) {
             outbox.events.clear();
             useClassifier(new AtomicReference<>(ContentClassification.infrastructure(reason)));
             UUID spotId = UUID.randomUUID();
@@ -255,6 +351,17 @@ class AiValidationApplicationServiceTest {
         assertThat(classifySawActiveTx.get()).isFalse();
         assertThat(results.byId).hasSize(1);
         assertThat(inbox.txDepthDuringClaim.get()).isGreaterThan(0);
+    }
+
+    private void useRealVisionClassifier(MediaContentFetcher fetcher, VisionProviderClient provider) {
+        VisionContentRiskClassifier classifier = new VisionContentRiskClassifier(fetcher, provider, results,
+                new VisionProperties(), new VisionMetrics(new SimpleMeterRegistry(), provider.providerId()),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new AiValidationApplicationService(results, inbox, outbox,
+                new DeterministicAiValidator(classifier), new AiValidationOwnerFence() {
+                    @Override public boolean admitWrite(java.util.UUID userId) { return true; }
+                    @Override public void holdForErasure(java.util.UUID userId) {}
+                }, Clock.fixed(NOW, ZoneOffset.UTC), transactionTemplate);
     }
 
     private void useClassifier(AtomicReference<ContentClassification> next) {

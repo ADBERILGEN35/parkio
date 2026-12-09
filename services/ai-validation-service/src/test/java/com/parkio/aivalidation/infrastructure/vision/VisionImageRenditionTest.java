@@ -75,6 +75,19 @@ class VisionImageRenditionTest {
     }
 
     @Test
+    void aPhotoThatCannotBeDecodedIsReportedAsUndecodableNotAsAnOutage() {
+        byte[] valid = VisionTestImages.jpeg(800, 600);
+        byte[] truncated = java.util.Arrays.copyOf(valid, 40);
+        byte[] garbage = "not an image at all".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        for (byte[] source : new byte[][] {new byte[0], truncated, garbage}) {
+            assertThatThrownBy(() -> VisionImageRendition.prepare(
+                    source, "image/jpeg", 40_000_000L, 8000, 1536, 0.85f, 1_500_000L))
+                    .isInstanceOfSatisfying(MediaContentException.class, ex ->
+                            assertThat(ex.reason()).isEqualTo(MediaContentException.Reason.UNDECODABLE));
+        }
+    }
+
+    @Test
     void unsupportedPayloadIsRejected() {
         assertThatThrownBy(() -> VisionImageRendition.prepare(
                 new byte[] {1, 2, 3, 4}, "image/gif", 40_000_000L, 8000, 1536, 0.85f, 1_500_000L))

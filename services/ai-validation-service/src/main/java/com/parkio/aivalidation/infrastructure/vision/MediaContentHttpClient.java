@@ -60,7 +60,7 @@ public class MediaContentHttpClient implements MediaContentFetcher {
         String contentType = response.contentType();
 
         if (bytes == null || bytes.length == 0) {
-            throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                     "media-service returned an empty body");
         }
         String normalizedType = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT).trim();
