@@ -74,7 +74,7 @@ export function DesktopNav() {
         <div className="ml-auto flex shrink-0 items-center gap-sm">
           <Link
             to={uploadItem.to}
-            className="inline-flex items-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95 lg:min-h-0"
           >
             <Icon name={uploadItem.icon} className="text-[16px] leading-none" />
             <span className="sr-only lg:not-sr-only">{t('shareSpot')}</span>
