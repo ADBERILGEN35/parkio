@@ -48,7 +48,15 @@ public class TrustShadowAttemptsAdapter implements TrustShadowAttemptsPort {
      * In its own transaction, so the count does not share the fate of the run that claimed the
      * outcome. The claim's lock leaves the foreign key check on the outcome free, as for a ledger row.
      */
-    /** Outcomes set aside now: failed at least {@link #RUNS_BEFORE_SET_ASIDE} runs in a row. */
+    @Override
+    public void clear(UUID outcomeRecordId) {
+        jdbc.update("DELETE FROM trust_shadow_outcome_attempts WHERE outcome_history_id = ?", outcomeRecordId);
+    }
+
+    /**
+     * Outcomes set aside now: failed at least {@link #RUNS_BEFORE_SET_ASIDE} runs in a row and not
+     * written since ({@link #clear} removes the row of an outcome that went through).
+     */
     public long countSetAside() {
         Long count = jdbc.queryForObject(
                 "SELECT count(*) FROM trust_shadow_outcome_attempts WHERE attempts >= ?",

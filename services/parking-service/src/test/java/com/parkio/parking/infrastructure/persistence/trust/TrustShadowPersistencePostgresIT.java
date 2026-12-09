@@ -340,6 +340,30 @@ class TrustShadowPersistencePostgresIT {
         assertThat(claim(10)).isEmpty();
     }
 
+    /** Once a set-aside outcome goes through, it no longer counts as set aside. */
+    @Test
+    void setAsideOutcomeThatLaterSucceedsLeavesTheSetAsideCount() {
+        candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(true);
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tick ->
+                    outcomes.claimPendingReporterOutcomes(10).forEach(processor::process));
+        }
+        assertThat(attempts.countSetAside()).isEqualTo(1);
+
+        FAIL_EVERY_SNAPSHOT_UPSERT.set(false);
+        jdbc.update("UPDATE trust_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
+        new TransactionTemplate(transactionManager).executeWithoutResult(tick ->
+                assertThat(outcomes.claimPendingReporterOutcomes(10)).singleElement()
+                        .extracting(row -> processor.process(row).status())
+                        .isEqualTo(TrustShadowProcessingResult.Status.APPENDED));
+
+        assertThat(trustLedgerJpa.count()).isEqualTo(1);
+        assertThat(attempts.countSetAside()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_shadow_outcome_attempts", Long.class)).isZero();
+    }
+
     private List<ValidatedOutcomeForTrust> claim(int limit) {
         return new TransactionTemplate(transactionManager)
                 .execute(tick -> outcomes.claimPendingReporterOutcomes(limit));
@@ -429,7 +453,7 @@ class TrustShadowPersistencePostgresIT {
             assertThat(rowWriting.await(15, TimeUnit.SECONDS)).isTrue();
             Future<?> erasing = pool.submit(() -> erasure.handle(new UserErasureRequestedEvent(
                     UUID.randomUUID(), UUID.randomUUID(), erased, Instant.now())));
-            Thread.sleep(1_000);
+            awaitAWaitingAdvisoryLock();
             assertThat(erasing.isDone()).as("erasure waits for the row transaction").isFalse();
 
             releaseRow.countDown();
@@ -445,6 +469,18 @@ class TrustShadowPersistencePostgresIT {
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_snapshot WHERE subject_id = ?", Long.class, erased))
                 .isZero();
+    }
+
+    /** Until some session waits for an advisory lock that another holds: here, the erasure's fence. */
+    private void awaitAWaitingAdvisoryLock() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (jdbc.queryForObject(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Long.class) == 0) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("The erasure never waited for the owner fence");
+            }
+            Thread.sleep(20);
+        }
     }
 
     @Test

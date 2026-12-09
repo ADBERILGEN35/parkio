@@ -54,6 +54,10 @@ public class TrustShadowRowProcessor {
                     // Whatever failed, nothing of the outcome may stay: a ledger row without its
                     // snapshot would also take the outcome out of the claim for good.
                     status.setRollbackOnly();
+                } else if (result.status() == TrustShadowProcessingResult.Status.APPENDED) {
+                    // With the ledger row that took it out of the claim. Not on a duplicate: that
+                    // transaction may already be aborted, and the first write cleared the row.
+                    attempts.clear(candidate.outcomeRecord().recordId());
                 }
                 return result;
             });

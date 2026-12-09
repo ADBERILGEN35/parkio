@@ -370,10 +370,10 @@ SELECT last_failure, count(*), min(updated_at), max(updated_at)
 FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
 ```
 
-- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. Rolling forward clears it within a day.
+- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. After rolling forward, each such outcome goes through at its next daily run.
 - Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
 
-Do not delete rows of `trust_shadow_outcome_attempts` or `outcome_history` by hand.
+An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
 
 ## ParkioSpotReviewExpired
 

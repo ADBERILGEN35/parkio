@@ -11,4 +11,10 @@ public interface TrustShadowAttemptsPort {
      * for a day at a time, so it cannot keep a place in every batch.
      */
     void recordFailure(UUID outcomeRecordId, TrustShadowFailureStage stage);
+
+    /**
+     * The outcome went through: its failed runs no longer count. In the caller's transaction, the
+     * one that wrote its ledger row, so the two cannot part.
+     */
+    void clear(UUID outcomeRecordId);
 }
