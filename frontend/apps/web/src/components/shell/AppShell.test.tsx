@@ -183,6 +183,36 @@ describe('AppShell navigation', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('keeps "More" open while focus moves within the bar and the menu, and closes it when focus leaves them', async () => {
+    useNavHandlers();
+    renderShell();
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'More' });
+    const bar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((nav) => nav.closest('header') === null)!;
+
+    await user.click(trigger);
+    const [firstItem] = within(document.getElementById('mobile-nav-more')!).getAllByRole('link');
+    await waitFor(() => expect(firstItem).toHaveFocus());
+
+    // Backwards: the menu, the trigger, then each tab of the bar.
+    await user.tab({ shift: true });
+    expect(trigger).toHaveFocus();
+    const tabs = within(bar).getAllByRole('link');
+    for (const tab of [...tabs].reverse()) {
+      await user.tab({ shift: true });
+      expect(tab).toHaveFocus();
+      expect(document.getElementById('mobile-nav-more')).not.toBeNull();
+    }
+
+    // Out of the first tab, into the page behind the menu.
+    await user.tab({ shift: true });
+    expect(bar).not.toContainElement(document.activeElement as HTMLElement);
+    await waitFor(() => expect(document.getElementById('mobile-nav-more')).toBeNull());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('closes "More" on browser Back without leaving the page under it', async () => {
     useNavHandlers();
     const { router } = renderShell();

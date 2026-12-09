@@ -381,7 +381,7 @@ export default {
         "surface-variant": "#d3e4fe",
         "on-surface": "#0b1c30",
         "on-surface-variant": "#424656",
-        outline: "#727687",
+        outline: "#676b7c",
         "outline-variant": "#c2c6d8",
         "inverse-surface": "#213145",
         "inverse-on-surface": "#eaf1ff",
