@@ -3,6 +3,8 @@ package com.parkio.auth.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.ForgotPasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
@@ -151,6 +153,16 @@ class AuthApplicationServiceTest {
         assertThat(emailVerificationSender.tokenFor("new.user@example.com")).isNotBlank();
         assertThat(outbox.events).singleElement()
                 .extracting(UserRegisteredEvent::email).isEqualTo("new.user@example.com");
+    }
+
+    /** user-service starts the profile in the language chosen at registration, so the event names it. */
+    @Test
+    void registrationEventCarriesTheChosenLanguage() {
+        service.register(new RegisterCommand("event-locale@example.com", VALID_PASSWORD, EmailLocale.EN));
+
+        assertThat(new ObjectMapper().registerModule(new JavaTimeModule())
+                        .valueToTree(outbox.events.get(0)).path("locale").asText())
+                .isEqualTo("en");
     }
 
     @Test
