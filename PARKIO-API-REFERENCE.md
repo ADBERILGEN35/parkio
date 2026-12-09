@@ -77,7 +77,7 @@ Everything else requires a valid Bearer token.
 | Default (users, gamification, notifications, moderation, analytics) | rest | 30 | 60 |
 | Waitlist (extra) | `POST /waitlist` | 10/hour per IP, 3/hour per email | — |
 
-Handle `429` with backoff; debounce typeahead against the geocoding tier.
+Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limit's `429` does not carry it.
 
 ## 5. Error envelope & headers
 
