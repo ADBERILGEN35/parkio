@@ -26,7 +26,7 @@ import org.springframework.web.client.RestClientResponseException;
  * the bound {@code X-Correlation-Id}.
  *
  * <p>Fail closed: only a {@code 404 SPOT_NOT_FOUND} means "parking-service does not know the spot"
- * (nobody's spot, so {@code false}). Any other failure, including a 404 without that code (such
+ * (answered as {@link Answer#UNKNOWN_SPOT}). Any other failure, including a 404 without that code (such
  * as a parking-service image that predates the endpoint) or an answer without the field, throws
  * {@code PARKING_UNAVAILABLE} (503), so no decision that needs the check is recorded without it.
  */
@@ -59,7 +59,7 @@ public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {
     }
 
     @Override
-    public boolean isSubmittedBy(UUID spotId, UUID userId) {
+    public Answer check(UUID spotId, UUID userId) {
         SubmitterCheckResponse response;
         try {
             response = restClient.get()
@@ -77,7 +77,7 @@ public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {
             if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
                     && SPOT_NOT_FOUND.equals(errorCode(ex))) {
                 // parking-service does not know the spot (never created, or erased since).
-                return false;
+                return Answer.UNKNOWN_SPOT;
             }
             log.warn("parking-service submitter check failed with status {}", ex.getStatusCode().value());
             throw unavailable();
@@ -89,7 +89,7 @@ public class ParkingSpotSubmitterClient implements SpotSubmitterCheck {
             log.warn("parking-service submitter check answered without submittedByUser");
             throw unavailable();
         }
-        return response.submittedByUser();
+        return response.submittedByUser() ? Answer.SUBMITTED : Answer.NOT_SUBMITTED;
     }
 
     private static String errorCode(RestClientResponseException ex) {

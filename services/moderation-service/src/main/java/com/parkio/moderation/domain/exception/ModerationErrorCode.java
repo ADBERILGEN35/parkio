@@ -15,6 +15,8 @@ public enum ModerationErrorCode {
     INVALID_APPEAL_STATE,
     /** A moderator tried to decide on a spot they submitted (#808); the decision is refused. */
     OWN_SPOT_DECISION,
+    /** A moderator or admin tried to take or decide a case, or an appeal, about their own account. */
+    OWN_CASE_DECISION,
     /**
      * parking-service could not say whether the moderator submitted the spot, so the decision is
      * refused rather than recorded without that check; the moderator can try again.
@@ -24,5 +26,7 @@ public enum ModerationErrorCode {
      * The spot's review ended in parking-service before a moderator decided (#814): its case is
      * {@code EXPIRED} and the decision is refused, because parking-service would ignore it.
      */
-    CASE_EXPIRED
+    CASE_EXPIRED,
+    /** parking-service does not know the spot a review decision names. */
+    SPOT_NOT_FOUND
 }
