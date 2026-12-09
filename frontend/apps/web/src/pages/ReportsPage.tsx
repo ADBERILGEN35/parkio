@@ -97,7 +97,7 @@ function CasesAboutMeCard({
     <Card title={t('reports.casesTitle')}>
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : query.data.length === 0 ? (
         <EmptyState
@@ -171,7 +171,7 @@ function MyReportsCard() {
     <Card title={t('reports.cardTitle')}>
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : query.data.length === 0 ? (
         <EmptyState

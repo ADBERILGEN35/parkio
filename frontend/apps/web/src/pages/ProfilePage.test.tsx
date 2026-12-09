@@ -164,7 +164,7 @@ describe('ProfilePage', () => {
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
     const user = userEvent.setup();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Notifications enabled' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Push notifications in the phone app' });
     expect(toggle).toBeChecked();
     await user.click(toggle);
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
@@ -360,6 +360,69 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '+90 555 111 22 33' }]));
+  });
+
+  it('keeps the vehicle form and the typed plate when a background refresh fails', async () => {
+    useProfileHandlers({ vehicleType: 'SUV', plate: '34ABC123' });
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    const plate = await screen.findByLabelText(/Plate/);
+    await user.clear(plate);
+    await user.type(plate, '35XYZ9');
+
+    server.use(
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ code: 'INTERNAL_ERROR', message: 'boom' }, { status: 500 }),
+      ),
+    );
+    await runtime.queryClient.refetchQueries({ queryKey: ['me', 'vehicle'] });
+    await waitFor(() =>
+      expect(runtime.queryClient.getQueryState(['me', 'vehicle'])?.status).toBe('error'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByLabelText(/Plate/)).toHaveValue('35XYZ9');
+  });
+
+  it('shows newer profile values from the server in the fields the user did not touch', async () => {
+    useProfileHandlers();
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Phone number'), '+90 555');
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
+    );
+    await runtime.queryClient.refetchQueries({ queryKey: ['me'] });
+
+    await waitFor(() => expect(screen.getByLabelText('City')).toHaveValue('Ankara'));
+    expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555');
+  });
+
+  it('saves only the language when it is switched and does not call the other edits saved', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        bodies.push(body);
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ initialEntries: ['/profile?section=notifications'] });
+    const user = userEvent.setup();
+
+    const radius = await screen.findByLabelText('Radius in meters');
+    await user.clear(radius);
+    await user.type(radius, '5000');
+    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
+    expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Yarıçap (metre)')).toHaveValue(5000);
   });
 
   it('shows a saved confirmation after saving preferences', async () => {

@@ -72,7 +72,7 @@ function LevelHero() {
     <Surface level="raised" className="rounded-3xl p-lg">
       {query.isPending ? (
         <LoadingState label={t('gamification.loadingProgress')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <LevelHeroContent level={query.data} />
@@ -188,7 +188,7 @@ function RecentActivityCard() {
     <Card title={t('gamification.recentActivity')}>
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : query.data.recentTransactions.length === 0 ? (
         <EmptyState
@@ -264,7 +264,7 @@ function BenefitsCard() {
     <Card title={t('gamification.currentBenefits')}>
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <BenefitsContent policy={query.data} />
@@ -359,7 +359,7 @@ function LevelsCard() {
     <Card title={t('gamification.levelRoadmap')}>
       {levels.isPending ? (
         <LoadingState label={t('gamification.loading')} />
-      ) : levels.isError ? (
+      ) : levels.data === undefined ? (
         <FriendlyApiErrorMessage error={levels.error} />
       ) : levels.data.length === 0 ? (
         <EmptyState icon="stairs" title={t('gamification.noLevelsDefined')} />

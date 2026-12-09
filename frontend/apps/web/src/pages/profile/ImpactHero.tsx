@@ -57,7 +57,7 @@ export function ImpactHero() {
 
       {stats.isPending ? (
         <LoadingState label={t('impact.loading')} />
-      ) : stats.isError ? (
+      ) : stats.data === undefined ? (
         <FriendlyApiErrorMessage error={stats.error} />
       ) : (
         <div className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4">

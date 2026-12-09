@@ -88,7 +88,7 @@ export function LeaderboardPage() {
 
       {query.isPending ? (
         <LeaderboardSkeleton />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : entries.length === 0 ? (
         <EmptyState

@@ -3,7 +3,7 @@ import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/ty
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -35,7 +35,7 @@ export function VehicleCard() {
     >
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <FriendlyApiErrorMessage error={query.error} />
       ) : (
         <VehicleForm vehicle={query.data} />
@@ -57,18 +57,26 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
     onError: () => showError(t('vehicle.saveError')),
   });
 
+  const serverValues = useMemo<VehicleUpsertFormValues>(
+    () => ({ vehicleType: vehicle.vehicleType ?? '', plate: vehicle.plate ?? '' }),
+    [vehicle.vehicleType, vehicle.plate],
+  );
   const {
     register,
     handleSubmit,
     watch,
-    formState: { errors },
+    reset,
+    formState: { errors, isDirty },
   } = useForm<VehicleUpsertFormValues>({
     resolver: zodResolver(vehicleUpsertSchema),
-    defaultValues: {
-      vehicleType: vehicle.vehicleType ?? '',
-      plate: vehicle.plate ?? '',
-    },
+    defaultValues: serverValues,
   });
+
+  // Newer server data (another tab, a refetch) replaces the fields the user has not touched.
+  useEffect(() => {
+    reset(serverValues, { keepDirtyValues: true });
+  }, [reset, serverValues]);
+  const typeLabelId = useId();
 
   const hasVehicle = vehicle.vehicleType !== null || vehicle.plate !== null;
   const selectedType = watch('vehicleType');
@@ -107,8 +115,10 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
         )}
 
         <div className="flex flex-col gap-xs">
-          <span className="text-label-md font-semibold text-on-surface">{t('vehicle.type')}</span>
-          <div className="grid grid-cols-2 gap-sm sm:grid-cols-3">
+          <span id={typeLabelId} className="text-label-md font-semibold text-on-surface">
+            {t('vehicle.type')}
+          </span>
+          <div role="radiogroup" aria-labelledby={typeLabelId} className="grid grid-cols-2 gap-sm sm:grid-cols-3">
             {VEHICLE_TYPES.map((type) => (
               <VehicleOption
                 key={type}
@@ -151,7 +161,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
         />
 
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
-        {mutation.isSuccess ? (
+        {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
             {t('vehicle.savedInline')}
