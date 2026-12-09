@@ -42,6 +42,43 @@ class UserRegisteredKafkaConsumerTest {
     }
 
     @Test
+    void readsTheOptionalRegistrationLocale() throws Exception {
+        ConsumerRecord<String, String> record =
+                record(UUID.randomUUID(), UUID.randomUUID(), "rider@parkio.example", "UserRegistered", "en");
+
+        consumer.onMessage(record, "UserRegistered", ack);
+
+        ArgumentCaptor<UserRegisteredEvent> captor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        verify(userService).handleUserRegistered(captor.capture());
+        assertThat(captor.getValue().locale()).isEqualTo("en");
+    }
+
+    @Test
+    void anEventWithoutALocaleHasNone() throws Exception {
+        consumer.onMessage(record(UUID.randomUUID(), UUID.randomUUID(), "rider@parkio.example", "UserRegistered"),
+                "UserRegistered", ack);
+
+        ArgumentCaptor<UserRegisteredEvent> captor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        verify(userService).handleUserRegistered(captor.capture());
+        assertThat(captor.getValue().locale()).isNull();
+    }
+
+    /** The mapper here fails on unknown properties by default: the payload record must tolerate them itself. */
+    @Test
+    void ignoresPayloadFieldsItDoesNotKnow() throws Exception {
+        UUID userId = UUID.randomUUID();
+        ConsumerRecord<String, String> record = record(UUID.randomUUID(), userId, "rider@parkio.example",
+                "UserRegistered", "tr", "aFieldFromALaterProducer");
+
+        consumer.onMessage(record, "UserRegistered", ack);
+
+        ArgumentCaptor<UserRegisteredEvent> captor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        verify(userService).handleUserRegistered(captor.capture());
+        assertThat(captor.getValue().userId()).isEqualTo(userId);
+        verify(ack).acknowledge();
+    }
+
+    @Test
     void ignoresUnknownEventTypeButStillAcks() throws Exception {
         ConsumerRecord<String, String> record =
                 record(UUID.randomUUID(), UUID.randomUUID(), "x@y.z", "SomethingElse");
@@ -54,11 +91,22 @@ class UserRegisteredKafkaConsumerTest {
 
     private ConsumerRecord<String, String> record(UUID eventId, UUID userId, String email, String eventType)
             throws Exception {
+        return record(eventId, userId, email, eventType, null);
+    }
+
+    private ConsumerRecord<String, String> record(UUID eventId, UUID userId, String email, String eventType,
+                                                  String locale, String... unknownFields) throws Exception {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("eventId", eventId.toString());
         payload.put("userId", userId.toString());
         payload.put("email", email);
         payload.put("occurredAt", "2026-06-08T12:00:00Z");
+        if (locale != null) {
+            payload.put("locale", locale);
+        }
+        for (String field : unknownFields) {
+            payload.put(field, "value");
+        }
 
         ObjectNode envelope = objectMapper.createObjectNode();
         envelope.put("eventId", eventId.toString());

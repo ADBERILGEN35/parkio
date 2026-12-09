@@ -109,10 +109,13 @@ acknowledges a moderator decision whose `moderatorUserId` submitted the spot (pr
 `OWN_SPOT`): the spot stays as it is, and no `ParkingSpotActivated` reaches gamification's
 upload reward.
 
-A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. That check is not
-atomic: two decisions made at the same moment (two from the queue, or one from the queue and one
-on the spot's open case from the case list) can both be recorded. parking-service applies them
-in the order they arrive, so the spot still ends in one state, and the audit shows both.
+A spot that already has a decision is refused with 409 `INVALID_CASE_STATE`. A queue decision
+checks again under the spot's lock, which every decision on the spot takes, so of two queue
+decisions made at the same moment, or a queue decision racing a case decision that commits
+first, only one is recorded. A decision on a spot's case from the case list is not refused after
+a queue decision: a case users reported stays open so staff can still take a published spot
+down. parking-service applies decisions in the order they arrive, so the spot ends in one state,
+and the audit shows both.
 
 parking-service applies a queue decision only to a spot that is still in `PENDING_REVIEW`. It
 ignores, logs and acknowledges a queue decision about a spot in any other state (processing
@@ -400,6 +403,7 @@ spot in review with its submission age.
 | Rejected/expired/failed never become visible | those statuses are terminal; every publish path guards on `status.isPendingModeration()` |
 | Moderation never hangs forever | `ModerationTimeoutJob` → bounded retries → `REVIEW_FAILED`; any spot still pending at `max-publishable-age` → `REVIEW_FAILED` / `STALE_BEFORE_PUBLICATION`. The claim query selects by age as well as by deadline, oldest first, with no lower age bound. Each spot runs in its own transaction: one the job cannot load or update is logged, counted and left pending (`ParkioSpotReviewOverdue` reports it), and the rest of the batch goes on |
 | A late verdict for a failed review changes nothing | `applyAiValidationResult` / moderator decisions log and ignore it (processing outcome `REVIEW_ALREADY_FAILED`); the consumer's inbox row stays claimed and the record is acknowledged. A verdict racing the job loses on the row's optimistic lock and is ignored on redelivery |
+| An AI result decides only about the photo the spot shows | `AiValidationEventsKafkaConsumer` compares the result's `mediaId` with the spot's photo before it claims the inbox row. A result for another photo is logged, counted (processing outcome `OTHER_PHOTO`) and acknowledged; it is never applied |
 | A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
 | A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (`decideSpotReview` always asks parking-service's internal submitter check; `resolveCase` compares the case's owner id when the case carries one, and asks otherwise; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
 | An erased owner's spot never stays open without its photo | `AccountErasureHandler` ends the user's open spots before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open. See [An erased owner's spots](#an-erased-owners-spots) for what is written |

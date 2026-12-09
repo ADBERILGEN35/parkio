@@ -43,6 +43,9 @@ on:
       - "docker/docker-compose.invite-*.yml"
       - "infra/systemd/parkio-invite-backup.service"
       - "scripts/observability-validate.sh"
+      - "scripts/test_kafka_consumer_group_selectors.py"
+      # Group ids the selector test checks against the exporter filter and the lag rules.
+      - "services/*/src/main/java/**/*KafkaConsumer*.java"
       - "scripts/test-alertmanager-slack-render.sh"
       - "scripts/ci/alertmanager-slack-mock.py"
       - "scripts/test_alertmanager_presentation.py"
@@ -106,6 +109,9 @@ on:
       - "docker/docker-compose.invite-*.yml"
       - "infra/systemd/parkio-invite-backup.service"
       - "scripts/observability-validate.sh"
+      - "scripts/test_kafka_consumer_group_selectors.py"
+      # Group ids the selector test checks against the exporter filter and the lag rules.
+      - "services/*/src/main/java/**/*KafkaConsumer*.java"
       - "scripts/test-alertmanager-slack-render.sh"
       - "scripts/ci/alertmanager-slack-mock.py"
       - "scripts/test_alertmanager_presentation.py"

@@ -196,6 +196,11 @@ public final class ParkingSpot {
             throw new ParkingException(ParkingErrorCode.ILLEGAL_SPOT_REJECTED,
                     "A spot reported as illegal or risky cannot be created.");
         }
+        // NaN passes the range comparisons of the constructor. It is refused here and not there,
+        // because the constructor also loads stored spots.
+        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)) {
+            throw new IllegalArgumentException("latitude and longitude must be finite numbers");
+        }
         return new ParkingSpot(UUID.randomUUID(), ownerUserId, mediaId, latitude, longitude,
                 addressText, description, manualLocationEdited, suitableVehicleTypes, parkingContext,
                 legalStatus, violationReasons, ParkingSpotStatus.PENDING_VALIDATION, INITIAL_CONFIDENCE, 0, 0,

@@ -16,6 +16,7 @@ import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useCloseOnBack } from './useCloseOnBack';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -27,6 +28,8 @@ export interface MapAreaStatusSheetProps {
   level: number | null;
   lastRefreshedAt: Date | null;
   onShare: () => void;
+  /** Android Back collapses the expanded sheet; false while the map is not on screen. */
+  closeOnBack?: boolean;
 }
 
 /**
@@ -39,6 +42,7 @@ export function MapAreaStatusSheet({
   level,
   lastRefreshedAt,
   onShare,
+  closeOnBack = true,
 }: MapAreaStatusSheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -46,6 +50,10 @@ export function MapAreaStatusSheet({
   const { height: windowHeight } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  useCloseOnBack(visible && !dismissed && expanded && closeOnBack, () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpanded(false);
+  });
 
   const maxExpanded = Math.round(windowHeight * 0.42);
   const refreshedLabel = useMemo(() => {

@@ -72,7 +72,7 @@
     "title": "Kullanıcılar",
     "subtitle": "Kimlik doğrulama hesaplarını arayın ve inceleyin.",
     "filters": "Filtreler",
-    "searchLabel": "E-posta veya kimlik ara",
+    "searchLabel": "E-postayla ara ya da kullanıcı kimliğini yapıştır",
     "searchPlaceholder": "kullanici@ornek.com veya UUID",
     "statusLabel": "Durum",
     "accounts": "Hesaplar",
@@ -87,7 +87,9 @@
       "created": "Oluşturulma"
     },
     "pagination": {
-      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam"
+      "summary": "Sayfa {{page}} / {{totalPages}} · {{total}} toplam",
+      "beyondLast": "Bu sayfa sonuçların son sayfasından sonra geliyor.",
+      "lastPage": "Son sayfaya git"
     },
     "suspend": {
       "confirmationTitle": "Hesabı askıya al",
@@ -149,7 +151,9 @@
       "auditTitle": "Yönetim geçmişi",
       "auditEmptyTitle": "Denetim olayı yok",
       "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
-      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir."
+      "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.",
+      "ownAccountNote": "Bu sizin hesabınız. Panelden kendinizi askıya alamaz, kendi rollerinizi değiştiremezsiniz; gerekirse bunu başka bir yönetici yapar.",
+      "refusedRefreshed": "İşlem reddedildi. Sayfa hesabın şu anki durumunu gösteriyor."
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",

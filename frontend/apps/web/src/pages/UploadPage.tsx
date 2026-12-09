@@ -10,7 +10,12 @@ import {
   type SpotVehicleType,
   type UploadMediaResponse,
 } from '@parkio/types';
-import { CancellationError, createIdempotencyKey } from '@parkio/api-client';
+import {
+  CancellationError,
+  createIdempotencyKey,
+  isParkioApiError,
+  type ParkioApiError,
+} from '@parkio/api-client';
 import {
   Button,
   Icon,
@@ -22,7 +27,11 @@ import {
   cn,
   type BadgeTone,
 } from '@parkio/ui';
-import { ALLOWED_IMAGE_TYPES, type CreateSpotFormValues } from '@parkio/validation';
+import {
+  ALLOWED_IMAGE_TYPES,
+  isAllowedImageType,
+  type CreateSpotFormValues,
+} from '@parkio/validation';
 import {
   useEffect,
   useMemo,
@@ -31,15 +40,16 @@ import {
   type ChangeEvent,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { useForm, type DefaultValues, type UseFormRegisterReturn } from 'react-hook-form';
+import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MapPicker } from '@/components/map/MapPicker';
-import { isValidLatLng } from '@/components/map/mapConfig';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
@@ -50,6 +60,7 @@ import { showError, showSuccess } from '@/lib/toast';
 import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
+import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -115,6 +126,35 @@ const LEGAL_STATUS_META: Record<
   },
 };
 
+/**
+ * Media-service refuses a photo this account already uploaded. Newer servers answer such an
+ * upload with the existing media instead, which needs no special handling here.
+ */
+function isDuplicatePhoto(error: unknown): boolean {
+  return isParkioApiError(error) && error.code === 'DUPLICATE_MEDIA';
+}
+
+function mapUploadError(error: ParkioApiError): string | null {
+  return error.code === 'DUPLICATE_MEDIA' ? i18n.t('media:upload.duplicatePhoto') : null;
+}
+
+/** A Turkish keypad offers a decimal comma: `38,42` is read as `38.42`. */
+function acceptDecimalComma(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim().replace(',', '.') : value;
+}
+
+/** A finite coordinate from a form value; an empty field is "not set", not 0. */
+function parseCoordinate(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    const text = value.trim().replace(',', '.');
+    if (text === '') return null;
+    const parsed = Number(text);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 /** `1536000` → `1.5 MB`. */
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -145,6 +185,10 @@ export function UploadPage() {
 
   const [step, setStep] = useState(STEP_PHOTO);
   const [file, setFile] = useState<File | null>(null);
+  // The reduced JPEG that is actually uploaded; null while it is prepared or when it failed.
+  const [preparedPhoto, setPreparedPhoto] = useState<PreparedSpotPhoto | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const photoTokenRef = useRef(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -171,6 +215,7 @@ export function UploadPage() {
     watch,
     trigger,
     setValue,
+    getValues,
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
     resolver: zodResolver(createSpotSchema),
@@ -181,6 +226,13 @@ export function UploadPage() {
   // Not formState.isDirty: it turns true on an untouched wizard in StrictMode (see hasFormChanges).
   const formIsDirty = hasFormChanges(values, FORM_DEFAULTS);
   const legalStatus = values.legalStatus;
+
+  // Reasons belong to the "illegal or risky" answer only; hidden ticks must not travel with another one.
+  useEffect(() => {
+    if (legalStatus !== 'ILLEGAL_OR_RISKY' && getValues('violationReasons').length > 0) {
+      setValue('violationReasons', []);
+    }
+  }, [legalStatus, getValues, setValue]);
 
   const wizardDirty = isUploadWizardDirty({
     hasSucceeded: createdSpot !== null,
@@ -194,34 +246,50 @@ export function UploadPage() {
   // Editing a coordinate field or clicking the map both count as a manual edit.
   const markManual = () => setValue('manualLocationEdited', true, { shouldDirty: true });
 
-  const latValue = Number(values.latitude);
-  const lngValue = Number(values.longitude);
-  const hasCoords = isValidLatLng(latValue, lngValue);
+  const latValue = parseCoordinate(values.latitude);
+  const lngValue = parseCoordinate(values.longitude);
+  // The map throws during render on an out-of-range point, so a typo such as 91 must never reach it.
+  const hasCoords =
+    latValue !== null && lngValue !== null && Math.abs(latValue) <= 90 && Math.abs(lngValue) <= 180;
   const pickerLat = hasCoords ? latValue : null;
   const pickerLng = hasCoords ? lngValue : null;
+  const locationMissing = !hasCoords && Boolean(errors.latitude || errors.longitude);
+  const locationErrorRef = useRef<HTMLParagraphElement>(null);
+
+  // The address the wizard filled from a place search; replaced or cleared when the pin moves,
+  // so a spot is never published with the street of a place it is not at.
+  const autoAddressRef = useRef<string | null>(null);
+  const addressIsAutoFilled = () => {
+    const current = getValues('addressText') ?? '';
+    return current.trim() === '' || current === autoAddressRef.current;
+  };
 
   const handlePick = (lat: number, lng: number) => {
     setValue('latitude', Number(lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('manualLocationEdited', true, { shouldDirty: true });
+    if (autoAddressRef.current !== null && addressIsAutoFilled()) {
+      setValue('addressText', '', { shouldValidate: true, shouldDirty: true });
+      autoAddressRef.current = null;
+    }
     setLocationLabel(t('upload.selectedMapPoint'));
   };
 
   /**
    * Geocoded place chosen from the typeahead. Sets coordinates + marks a manual
-   * edit, and fills the optional address only when empty (no reverse geocoding —
-   * we never overwrite what the user typed). Does NOT submit/create anything.
+   * edit, and fills the optional address when it is empty or still the one an earlier
+   * search filled (no reverse geocoding — we never overwrite what the user typed).
+   * Does NOT submit/create anything.
    */
   const handleSelectPlace = (result: GeocodeResult) => {
     setValue('latitude', Number(result.lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('longitude', Number(result.lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('manualLocationEdited', true, { shouldDirty: true });
-    if (!values.addressText || values.addressText.trim() === '') {
+    if (addressIsAutoFilled()) {
       // addressText is capped at 512 chars by the schema.
-      setValue('addressText', result.displayName.slice(0, 512), {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
+      const address = result.displayName.slice(0, 512);
+      setValue('addressText', address, { shouldValidate: true, shouldDirty: true });
+      autoAddressRef.current = address;
     }
     setLocationLabel(result.secondary || result.primary);
   };
@@ -258,17 +326,34 @@ export function UploadPage() {
   }, [createdSpot, navigate]);
 
   const acceptFile = (selected: File | null) => {
+    const token = ++photoTokenRef.current;
     setFile(selected);
+    setPreparedPhoto(null);
     // A new file invalidates any previously uploaded media (forces a re-upload).
     setUploadedMedia(null);
     setSubmitError(null);
     setFileError(null);
-    if (selected) {
-      const check = photoSchema.safeParse({ file: selected });
-      if (!check.success) {
-        setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
-      }
+    setPreparingPhoto(false);
+    if (!selected) return;
+    if (!isAllowedImageType(selected.type)) {
+      setFileError(t('upload.unsupportedType'));
+      return;
     }
+    setPreparingPhoto(true);
+    // The size rule applies to what is uploaded: the reduced photo, not the camera original.
+    prepareSpotPhoto(selected)
+      .then((prepared) => {
+        if (token !== photoTokenRef.current) return;
+        const check = photoSchema.safeParse({ file: prepared.file });
+        if (check.success) setPreparedPhoto(prepared);
+        else setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+      })
+      .catch(() => {
+        if (token === photoTokenRef.current) setFileError(t('upload.photoUnreadable'));
+      })
+      .finally(() => {
+        if (token === photoTokenRef.current) setPreparingPhoto(false);
+      });
   };
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -294,22 +379,18 @@ export function UploadPage() {
         setFileError(t('upload.choosePhoto'));
         return false;
       }
-      if (file) {
-        const check = photoSchema.safeParse({ file });
-        if (!check.success) {
-          setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
-          return false;
-        }
-      }
-      return true;
+      return uploadedMedia !== null || (preparedPhoto !== null && !preparingPhoto);
     }
     if (current === STEP_LOCATION) {
-      return trigger(['latitude', 'longitude', 'addressText']);
+      const valid = await trigger(['latitude', 'longitude', 'addressText']);
+      // The coordinate inputs sit in a collapsed panel, so the visible message takes the focus.
+      if (!valid) requestAnimationFrame(() => locationErrorRef.current?.focus());
+      return valid;
     }
     if (current === STEP_DETAILS) {
       // Full validation here also covers the illegal/risky → violation-reasons
       // refinement (a schema-level superRefine) before reaching Review.
-      return trigger();
+      return trigger(undefined, { shouldFocus: true });
     }
     return true;
   };
@@ -322,23 +403,23 @@ export function UploadPage() {
 
   const goBack = () => setStep((s) => Math.max(s - 1, STEP_PHOTO));
 
+  // A new step moves focus to its heading: keyboard and screen-reader users start at its top,
+  // and a repeated Enter on "Continue" cannot land on "Upload & create spot".
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownStepRef = useRef(step);
+  useEffect(() => {
+    if (shownStepRef.current === step) return;
+    shownStepRef.current = step;
+    headingRef.current?.focus();
+  }, [step]);
+
   const submitCreate = handleSubmit(async (formValues) => {
     setSubmitError(null);
 
-    if (!uploadedMedia) {
-      if (!file) {
-        setFileError(t('upload.choosePhoto'));
-        setStep(STEP_PHOTO);
-        return;
-      }
-      const check = photoSchema.safeParse({ file });
-      if (!check.success) {
-        const message = check.error.issues[0]?.message ?? t('upload.invalidFile');
-        setFileError(message);
-        showError(message);
-        setStep(STEP_PHOTO);
-        return;
-      }
+    if (!uploadedMedia && !preparedPhoto) {
+      if (!file) setFileError(t('upload.choosePhoto'));
+      setStep(STEP_PHOTO);
+      return;
     }
 
     try {
@@ -347,7 +428,7 @@ export function UploadPage() {
         setPhase('uploading');
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        media = await mediaApi.uploadMedia(file as File, createIdempotencyKey(), {
+        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, createIdempotencyKey(), {
           signal: controller.signal,
         });
         uploadAbortRef.current = null;
@@ -367,7 +448,9 @@ export function UploadPage() {
         parkingContext: formValues.parkingContext,
         legalStatus: formValues.legalStatus,
         violationReasons:
-          formValues.violationReasons.length > 0 ? formValues.violationReasons : undefined,
+          formValues.legalStatus === 'ILLEGAL_OR_RISKY' && formValues.violationReasons.length > 0
+            ? formValues.violationReasons
+            : undefined,
       };
       const spot = await createSpotMutation.mutateAsync({
         body,
@@ -422,7 +505,7 @@ export function UploadPage() {
     <>
       {leaveConfirmDialog}
     <WizardContainer>
-      <WizardHeader step={step} />
+      <WizardHeader step={step} headingRef={headingRef} />
 
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
@@ -436,6 +519,8 @@ export function UploadPage() {
                 type="file"
                 accept={ACCEPTED_TYPES}
                 aria-label={t("upload.spotPhotoAria")}
+                // The visible drop zone and buttons open it; a 1 px tab stop would be invisible.
+                tabIndex={-1}
                 className="sr-only"
                 onChange={onFileChange}
               />
@@ -459,14 +544,18 @@ export function UploadPage() {
                       {file.name}
                     </p>
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-                      {formatFileSize(file.size)}
+                      {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
                     <div className="mt-sm flex flex-wrap items-center gap-sm">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
                         </SoftBadge>
-                      ) : !fileError ? (
+                      ) : preparingPhoto ? (
+                        <SoftBadge tone="neutral" icon="hourglass_top">
+                          {t('upload.preparingPhoto')}
+                        </SoftBadge>
+                      ) : preparedPhoto && !fileError ? (
                         <SoftBadge tone="primary" icon="check">
                           {t('upload.readyToUpload')}
                         </SoftBadge>
@@ -565,7 +654,7 @@ export function UploadPage() {
                 <span className="text-label-sm font-medium text-on-surface-variant">
                   {t('upload.selectedCoordinates')}
                 </span>
-                {hasCoords ? (
+                {hasCoords && latValue !== null && lngValue !== null ? (
                   <SoftBadge tone="primary" icon="my_location">
                     {latValue.toFixed(6)}, {lngValue.toFixed(6)}
                   </SoftBadge>
@@ -575,6 +664,17 @@ export function UploadPage() {
                   </SoftBadge>
                 )}
               </div>
+              {locationMissing ? (
+                <p
+                  ref={locationErrorRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="m-0 flex items-center gap-xs text-label-sm text-error"
+                >
+                  <Icon name="error" className="text-[14px] leading-none" />
+                  {t('upload.locationRequired')}
+                </p>
+              ) : null}
 
               <Input
                 label={t("upload.addressOptional")}
@@ -596,13 +696,13 @@ export function UploadPage() {
                       label={t("upload.latitude")}
                       inputMode="decimal"
                       error={errors.latitude?.message}
-                      {...register('latitude', { onChange: markManual })}
+                      {...register('latitude', { onChange: markManual, setValueAs: acceptDecimalComma })}
                     />
                     <Input
                       label={t("upload.longitude")}
                       inputMode="decimal"
                       error={errors.longitude?.message}
-                      {...register('longitude', { onChange: markManual })}
+                      {...register('longitude', { onChange: markManual, setValueAs: acceptDecimalComma })}
                     />
                   </div>
                   <label className="flex items-center gap-sm text-body-md text-on-surface">
@@ -715,7 +815,7 @@ export function UploadPage() {
             <ReviewSummary
               previewUrl={previewUrl}
               fileName={file?.name ?? null}
-              fileSize={file?.size ?? null}
+              fileSize={preparedPhoto?.file.size ?? file?.size ?? null}
               uploaded={uploadedMedia !== null}
               values={values}
               hasCoords={hasCoords}
@@ -725,7 +825,13 @@ export function UploadPage() {
 
             {submitError !== null ? (
               <div className="mt-md flex flex-col gap-sm">
-                <FriendlyApiErrorMessage error={submitError} />
+                <FriendlyApiErrorMessage error={submitError} mapper={mapUploadError} />
+                {isDuplicatePhoto(submitError) ? (
+                  <Button type="button" variant="secondary" onClick={() => setStep(STEP_PHOTO)}>
+                    <Icon name="add_a_photo" className="text-[16px] leading-none" />
+                    {t('upload.chooseAnotherPhoto')}
+                  </Button>
+                ) : null}
                 {uploadedMedia ? (
                   <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant">
                     <Icon name="cloud_done" className="text-[18px] leading-none text-secondary" />
@@ -755,12 +861,21 @@ export function UploadPage() {
             </Button>
 
             {step < STEP_REVIEW ? (
-              <Button type="button" onClick={() => void goNext()}>
+              <Button key="next" type="button" onClick={() => void goNext()} disabled={preparingPhoto}>
                 {t('upload.next')}
                 <Icon name="arrow_forward" className="text-[16px] leading-none" />
               </Button>
             ) : (
-              <Button type="button" onClick={() => void submitCreate()} disabled={pending}>
+              <Button
+                key="submit"
+                type="button"
+                // The second click of a double click on "Continue" must not share unseen.
+                onClick={(event) => {
+                  if (event.detail > 1) return;
+                  void submitCreate();
+                }}
+                disabled={pending}
+              >
                 {pending ? (
                   <Icon
                     name="progress_activity"
@@ -794,7 +909,13 @@ function WizardContainer({ children }: { children: ReactNode }) {
   );
 }
 
-function WizardHeader({ step }: { step: number }) {
+function WizardHeader({
+  step,
+  headingRef,
+}: {
+  step: number;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
   const { t } = useTranslation('media');
   const progress = ((step + 1) / TOTAL_STEPS) * 100;
   const stepTitles = [
@@ -810,7 +931,11 @@ function WizardHeader({ step }: { step: number }) {
         {t('upload.title')}
       </p>
       <div className="mt-sm flex flex-wrap items-end justify-between gap-sm">
-        <h1 className="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="m-0 text-headline-lg-mobile text-on-surface focus:outline-none md:text-headline-lg"
+        >
           {stepTitles[step]}
         </h1>
         <span className="text-label-md font-semibold text-on-surface-variant">
@@ -878,8 +1003,8 @@ function ReviewSummary({
   uploaded: boolean;
   values: CreateSpotFormValues;
   hasCoords: boolean;
-  latValue: number;
-  lngValue: number;
+  latValue: number | null;
+  lngValue: number | null;
 }) {
   const { t } = useTranslation('media');
   const description = (values.description ?? '').trim();
@@ -919,7 +1044,9 @@ function ReviewSummary({
       </div>
 
       <ReviewRow icon="my_location" label={t("upload.reviewCoordinates")}>
-        {hasCoords ? `${latValue.toFixed(6)}, ${lngValue.toFixed(6)}` : t('upload.notSet')}
+        {hasCoords && latValue !== null && lngValue !== null
+          ? `${latValue.toFixed(6)}, ${lngValue.toFixed(6)}`
+          : t('upload.notSet')}
       </ReviewRow>
 
       {values.addressText && values.addressText.trim() !== '' ? (
@@ -962,7 +1089,7 @@ function ReviewSummary({
         )}
       </ReviewRow>
 
-      {values.violationReasons.length > 0 ? (
+      {values.legalStatus === 'ILLEGAL_OR_RISKY' && values.violationReasons.length > 0 ? (
         <ReviewRow icon="warning" label={t("upload.reviewViolations")}>
           <span className="flex flex-wrap gap-xs">
             {values.violationReasons.map((reason) => (

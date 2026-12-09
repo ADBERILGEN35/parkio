@@ -17,6 +17,7 @@ import {
   myLevelQueryOptions,
   myPointsQueryOptions,
 } from '@/data/query-options/gamification';
+import { ledgerAmount } from '@/features/profile/ledgerAmount';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRadius, formatRelative } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -250,7 +251,7 @@ function LedgerRow({
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
-  const earned = entry.direction === 'EARNED';
+  const amount = ledgerAmount(entry);
   return (
     <View style={styles.ledgerRow}>
       <View style={styles.ledgerLabels}>
@@ -261,9 +262,18 @@ function LedgerRow({
           {formatRelative(entry.createdAt, now, locale)}
         </AppText>
       </View>
-      <AppText variant="titleMd" tabular color={earned ? colors.secondary : colors.error}>
-        {earned ? '+' : '−'}
-        {Math.abs(entry.points)}
+      <AppText
+        variant="titleMd"
+        tabular
+        color={
+          amount.tone === 'earned'
+            ? colors.secondary
+            : amount.tone === 'lost'
+              ? colors.error
+              : colors.onSurfaceVariant
+        }
+      >
+        {amount.text}
       </AppText>
     </View>
   );

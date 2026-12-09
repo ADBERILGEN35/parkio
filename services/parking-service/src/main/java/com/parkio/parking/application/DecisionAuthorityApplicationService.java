@@ -101,6 +101,14 @@ public class DecisionAuthorityApplicationService {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
+    /**
+     * Whether a validation result for the photo {@code mediaId} judged the photo of this spot.
+     * A result that did not is counted where verdict outcomes are.
+     */
+    public boolean isAboutPhotoOf(UUID parkingSpotId, UUID mediaId) {
+        return parking.aiResultJudgedPhotoOf(parkingSpotId, mediaId);
+    }
+
     public ControlledAuthorityApplyResult applyAiValidation(
             UUID parkingSpotId,
             String statusName,

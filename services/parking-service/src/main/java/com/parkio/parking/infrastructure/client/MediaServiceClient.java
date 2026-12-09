@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.client;
 
 import com.parkio.parking.application.port.MediaAccessPort;
+import com.parkio.parking.application.port.MediaAccessPort.Variant;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.web.CorrelationIdFilter;
@@ -58,10 +59,18 @@ public class MediaServiceClient implements MediaAccessPort {
     }
 
     @Override
-    public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId) {
+    public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId, Variant variant) {
         try {
             AccessUrlResponse response = restClient.post()
-                    .uri("/internal/media/{mediaId}/access-url", mediaId)
+                    .uri(uri -> {
+                        uri.path("/internal/media/{mediaId}/access-url");
+                        // The original is media-service's default: ask for it exactly as before
+                        // the parameter existed, so every media-service build answers alike.
+                        if (variant == Variant.SMALL) {
+                            uri.queryParam("variant", variant.wireName());
+                        }
+                        return uri.build(mediaId);
+                    })
                     .contentType(MediaType.APPLICATION_JSON)
                     .headers(headers -> {
                         String traceId = MDC.get(CorrelationIdFilter.MDC_KEY);
@@ -75,7 +84,8 @@ public class MediaServiceClient implements MediaAccessPort {
             if (response == null || response.accessUrl() == null || response.expiresAt() == null) {
                 throw unavailable();
             }
-            return new MediaAccessGrant(response.mediaId(), response.accessUrl(), response.expiresAt());
+            return new MediaAccessGrant(response.mediaId(), response.accessUrl(), response.expiresAt(),
+                    servedVariant(response.variant()));
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 // The referenced media no longer exists (e.g. deleted by its owner).
@@ -89,12 +99,28 @@ public class MediaServiceClient implements MediaAccessPort {
         }
     }
 
+    /**
+     * A media-service that does not know variants leaves the field out and serves the original.
+     * A name this build does not know is an unexpected answer.
+     */
+    private static Variant servedVariant(String wireName) {
+        if (wireName == null) {
+            return Variant.ORIGINAL;
+        }
+        try {
+            return Variant.fromWireName(wireName);
+        } catch (IllegalArgumentException ex) {
+            log.warn("media-service access-url answer named an unknown variant");
+            throw unavailable();
+        }
+    }
+
     private static ParkingException unavailable() {
         return new ParkingException(ParkingErrorCode.MEDIA_ACCESS_UNAVAILABLE,
                 "Spot photo is temporarily unavailable.");
     }
 
     /** Local copy of media-service's response contract — never shared across services. */
-    record AccessUrlResponse(UUID mediaId, String accessUrl, Instant expiresAt) {
+    record AccessUrlResponse(UUID mediaId, String accessUrl, Instant expiresAt, String variant) {
     }
 }

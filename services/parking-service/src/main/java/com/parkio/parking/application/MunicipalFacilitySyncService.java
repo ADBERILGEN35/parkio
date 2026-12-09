@@ -5,6 +5,7 @@ import com.parkio.parking.application.port.MunicipalDataSourceRepository;
 import com.parkio.parking.application.port.MunicipalSourceSyncRunRepository;
 import com.parkio.parking.application.port.OsmImportSupportRepository;
 import com.parkio.parking.externalsource.MunicipalFeedChange;
+import com.parkio.parking.externalsource.MunicipalLogText;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
 import com.parkio.parking.externalsource.MunicipalSourceFailureCategory;
 import com.parkio.parking.externalsource.MunicipalSourceFailureClassifier;
@@ -384,11 +385,8 @@ public class MunicipalFacilitySyncService {
         return message.length() <= 1024 ? message : message.substring(0, 1024);
     }
 
-    /** A provider's id as one log token: its length capped, characters that could break the line replaced. */
+    /** A provider's id as one quoted log token: its length capped, characters that could break it made safe. */
     private static String printable(String externalId) {
-        if (externalId == null) return "";
-        String capped = externalId.length() <= MAX_LOGGED_ID_LENGTH
-                ? externalId : externalId.substring(0, MAX_LOGGED_ID_LENGTH) + "…";
-        return capped.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", "?");
+        return MunicipalLogText.quotable(externalId, MAX_LOGGED_ID_LENGTH);
     }
 }

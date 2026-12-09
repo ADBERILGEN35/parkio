@@ -176,6 +176,15 @@ public class SavedPlaceApplicationService {
     }
 
     /**
+     * Deletes the HOME place only, for the Smart Return "remove home" setting, which clears the legacy columns
+     * itself. Takes no fence: that caller has already joined it through its own {@code requireProfile}.
+     */
+    public void deleteHomeOf(UUID userProfileId) {
+        savedPlaces.findByUserProfileIdAndKind(userProfileId, SavedPlaceKind.HOME)
+                .ifPresent(home -> savedPlaces.deleteByIdAndUserProfileId(home.id(), userProfileId));
+    }
+
+    /**
      * Called from Smart Return settings update when home coordinates are written.
      * Upserts SavedPlace(HOME) without re-entering Smart Return write paths. It takes no fence:
      * that caller has already joined it through its own {@code requireProfile}.
@@ -190,13 +199,16 @@ public class SavedPlaceApplicationService {
                 savedPlaces.findByUserProfileIdAndKind(userProfileId, SavedPlaceKind.HOME);
         if (existing.isPresent()) {
             SavedPlace home = existing.get();
+            // A moved pin is no longer the search result it came from: keep its identity and subtitle only
+            // while the coordinates stay the same.
+            boolean moved = home.latitude() != latitude || home.longitude() != longitude;
             home.replaceLocation(
                     homeLabel,
                     latitude,
                     longitude,
                     PlaceDestinationSource.SYSTEM,
-                    home.placeIdentity(),
-                    home.subtitle(),
+                    moved ? null : home.placeIdentity(),
+                    moved ? null : home.subtitle(),
                     now);
             savedPlaces.save(home);
             return;

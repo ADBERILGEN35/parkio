@@ -21,6 +21,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.max-retries` | `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES` | 2 |
 | `parkio.municipal.izum.max-response-size` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.izum.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER` | 4h |
 | `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
 | `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.ispark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ISPARK_FIXED_DELAY_MS` | 120000 |
@@ -31,6 +32,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.ispark.max-response-time` | `PARKIO_MUNICIPAL_ISPARK_MAX_RESPONSE_TIME` | 30s |
 | `parkio.municipal.ispark.proxy-host` | `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST` | (empty) |
 | `parkio.municipal.ispark.proxy-port` | `PARKIO_MUNICIPAL_ISPARK_PROXY_PORT` | 3128 |
+| `parkio.municipal.ispark.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER` | 4h |
 | `parkio.municipal.anpark.enabled` | `PARKIO_MUNICIPAL_ANPARK_ENABLED` | false |
 | `parkio.municipal.anpark.scheduler-enabled` | `PARKIO_MUNICIPAL_ANPARK_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.anpark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ANPARK_FIXED_DELAY_MS` | 21600000 |
@@ -144,8 +146,20 @@ their own scheduler, which has a `municipal-sync-` thread for each source. A slo
 delays only that source's next run. It does not delay the other feeds, or the jobs on the default `scheduling-1`
 thread: `ParkingOutboxRelay`, which publishes parking spot and session events and erasure
 acknowledgements every second, the spot-expiry and moderation-timeout jobs, the stale-run watchdog
-and the retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
-publishing back by about 87s, or 171s for a stall mid-body.
+and the outbox and inbox retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
+publishing back by about 87s, or 171s for a stall mid-body. The occupancy retention job (default off)
+runs on a `municipal-retention-` thread of its own, so a long cleanup holds up neither of them. Each of
+its batches deletes the oldest replaced snapshots of one source through the `(source_id, fetched_at)`
+index, looks up the newest snapshot of each row's facility and source in the
+`(source_id, facility_id, fetched_at)` index (V47), and continues where the previous batch stopped. A
+run therefore reads the rows it deletes plus the old rows it keeps (the newest of a facility whose feed
+stopped) once; the newest snapshot of every facility and source is always kept. A run does not count
+the eligible rows first (the operator preview still does). Each batch runs in its own transaction with a
+PostgreSQL `statement_timeout` (`parkio.lifecycle.municipal-occupancy-retention.statement-timeout`,
+default `PT30S`): a batch cut off by it rolls back, logs `municipal_occupancy_retention_batch_timed_out`,
+counts `parkio.municipal.occupancy.retention.batch_timeouts` and `…failures`, and ends the run; the next
+run starts again. If it repeats, look for locks on `municipal_occupancy_snapshots` and for the plan of
+the batch query before raising the timeout.
 
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  
@@ -369,8 +383,11 @@ freshness and counts do not change; operators get a metric and an alert instead.
     so a typo cannot silently disable the alert; `0` is the only way to disable it.
   - The default is deliberately conservative, because a legitimately static feed (for example at night)
     also repeats itself. Use the metric's history to tune it per source.
-  - The invite-production compose files do not pass these variables through, like the other İZUM and
-    İSPARK tuning settings, so the default applies there.
+  - The production Compose set passes both variables to parking-service's container
+    (`docker/docker-compose.azure-hosted-beta.yml`, with the same `4h` default). Most other İZUM and
+    İSPARK tuning settings are passed there too; the `..._OPERATING_MODE` variables, the discovery
+    radius and overfetch variables and the `PARKIO_GEOCODING_*` variables other than
+    `PARKIO_GEOCODING_BASE_URL` are not, so setting them in the env file needs a Compose change first.
 - **Alert.** `MunicipalFeedUnchangedTooLong` (warning). See the alert list below.
 - **Log.** When the age first reaches the threshold in a streak, the sync logs
   `municipal_sync_feed_unchanged_threshold sourceKey=… unchangedSince=… unchangedSeconds=… thresholdSeconds=…`
@@ -407,11 +424,30 @@ nothing that is published. They are made visible instead:
     - ISO control characters (C0, DEL and C1);
     - the Unicode categories format (Cf, for example bidi overrides and zero-width spaces), line separator (Zl), paragraph separator (Zp), surrogate (Cs), private use (Co) and unassigned (Cn).
 
-    It is then capped at 40 code points, followed by `…`.
+    It is then capped at 40 code points, followed by `…`. A double quote or backslash in it is escaped with a backslash, so the quoted value always ends at its own closing quote.
   - At most 32 distinct values are logged per start; later ones are counted only, and one line says so.
 - **What to do.** Report a new value and its count to the owner.
   - Whether it means closed is a product decision.
   - Do not add aliases or reinterpret it in configuration.
+
+### Rejected records of İSPARK, ANPARK and Kayseri (operator only)
+
+Like İZUM's (see "Alert meanings"), these sources name each record a sync run rejects; nothing that
+is published changes:
+
+- **Log.** `municipal_sync_record_rejected sourceKey=… <id>="…" reasons=…`, at most 10 lines a run,
+  then one `municipal_sync_records_rejected_not_logged sourceKey=… rejected=… logged=…`. `<id>` is the
+  provider's own field: `parkID` (İSPARK), `id` (ANPARK), `CBNO` (Kayseri). The id is made printable
+  like an unknown İZUM status (unsafe characters become `?`, a double quote or backslash is escaped)
+  and capped at 40 code points; empty when the record has none.
+- **Metric.** `parkio_municipal_{ispark,anpark,kayseri}_rejected_records_total{source_key,reason}`.
+  `reason` is a validator code or `park_id_repeated` (İSPARK) / `id_repeated` (ANPARK, Kayseri) for a
+  repeat of an id the run already took; a record with several reasons counts once for each. The
+  record id is never a label.
+- **What to do.** A record rejected on every İSPARK run keeps the runs at PARTIAL_SUCCESS and stops
+  the removal of parks that left the feed (`municipal_sync_skip_reconcile_untrusted_snapshot`); report
+  it to the provider with its id and reasons. An ANPARK record with `active=false` is not a rejection
+  and is not logged. Konya is not covered: its rejected count compares bay rows with zones.
 
 ### Defaults (non-secret)
 

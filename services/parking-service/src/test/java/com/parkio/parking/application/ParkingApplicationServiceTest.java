@@ -46,6 +46,7 @@ import com.parkio.parking.domain.ParkingSpotStatusHistory;
 import com.parkio.parking.domain.ParkingSpotVerification;
 import com.parkio.parking.domain.ParkingSpotViewLog;
 import com.parkio.parking.domain.ParkingSource;
+import com.parkio.parking.domain.RejectionReasonCode;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.VerificationResult;
 import com.parkio.parking.domain.event.ParkingEvent;
@@ -55,6 +56,7 @@ import com.parkio.parking.domain.event.ParkingSpotCreatedEvent;
 import com.parkio.parking.domain.event.ParkingSpotExpiredEvent;
 import com.parkio.parking.domain.event.ParkingSpotMarkedFilledEvent;
 import com.parkio.parking.domain.event.ParkingSpotModerationRetryRequestedEvent;
+import com.parkio.parking.domain.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.parking.domain.event.ParkingSpotReviewFailedEvent;
 import com.parkio.parking.domain.event.ParkingSpotVerifiedEvent;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
@@ -310,6 +312,62 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void secondCreateFromAUsedPhotoIsRefused() {
+        CreateSpotCommand command = createCommand(UUID.randomUUID(), LegalStatus.LEGAL);
+        service.createSpot(command);
+
+        assertPhotoAlreadyUsed(command);
+        // The photo is taken for every account, not only for the one that used it.
+        assertPhotoAlreadyUsed(new CreateSpotCommand(UUID.randomUUID(), command.mediaId(), 41.0082, 28.9784,
+                "Main St", "Nice spot", false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING,
+                LegalStatus.LEGAL, Set.of()));
+
+        assertThat(spots.byId).hasSize(1);
+        assertThat(statusHistory.all).hasSize(1);
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    @Test
+    void photoOfAnEndedSpotDoesNotStartAnotherSpot() {
+        UUID owner = UUID.randomUUID();
+        CreateSpotCommand command = createCommand(owner, LegalStatus.LEGAL);
+        ParkingSpot first = service.createSpot(command);
+        service.applyAiValidationResult(first.id(), "PASSED", List.of(), UUID.randomUUID(), clock.instant());
+        service.claimSpot(first.id(), UUID.randomUUID());
+
+        assertPhotoAlreadyUsed(command);
+
+        assertThat(spots.byId).hasSize(1);
+        assertThat(spots.byId.get(first.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+    }
+
+    /** A review that failed did not reject the photo, and the owner is invited to share again. */
+    @Test
+    void photoOfASpotWhoseReviewFailedMakesANewSpot() {
+        CreateSpotCommand command = createCommand(UUID.randomUUID(), LegalStatus.LEGAL);
+        ParkingSpot failed = service.createSpot(command);
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE));
+        service.processModerationTimeouts(10);
+        assertThat(spots.byId.get(failed.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+
+        ParkingSpot again = service.createSpot(command);
+
+        assertThat(again.id()).isNotEqualTo(failed.id());
+        assertThat(again.status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
+        // A new spot is made, so media-service is asked about the photo again.
+        assertThat(mediaReadiness.checkCount).isEqualTo(2);
+        // The new spot uses the photo up like any other.
+        assertPhotoAlreadyUsed(command);
+    }
+
+    private void assertPhotoAlreadyUsed(CreateSpotCommand command) {
+        assertThatThrownBy(() -> service.createSpot(command))
+                .isInstanceOf(ParkingException.class)
+                .extracting(e -> ((ParkingException) e).errorCode())
+                .isEqualTo(ParkingErrorCode.MEDIA_ALREADY_USED);
+    }
+
+    @Test
     void ownerCanReadHiddenSpotDetail() {
         UUID owner = UUID.randomUUID();
         ParkingSpot filled = buildSpot(owner, ParkingSpotStatus.FILLED, NOW.plus(5, ChronoUnit.MINUTES),
@@ -375,8 +433,29 @@ class ParkingApplicationServiceTest {
         spots.save(expired);
 
         assertSpotDetailNotFound(expired.id(), UUID.randomUUID());
-        assertThat(spots.byId.get(expired.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertElapsedSpotWasLeftAsItWas(expired.id());
         assertThat(viewLogs.all).isEmpty();
+    }
+
+    @Test
+    void ownerReadOfAnElapsedSpotExpiresIt() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot elapsed = buildSpot(owner, ParkingSpotStatus.ACTIVE,
+                NOW.minus(1, ChronoUnit.MINUTES), LegalStatus.LEGAL);
+        spots.save(elapsed);
+
+        assertThat(service.getSpotForViewer(elapsed.id(), owner, false).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).hasSize(1);
+    }
+
+    /**
+     * A refusal ends its transaction without a commit, so an expiry written on the way to it never
+     * lasted: the path must not write one. The owner's read and the expiry job do.
+     */
+    private void assertElapsedSpotWasLeftAsItWas(UUID spotId) {
+        assertThat(spots.byId.get(spotId).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(statusHistory.all).noneMatch(history -> history.newStatus() == ParkingSpotStatus.EXPIRED);
+        assertThat(outbox.events).noneMatch(e -> e instanceof ParkingSpotExpiredEvent);
     }
 
     @Test
@@ -497,8 +576,64 @@ class ParkingApplicationServiceTest {
         assertThat(outbox.events).isEmpty();
     }
 
+    /** The owner is told through an event of its own. It gives the reason as a code and names no person. */
     @Test
-    void moderatorRejectionUpdatesStatusAndHistoryWithoutEmittingParkingEvent() {
+    void aiRejectionTellsTheOwnerSideWithTheReasonCode() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+        outbox.events.clear();
+
+        service.applyAiValidationResult(spot.id(), "FAILED", List.of(), UUID.randomUUID(), clock.instant(),
+                "INDOOR_SCENE", "policy-test");
+
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.ownerUserId()).isEqualTo(owner);
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.AI);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.INDOOR_SCENE);
+                    assertThat(event.occurredAt()).isEqualTo(clock.instant());
+                });
+    }
+
+    @Test
+    void reviewQueueRejectionTellsTheOwnerSide() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+        service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+        outbox.events.clear();
+
+        service.rejectSpotFromReviewQueue(spot.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID());
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.REJECTED);
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.ownerUserId()).isEqualTo(owner);
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.MODERATOR);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.MANUAL_MODERATOR_REJECTION);
+                });
+    }
+
+    /** The spot of an erased owner belongs to nobody who could be told. */
+    @Test
+    void rejectionOfASpotWhoseOwnerWasErasedTellsNobody() {
+        ParkingSpot spot = service.createSpot(
+                createCommand(AccountErasureHandler.ERASED_USER_SENTINEL, LegalStatus.LEGAL));
+        outbox.events.clear();
+
+        service.applyAiValidationResult(spot.id(), "FAILED", List.of(), UUID.randomUUID(), clock.instant());
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.REJECTED);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A case decision that takes down a published spot. The legacy ParkingSpotRejected type stays
+     * unused: moderation-service opens a case from it, which would loop.
+     */
+    @Test
+    void moderatorRejectionUpdatesStatusAndHistoryAndTellsOnlyTheOwnerSide() {
         ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
         service.verifySpot(spot.id(), UUID.randomUUID(), VerificationResult.ILLEGAL_OR_RISKY);
         outbox.events.clear();
@@ -513,7 +648,13 @@ class ParkingApplicationServiceTest {
                     assertThat(history.newStatus()).isEqualTo(ParkingSpotStatus.REJECTED);
                     assertThat(history.reason()).isEqualTo("MODERATOR_REJECTED");
                 });
-        assertThat(outbox.events).isEmpty();
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class, event -> {
+                    assertThat(event.eventType()).isEqualTo("ParkingSpotRejectionApplied");
+                    assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+                    assertThat(event.source()).isEqualTo(ParkingSpotRejectionAppliedEvent.Source.MODERATOR);
+                    assertThat(event.reasonCode()).isEqualTo(RejectionReasonCode.MANUAL_MODERATOR_REJECTION);
+                });
     }
 
     @Test
@@ -593,6 +734,7 @@ class ParkingApplicationServiceTest {
                 .isEqualTo(ParkingErrorCode.SPOT_EXPIRED);
 
         verifyNoInteractions(parkingSessions);
+        assertElapsedSpotWasLeftAsItWas(spot.id());
     }
 
     @Test
@@ -641,8 +783,7 @@ class ParkingApplicationServiceTest {
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.SPOT_EXPIRED);
 
-        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
-        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).hasSize(1);
+        assertElapsedSpotWasLeftAsItWas(spot.id());
     }
 
     @Test
@@ -1793,7 +1934,7 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void moderatorGetsThePhotoOfASpotInReviewButNotOfADecidedHiddenSpot() {
+    void moderatorGetsThePhotoOfASpotInReviewAndOfAHiddenSpot() {
         ParkingSpot inReview = submitForReview(NOW);
         UUID moderator = UUID.randomUUID();
 
@@ -1804,14 +1945,33 @@ class ParkingApplicationServiceTest {
         assertThat(mediaAccess.lastRequesterUserId).isEqualTo(moderator);
         // Without the role the spot stays hidden, exactly as before.
         assertMediaAccessNotFound(inReview.id(), moderator);
-        // The role opens only spots that wait on moderation, not every hidden spot.
-        ParkingSpot rejected = buildSpot(UUID.randomUUID(), ParkingSpotStatus.REJECTED,
-                NOW.plus(5, ChronoUnit.MINUTES), LegalStatus.LEGAL);
-        spots.save(rejected);
-        assertThatThrownBy(() -> service.getSpotMediaAccessUrl(rejected.id(), moderator, true))
+        // A report or an appeal is about a spot that is already hidden: the photo is its evidence.
+        for (ParkingSpotStatus hidden : List.of(ParkingSpotStatus.REJECTED, ParkingSpotStatus.EXPIRED,
+                ParkingSpotStatus.FILLED, ParkingSpotStatus.SUSPICIOUS, ParkingSpotStatus.REVIEW_FAILED)) {
+            ParkingSpot spot = buildSpot(UUID.randomUUID(), hidden, NOW.plus(5, ChronoUnit.MINUTES),
+                    LegalStatus.LEGAL);
+            spots.save(spot);
+            assertThat(service.getSpotMediaAccessUrl(spot.id(), moderator, true).mediaId())
+                    .as("photo of a %s spot", hidden)
+                    .isEqualTo(spot.mediaId());
+            assertMediaAccessNotFound(spot.id(), moderator);
+        }
+    }
+
+    @Test
+    void moderatorPhotoRequestForASpotThatKeepsNoPhotoIsNotFound() {
+        // Erasing an owner closes their spots and removes the photo reference.
+        ParkingSpot closed = new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), null, 41.0, 29.0, null, null,
+                false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(),
+                ParkingSpotStatus.EXPIRED, 1.0, 0, 0, NOW.minus(1, ChronoUnit.MINUTES), NOW, NOW, 0L,
+                NOW, NOW.plus(Duration.ofHours(24)), 0, null, null, null);
+        spots.save(closed);
+
+        assertThatThrownBy(() -> service.getSpotMediaAccessUrl(closed.id(), UUID.randomUUID(), true))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
                 .isEqualTo(ParkingErrorCode.SPOT_NOT_FOUND);
+        assertThat(mediaAccess.requestCount).isZero();
     }
 
     @Test
@@ -1965,6 +2125,28 @@ class ParkingApplicationServiceTest {
             return byId.values().stream().filter(s -> s.isOwnedBy(ownerUserId)).toList();
         }
 
+        @Override
+        public List<ParkingSpot> findNewestByOwnerUserId(UUID ownerUserId, int limit) {
+            return findByOwnerUserId(ownerUserId).stream().limit(limit).toList();
+        }
+
+        @Override
+        public Optional<ParkingSpot> findByOwnerUserIdAndMediaId(UUID ownerUserId, UUID mediaId) {
+            return byId.values().stream()
+                    .filter(s -> s.isOwnedBy(ownerUserId) && mediaId.equals(s.mediaId()))
+                    .max(Comparator.comparing(ParkingSpot::createdAt));
+        }
+
+        @Override
+        public boolean existsByMediaIdAndStatusNot(UUID mediaId, ParkingSpotStatus status) {
+            return byId.values().stream().anyMatch(s -> mediaId.equals(s.mediaId()) && s.status() != status);
+        }
+
+        @Override
+        public void lockMediaForSpotCreation(UUID mediaId) {
+            // Single-threaded fake: nothing to wait for.
+        }
+
         /** Mirrors the store query: published, past its expiry; earliest expiry first. */
         @Override
         public List<UUID> findExpiredCandidateIds(Instant now, int batchSize) {
@@ -2095,11 +2277,11 @@ class ParkingApplicationServiceTest {
         private int requestCount;
 
         @Override
-        public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId) {
+        public MediaAccessGrant requestAccessUrl(UUID mediaId, UUID requesterUserId, Variant variant) {
             requestCount++;
             lastRequesterUserId = requesterUserId;
             return new MediaAccessGrant(mediaId, "https://signed.example/" + mediaId,
-                    NOW.plus(5, ChronoUnit.MINUTES));
+                    NOW.plus(5, ChronoUnit.MINUTES), variant);
         }
     }
 
@@ -2139,15 +2321,22 @@ class ParkingApplicationServiceTest {
         }
 
         @Override
-        public List<OutcomeEvaluationTriggerRequest> claimPendingBatch(int limit) {
+        public List<UUID> findPendingTriggerIds(int limit) {
             return List.of();
         }
 
         @Override
-        public void markProcessed(OutcomeEvaluationTriggerRequest trigger, Instant processedAt) {}
+        public Optional<LockedTrigger> lockPending(UUID triggerId) {
+            return Optional.empty();
+        }
 
         @Override
-        public void recordFailure(OutcomeEvaluationTriggerRequest trigger, String failureStage, Instant failedAt) {}
+        public void markProcessed(UUID triggerId, Instant processedAt) {}
+
+        @Override
+        public boolean recordFailure(UUID triggerId, String failureStage, Instant failedAt) {
+            return false;
+        }
     }
 
     /** Test clock whose instant can be advanced. */

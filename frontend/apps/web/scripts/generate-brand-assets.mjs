@@ -1,6 +1,6 @@
 /**
  * One-shot brand asset generator from the official Parkio logo raster.
- * Source: frontend/apps/web/public/brand/logo-son.png (white-bg master)
+ * Source: frontend/apps/web/brand-source/parkio-logo.png (white-bg master, not shipped)
  * Output: transparent mark + platform icon sizes (web PWA + Expo/Android).
  */
 import fs from 'node:fs';
@@ -14,32 +14,22 @@ const ICONS_DIR = path.join(WEB_PUBLIC, 'icons');
 const MOBILE_ASSETS = path.join(ROOT, 'apps/mobile/assets/images');
 const ANDROID_RES = path.join(ROOT, 'apps/mobile/android/app/src/main/res');
 
-const SOURCE_CANDIDATES = [
-  path.join(BRAND_DIR, 'parkio-logo.png'),
-  path.join(BRAND_DIR, 'logo-son.png'),
-];
+const SOURCE = path.join(ROOT, 'apps/web/brand-source/parkio-logo.png');
 
 const BRAND_BLUE = { r: 0, g: 80, b: 203 }; // #0050CB
 const NAVY_BG = { r: 10, g: 37, b: 64 }; // #0A2540
 const WHITE_THRESH = 248;
 
 async function main() {
-  const sourcePath = SOURCE_CANDIDATES.find((p) => fs.existsSync(p));
-  if (!sourcePath) {
-    throw new Error('No source logo found (parkio-logo.png or logo-son.png)');
+  if (!fs.existsSync(SOURCE)) {
+    throw new Error(`No source logo found (${SOURCE})`);
   }
 
   fs.mkdirSync(BRAND_DIR, { recursive: true });
   fs.mkdirSync(ICONS_DIR, { recursive: true });
   fs.mkdirSync(MOBILE_ASSETS, { recursive: true });
 
-  // Canonical unprocessed master copy
-  const canonical = path.join(BRAND_DIR, 'parkio-logo.png');
-  if (path.resolve(sourcePath) !== path.resolve(canonical)) {
-    fs.copyFileSync(sourcePath, canonical);
-  }
-
-  const { data, info } = await sharp(canonical)
+  const { data, info } = await sharp(SOURCE)
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -68,16 +58,9 @@ async function main() {
     .png()
     .toBuffer();
 
-  // Square transparent UI mark (preserve aspect via contain; no stretch)
-  await sharp(markPadded)
-    .resize(512, 512, {
-      fit: 'contain',
-      background: { r: 0, g: 0, b: 0, alpha: 0 },
-    })
-    .png()
-    .toFile(path.join(BRAND_DIR, 'parkio-logo-mark.png'));
-
-  await resizeContain(markPadded, 128, path.join(BRAND_DIR, 'parkio-logo-mark-128.png'));
+  // Square transparent UI mark, shown at 28-32 px (128 covers 4x screens) and named as the
+  // organisation logo in index.html (at least 112 px).
+  await resizeContain(markPadded, 128, path.join(BRAND_DIR, 'parkio-logo-mark.png'));
 
   // Browser / PWA "any" icons — brand blue plate for crisp small sizes
   await iconOnSolid(markPadded, 32, BRAND_BLUE, 0.72, path.join(ICONS_DIR, 'favicon-32.png'));
@@ -87,7 +70,6 @@ async function main() {
 
   // Maskable: safe-zone ~20% padding on navy (matches Android adaptive bg)
   await maskable(markPadded, 512, NAVY_BG, path.join(ICONS_DIR, 'parkio-maskable-512.png'));
-  await maskable(markPadded, 512, NAVY_BG, path.join(ICONS_DIR, 'parkio-maskable.png'));
 
   // SVG wrappers pointing at PNG (keeps existing .svg manifest/favicon links valid)
   writeSvgImageProxy(

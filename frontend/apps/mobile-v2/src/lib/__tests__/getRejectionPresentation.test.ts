@@ -1,4 +1,4 @@
-import { getRejectionPresentation } from '../getRejectionPresentation';
+import { getRejectionPresentation, isKnownRejectionCode } from '../getRejectionPresentation';
 import type { Translator } from '@/i18n/LocaleProvider';
 import { en } from '@/i18n/translations';
 
@@ -55,5 +55,14 @@ describe('getRejectionPresentation', () => {
       t,
     });
     expect(result.message).toBe('Compat fallback');
+  });
+});
+
+describe('isKnownRejectionCode', () => {
+  it('knows only the codes with their own sentence', () => {
+    expect(isKnownRejectionCode('MANUAL_MODERATOR_REJECTION')).toBe(true);
+    expect(isKnownRejectionCode('UNKNOWN')).toBe(false);
+    expect(isKnownRejectionCode('FUTURE_UNKNOWN_CODE')).toBe(false);
+    expect(isKnownRejectionCode(null)).toBe(false);
   });
 });

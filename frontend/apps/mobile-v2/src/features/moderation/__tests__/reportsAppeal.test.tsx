@@ -57,6 +57,8 @@ const appealed: CaseAboutMe = {
   appealStatus: 'OPEN',
 };
 
+const PLACEHOLDER = 'Kararın neden hatalı olduğunu açıklayın…';
+
 function renderScreen(ui: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
@@ -122,6 +124,26 @@ describe('#667 decisions about the user and their appeals', () => {
     await waitFor(() => expect(createAppeal).toHaveBeenCalledWith({ caseId: DECISION_CASE_ID }));
   });
 
+  it('keeps a typed appeal when the sheet is closed before it is sent, and limits it to 1000 characters', async () => {
+    getCasesAboutMe.mockResolvedValue([appealable]);
+    renderScreen(<ReportsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(await screen.findByLabelText('İtiraz et'));
+    const field = screen.getByPlaceholderText(PLACEHOLDER);
+    expect(field.props.maxLength).toBe(1000);
+    fireEvent.changeText(field, 'Fotoğraf o gün çekildi.');
+    fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).toBeNull());
+
+    fireEvent.press(screen.getByLabelText('İtiraz et'));
+    expect(await screen.findByDisplayValue('Fotoğraf o gün çekildi.')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('İtirazı gönder'));
+    await waitFor(() =>
+      expect(createAppeal).toHaveBeenCalledWith({ caseId: DECISION_CASE_ID, note: 'Fotoğraf o gün çekildi.' }),
+    );
+  });
+
   it('shows the error of the decisions list with a retry, not an empty state', async () => {
     getCasesAboutMe.mockRejectedValueOnce(new Error('Network Error'));
     renderScreen(<ReportsScreen />);
@@ -129,7 +151,7 @@ describe('#667 decisions about the user and their appeals', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText('Cezanız yok — böyle devam!')).toBeNull();
+    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
     getCasesAboutMe.mockResolvedValue([appealable]);
     fireEvent.press(screen.getByLabelText('Tekrar dene'));
     expect(await screen.findByText('Puanlarınızdan kesinti yapıldı')).toBeTruthy();

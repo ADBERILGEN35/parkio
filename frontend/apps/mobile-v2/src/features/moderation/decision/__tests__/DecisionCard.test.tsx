@@ -1,7 +1,8 @@
 import type { SpotRejection } from '@parkio/types';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { useAuthStore } from '@/state/authStore';
 
 const AI: SpotRejection = {
   code: 'CLEARLY_UNRELATED_CONTENT',
@@ -31,7 +32,19 @@ const MIGRATION: SpotRejection = {
   policyVersion: '2026-07-photo-policy-v3-recall',
 };
 
+function signInAs(roles: string[]) {
+  useAuthStore.getState().setSession({
+    id: '0b8f6c3a-1111-0000-0000-000000000001',
+    email: 'viewer@parkio.test',
+    roles,
+    status: 'ACTIVE',
+    emailVerified: true,
+  } as never);
+}
+
 describe('DecisionCard', () => {
+  afterEach(() => act(() => useAuthStore.getState().clearSession()));
+
   it('hides when rejection is absent', () => {
     renderWithProviders(<DecisionCard rejection={null} />);
     expect(screen.queryByTestId('moderation-decision-card')).toBeNull();
@@ -40,8 +53,6 @@ describe('DecisionCard', () => {
   it('renders AI decision with localized reason and hides confidence when absent', () => {
     renderWithProviders(<DecisionCard rejection={AI} status="REJECTED" />);
 
-    const card = screen.getByTestId('moderation-decision-card');
-    expect(card.props.accessibilityHint).toBe('AI_POLICY');
     expect(screen.getByText('AI kararı')).toBeTruthy();
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
       /park yeri veya yol bağlamıyla/i,
@@ -61,12 +72,24 @@ describe('DecisionCard', () => {
     );
   });
 
+  describe("the deciding moderator's id", () => {
+    it('is not shown to the owner of the spot', () => {
+      signInAs(['USER']);
+      renderWithProviders(<DecisionCard rejection={MODERATOR} status="REJECTED" />);
+      expect(screen.queryByText(MODERATOR.rejectedBy!)).toBeNull();
+      expect(screen.queryByText('Reddeden')).toBeNull();
+    });
+
+    it('is shown to staff', () => {
+      signInAs(['MODERATOR']);
+      renderWithProviders(<DecisionCard rejection={MODERATOR} status="REJECTED" />);
+      expect(screen.getByText(MODERATOR.rejectedBy!)).toBeTruthy();
+    });
+  });
+
   it('renders moderator decision with separate note section', () => {
     renderWithProviders(<DecisionCard rejection={MODERATOR} status="REJECTED" />);
 
-    expect(screen.getByTestId('moderation-decision-card').props.accessibilityHint).toBe(
-      'MODERATOR',
-    );
     expect(screen.getByText('Moderatör kararı')).toBeTruthy();
     expect(screen.getByTestId('moderator-note')).toHaveTextContent(/User uploaded a screenshot/);
     expect(screen.queryByTestId('decision-confidence')).toBeNull();
@@ -75,9 +98,6 @@ describe('DecisionCard', () => {
   it('renders migration as non-AI system policy close', () => {
     renderWithProviders(<DecisionCard rejection={MIGRATION} status="REJECTED" />);
 
-    expect(screen.getByTestId('moderation-decision-card').props.accessibilityHint).toBe(
-      'SYSTEM_MIGRATION',
-    );
     expect(screen.getByText('Sistem politika geçişi')).toBeTruthy();
     expect(screen.getByTestId('decision-subtitle')).toHaveTextContent(
       /Görüntü kalitesi nedeniyle reddedilmedi/i,
@@ -85,24 +105,49 @@ describe('DecisionCard', () => {
     expect(screen.queryByText('AI kararı')).toBeNull();
   });
 
-  it('falls back safely for unknown codes', () => {
-    renderWithProviders(
-      <DecisionCard
-        rejection={{
-          code: 'FUTURE_UNKNOWN_CODE',
-          message: 'Compat fallback',
-          source: 'AI_POLICY',
-          rejectedAt: '2026-07-29T12:00:00Z',
-          rejectedBy: null,
-          policyVersion: null,
-        }}
-      />,
+  const UNKNOWN: SpotRejection = {
+    code: 'FUTURE_UNKNOWN_CODE',
+    message: 'Compat fallback',
+    source: 'AI_POLICY',
+    rejectedAt: '2026-07-29T12:00:00Z',
+    rejectedBy: null,
+    policyVersion: null,
+  };
+
+  it.each(['FUTURE_UNKNOWN_CODE', 'UNKNOWN'])(
+    'gives the owner the neutral sentence for the code %s, not the server text',
+    (code) => {
+      signInAs(['USER']);
+      renderWithProviders(<DecisionCard rejection={{ ...UNKNOWN, code }} />);
+
+    expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
+      'Kayıt doğrulama politikası kapsamında reddedildi.',
     );
+      expect(screen.queryByText(/Compat fallback|FUTURE_UNKNOWN_CODE/)).toBeNull();
+    },
+  );
+
+  it('shows staff the server text for an unknown code', () => {
+    signInAs(['MODERATOR']);
+    renderWithProviders(<DecisionCard rejection={UNKNOWN} />);
 
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent('Compat fallback');
   });
 
+  it('shows the owner sentences only: no account id, raw code, policy version or technical block', () => {
+    signInAs(['USER']);
+    renderWithProviders(<DecisionCard rejection={{ ...MODERATOR, policyVersion: 'policy-v3' }} status="REJECTED" />);
+
+    expect(screen.getByText('Moderatör kararı')).toBeTruthy();
+    for (const raw of [/MANUAL_MODERATOR_REJECTION/, /^MODERATOR$/, /policy-v3/, /0b8f6c3a/]) {
+      expect(screen.queryByText(raw)).toBeNull();
+    }
+    expect(screen.queryByText('Kod')).toBeNull();
+    expect(screen.queryByTestId('technical-details')).toBeNull();
+  });
+
   it('keeps technical details collapsed until toggled', () => {
+    signInAs(['MODERATOR']);
     renderWithProviders(
       <DecisionCard
         rejection={AI}

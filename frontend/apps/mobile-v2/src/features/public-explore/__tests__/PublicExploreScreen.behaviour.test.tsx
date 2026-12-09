@@ -1,0 +1,366 @@
+import { Alert, BackHandler, Linking } from 'react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
+import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import { renderWithProviders } from '@/test/renderWithProviders';
+
+const mockUseQuery = jest.fn();
+const mockMap = {
+  setSpots: jest.fn(),
+  setMunicipalFacilities: jest.fn(),
+  setSelectedMunicipal: jest.fn(),
+  setUserLocation: jest.fn(),
+  setDestinationMarker: jest.fn(),
+  flyTo: jest.fn(),
+  fitBounds: jest.fn(),
+};
+let mockMapProps: { onReady?: () => void; onMunicipalTap?: (id: string) => void } = {};
+const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
+let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void } = {};
+let mockLocation: Record<string, unknown> = {};
+
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  return { ...actual, useQuery: (...args: unknown[]) => mockUseQuery(...args) };
+});
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useIsFocused: () => true,
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    mockFocusEffects.current.push(effect);
+  },
+}));
+
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => mockLocation,
+}));
+
+jest.mock('@/features/map/MapSurface', () => {
+  const { forwardRef, useImperativeHandle } = require('react');
+  const { View } = require('react-native');
+  return {
+    MapSurface: forwardRef(function MapSurfaceStub(
+      props: { onReady?: () => void },
+      ref: unknown,
+    ) {
+      mockMapProps = props;
+      useImperativeHandle(ref, () => mockMap);
+      return <View testID="map-surface" />;
+    }),
+  };
+});
+
+jest.mock('@/features/public-explore/PublicMapSearchOverlay', () => ({
+  PublicMapSearchOverlay: (props: { onPickPlace?: (place: GeocodeResult) => void }) => {
+    mockOverlayProps = props;
+    return null;
+  },
+}));
+
+jest.mock('@gorhom/bottom-sheet', () => {
+  const ReactLocal = require('react');
+  const ReactNative = require('react-native');
+  return {
+    __esModule: true,
+    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
+      <ReactNative.View>{children}</ReactNative.View>
+    )),
+    BottomSheetScrollView: ({ children }: { children: React.ReactNode }) => (
+      <ReactNative.ScrollView>{children}</ReactNative.ScrollView>
+    ),
+  };
+});
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
+jest.mock('expo-linking', () => ({ openURL: jest.fn(async () => undefined) }));
+jest.mock('@/features/auth/AuthGate', () => ({ AuthGate: () => null }));
+
+import { PublicExploreScreen } from '../PublicExploreScreen';
+
+const HOME: LatLng = { lat: 38.4592, lng: 27.1153 };
+
+const facility: PublicExploreFacility = {
+  id: 'pub-1',
+  displayName: 'Sentetik Otopark',
+  operatorName: null,
+  facilityType: 'OFF_STREET',
+  addressText: null,
+  latitude: 38.46,
+  longitude: 27.12,
+  capacityTotal: 80,
+  availableSpaces: 5,
+  availabilityFreshness: 'UNAVAILABLE',
+  dataUpdatedAt: null,
+  sourceLabel: 'Synthetic',
+  attribution: 'Synthetic',
+};
+
+const farPlace: GeocodeResult = {
+  id: 'place-1',
+  primary: 'Uzak Köy',
+  secondary: 'Sentetik İl',
+  lat: 40.1,
+  lng: 29.5,
+} as GeocodeResult;
+
+function answer(facilities: PublicExploreFacility[], extra: Record<string, unknown> = {}) {
+  const data: PublicExploreDiscovery = {
+    facilities,
+    municipalTotalInScope: facilities.length,
+    municipalHiddenCount: 0,
+    communitySpotCountInScope: null,
+  };
+  return {
+    data,
+    error: null,
+    isError: false,
+    isSuccess: true,
+    isFetching: false,
+    isPlaceholderData: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+    ...extra,
+  };
+}
+
+function location(overrides: Record<string, unknown> = {}) {
+  return {
+    status: 'granted',
+    canAskAgain: true,
+    getCanAskAgain: () => true,
+    position: HOME,
+    accuracy: 10,
+    fixedAt: Date.now(),
+    error: null,
+    request: jest.fn(async () => HOME),
+    refresh: jest.fn(async () => HOME),
+    ...overrides,
+  };
+}
+
+function focusScreen(): (() => void)[] {
+  const cleanups: (() => void)[] = [];
+  act(() => {
+    for (const effect of new Set(mockFocusEffects.current.splice(0))) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') cleanups.push(cleanup);
+    }
+  });
+  return cleanups;
+}
+
+function lastQueryOrigin() {
+  const options = mockUseQuery.mock.calls.at(-1)?.[0] as { queryKey: unknown[] };
+  return JSON.stringify(options.queryKey);
+}
+
+describe('PublicExploreScreen map behaviour', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMapProps = {};
+    mockOverlayProps = {};
+    mockFocusEffects.current = [];
+    mockLocation = location();
+    mockUseQuery.mockReturnValue(answer([facility]));
+  });
+
+  it('sends markers, the user dot and the destination again after the map document reloads', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockOverlayProps.onPickPlace?.({ ...farPlace, lat: 38.47, lng: 27.13 }));
+    expect(mockMap.setMunicipalFacilities).toHaveBeenCalled();
+    expect(mockMap.fitBounds).toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    // Theme change or the retry of the error overlay: a new, empty document reports ready.
+    act(() => mockMapProps.onReady?.());
+
+    expect(mockMap.setMunicipalFacilities).toHaveBeenCalledWith([
+      expect.objectContaining({ id: facility.id }),
+    ]);
+    expect(mockMap.setUserLocation).toHaveBeenCalledWith(HOME, { approximate: false });
+    expect(mockMap.setDestinationMarker).toHaveBeenCalledWith(
+      expect.objectContaining({ lat: 38.47, lng: 27.13 }),
+    );
+    expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the camera to a picked place that has no facilities nearby', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    mockMap.flyTo.mockClear();
+
+    mockUseQuery.mockReturnValue(answer([]));
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+
+    expect(mockMap.flyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, zoom: LOCATED_ZOOM }),
+    );
+  });
+
+  it('centres a picked place and the user below the cards, as the fitted frame does', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    fireEvent(screen.getByTestId('explore-top-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 380 } },
+    });
+    // Status bar 47, gap 8, the cards, margin 16.
+    const padding = { top: 47 + 8 + 380 + 16, bottom: 0 };
+    mockMap.flyTo.mockClear();
+
+    mockUseQuery.mockReturnValue(answer([]));
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, padding }),
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining({ ...HOME, padding }));
+  });
+
+  it('waits for the answer of the new place before deciding it is empty', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    mockMap.flyTo.mockClear();
+
+    // The previous area's facilities are still shown while the new request runs.
+    mockUseQuery.mockReturnValue(answer([facility], { isPlaceholderData: true, isFetching: true }));
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('keeps a working location origin when locating again fails', async () => {
+    // The first fix arrives after the first render and becomes the origin.
+    mockLocation = location({ position: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    const originBefore = lastQueryOrigin();
+    expect(originBefore).toContain(String(HOME.lat));
+    mockMap.flyTo.mockClear();
+
+    mockLocation = location({
+      error: 'unavailable',
+      request: jest.fn(async () => null),
+      refresh: jest.fn(async () => null),
+    });
+    view.rerender(<PublicExploreScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(lastQueryOrigin()).toBe(originBefore);
+    expect(mockMap.flyTo).not.toHaveBeenCalledWith(
+      expect.objectContaining({ lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng }),
+    );
+    expect(screen.getByText('Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.')).toBeTruthy();
+  });
+
+  it('stops saying "near you" once the only fix is old', () => {
+    mockLocation = location({ position: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    expect(screen.getByText('Konumunuza yakın 1 belediye otoparkı')).toBeTruthy();
+
+    // Background re-reads failed: the shown position is from 11 minutes ago.
+    mockLocation = location({ fixedAt: Date.now() - 11 * 60_000 });
+    view.rerender(<PublicExploreScreen />);
+    expect(screen.queryByText('Konumunuza yakın 1 belediye otoparkı')).toBeNull();
+    expect(screen.getByText('Bu bölgede 1 belediye otoparkı')).toBeTruthy();
+  });
+
+  it('does not claim the İzmir area is shown while a destination elsewhere is chosen', () => {
+    mockLocation = location({ status: 'denied', canAskAgain: true, position: null });
+    renderWithProviders(<PublicExploreScreen />);
+    expect(screen.getByText('Konum kapalı — İzmir civarı gösteriliyor')).toBeTruthy();
+
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+
+    expect(screen.queryByText('Konum kapalı — İzmir civarı gösteriliyor')).toBeNull();
+  });
+
+  it('leaves Android Back to the screen on top while Explore is not focused', async () => {
+    const active = new Set<() => boolean | null | undefined>();
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      active.add(handler);
+      return { remove: () => active.delete(handler) };
+    });
+    renderWithProviders(<PublicExploreScreen />);
+    const cleanups = focusScreen();
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    await waitFor(() => expect(active.size).toBe(1));
+
+    // A pushed screen covers Explore: the sheet stays mounted behind it, but Back is not taken.
+    act(() => {
+      for (const cleanup of cleanups) cleanup();
+    });
+    expect(active.size).toBe(0);
+
+    focusScreen();
+    expect(active.size).toBe(1);
+    jest.restoreAllMocks();
+  });
+
+  it('says the permission is off and offers the settings when locate cannot ask any more', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    mockLocation = location({
+      status: 'denied',
+      canAskAgain: false,
+      getCanAskAgain: () => false,
+      position: null,
+      request: jest.fn(async () => null),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    const [title, , buttons] = alert.mock.calls[0];
+    expect(title).toBe('Konum izni kapalı');
+    const settings = buttons?.find((button) => button.text === 'Ayarları aç');
+    act(() => settings?.onPress?.());
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    jest.restoreAllMocks();
+  });
+
+  it('does not send the user to the settings right after the system dialog was refused', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    // iOS: the first "Don't Allow" already makes the permission final.
+    let canAskAgain = true;
+    mockLocation = location({
+      status: 'unknown',
+      position: null,
+      getCanAskAgain: () => canAskAgain,
+      request: jest.fn(async () => {
+        canAskAgain = false;
+        return null;
+      }),
+      refresh: jest.fn(async () => null),
+    });
+    renderWithProviders(<PublicExploreScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Konumuma git'));
+    });
+
+    expect(alert).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it('offers the settings when the location permission can no longer be asked for', () => {
+    mockLocation = location({ status: 'denied', canAskAgain: false, position: null });
+    renderWithProviders(<PublicExploreScreen />);
+
+    expect(screen.getByText('Ayarları aç')).toBeTruthy();
+  });
+});

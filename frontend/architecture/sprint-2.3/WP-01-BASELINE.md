@@ -21,6 +21,7 @@ Run from `frontend/`:
 - `pnpm guardrails:lint` — applies the repository ESLint baseline to the WP-01 tooling.
 - `pnpm guardrails:backend` — rejects protected backend changes in the current worktree.
 - `pnpm guardrails:backend -- --base <sprint-base-ref>` — rejects protected backend changes across the complete sprint diff.
+- Both forms apply only when the change set contains a path that starts Frontend CI other than the three release inputs (`docker/.env.invite-production.example`, `docker/web-hosted-beta.release-bake.env`, `docs/operations/mobile-release-policy.md`); otherwise they report "not applicable" and pass.
 - `pnpm bundle:measure` — measures raw and gzip JavaScript bytes in `apps/web/dist` after a production build.
 - `pnpm bundle:measure -- <relative-path>` — applies the same measurement to another generated JavaScript artifact.
 

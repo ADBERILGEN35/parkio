@@ -34,7 +34,32 @@ export type UploadPhase =
   | 'failed'
   | 'offline'
   /** The user cancelled the upload; it starts again only on an explicit retry. */
-  | 'cancelled';
+  | 'cancelled'
+  /** This user already uploaded the same picture under another key; a retry cannot succeed. */
+  | 'duplicate';
+
+/** Error codes that mean this picture was used before: only another picture can go on. */
+export const PHOTO_ALREADY_USED_CODES: readonly string[] = ['DUPLICATE_MEDIA', 'MEDIA_ALREADY_USED'];
+
+/**
+ * Codes by which media-service refuses the picture itself. A retry of the same picture gets the
+ * same answer; any other failure (in progress, key conflict, auth, server) keeps the retry.
+ */
+export const PHOTO_REFUSED_CODES: readonly string[] = [
+  'EMPTY_FILE',
+  'FILE_TOO_LARGE',
+  'INVALID_CLAIMED_REGION',
+  'INVALID_IMAGE',
+  'MEDIA_INFECTED',
+  'PROGRESSIVE_IMAGE_TOO_LARGE',
+  'UNSUPPORTED_MEDIA_TYPE',
+];
+
+/**
+ * The account reached its daily photo limit: any new picture is refused until the time the
+ * answer's Retry-After gives, so the step says when instead of asking for another picture.
+ */
+export const PHOTO_QUOTA_CODE = 'MEDIA_QUOTA_EXCEEDED';
 
 export interface DraftPhoto {
   /** Local uri of the prepared (resized/compressed) JPEG, inside the app sandbox. */
@@ -45,7 +70,15 @@ export interface DraftPhoto {
   revision?: number;
   /** Optional legacy annotation; not required for upload or continue. */
   claimedRegion?: ClaimedRegion | null;
+  /**
+   * Idempotency key of this photo's upload. Saved with the draft so an upload whose answer was
+   * lost (app killed) is replayed by the server after a restart instead of refused as a duplicate.
+   */
+  uploadKey?: string;
 }
+
+/** What placed the pin: the phone's fix, a drag of the map, or a picked address. */
+export type PinSource = 'gps' | 'manual' | 'address';
 
 export interface DraftLocation {
   latitude: number;
@@ -60,6 +93,8 @@ interface PersistedDraft {
   location: DraftLocation | null;
   gpsAccuracy: number | null;
   manualLocationEdited: boolean;
+  /** Absent in drafts saved before it existed. */
+  pinSource?: PinSource | null;
   addressText: string;
   description: string;
   vehicleTypes: SpotVehicleType[];
@@ -80,15 +115,23 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   generation: number;
   uploadPhase: UploadPhase;
   uploadProgress: number;
+  /** The code by which the picture itself was refused (phase 'failed'); null for any other failure. */
+  uploadErrorCode: string | null;
+  /** Device time from which a refused upload may succeed (daily limit), when the server said. */
+  uploadRetryAt: number | null;
 
   hydrate: () => Promise<void>;
   setStep: (step: ShareStep) => void;
   setPhoto: (photo: DraftPhoto) => void;
   setClaimedRegion: (claimedRegion: ClaimedRegion | null) => void;
   clearPhoto: () => void;
-  setUpload: (phase: UploadPhase, progress?: number) => void;
+  setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null, retryAt?: number | null) => void;
+  /** The server refused the uploaded picture as used before: back to the photo step for another. */
+  markPhotoAlreadyUsed: () => void;
+  setUploadKey: (uploadKey: string) => void;
   setMediaId: (mediaId: string | null) => void;
-  setLocation: (location: DraftLocation, options?: { manual?: boolean }) => void;
+  /** `source` defaults to 'manual' for a manual move and to 'gps' otherwise. */
+  setLocation: (location: DraftLocation, options?: { manual?: boolean; source?: PinSource }) => void;
   setGpsAccuracy: (accuracy: number | null) => void;
   setAddressText: (addressText: string) => void;
   setDescription: (description: string) => void;
@@ -121,6 +164,7 @@ const EMPTY: Omit<
   location: null,
   gpsAccuracy: null,
   manualLocationEdited: false,
+  pinSource: null,
   addressText: '',
   description: '',
   vehicleTypes: [],
@@ -149,6 +193,7 @@ function persist(state: ShareDraftState): void {
     location: state.location,
     gpsAccuracy: state.gpsAccuracy,
     manualLocationEdited: state.manualLocationEdited,
+    pinSource: state.pinSource,
     addressText: state.addressText,
     description: state.description,
     vehicleTypes: state.vehicleTypes,
@@ -178,6 +223,8 @@ function clearInMemory(set: (partial: Partial<ShareDraftState>) => void, generat
     generation,
     uploadPhase: 'idle',
     uploadProgress: 0,
+    uploadErrorCode: null,
+    uploadRetryAt: null,
   });
 }
 
@@ -194,6 +241,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     generation: 0,
     uploadPhase: 'idle',
     uploadProgress: 0,
+    uploadErrorCode: null,
+    uploadRetryAt: null,
 
     hydrate: async () => {
       const revisionAtStart = get().photoRevision;
@@ -268,6 +317,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         mediaId: null,
         uploadPhase: 'idle',
         uploadProgress: 0,
+        uploadErrorCode: null,
       });
     },
 
@@ -276,22 +326,37 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
       if (!current) {
         return;
       }
+      const { uploadKey: _previousKey, ...unkeyed } = current;
       update({
-        photo: { ...current, claimedRegion },
+        // Another region is another request: the old key would be refused as a mismatch.
+        photo: { ...unkeyed, claimedRegion },
         mediaId: null,
         uploadPhase: 'idle',
         uploadProgress: 0,
+        uploadErrorCode: null,
       });
     },
 
     clearPhoto: () =>
-      update({ photo: null, mediaId: null, uploadPhase: 'idle', uploadProgress: 0 }),
+      update({ photo: null, mediaId: null, uploadPhase: 'idle', uploadProgress: 0, uploadErrorCode: null }),
 
-    setUpload: (uploadPhase, uploadProgress) =>
+    setUpload: (uploadPhase, uploadProgress, errorCode, retryAt) =>
       set((state) => ({
         uploadPhase,
         uploadProgress: uploadProgress ?? state.uploadProgress,
+        uploadErrorCode: errorCode ?? null,
+        uploadRetryAt: retryAt ?? null,
       })),
+
+    markPhotoAlreadyUsed: () =>
+      update({ mediaId: null, uploadPhase: 'duplicate', uploadProgress: 0, uploadErrorCode: null, step: 'photo' }),
+
+    setUploadKey: (uploadKey) => {
+      const current = get().photo;
+      if (current) {
+        update({ photo: { ...current, uploadKey } });
+      }
+    },
 
     setMediaId: (mediaId) => update({ mediaId }),
 
@@ -299,6 +364,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
       update({
         location,
         manualLocationEdited: options?.manual ? true : get().manualLocationEdited,
+        pinSource: options?.source ?? (options?.manual ? 'manual' : 'gps'),
       }),
 
     setGpsAccuracy: (gpsAccuracy) => set({ gpsAccuracy }),

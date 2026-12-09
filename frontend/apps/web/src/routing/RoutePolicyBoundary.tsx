@@ -1,8 +1,5 @@
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
-import { Card, PageShell } from '@parkio/ui';
-import { useTranslation } from 'react-i18next';
 import {
-  Link,
   Navigate,
   Outlet,
   useLocation,
@@ -15,6 +12,7 @@ import {
 } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
 import { RouteFallback } from '@/components/RouteFallback';
+import { AccessDeniedPage } from '@/pages/AccessDeniedPage';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
 import { SessionRestorePendingPage } from '@/pages/SessionRestorePendingPage';
 import {
@@ -53,33 +51,6 @@ function matchedRoutePolicy(
     role:
       entries.find((entry) => entry.role !== 'inherit')?.role ?? 'none',
   };
-}
-
-function RoleDenied({
-  requirement,
-}: {
-  readonly requirement: 'privileged' | 'admin';
-}) {
-  const { t } = useTranslation('common');
-
-  return (
-    <PageShell title={t('accessDenied.title')}>
-      <Card title={t('accessDenied.forbidden')}>
-        <p>
-          {requirement === 'admin'
-            ? t('accessDenied.adminRequired')
-            : t('accessDenied.privilegedRequired')}
-        </p>
-        {/* This page stands in for the application shell, so it offers the way out itself. */}
-        <Link
-          to={getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.authenticatedDefault)}
-          className="font-semibold text-primary hover:underline"
-        >
-          {t('accessDenied.goToMap')}
-        </Link>
-      </Card>
-    </PageShell>
-  );
 }
 
 /**
@@ -181,14 +152,14 @@ export function RoutePolicyBoundary() {
     routePolicy.role === 'admin' &&
     !hasAdminRole(roles)
   ) {
-    return <RoleDenied requirement="admin" />;
+    return <AccessDeniedPage requirement="admin" />;
   }
 
   if (
     routePolicy.role === 'privileged' &&
     !hasPrivilegedRole(roles)
   ) {
-    return <RoleDenied requirement="privileged" />;
+    return <AccessDeniedPage requirement="privileged" />;
   }
 
   return <Outlet />;

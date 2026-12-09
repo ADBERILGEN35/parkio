@@ -9,13 +9,23 @@ import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.infrastructure.client.IsparkParkingClient;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class IsparkMunicipalParkingAdapterTest {
+    private static final String METRIC = "parkio.municipal.ispark.rejected_records";
+    private static final String SOURCE = "istanbul-ispark-parks";
     private final ObjectMapper mapper = new ObjectMapper();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private IsparkMunicipalParkingAdapter adapter;
 
     @BeforeEach
@@ -24,7 +34,41 @@ class IsparkMunicipalParkingAdapterTest {
                 Mockito.mock(IsparkParkingClient.class),
                 mapper,
                 new IsparkRecordValidator(),
-                new IsparkNormalizer(mapper));
+                new IsparkNormalizer(mapper),
+                registry);
+    }
+
+    @Test
+    void aRunNamesAndCountsTheRecordsItRejectsOnce(CapturedOutput output) throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"parkID":1,"parkName":"A","lat":"41.0","lng":"29.0","capacity":10,"emptyCapacity":3},
+                  {"parkID":1,"parkName":"Dup","lat":"41.0","lng":"29.0","capacity":10,"emptyCapacity":1},
+                  {"parkID":2,"parkName":"","lat":"41.0","lng":"29.0","capacity":10,"emptyCapacity":12},
+                  {"parkName":"No id","lat":"41.0","lng":"29.0","capacity":10,"emptyCapacity":1}
+                ]
+                """);
+        Instant now = Instant.parse("2026-08-07T10:00:00Z");
+
+        // What a sync run calls: facilities twice (once to count the valid ones), occupancy once.
+        adapter.normalizeFacilities(payload, now);
+        adapter.normalizeFacilities(payload, now);
+        assertThat(adapter.normalizeOccupancy(payload, now)).hasSize(1);
+
+        String log = output.getOut();
+        String line = "municipal_sync_record_rejected sourceKey=" + SOURCE + " ";
+        assertThat(log).contains(line + "parkID=\"1\" reasons=park_id_repeated");
+        assertThat(log).contains(line + "parkID=\"2\" reasons=name_missing,empty_exceeds_capacity");
+        assertThat(log).contains(line + "parkID=\"\" reasons=park_id_missing");
+        assertThat(occurrences(log, line)).isEqualTo(3);
+        assertThat(log).doesNotContain("No id").doesNotContain("Dup");
+        assertThat(rejected("park_id_repeated")).isEqualTo(1.0);
+        assertThat(rejected("name_missing")).isEqualTo(1.0);
+        assertThat(rejected("empty_exceeds_capacity")).isEqualTo(1.0);
+        assertThat(rejected("park_id_missing")).isEqualTo(1.0);
+        assertThat(registry.find(METRIC).counters()).allSatisfy(counter ->
+                assertThat(counter.getId().getTags()).extracting(Tag::getKey)
+                        .containsExactlyInAnyOrder("source_key", "reason"));
     }
 
     @Test
@@ -69,5 +113,14 @@ class IsparkMunicipalParkingAdapterTest {
         assertThatThrownBy(() -> adapter.validateContract(payload))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ISPARK contract");
+    }
+
+    private double rejected(String reason) {
+        Counter counter = registry.find(METRIC).tag("source_key", SOURCE).tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private static int occurrences(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 }

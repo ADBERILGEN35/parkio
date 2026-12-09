@@ -12,6 +12,7 @@ public record RewardShadowProcessingResult(
     public enum Status {
         APPENDED,
         DUPLICATE,
+        SKIPPED,
         FAILED
     }
 
@@ -30,6 +31,10 @@ public record RewardShadowProcessingResult(
                 sourceOutcomeRecordId,
                 Status.DUPLICATE,
                 Optional.of(RewardShadowFailureStage.LEDGER_APPEND_FAILURE));
+    }
+
+    public static RewardShadowProcessingResult skipped(UUID sourceOutcomeRecordId) {
+        return new RewardShadowProcessingResult(sourceOutcomeRecordId, Status.SKIPPED, Optional.empty());
     }
 
     public static RewardShadowProcessingResult failed(

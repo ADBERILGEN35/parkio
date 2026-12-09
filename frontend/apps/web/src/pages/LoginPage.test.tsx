@@ -20,6 +20,7 @@ import {
   renderWithProviders,
 } from '@/test/utils';
 import { AccountPreparingPage } from './AccountPreparingPage';
+import { CheckEmailPage } from './CheckEmailPage';
 import { LoginPage } from './LoginPage';
 
 // The real app router lazy-loads MapPage for /map, which pulls in maplibre (jsdom cannot render it).
@@ -455,6 +456,21 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).not.toBeInTheDocument());
   });
 
+  it('keeps the registration link when the registration mode check fails', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, () => {
+        calls += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderLogin();
+
+    await waitFor(() => expect(calls).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+  });
+
   it('always exposes an Explore-without-account escape hatch', async () => {
     renderWithProviders(
       <Routes>
@@ -470,7 +486,7 @@ describe('LoginPage', () => {
     expect(exploreLink).toHaveAttribute('href', '/explore');
   });
 
-  it('shows a friendly error with traceId on invalid credentials', async () => {
+  it('announces a wrong password once, without a diagnostic id', async () => {
     server.use(
       http.post(`${API_BASE}/auth/login`, () =>
         HttpResponse.json(apiErrorBody('INVALID_CREDENTIALS', 'Bad credentials', 'trace-login-1'), {
@@ -483,11 +499,12 @@ describe('LoginPage', () => {
     await fillAndSubmit('tester@parkio.dev', 'wrong-password');
 
     expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
-    expect(screen.getByText('Trace: trace-login-1')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(/trace-login-1/)).not.toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  it('shows a friendly message when the account is not verified', async () => {
+  it('offers a new verification link when the account is not verified', async () => {
     server.use(
       http.post(`${API_BASE}/auth/login`, () =>
         HttpResponse.json(
@@ -497,12 +514,53 @@ describe('LoginPage', () => {
       ),
     );
 
-    const { runtime } = renderLogin();
+    const { runtime } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/check-email" element={<CheckEmailPage />} />
+      </Routes>,
+      { initialEntries: ['/login'] },
+    );
     await fillAndSubmit('tester@parkio.dev', 'password-1');
 
     expect(await screen.findByText('Please verify your email before signing in.')).toBeInTheDocument();
-    expect(screen.getByText('Trace: trace-verify-1')).toBeInTheDocument();
+    expect(screen.queryByText(/trace-verify-1/)).not.toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Send the verification link again' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveValue('tester@parkio.dev');
+  });
+
+  it('checks the e-mail address with its own message instead of the browser bubble', async () => {
+    let logins = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/login`, () => {
+        logins += 1;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+
+    renderLogin();
+    await fillAndSubmit('a b@c.com', 'password-1');
+
+    expect(await screen.findByText('Enter a valid email')).toBeInTheDocument();
+    expect(logins).toBe(0);
+    // jsdom has no native validation bubble; a browser shows one unless the form opts out.
+    expect(screen.getByRole('button', { name: 'Sign in' }).closest('form')).toHaveAttribute('novalidate');
+  });
+
+  it('says that the connection failed, and reports it as a network failure', async () => {
+    server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.error()));
+
+    renderLogin();
+    await fillAndSubmit('tester@parkio.dev', 'password-1');
+
+    expect(
+      await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(trackProductEvent).toHaveBeenCalledWith('auth_login_failed', { authFailureReason: 'network' });
   });
 
   // #670: auth-service refuses a suspended account's login with 403 USER_NOT_ACTIVE. The user lands
@@ -548,6 +606,17 @@ describe('LoginPage', () => {
     server.use(
       http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)),
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(authResponse.user)),
+      http.get(`${API_BASE}/users/me`, () =>
+        HttpResponse.json({
+          id: 'profile-1',
+          authUserId: authResponse.user.id,
+          email: authResponse.user.email,
+          displayName: 'tester',
+          phoneNumber: null,
+          city: null,
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T10:00:00Z',
+        })),
       http.patch(`${API_BASE}/users/me`, () => HttpResponse.json({})),
     );
 

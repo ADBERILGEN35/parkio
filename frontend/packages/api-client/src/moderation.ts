@@ -96,6 +96,40 @@ export function createModerationApi(client: AxiosInstance) {
       );
     },
 
+    /**
+     * The reports behind a case, newest first (`size` 1-200). 404 CASE_NOT_FOUND for an unknown
+     * case; 403 OWN_CASE_DECISION / OWN_SPOT_DECISION for a case about the caller's own account
+     * or spot. A server without this endpoint answers 404 with no code. `description` is null
+     * for a reporter whose account was erased.
+     */
+    getCaseReports(
+      caseId: string,
+      paging?: { page?: number; size?: number },
+      options?: RequestOptions,
+    ): Promise<ModerationReport[]> {
+      return withUuidPathId(caseId, 'caseId', (id) =>
+        client
+          .get<ModerationReport[]>(`/moderation/cases/${id}/reports`, {
+            params: paging,
+            signal: options?.signal,
+          })
+          .then((r) => r.data),
+      );
+    },
+
+    /** Reports that opened no case, newest first (`size` 1-200); same refusals as above. */
+    getReportsWithoutCase(
+      paging?: { page?: number; size?: number },
+      options?: RequestOptions,
+    ): Promise<ModerationReport[]> {
+      return client
+        .get<ModerationReport[]>('/moderation/reports', {
+          params: { withoutCase: true, ...paging },
+          signal: options?.signal,
+        })
+        .then((r) => r.data);
+    },
+
     /** Recent appeals in every status — the backend takes no filter params. */
     getModerationAppeals(): Promise<ModerationAppeal[]> {
       return client.get<ModerationAppeal[]>('/moderation/appeals').then((r) => r.data);

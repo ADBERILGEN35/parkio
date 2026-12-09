@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import io.swagger.v3.oas.annotations.Hidden;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -91,6 +92,10 @@ public class InternalUserController {
      * Completes a claimed return check. {@code claimedAt} is the candidate's claim: the completion applies
      * only while that claim is still the plan's current claim (#787). An older notification-service sends
      * none, and the completion then applies as before.
+     *
+     * <p>A user's own change to the same preferences row can win the race; the completion is then tried once
+     * more in a new transaction on the fresh row, where the claim check decides again (an edited plan ignores
+     * it). Only a second lost race reaches the caller, as 409.
      */
     @PostMapping("/smart-return/{authUserId}/return-check-completed")
     public void completeSmartReturnCheck(@PathVariable("authUserId") UUID authUserId,
@@ -98,7 +103,11 @@ public class InternalUserController {
                                          @RequestParam("notificationSent") boolean notificationSent,
                                          @RequestParam("completedAt") Instant completedAt) {
         requireSmartReturnEnabled();
-        userService.completeSmartReturnCheck(authUserId, claimedAt, notificationSent, completedAt);
+        try {
+            userService.completeSmartReturnCheck(authUserId, claimedAt, notificationSent, completedAt);
+        } catch (OptimisticLockingFailureException lostRace) {
+            userService.completeSmartReturnCheck(authUserId, claimedAt, notificationSent, completedAt);
+        }
     }
 
     private void requireSmartReturnEnabled() {

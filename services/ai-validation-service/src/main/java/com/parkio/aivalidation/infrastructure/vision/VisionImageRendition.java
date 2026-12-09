@@ -11,11 +11,14 @@ import java.util.Iterator;
 import java.util.Locale;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /**
  * Vision-only image rendition: EXIF orientation, longest-edge downscale, JPEG encode.
@@ -24,6 +27,13 @@ import javax.imageio.stream.ImageOutputStream;
 public final class VisionImageRendition {
 
     public static final String OUTPUT_CONTENT_TYPE = "image/jpeg";
+
+    /**
+     * Most pixels a decode may produce. Larger photos are decoded with source subsampling, so
+     * the decoded raster (and the memory a validation needs) no longer depends on the stored
+     * size: a 40 MP photo decodes to at most this, not to a 117 MB raster.
+     */
+    static final long DECODE_PIXEL_BUDGET = 6_000_000L;
 
     private VisionImageRendition() {
     }
@@ -36,12 +46,15 @@ public final class VisionImageRendition {
                                  int maxSourceEdge, int targetLongestEdge, float jpegQuality,
                                  long maxOutputBytes) {
         if (source == null || source.length == 0) {
-            throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE, "empty image");
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE, "empty image");
         }
-        BufferedImage decoded = decode(source, contentType, maxDecodedPixels, maxSourceEdge);
+        Decoded decoded = decode(source, contentType, maxDecodedPixels, maxSourceEdge, targetLongestEdge);
         int orientation = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("jpeg")
                 ? readJpegOrientation(source) : 1;
-        BufferedImage oriented = applyOrientation(decoded, orientation);
+        BufferedImage oriented = applyOrientation(decoded.image(), orientation);
+        boolean swapsEdges = orientation == 6 || orientation == 8;
+        int originalWidth = swapsEdges ? decoded.sourceHeight() : decoded.sourceWidth();
+        int originalHeight = swapsEdges ? decoded.sourceWidth() : decoded.sourceHeight();
         BufferedImage scaled = scaleToLongestEdge(oriented, targetLongestEdge);
         byte[] jpeg = writeJpeg(scaled, jpegQuality);
         if (jpeg.length > maxOutputBytes) {
@@ -52,16 +65,39 @@ public final class VisionImageRendition {
                     "vision rendition exceeds cap (" + jpeg.length + " bytes)");
         }
         return new Result(jpeg, OUTPUT_CONTENT_TYPE, scaled.getWidth(), scaled.getHeight(),
-                oriented.getWidth(), oriented.getHeight(), source.length);
+                originalWidth, originalHeight, source.length);
     }
 
-    private static BufferedImage decode(byte[] content, String contentType,
-                                        long maxDecodedPixels, int maxSourceEdge) {
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
-            if (input == null) {
-                throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
-                        "unable to open image stream");
-            }
+    private record Decoded(BufferedImage image, int sourceWidth, int sourceHeight) {
+    }
+
+    /**
+     * Smallest subsampling step that keeps the decoded raster within the pixel budget, but
+     * never so coarse that the longest decoded edge drops below the rendition target.
+     */
+    static int subsamplingFor(int width, int height, int targetLongestEdge) {
+        int step = 1;
+        while (decodedPixels(width, height, step) > DECODE_PIXEL_BUDGET) {
+            step++;
+        }
+        int coarsest = Math.max(1, Math.max(width, height) / Math.max(1, targetLongestEdge));
+        return Math.min(step, coarsest);
+    }
+
+    private static long decodedPixels(int width, int height, int step) {
+        return (long) ceilDiv(width, step) * (long) ceilDiv(height, step);
+    }
+
+    private static int ceilDiv(int value, int step) {
+        return (value + step - 1) / step;
+    }
+
+    private static Decoded decode(byte[] content, String contentType,
+                                  long maxDecodedPixels, int maxSourceEdge, int targetLongestEdge) {
+        // In-memory stream: ImageIO's default cache is a file in java.io.tmpdir (a small tmpfs in
+        // the container), and a full /tmp must not fail a readable photo. The bytes are already in
+        // memory, so every failure below is about the photo itself.
+        try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
             Iterator<ImageReader> readers = contentType == null || contentType.isBlank()
                     ? ImageIO.getImageReaders(input)
                     : ImageIO.getImageReadersByMIMEType(contentType);
@@ -78,7 +114,7 @@ public final class VisionImageRendition {
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0) {
-                    throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+                    throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                             "invalid image dimensions");
                 }
                 if (width > maxSourceEdge || height > maxSourceEdge
@@ -86,19 +122,24 @@ public final class VisionImageRendition {
                     throw new MediaContentException(MediaContentException.Reason.TOO_LARGE,
                             "image dimensions exceed vision decode limits");
                 }
-                BufferedImage image = reader.read(0);
+                ImageReadParam param = reader.getDefaultReadParam();
+                int step = subsamplingFor(width, height, targetLongestEdge);
+                if (step > 1) {
+                    param.setSourceSubsampling(step, step, 0, 0);
+                }
+                BufferedImage image = reader.read(0, param);
                 if (image == null) {
-                    throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+                    throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                             "image decode returned null");
                 }
-                return image;
+                return new Decoded(image, width, height);
             } finally {
                 reader.dispose();
             }
         } catch (MediaContentException ex) {
             throw ex;
         } catch (IOException | RuntimeException ex) {
-            throw new MediaContentException(MediaContentException.Reason.UNAVAILABLE,
+            throw new MediaContentException(MediaContentException.Reason.UNDECODABLE,
                     "unable to decode image", ex);
         }
     }
@@ -252,7 +293,7 @@ public final class VisionImageRendition {
         }
         ImageWriter writer = writers.next();
         try (ByteArrayOutputStream out = new ByteArrayOutputStream();
-             ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {
+             ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
             writer.setOutput(ios);
             ImageWriteParam param = writer.getDefaultWriteParam();
             if (param.canWriteCompressed()) {

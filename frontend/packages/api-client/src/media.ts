@@ -1,6 +1,29 @@
 import type { AxiosInstance, AxiosProgressEvent, GenericAbortSignal } from 'axios';
-import type { ClaimedRegion, UploadMediaResponse } from '@parkio/types';
+import {
+  MEDIA_VARIANTS,
+  type ClaimedRegion,
+  type MediaAccessUrl,
+  type MediaVariant,
+  type UploadMediaResponse,
+} from '@parkio/types';
 import { IDEMPOTENCY_HEADER } from './idempotency';
+import { withUuidPathId } from './pathId';
+import type { RequestOptions } from './request-options';
+
+/** Options of the photo link calls. */
+export type MediaAccessUrlOptions = RequestOptions & {
+  /** Asks for this copy; left out, the server answers the original. */
+  variant?: MediaVariant;
+};
+
+/** The `variant` query parameter, sent only when a known copy was asked for. */
+export function mediaVariantParams(
+  variant: MediaVariant | undefined,
+): { params?: { variant: MediaVariant } } {
+  return variant !== undefined && (MEDIA_VARIANTS as readonly string[]).includes(variant)
+    ? { params: { variant } }
+    : {};
+}
 
 /**
  * React Native multipart descriptor. RN's `FormData` accepts a
@@ -59,6 +82,22 @@ export function createMediaApi(client: AxiosInstance) {
           timeout: 120_000,
         })
         .then((r) => r.data);
+    },
+
+    /**
+     * Short-lived signed URL for a medium (`GET /media/{mediaId}/access-url`); URLs expire, so do
+     * not cache them long. A media-service older than small copies ignores `variant` and answers
+     * the original: read the answer with `effectiveMediaVariant`.
+     */
+    getMediaAccessUrl(mediaId: string, options?: MediaAccessUrlOptions): Promise<MediaAccessUrl> {
+      return withUuidPathId(mediaId, 'mediaId', (id) =>
+        client
+          .get<MediaAccessUrl>(`/media/${id}/access-url`, {
+            signal: options?.signal,
+            ...mediaVariantParams(options?.variant),
+          })
+          .then((r) => r.data),
+      );
     },
   };
 }

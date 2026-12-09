@@ -28,6 +28,7 @@ import com.parkio.user.application.result.PublicProfileView;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
 import com.parkio.user.domain.PendingUserStatusEvent;
+import com.parkio.user.domain.PreferredLocale;
 import com.parkio.user.domain.SmartReturnTodayStatus;
 import com.parkio.user.domain.TrustBand;
 import com.parkio.user.domain.UserPreference;
@@ -37,6 +38,7 @@ import com.parkio.user.domain.UserTrustProfile;
 import com.parkio.user.domain.UserTrustScoreHistory;
 import com.parkio.user.domain.UserVehicleProfile;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
+import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
@@ -46,6 +48,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -142,6 +145,10 @@ public class UserApplicationService {
      * provisioned after a suspension starts {@code SUSPENDED}, not {@code ACTIVE}.
      */
     public UserProfile createProfile(CreateProfileCommand command) {
+        return createProfile(command, PreferredLocale.DEFAULT);
+    }
+
+    private UserProfile createProfile(CreateProfileCommand command, PreferredLocale locale) {
         if (!admitWrite(command.authUserId())) {
             throw new UserException(UserErrorCode.PROFILE_NOT_FOUND);
         }
@@ -156,7 +163,7 @@ public class UserApplicationService {
         applyLatestPendingStatusEvent(profile);
         profile = profiles.save(profile);
 
-        preferences.save(UserPreference.createDefault(profile.id()));
+        preferences.save(UserPreference.createDefault(profile.id(), locale));
         UserTrustProfile trust = trustProfiles.save(UserTrustProfile.createDefault(profile.id()));
         trustHistory.save(UserTrustScoreHistory.record(
                 profile.id(), null, trust.trustScore(), UserTrustScoreHistory.REASON_INITIAL, now));
@@ -172,6 +179,10 @@ public class UserApplicationService {
      * existsByAuthUserId} guard additionally tolerates a missing/duplicate inbox row.
      * Runs in the surrounding transaction so the profile and the inbox record commit
      * together. Invoked by the Kafka consumer in {@code infrastructure.messaging}.
+     *
+     * <p>The name typed at registration is not in the event (the clients send it afterwards), so the
+     * profile starts with a neutral name in the registration language: never one taken from the e-mail
+     * address, which other signed-in users can read on the public profile.
      */
     public void handleUserRegistered(UserRegisteredEvent event) {
         if (!claimEvent(event.eventId(), UserRegisteredEvent.TYPE)) {
@@ -181,8 +192,9 @@ public class UserApplicationService {
             return;
         }
         if (!profiles.existsByAuthUserId(event.userId())) {
-            String displayName = deriveDisplayName(event.email());
-            createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null));
+            PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
+            String displayName = defaultDisplayName(event.userId(), locale);
+            createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
         }
     }
 
@@ -387,11 +399,16 @@ public class UserApplicationService {
     public UserPreference updateMyPreferences(UUID authUserId, UpdatePreferencesCommand command) {
         UserPreference preference = requirePreferences(requireProfile(authUserId).id());
         boolean notificationsWereEnabled = preference.notificationsEnabled();
+        PreferredLocale previousLocale = preference.preferredLocale();
         preference.update(command.preferredRadiusMeters(), command.notificationsEnabled(), command.preferredLocale());
         UserPreference saved = preferences.save(preference);
         if (saved.notificationsEnabled() != notificationsWereEnabled) {
             // notification-service gates every push on this switch (#666): tell it, in this transaction.
             outbox.append(NotificationsSwitchChangedEvent.of(authUserId, saved.notificationsEnabled(), clock.instant()));
+        }
+        if (saved.preferredLocale() != previousLocale) {
+            // The account language outside this service (auth-service e-mails) follows the app language.
+            outbox.append(PreferredLocaleChangedEvent.of(authUserId, saved.preferredLocale().code(), clock.instant()));
         }
         return saved;
     }
@@ -421,11 +438,27 @@ public class UserApplicationService {
     public UserPreference updateMySmartReturnSettings(UUID authUserId, UpdateSmartReturnSettingsCommand command) {
         UserProfile profile = requireProfile(authUserId);
         UserPreference preference = requirePreferences(profile.id());
+        if (command.clearHome()) {
+            if (Boolean.TRUE.equals(command.enabled())) {
+                throw new IllegalArgumentException("clearHome cannot be combined with enabled=true");
+            }
+            if (command.homeLatitude() != null || command.homeLongitude() != null || command.homeLabel() != null) {
+                throw new IllegalArgumentException("clearHome cannot be combined with home values");
+            }
+        }
         boolean wasEnabled = preference.smartReturnEnabled();
         preference.updateSmartReturnSettings(command.enabled(), command.homeLatitude(), command.homeLongitude(),
                 command.homeLabel(), command.defaultReturnTime(), command.reminderLeadMinutes());
         if (!wasEnabled && preference.smartReturnEnabled()) {
             smartReturnMetrics.recordEnabled();
+        }
+        if (command.clearHome()) {
+            preference.clearHomeLocation();
+            preference.clearTodayPlan();
+            if (savedPlaces != null) {
+                // The saved HOME place is read before the legacy columns, so it goes in the same transaction.
+                savedPlaces.deleteHomeOf(profile.id());
+            }
         }
         UserPreference saved = preferences.save(preference);
         if (savedPlaces != null && saved.hasHomeLocation()) {
@@ -511,11 +544,19 @@ public class UserApplicationService {
      * Completes the return check claimed at {@code claimedAt}, the instant its candidate carried. It applies
      * only while that claim is still the plan's current claim, by {@link UserPreference#completeReturnCheck}
      * (#787); otherwise nothing changes. Without {@code claimedAt}, from an older notification-service, it
-     * applies as before.
+     * applies as before. A profile erased since the claim has nothing left to complete, so that completion
+     * is ignored too rather than failing the scheduler's batch.
      */
     public void completeSmartReturnCheck(UUID authUserId, Instant claimedAt, boolean notificationSent,
                                          Instant completedAt) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
+        Optional<UserProfile> profile = admitWrite(authUserId)
+                ? profiles.findByAuthUserId(authUserId)
+                : Optional.empty();
+        if (profile.isEmpty()) {
+            log.info("Ignored a Smart Return check completion: the profile no longer exists");
+            return;
+        }
+        UserPreference preference = requirePreferences(profile.get().id());
         if (!preference.completeReturnCheck(claimedAt, notificationSent, completedAt)) {
             log.info("Ignored a Smart Return check completion: its claim is no longer the plan's current claim");
             return;
@@ -596,15 +637,9 @@ public class UserApplicationService {
         return preference;
     }
 
-    private static String deriveDisplayName(String email) {
-        String base = email == null ? null : email.trim();
-        int at = base == null ? -1 : base.indexOf('@');
-        String local = at > 0 ? base.substring(0, at) : base;
-        if (local == null || local.length() < UserProfile.DISPLAY_NAME_MIN) {
-            return "user";
-        }
-        return local.length() > UserProfile.DISPLAY_NAME_MAX
-                ? local.substring(0, UserProfile.DISPLAY_NAME_MAX)
-                : local;
+    /** "Sürücü" or "Driver" and the first 4 id characters, as the apps' anonymous leaderboard labels a user. */
+    static String defaultDisplayName(UUID authUserId, PreferredLocale locale) {
+        String shortId = authUserId.toString().replace("-", "").substring(0, 4).toUpperCase(Locale.ROOT);
+        return (locale == PreferredLocale.EN ? "Driver " : "Sürücü ") + shortId;
     }
 }

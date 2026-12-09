@@ -20,6 +20,7 @@ import {
 import {
   REWARD_HINTS,
   anonymousDriverLabel,
+  isOwnEntry,
   partitionLeaderboard,
   standingProgress,
   truncateDisplayName,
@@ -65,7 +66,7 @@ export default function LeaderboardScreen() {
   const standingRank = selfEntry?.rank ?? null;
   const progressInfo = standingProgress(myLevel.data);
 
-  const isSelf = (entry: LeaderboardEntry) => entry.userId === user?.id;
+  const isSelf = (entry: LeaderboardEntry) => isOwnEntry(entry, user?.id);
   const nameOf = (entry: LeaderboardEntry) =>
     isSelf(entry)
       ? t('leaderboard.you')
@@ -84,7 +85,7 @@ export default function LeaderboardScreen() {
       />
       <TopContributors
         entries={podium}
-        selfId={user?.id}
+        isSelf={isSelf}
         nameOf={nameOf}
       />
     </View>
@@ -223,11 +224,11 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function TopContributors({
   entries,
-  selfId,
+  isSelf: isOwn,
   nameOf,
 }: {
   entries: LeaderboardEntry[];
-  selfId?: string;
+  isSelf: (entry: LeaderboardEntry) => boolean;
   nameOf: (entry: LeaderboardEntry) => string;
 }) {
   const theme = useTheme();
@@ -240,7 +241,7 @@ function TopContributors({
 
   if (entries.length === 1) {
     const only = entries[0];
-    const isSelf = only.userId === selfId;
+    const isSelf = isOwn(only);
     return (
       <Card tone={2} padding={16} shadow={false} style={styles.solo}>
         <MaterialCommunityIcons name="medal" size={28} color={MEDAL_COLORS[0]} />

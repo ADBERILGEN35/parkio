@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { createIdempotencyKey, type MediaFilePart } from '@parkio/api-client';
+import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { mediaApi } from '@/services/api';
-import { useShareDraftStore } from './state/shareDraftStore';
+import { retryAfterMs } from '@/lib/retryAfter';
+import {
+  PHOTO_ALREADY_USED_CODES,
+  PHOTO_QUOTA_CODE,
+  PHOTO_REFUSED_CODES,
+  useShareDraftStore,
+} from './state/shareDraftStore';
+import { EmptyDraftPhotoError, uploadDraftPhoto } from './uploadDraftPhoto';
 
 interface UploadRun {
   photoKey: string;
@@ -35,7 +41,6 @@ export function useDraftUpload() {
   const mediaId = useShareDraftStore((s) => s.mediaId);
   const phase = useShareDraftStore((s) => s.uploadPhase);
   const activeRef = useRef<UploadRun | null>(null);
-  const idempotencyRef = useRef<{ photoKey: string; key: string } | null>(null);
 
   const run = useCallback(async () => {
     const state = useShareDraftStore.getState();
@@ -58,9 +63,12 @@ export function useDraftUpload() {
       return;
     }
 
-    // One idempotency key per photo: retries dedupe server-side.
-    if (idempotencyRef.current?.photoKey !== photoKey) {
-      idempotencyRef.current = { photoKey, key: createIdempotencyKey() };
+    // One idempotency key per photo, kept with the saved draft: retries, also after a restart,
+    // are replayed server-side. A replay only returns this user's own earlier answer.
+    let uploadKey = currentPhoto.uploadKey;
+    if (!uploadKey) {
+      uploadKey = createIdempotencyKey();
+      state.setUploadKey(uploadKey);
     }
 
     const filePart: MediaFilePart = {
@@ -76,7 +84,7 @@ export function useDraftUpload() {
     const isCurrent = () => activeRef.current === upload && draftPhotoKey() === photoKey;
     state.setUpload('uploading', 0);
     try {
-      const response = await mediaApi.uploadMedia(filePart, idempotencyRef.current.key, {
+      const response = await uploadDraftPhoto(filePart, uploadKey, {
         signal: abort.signal,
         claimedRegion: optionalRegion,
         onUploadProgress: (event) => {
@@ -102,9 +110,22 @@ export function useDraftUpload() {
         store.setUpload(upload.cancelledByUser ? 'cancelled' : 'idle', 0);
       } else if (!onlineRef.current) {
         store.setUpload('offline');
+      } else if (isParkioApiError(error) && PHOTO_ALREADY_USED_CODES.includes(error.code)) {
+        store.setUpload('duplicate');
+      } else if (isParkioApiError(error) && error.code === PHOTO_QUOTA_CODE) {
+        const waitMs = retryAfterMs(error);
+        store.setUpload('failed', undefined, PHOTO_QUOTA_CODE, waitMs === null ? null : Date.now() + waitMs);
       } else {
         console.warn('[share] upload failed', error);
-        store.setUpload('failed');
+        // Only a refusal of the picture itself says why and asks for another one. A file found
+        // empty on the phone may only not have been written yet, so that one keeps the retry.
+        const refusedCode =
+          !(error instanceof EmptyDraftPhotoError) &&
+          isParkioApiError(error) &&
+          PHOTO_REFUSED_CODES.includes(error.code)
+            ? error.code
+            : null;
+        store.setUpload('failed', undefined, refusedCode);
       }
     } finally {
       if (activeRef.current === upload) {

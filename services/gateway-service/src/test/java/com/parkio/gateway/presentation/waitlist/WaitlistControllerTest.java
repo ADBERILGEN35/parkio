@@ -524,7 +524,9 @@ class WaitlistControllerTest {
                 .uri("/api/v1/waitlist/export")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer super-token")
                 .exchange()
-                .expectStatus().isOk();
+                .expectStatus().isOk()
+                // The CSV header commits the 200 before the pages are read: wait for the last page.
+                .expectBody().returnResult();
     }
 
     @Test

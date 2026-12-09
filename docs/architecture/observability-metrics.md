@@ -133,6 +133,10 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.sync.unchanged_feed_seconds` | gauge | İZUM and İSPARK: seconds the feed has repeated its previous run unchanged, as of the last completed run; 0 after a change. In memory, so after a restart it counts from the previous run. Operator only: public freshness does not use it (CL-F22, owner option C). |
 | `parkio.municipal.sync.unchanged_feed_threshold_seconds` | gauge | The configured `unchanged-feed-alert-after` per source (default 4h; 0 disables). Alert `MunicipalFeedUnchangedTooLong` fires when the age reaches it. |
 | `parkio.municipal.izum.unknown_status` | counter | İZUM records per sync run whose status is neither `Opened` nor `Closed` (any case): `kind=unrecognised`, or `kind=missing` when absent or blank; label `source_key`. They stay open, as before, and the value is never a label: the first sighting of each value after a start is logged once, sanitised and capped at 40 characters. The feed's status vocabulary is not verified (CL-F22). |
+| `parkio.municipal.ispark.rejected_records` | counter | İSPARK records a run rejected, by `reason` (a validator code or `park_id_repeated`; a record with several reasons counts once for each). Never carries the record id; the run names up to 10 of them in `municipal_sync_record_rejected` lines. |
+| `parkio.municipal.anpark.rejected_records` | counter | The same for ANPARK (`id_repeated` for a repeated id). Records with `active=false` are not counted. |
+| `parkio.municipal.kayseri.rejected_records` | counter | The same for Kayseri (`id_repeated` for a repeated `CBNO`). |
+| `parkio.municipal.occupancy.retention.batch_timeouts` | counter | Occupancy retention batches cancelled by `statement-timeout` (default 30 s); each also ends its run as a failure (`parkio.municipal.occupancy.retention.failures`). No labels. |
 | `parkio.municipal.source.consecutive_failures` | gauge | Trailing FAILED streak; labels `source_key`, `source_mode` (İZUM + OSM). |
 | `parkio.municipal.source.seconds_since_success` | gauge | Seconds since last SUCCESS/PARTIAL_SUCCESS (`-1` if never); observational for OPERATOR_IMPORTED when mode-aware SLA is on. |
 | `parkio.municipal.source.last_success_unixtime` | gauge | Last success unix epoch (`-1` if never). |
@@ -271,6 +275,10 @@ exact scores.
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
 | `parkio_parking_trust_outcome_received_total` | counter | none | Durable outcome candidates received by trust shadow |
+| `parkio_parking_trust_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
+| `parkio_parking_trust_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row (unreadable, or a failed update) and each daily retry that fails again. `trust_shadow_outcome_attempts` holds the outcomes and their last failure |
+| `parkio_parking_trust_outcome_set_aside_current` | gauge | none | Outcomes set aside now (5 or more failed runs in a row and not written since), also those set aside before the process started; read from `trust_shadow_outcome_attempts` at most once a minute (an outcome's row is deleted when its ledger row is written). Alert `ParkioTrustOutcomesSetAside` |
+| `parkio_parking_outcome_trigger_dead_lettered_total` | counter | `stage` | Outcome triggers dead-lettered: their failure count reached `parkio.parking.outcome.max-processing-attempts` (10 by default). `stage` is the last failure: `UNREADABLE_TRIGGER` (a type this build cannot read), `PERSISTENCE_FAILURE` (a database error while the trigger was handled) or an evaluation stage. Each trigger is handled in its own transaction, so a dead-lettered row holds up nothing; it stays in `outcome_evaluation_triggers` with `dead_lettered = true` until it is redriven. Alert `ParkioOutcomeTriggerDeadLettered` |
 | `parkio_parking_trust_evidence_produced_total` | counter | bounded evidence tags | Canonical trust evidence items produced |
 | `parkio_parking_trust_evidence_skipped_total` | counter | bounded evidence tags + `eligibility_result` | Ineligible or ambiguous evidence skipped |
 | `parkio_parking_trust_update_success_total` | counter | bounded evidence tags + level/direction bands | Successful shadow trust updates |
@@ -458,7 +466,7 @@ to count them would couple triage to runtime. Hosted beta monitors this at the b
 `job="kafka-exporter"`.
 
 The exporter connects to the private broker at `kafka:9092`, filters to Parkio topics
-(`parkio.*`) and service consumer groups (`*-service`), and exposes:
+(`parkio.*`) and the services' consumer groups (`parkio.*`; every listener sets its own group id), and exposes:
 
 | Metric | Meaning |
 |---|---|
@@ -475,7 +483,7 @@ inspection/redrive. It is not an application business counter.
 Useful Grafana/Prometheus queries:
 
 ```promql
-max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~".*-service",topic=~"parkio\\..+"})
+max by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~"parkio\\..+",topic=~"parkio\\..+"})
 sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})
 up{job="kafka-exporter"}
 kafka_brokers

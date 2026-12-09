@@ -11,7 +11,11 @@ import java.util.UUID;
  */
 public interface MediaSpotLinkRepository {
 
-    /** Records that the media belongs to the spot. The first link of a media object is kept. */
+    /**
+     * Records that the media belongs to the spot. A media object keeps its link, except that it
+     * follows a re-share: it moves to a spot whose review has not failed from one whose review failed
+     * or that was created earlier ({@code spot_owners}).
+     */
     void link(UUID mediaId, UUID parkingSpotId, Instant linkedAt);
 
     /** The spot the media belongs to, if a result has linked them. */

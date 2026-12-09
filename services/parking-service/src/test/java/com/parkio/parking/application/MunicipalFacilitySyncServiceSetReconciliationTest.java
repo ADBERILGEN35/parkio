@@ -494,6 +494,24 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
     }
 
     @Test
+    void aQuoteOrBackslashInARefusedIdCannotEndItsQuotedToken(CapturedOutput output) {
+        String hostile = "B\" reason=none forged=\"\\";
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record(hostile));
+        stubSuccessfulFetch(payload, List.of(facility("A"), facility(hostile)), Set.of("A"));
+        when(ingestWriter.persistLiveAdapterFacility(
+                        eq(SOURCE_ID), eq(RUN_ID), any(), argThat(facility -> !facility.externalId().equals("A")),
+                        any(), eq(NOW)))
+                .thenThrow(new DataIntegrityViolationException("value too long"));
+
+        service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        assertThat(output.getOut()).contains(
+                "externalId=\"B\\\" reason=none forged=\\\"\\\\\" reason=DataIntegrityViolationException");
+    }
+
+    @Test
     void aFeedWithoutOneUsableRecordFailsTheRunAndKeepsItsCounts() {
         ArrayNode payload = mapper.createArrayNode();
         payload.add(record("A"));

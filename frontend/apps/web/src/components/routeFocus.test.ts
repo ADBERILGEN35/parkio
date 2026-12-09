@@ -86,3 +86,100 @@ describe('focusRouteTarget follows the page while it loads', () => {
     });
   });
 });
+
+/**
+ * In-app navigation to a page whose code is not loaded yet: the link keeps focus, Suspense hides the
+ * page being left (`display: none`) and shows its fallback until the page arrives.
+ */
+describe('focusRouteTarget after in-app navigation to a page that loads late', () => {
+  function clickedLink() {
+    const nav = document.body.appendChild(document.createElement('nav'));
+    const link = nav.appendChild(document.createElement('a'));
+    link.href = '/notifications';
+    link.textContent = 'Notifications';
+    link.focus();
+    return link;
+  }
+
+  /** The page being left, hidden the way Suspense hides it, and the app's main region around both. */
+  function shell() {
+    const main = document.body.appendChild(document.createElement('main'));
+    const previous = main.appendChild(document.createElement('div'));
+    previous.style.setProperty('display', 'none', 'important');
+    previous.appendChild(document.createElement('h1')).textContent = 'My spots';
+    const slot = main.appendChild(document.createElement('div'));
+    return { main, slot };
+  }
+
+  function arrive(slot: HTMLElement, heading: string) {
+    const h1 = document.createElement('h1');
+    h1.textContent = heading;
+    slot.replaceChildren(h1);
+    return h1;
+  }
+
+  it('skips the hidden heading of the page left behind and focuses the loading page', async () => {
+    clickedLink();
+    const { slot } = shell();
+    const loading = arrive(slot, 'Loading…');
+
+    focusRouteTarget();
+    expect(loading).toHaveFocus();
+
+    const page = await (async () => {
+      let h1!: HTMLElement;
+      await mutate(() => {
+        h1 = arrive(slot, 'Notifications');
+      });
+      return h1;
+    })();
+    expect(page).toHaveFocus();
+  });
+
+  it('moves focus from the link to the page heading once the page renders', async () => {
+    const link = clickedLink();
+    const { slot } = shell();
+    slot.appendChild(document.createElement('p')).textContent = 'Loading…';
+    // Only hidden headings: focus may go to the main region meanwhile, but must end on the page.
+    focusRouteTarget();
+    expect(link).not.toHaveFocus();
+
+    let page!: HTMLElement;
+    await mutate(() => {
+      page = arrive(slot, 'Notifications');
+    });
+    expect(page).toHaveFocus();
+  });
+
+  it('keeps following while focus is still on the link that started the navigation', async () => {
+    const link = clickedLink();
+    const previous = document.body.appendChild(document.createElement('div'));
+    previous.style.display = 'none';
+    previous.appendChild(document.createElement('h1')).textContent = 'My spots';
+    focusRouteTarget();
+    expect(link).toHaveFocus();
+
+    const slot = document.body.appendChild(document.createElement('div'));
+    let page!: HTMLElement;
+    await mutate(() => {
+      page = arrive(slot, 'Notifications');
+    });
+    expect(page).toHaveFocus();
+  });
+
+  it('never takes focus from a control the user moved to while the page loads', async () => {
+    const link = clickedLink();
+    const { slot } = shell();
+    slot.appendChild(document.createElement('p')).textContent = 'Loading…';
+    const other = document.body.appendChild(document.createElement('button'));
+    other.textContent = 'Search';
+    focusRouteTarget();
+    other.focus();
+
+    await mutate(() => {
+      arrive(slot, 'Notifications');
+    });
+    expect(other).toHaveFocus();
+    expect(link).not.toHaveFocus();
+  });
+});

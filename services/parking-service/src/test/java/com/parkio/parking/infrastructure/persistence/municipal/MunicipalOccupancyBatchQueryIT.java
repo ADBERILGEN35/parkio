@@ -119,8 +119,8 @@ class MunicipalOccupancyBatchQueryIT {
         }
 
         @Override
-        public int deleteExpiredExcludingLatest(Instant cutoff, int batchSize) {
-            return delegate.deleteExpiredExcludingLatest(cutoff, batchSize);
+        public RetentionBatch deleteExpiredExcludingLatest(Instant cutoff, int batchSize, RetentionPosition from) {
+            return delegate.deleteExpiredExcludingLatest(cutoff, batchSize, from);
         }
     }
 

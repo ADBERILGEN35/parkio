@@ -1,11 +1,28 @@
 import { AUTH_USER_STATUSES, type AuthUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { formatInstant } from '@/lib/format';
+
+/** The search waits for a pause in typing before it asks auth-service. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+/** A pasted user id: auth-service searches by e-mail only, so an id opens that user's page. */
+const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** "All statuses", then every account status, so that the filter can select each one (#809). */
 const STATUSES: Array<AuthUserStatus | ''> = ['', ...AUTH_USER_STATUSES];
@@ -25,12 +42,31 @@ export function AdminUsersPage() {
   const { adminApi } = useParkioSdk();
   const { t } = useTranslation('admin');
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const q = params.get('q') ?? '';
   const status = (params.get('status') ?? '') as AuthUserStatus | '';
   const page = Number(params.get('page') ?? '0') || 0;
+  // What is typed; it reaches the address (and the request) after a pause, with page 0 at the
+  // same moment, so no request is sent for the old search on the first page.
+  const [draft, setDraft] = useState(q);
+  const searchedDraft = useDebouncedValue(draft, SEARCH_DEBOUNCE_MS);
+  const latest = useRef({ q, params, setParams });
+  latest.current = { q, params, setParams };
+  useEffect(() => setDraft(q), [q]);
+  useEffect(() => {
+    const current = latest.current;
+    if (searchedDraft === current.q) return;
+    const merged = new URLSearchParams(current.params);
+    if (searchedDraft) merged.set('q', searchedDraft);
+    else merged.delete('q');
+    merged.set('page', '0');
+    current.setParams(merged, { replace: true });
+  }, [searchedDraft]);
 
   const query = useQuery({
     queryKey: adminKeys.users(q, status, page),
+    // The table stays while the next page or search loads.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       adminApi.listUsers({
         q: q || undefined,
@@ -56,14 +92,21 @@ export function AdminUsersPage() {
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('users.subtitle')}</p>
       <Card title={t('users.filters')}>
         <div className="flex flex-col gap-sm md:flex-row md:items-end">
-          <label className="min-w-0 flex-1">
-            <span className="mb-xs block text-label-md font-semibold">{t('users.searchLabel')}</span>
+          <div className="min-w-0 flex-1">
             <Input
-              value={q}
-              onChange={(e) => update({ q: e.target.value })}
+              label={t('users.searchLabel')}
+              value={draft}
+              onChange={(e) => {
+                const id = e.target.value.trim();
+                if (USER_ID_PATTERN.test(id)) {
+                  navigate(`/admin/users/${id.toLowerCase()}`);
+                  return;
+                }
+                setDraft(e.target.value);
+              }}
               placeholder={t('users.searchPlaceholder')}
             />
-          </label>
+          </div>
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('users.statusLabel')}</span>
             <select
@@ -89,12 +132,26 @@ export function AdminUsersPage() {
           <LoadingState label={t('common:actions.loading')} />
         ) : query.isError ? (
           <FriendlyApiErrorMessage error={query.error} />
+        ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
+          // A page past the last one (an old link or `?page=`): offer the last page instead.
+          <EmptyState
+            title={t('users.pagination.beyondLast')}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => update({ page: String(Math.max(query.data.totalPages - 1, 0)) })}
+              >
+                {t('users.pagination.lastPage')}
+              </Button>
+            }
+          />
         ) : query.data.content.length === 0 ? (
           <EmptyState title={t('users.emptyTitle')} description={t('users.emptyDescription')} />
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-body-sm">
+              <table className="w-full min-w-[640px] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('users.table.email')}</th>
@@ -112,7 +169,7 @@ export function AdminUsersPage() {
                         <Link className="font-medium text-primary no-underline hover:underline" to={`/admin/users/${user.id}`}>
                           {user.email}
                         </Link>
-                        <div className="font-mono text-body-sm text-on-surface-variant">{user.id}</div>
+                        <div className="font-mono text-body-md text-on-surface-variant">{user.id}</div>
                       </td>
                       <td className="px-sm py-sm">
                         <SoftBadge tone={user.status === 'ACTIVE' ? 'success' : 'warning'}>
@@ -122,14 +179,14 @@ export function AdminUsersPage() {
                       <td className="px-sm py-sm">{user.emailVerified ? t('common.yes') : t('common.no')}</td>
                       <td className="px-sm py-sm">{user.roles.map((role) => roleLabel(t, role)).join(', ')}</td>
                       <td className="px-sm py-sm">{user.activeSessionCount}</td>
-                      <td className="px-sm py-sm">{new Date(user.createdAt).toLocaleString()}</td>
+                      <td className="px-sm py-sm">{formatInstant(user.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <div className="mt-md flex items-center justify-between gap-sm">
-              <p className="m-0 text-body-sm text-on-surface-variant">
+              <p className="m-0 text-body-md text-on-surface-variant">
                 {t('users.pagination.summary', {
                   page: query.data.page + 1,
                   totalPages: Math.max(query.data.totalPages, 1),

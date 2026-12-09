@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.izum;
 
+import com.parkio.parking.externalsource.MunicipalLogText;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.LinkedHashMap;
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Component;
  *       missing. Its labels are {@code source_key} and {@code kind} only, never the value.</li>
  *   <li>The first time a value is seen after start, one WARN line names it, sanitised: ISO control
  *       characters and the Unicode categories format (Cf), line and paragraph separator (Zl, Zp),
- *       surrogate (Cs), private use (Co) and unassigned (Cn) become {@code ?}, and it is capped at
+ *       surrogate (Cs), private use (Co) and unassigned (Cn) become {@code ?}, a double quote or
+ *       backslash is escaped ({@link MunicipalLogText}), and it is capped at
  *       {@value #MAX_LOGGED_LENGTH} code points. At most {@value #MAX_REMEMBERED_VALUES} values are
  *       remembered; later new values are counted, and one line says they are no longer logged.</li>
  * </ul>
@@ -105,32 +107,8 @@ public class IzumStatusObserver {
         return seen.add(key);
     }
 
-    /** The trimmed value with unsafe characters replaced and its length capped, for one log line. */
+    /** The trimmed value made printable between double quotes and its length capped, for one log line. */
     static String sanitise(String status) {
-        String value = status.trim();
-        StringBuilder out = new StringBuilder();
-        int length = 0;
-        for (int i = 0; i < value.length(); ) {
-            int codePoint = value.codePointAt(i);
-            i += Character.charCount(codePoint);
-            if (length == MAX_LOGGED_LENGTH) {
-                out.append('…');
-                break;
-            }
-            out.appendCodePoint(unsafe(codePoint) ? '?' : codePoint);
-            length++;
-        }
-        return out.toString();
-    }
-
-    private static boolean unsafe(int codePoint) {
-        int type = Character.getType(codePoint);
-        return Character.isISOControl(codePoint)
-                || type == Character.FORMAT
-                || type == Character.LINE_SEPARATOR
-                || type == Character.PARAGRAPH_SEPARATOR
-                || type == Character.SURROGATE
-                || type == Character.PRIVATE_USE
-                || type == Character.UNASSIGNED;
+        return MunicipalLogText.quotable(status.trim(), MAX_LOGGED_LENGTH);
     }
 }

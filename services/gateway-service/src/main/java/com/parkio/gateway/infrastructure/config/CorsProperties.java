@@ -14,6 +14,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class CorsProperties {
 
     private List<String> allowedOrigins = new ArrayList<>();
+    /**
+     * Origins that only post the public waitlist form (the marketing site): no credentials and
+     * no other path. An origin listed here is treated this way even if it is also an allowed origin.
+     */
+    private List<String> publicOrigins = new ArrayList<>();
     private List<String> allowedMethods = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
     private List<String> allowedHeaders = List.of("*");
     private boolean allowCredentials = false;
@@ -25,6 +30,14 @@ public class CorsProperties {
 
     public void setAllowedOrigins(List<String> allowedOrigins) {
         this.allowedOrigins = allowedOrigins;
+    }
+
+    public List<String> getPublicOrigins() {
+        return publicOrigins;
+    }
+
+    public void setPublicOrigins(List<String> publicOrigins) {
+        this.publicOrigins = publicOrigins;
     }
 
     public List<String> getAllowedMethods() {

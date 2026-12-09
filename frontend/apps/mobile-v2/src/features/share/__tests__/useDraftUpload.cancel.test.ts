@@ -1,25 +1,23 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
-import * as api from '@/services/api';
+import * as upload from '@/features/share/uploadDraftPhoto';
 
 // Like the real client: a pending upload rejects as soon as its signal aborts.
-jest.mock('@/services/api', () => ({
-  mediaApi: {
-    uploadMedia: jest.fn(
-      (_file: unknown, _key: unknown, opts?: { signal?: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          opts?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-        }),
-    ),
-  },
+jest.mock('@/features/share/uploadDraftPhoto', () => ({
+  uploadDraftPhoto: jest.fn(
+    (_file: unknown, _key: unknown, opts?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      }),
+  ),
 }));
 
 jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => true,
 }));
 
-const uploadMedia = api.mediaApi.uploadMedia as jest.Mock;
+const uploadMedia = upload.uploadDraftPhoto as jest.Mock;
 
 async function flush() {
   await act(async () => {

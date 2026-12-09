@@ -15,7 +15,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
       "targets": [{
-        "expr": "kafka_consumergroup_lag{consumergroup=~\".*-service\",topic=~\"parkio\\\\..+\"}",
+        "expr": "kafka_consumergroup_lag{consumergroup=~\"parkio\\\\..+\",topic=~\"parkio\\\\..+\"}",
         "legendFormat": "{{consumergroup}} {{topic}}"
       }]
     },

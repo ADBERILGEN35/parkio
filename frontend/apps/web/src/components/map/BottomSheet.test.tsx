@@ -1,7 +1,7 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BottomSheet, type SheetState } from './BottomSheet';
 
 function Harness({ initial = 'collapsed' as SheetState }) {
@@ -160,9 +160,12 @@ describe('BottomSheet', () => {
     const content = screen.getByRole('button', { name: 'Sheet body content' });
     content.focus();
     expect(content).toHaveFocus();
+    const focusHandle = vi.spyOn(handle(), 'focus');
 
     await user.click(screen.getByRole('button', { name: 'collapse-sheet' }));
     expect(handle()).toHaveFocus();
     expect(screen.getByTestId('state')).toHaveTextContent('collapsed');
+    // The sheet is still sliding then: a focus that scrolls would move the page under it.
+    expect(focusHandle).toHaveBeenCalledWith({ preventScroll: true });
   });
 });
