@@ -6,10 +6,12 @@ import { useTheme } from '@/theme/ThemeProvider';
 export default function MainLayout() {
   const theme = useTheme();
   const authStatus = useAuthStore((s) => s.status);
+  const sessionEnded = useAuthStore((s) => s.sessionEndReason !== null);
   const pathname = usePathname();
 
   if (authStatus === 'anonymous') {
-    return <Redirect href="/(onboarding)/welcome" />;
+    // A session the server ended goes to sign-in, which says why; a user's own sign-out does not.
+    return <Redirect href={sessionEnded ? '/(auth)/login' : '/(onboarding)/welcome'} />;
   }
   if (authStatus === 'restorePending') {
     return <Redirect href="/session-restore" />;

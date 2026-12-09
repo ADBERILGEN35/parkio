@@ -58,7 +58,7 @@ export const apiClient = createApiClient({
       return;
     }
     tokenStorage.clearTokens();
-    useAuthStore.getState().clearSession();
+    useAuthStore.getState().clearSession('expired');
     clearPendingAuthGateIntent();
   },
   onAccountNotActive: () => useAuthStore.getState().markSuspended(),
@@ -130,7 +130,7 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       // Definite, not transient: the server has already rotated the token it was sent, so a
       // retry would replay a spent token, trip reuse detection and revoke every session.
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }
@@ -156,7 +156,7 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       // The session ends here, durable record included: the api client calls no onAuthFailure
       // for a request whose session has ended meanwhile (#786), so nothing else clears it.
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }
@@ -179,7 +179,7 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
         return FOR_ENDED_SESSION;
       }
       tokenStorage.clearTokens();
-      useAuthStore.getState().clearSession();
+      useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }

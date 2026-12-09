@@ -25,6 +25,7 @@ import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { adoptSession, SessionPersistenceFailure } from '@/services/auth';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useToast } from '@/providers/ToastProvider';
 
@@ -44,6 +45,10 @@ export default function LoginScreen() {
   // The keyboard's submit key is not disabled like the button, and two presses can land in one
   // frame: a second sign-in would open a second session.
   const inFlight = useRef(false);
+  // Shown once: a session the server ended while the app was open (expired, revoked elsewhere).
+  const [sessionEnded] = useState(
+    () => useAuthStore.getState().consumeSessionEndReason() !== null,
+  );
 
   const submit = async () => {
     if (inFlight.current) return;
@@ -103,7 +108,10 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthScreen title={t('auth.login.title')}>
+    <AuthScreen
+      title={t('auth.login.title')}
+      subtitle={sessionEnded ? t('auth.login.sessionEnded') : undefined}
+    >
       <TextField
         label={t('auth.email')}
         placeholder={t('auth.emailPlaceholder')}

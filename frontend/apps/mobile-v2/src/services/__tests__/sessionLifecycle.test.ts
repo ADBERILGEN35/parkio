@@ -183,6 +183,8 @@ describe('session lifecycle through the real api client (#672)', () => {
       // The SecureStore delete is not awaited by the 401 path.
       await Promise.resolve();
       expectSignedOut();
+      // Sign-in then says that the session ended.
+      expect(useAuthStore.getState().sessionEndReason).toBe('expired');
     });
   });
 
