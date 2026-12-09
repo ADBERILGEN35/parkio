@@ -12,6 +12,7 @@ import java.util.List;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
@@ -35,13 +36,23 @@ class UserKafkaConsumerErrorHandlerTest {
             new ConsumerRecord<>("parkio.auth.user", 0, 42L, "key", "{}");
 
     @Test
-    void retriesADatabaseOutageForAboutAMinuteBeforeDeadLettering() {
-        long totalMillis = 0;
-        BackOffExecution execution = UserKafkaConsumerConfig.retryBackOff().start();
-        for (long next = execution.nextBackOff(); next != BackOffExecution.STOP; next = execution.nextBackOff()) {
-            totalMillis += next;
+    void retriesADatabaseOutageForAboutFiveMinutesWithPausesOfAtMostHalfAMinute() {
+        for (Exception failure : List.<Exception>of(
+                new CannotCreateTransactionException("Could not open JPA EntityManager for transaction"),
+                new QueryTimeoutException("timeout"),
+                new DataAccessResourceFailureException("connection refused"),
+                new UserException(UserErrorCode.PROFILE_BUSY))) {
+            BackOff backOff = UserKafkaConsumerConfig.backOffFor(listenerFailure(failure));
+            assertThat(backOff).as(failure.getClass().getSimpleName()).isNotNull();
+            assertThat(totalMillis(backOff)).isBetween(270_000L, 330_000L);
+            assertThat(longestPauseMillis(backOff)).isLessThanOrEqualTo(30_000L);
         }
-        assertThat(totalMillis).isBetween(45_000L, 90_000L);
+    }
+
+    @Test
+    void retriesAnyOtherFailureForAboutAMinute() {
+        assertThat(UserKafkaConsumerConfig.backOffFor(listenerFailure(new IllegalStateException("bug")))).isNull();
+        assertThat(totalMillis(UserKafkaConsumerConfig.retryBackOff())).isBetween(45_000L, 90_000L);
     }
 
     @Test
@@ -63,7 +74,7 @@ class UserKafkaConsumerErrorHandlerTest {
     @Test
     void deadLettersATransientFailureOnceTheRetryBudgetIsSpent() {
         when(container.isRunning()).thenReturn(false);
-        int retries = countRetries(UserKafkaConsumerConfig.retryBackOff());
+        int retries = countRetries(UserKafkaConsumerConfig.transientRetryBackOff());
 
         for (int delivery = 0; delivery < retries; delivery++) {
             assertThat(handler.handleOne(listenerFailure(new CannotCreateTransactionException("db down")), record,
@@ -90,6 +101,24 @@ class UserKafkaConsumerErrorHandlerTest {
 
         assertThat(recovered).isTrue();
         assertThat(deadLettered).containsExactly(record);
+    }
+
+    private static long totalMillis(BackOff backOff) {
+        long total = 0;
+        BackOffExecution execution = backOff.start();
+        for (long next = execution.nextBackOff(); next != BackOffExecution.STOP; next = execution.nextBackOff()) {
+            total += next;
+        }
+        return total;
+    }
+
+    private static long longestPauseMillis(BackOff backOff) {
+        long longest = 0;
+        BackOffExecution execution = backOff.start();
+        for (long next = execution.nextBackOff(); next != BackOffExecution.STOP; next = execution.nextBackOff()) {
+            longest = Math.max(longest, next);
+        }
+        return longest;
     }
 
     private static int countRetries(BackOff backOff) {
