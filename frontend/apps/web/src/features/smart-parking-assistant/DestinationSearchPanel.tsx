@@ -290,7 +290,7 @@ export function DestinationSearchPanel({
 
         {showGeocodeError ? (
           <p className="m-0 px-sm py-sm text-label-sm text-on-surface-variant" role="status">
-            {t('assistant.geocodeError')}
+            {t(autocomplete.status === 'busy' ? 'placeSearchBusy' : 'assistant.geocodeError')}
           </p>
         ) : null}
 
