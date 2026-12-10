@@ -32,11 +32,14 @@ export class PostHogSendError extends Error {
   readonly status?: number;
   /** Parsed Retry-After delay in ms when kind is http_429 (if header present). */
   readonly retryAfterMs?: number;
-  /**
-   * Events of the same `send` call that the vendor accepted before this failure (whole earlier
-   * slices, in order). The caller re-queues only the rest, so nothing is sent twice.
-   */
+  /** Events of the same `send` call that the vendor accepted before this failure. */
   readonly deliveredCount: number;
+  /**
+   * Events of the same `send` call thrown away because their slice was too large to send. The
+   * first `deliveredCount + droppedCount` events are settled (whole earlier slices, in order):
+   * the caller counts the dropped ones and re-queues only the rest, so nothing is sent twice.
+   */
+  readonly droppedCount: number;
 
   constructor(
     kind: PostHogSendFailureKind,
@@ -44,6 +47,7 @@ export class PostHogSendError extends Error {
     status?: number,
     retryAfterMs?: number,
     deliveredCount = 0,
+    droppedCount = 0,
   ) {
     super(message);
     this.name = 'PostHogSendError';
@@ -51,6 +55,7 @@ export class PostHogSendError extends Error {
     this.status = status;
     this.retryAfterMs = retryAfterMs;
     this.deliveredCount = deliveredCount;
+    this.droppedCount = droppedCount;
   }
 }
 
@@ -215,7 +220,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
               'posthog_http_429',
               429,
               retryAfterMs,
-              i,
+              i - oversized,
+              oversized,
             );
           }
           const kind: PostHogSendFailureKind =
@@ -227,7 +233,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
             `posthog_http_${response.status}`,
             response.status,
             undefined,
-            i,
+            i - oversized,
+            oversized,
           );
         }
         // Note: PostHog may return 200 even when individual events lack distinct_id
@@ -235,23 +242,24 @@ export class PostHogHttpTransport implements AnalyticsTransport {
       } catch (error) {
         if (error instanceof PostHogSendError) throw error;
         if (error instanceof Error && error.name === 'AbortError') {
-          throw new PostHogSendError('timeout', 'posthog_timeout', undefined, undefined, i);
+          throw new PostHogSendError('timeout', 'posthog_timeout', undefined, undefined, i - oversized, oversized);
         }
         // Delivery may already have been accepted server-side — requeue can duplicate (the uuid
         // stays the same, so the vendor can drop the copy).
-        throw new PostHogSendError('network', 'posthog_batch_failed', undefined, undefined, i);
+        throw new PostHogSendError('network', 'posthog_batch_failed', undefined, undefined, i - oversized, oversized);
       } finally {
         clearTimeout(timer);
       }
     }
     if (oversized > 0) {
-      // Every slice that fit was delivered; the caller drops the rest (a permanent error).
+      // Every slice that fit was delivered; the oversized ones are reported as dropped.
       throw new PostHogSendError(
         'payload',
         'posthog_batch_too_large',
         undefined,
         undefined,
-        events.length,
+        events.length - oversized,
+        oversized,
       );
     }
   }

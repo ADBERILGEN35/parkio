@@ -141,6 +141,32 @@ describe('events that could not be sent', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('count the events of an oversized slice as dropped and re-queue only the unsettled rest', async () => {
+    // Rate limited: the session start and three events wait in the queue.
+    fakeVendor([429]);
+    const client = await grantedClient(() => now);
+    await settle();
+    client.track('map_ready');
+    client.track('map_ready');
+    client.track('map_ready');
+    const send = vi
+      .spyOn(PostHogHttpTransport.prototype, 'send')
+      .mockRejectedValueOnce(
+        new PostHogSendError('http_5xx', 'posthog_http_503', 503, undefined, 1, 1),
+      );
+    const before = client.getDropCount();
+    const queued = client.getQueuedForTests().length;
+    expect(queued).toBe(4);
+    now += 31_000;
+    await client.flush();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(client.getDropCount()).toBe(before + 1);
+    expect(client.getQueuedForTests()).toHaveLength(queued - 2);
+    send.mockRestore();
+    client.dispose();
+  });
+
   it('leave no timer behind while nothing waits', async () => {
     fakeVendor([]);
     const client = await grantedClient(() => now);
@@ -212,7 +238,24 @@ describe('PostHogHttpTransport delivery report', () => {
     const failure = await transport.send([huge, event(2), event(3)]).catch((error) => error);
 
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(failure).toMatchObject({ kind: 'payload', deliveredCount: 3 });
+    expect(failure).toMatchObject({ kind: 'payload', deliveredCount: 2, droppedCount: 1 });
+  });
+
+  it('counts an oversized slice as dropped when a later slice fails', async () => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 503 }));
+    const transport = new PostHogHttpTransport({
+      apiKey: 'phc_testOnlyKey123',
+      host: 'https://eu.i.posthog.com',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      batchSize: 1,
+      maxBodyBytes: 2_000,
+    });
+    const huge = event(1, { screenName: 'x'.repeat(5_000) } as never);
+
+    const failure = await transport.send([huge, event(2), event(3)]).catch((error) => error);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(failure).toMatchObject({ kind: 'http_5xx', deliveredCount: 0, droppedCount: 1 });
   });
 
   it('sends no further slice once it is disposed', async () => {

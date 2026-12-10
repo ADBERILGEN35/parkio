@@ -382,7 +382,9 @@ export class ProductAnalyticsClient {
       if (epoch !== this.queueEpoch || this.disposed) return;
       let undelivered = batch;
       if (error instanceof PostHogSendError) {
-        undelivered = batch.slice(error.deliveredCount);
+        // Oversized slices were thrown away for good; the settled events are not sent again.
+        this.dropCount += error.droppedCount;
+        undelivered = batch.slice(error.deliveredCount + error.droppedCount);
         if (error.kind === 'http_4xx' || error.kind === 'payload') {
           this.dropCount += undelivered.length;
           return;
