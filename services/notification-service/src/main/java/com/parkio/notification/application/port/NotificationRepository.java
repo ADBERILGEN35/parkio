@@ -38,4 +38,11 @@ public interface NotificationRepository {
      */
     boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
                            Map<String, String> metadata);
+
+    /**
+     * The user's newest notification about the account's status, by creation time: a suspension
+     * ({@code accountSuspended}) or a restoration ({@code accountRestored}, or an appeal's notice that restored the
+     * account, {@code accountRestored = true}).
+     */
+    Optional<Notification> findLatestAccountStatusNotice(UUID userId);
 }

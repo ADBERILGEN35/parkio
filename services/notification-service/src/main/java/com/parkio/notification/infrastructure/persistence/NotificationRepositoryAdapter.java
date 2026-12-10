@@ -56,6 +56,13 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     }
 
     @Override
+    public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+        return jpa.findAccountStatusNotices(userId, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(NotificationPersistenceMapper::toDomain);
+    }
+
+    @Override
     public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
                                   Map<String, String> metadata) {
         return jpa.rewriteContent(id, userId, type, title, body,

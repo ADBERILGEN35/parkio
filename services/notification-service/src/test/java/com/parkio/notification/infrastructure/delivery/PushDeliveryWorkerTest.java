@@ -494,6 +494,11 @@ class PushDeliveryWorkerTest {
                                           Map<String, String> metadata) {
                 return notifications.rewriteContent(id, userId, type, title, body, metadata);
             }
+
+            @Override
+            public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+                return notifications.findLatestAccountStatusNotice(userId);
+            }
         };
         AtomicInteger sends = new AtomicInteger();
         // Like the Expo sender: a send started on an interrupted thread fails at once as an unknown outcome.
@@ -837,6 +842,12 @@ class PushDeliveryWorkerTest {
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
                     existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
             return true;
+        }
+
+        /** The worker never asks; nothing here is about an account's status. */
+        @Override
+        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+            return Optional.empty();
         }
     }
 

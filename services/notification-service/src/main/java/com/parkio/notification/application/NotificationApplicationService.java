@@ -419,7 +419,9 @@ public class NotificationApplicationService {
      * belongs to a session the suspension did not end, and stays active. The user is told once (D-B8): a
      * moderator's suspension by its case's decision ({@link #handleModerationCaseResolved}), the admin panel's by
      * this event, with the case moderation-service records for it when auth-service names one (C3). auth-service's
-     * re-emission of an old suspension ends the sessions as well and is no news.
+     * re-emission of an old suspension ends the sessions as well and is no news. So is any suspension while the
+     * user's newest notice about the account's status already says it is suspended, with no restoration told since:
+     * a re-emission under an id this service does not derive, or the event replayed after its inbox row expired.
      */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
@@ -432,7 +434,7 @@ public class NotificationApplicationService {
                 deviceTokens.save(token);
             }
         }
-        if (!event.announcesItself()) {
+        if (!event.announcesItself() || toldSuspended(event.userId())) {
             return;
         }
         UUID caseId = event.announcedCaseId();
@@ -441,6 +443,13 @@ public class NotificationApplicationService {
                 caseId == null
                         ? Map.of("deeplink", "/reports")
                         : Map.of("deeplink", "/reports", "caseId", caseId.toString()));
+    }
+
+    /** Whether the user's newest notice about the account's status says it is suspended (D-B8, review of #988). */
+    private boolean toldSuspended(UUID userId) {
+        return notifications.findLatestAccountStatusNotice(userId)
+                .map(notice -> "accountSuspended".equals(notice.metadata().get("messageKey")))
+                .orElse(false);
     }
 
     /**

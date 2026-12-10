@@ -45,6 +45,18 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
             + " where n.userId = :userId and n.status <> com.parkio.notification.domain.NotificationStatus.READ")
     int markAllReadByUserId(@Param("userId") UUID userId, @Param("readAt") Instant readAt);
 
+    /**
+     * The user's notifications about the account's status, newest first: a suspension or a restoration, or an
+     * appeal's notice that restored the account. The metadata is the JSON text {@code NotificationPersistenceMapper}
+     * writes (no spaces), as the retention job reads it too.
+     */
+    @Query("select n from NotificationEntity n where n.userId = :userId"
+            + " and (n.metadata like '%\"messageKey\":\"accountSuspended\"%'"
+            + " or n.metadata like '%\"messageKey\":\"accountRestored\"%'"
+            + " or n.metadata like '%\"accountRestored\":\"true\"%')"
+            + " order by n.createdAt desc, n.id desc")
+    List<NotificationEntity> findAccountStatusNotices(@Param("userId") UUID userId, Pageable pageable);
+
     /** Rewrites what a notification says; status, read time and creation time stay. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update NotificationEntity n set n.type = :type, n.title = :title, n.body = :body,"

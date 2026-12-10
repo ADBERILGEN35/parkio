@@ -1713,6 +1713,52 @@ class NotificationApplicationServiceTest {
             assertThat(deviceTokens.findActiveByUserId(user)).isEmpty();
         }
 
+        /**
+         * Review of #988 (D-B8): a suspension the user was already told of is no news when it comes again, while no
+         * restoration was told since: auth-service's re-emission, a re-emission under an id this service does not
+         * derive (no moderator, the suspension time unknown), or the event replayed after its inbox row expired. A
+         * new suspension after a restoration is told again.
+         */
+        @Test
+        void aSuspensionAlreadyToldIsNotToldAgainUntilARestoration() {
+            UUID user = UUID.randomUUID();
+            UserSuspendedEvent suspended = new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                    UUID.randomUUID(), NOW, "ADMIN_PANEL");
+
+            service.handleUserSuspended(suspended);
+            service.handleUserSuspended(new UserSuspendedEvent(UserSuspendedEvent.reemissionEventId(user, NOW),
+                    UserSuspendedEvent.NO_CASE, user, null, NOW, null));
+            service.handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user,
+                    null, Instant.EPOCH, null));
+            inbox.claimed.clear(); // the inbox rows expired (30 days), and the event comes back
+            service.handleUserSuspended(suspended);
+
+            assertThat(onlyNoticeOf(user).metadata()).containsEntry("messageKey", "accountSuspended")
+                    .containsEntry("caseId", suspended.caseId().toString());
+
+            serviceAt(NOW.plusSeconds(60)).handleUserRestored(new UserRestoredEvent(UUID.randomUUID(),
+                    UserSuspendedEvent.NO_CASE, user, UUID.randomUUID(), NOW.plusSeconds(60), null));
+            serviceAt(NOW.plusSeconds(120)).handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), user, UUID.randomUUID(), NOW.plusSeconds(120), "ADMIN_PANEL"));
+
+            assertThat(notifications.findRecentByUserId(user, 10)).extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "accountRestored", "accountSuspended");
+        }
+
+        /** A moderator's suspension, told by its case's decision, is not told again by a suspension sent later. */
+        @Test
+        void aModeratorsSuspensionToldByItsDecisionIsNotToldAgain() {
+            UUID user = UUID.randomUUID();
+            ModerationCaseResolvedEvent suspension = caseDecision(user, "SUSPEND_USER", true);
+
+            service.handleModerationCaseResolved(suspension);
+            service.handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user,
+                    null, Instant.EPOCH, null));
+
+            assertThat(onlyNoticeOf(user).metadata()).containsEntry("messageKey", "accountSuspended")
+                    .containsEntry("caseId", suspension.caseId().toString());
+        }
+
         /** An accepted appeal says what it gave back, in one notice, whichever of its events comes first. */
         @Test
         void anAcceptedAppealIsOneNoticeThatSaysWhatWasGivenBack() {
@@ -2088,7 +2134,8 @@ class NotificationApplicationServiceTest {
     }
 
     private static final class FakeNotificationRepository implements NotificationRepository {
-        private final Map<UUID, Notification> byId = new HashMap<>();
+        /** In insertion order, so the newest of two notices created at the same time is the one created last. */
+        private final Map<UUID, Notification> byId = new java.util.LinkedHashMap<>();
 
         @Override
         public Notification save(Notification notification) {
@@ -2140,6 +2187,22 @@ class NotificationApplicationServiceTest {
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
                     existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
             return true;
+        }
+
+        @Override
+        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+            Notification latest = null;
+            for (Notification notice : byId.values()) {
+                Map<String, String> metadata = notice.metadata();
+                boolean status = "accountSuspended".equals(metadata.get("messageKey"))
+                        || "accountRestored".equals(metadata.get("messageKey"))
+                        || "true".equals(metadata.get("accountRestored"));
+                if (notice.userId().equals(userId) && status
+                        && (latest == null || !notice.createdAt().isBefore(latest.createdAt()))) {
+                    latest = notice;
+                }
+            }
+            return Optional.ofNullable(latest);
         }
     }
 
