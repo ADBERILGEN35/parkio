@@ -18,6 +18,7 @@ import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
+import { watchAccountLeaves } from '@/features/auth/perUserState';
 import {
   initProductAnalytics,
   noteAnalyticsInteraction,
@@ -44,6 +45,9 @@ installGlobalErrorHandlers();
 
 // Foreground notifications render as a banner instead of being swallowed.
 configureForegroundHandling();
+
+// A session the server ends, or a suspended account, leaves no tray or analytics consent behind.
+watchAccountLeaves();
 
 // A screen that throws while rendering shows a recovery screen instead of closing the app.
 export { RootErrorBoundary as ErrorBoundary } from '@/providers/AppErrorBoundary';

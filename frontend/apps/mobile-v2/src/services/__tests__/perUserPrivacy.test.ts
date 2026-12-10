@@ -4,7 +4,7 @@
  */
 
 import type { AuthResponse } from '@parkio/types';
-import { claimPerUserState } from '@/features/auth/perUserState';
+import { claimPerUserState, watchAccountLeaves } from '@/features/auth/perUserState';
 import { useAuthStore } from '@/state/authStore';
 import { adoptSession, signOut } from '../auth';
 import { removeJson } from '../jsonStore';
@@ -13,7 +13,6 @@ import {
   resetProductAnalyticsForTests,
   setProductAnalyticsConsent,
 } from '../productAnalytics';
-import { configureForegroundHandling } from '../pushNotifications';
 import {
   __resetSecureStoreCoordinatorForTests,
   __setSecureStoreBackendForTests,
@@ -69,7 +68,7 @@ function signInResponse(id: string): AuthResponse {
 describe('per-user privacy state on a shared phone', () => {
   beforeAll(() => {
     // The root layout does this once at start-up.
-    configureForegroundHandling();
+    watchAccountLeaves();
   });
 
   beforeEach(async () => {
@@ -131,7 +130,25 @@ describe('per-user privacy state on a shared phone', () => {
     expect(getProductAnalyticsConsent()).toBe('unset');
   });
 
-  it('keeps the choice of the same person signing back in', async () => {
+  it('resets it when the server ends the session', async () => {
+    await adoptSession(signInResponse('user-a'));
+    await setProductAnalyticsConsent('granted');
+
+    useAuthStore.getState().clearSession('expired');
+
+    await waitFor(() => getProductAnalyticsConsent() === 'unset');
+  });
+
+  it('resets it when the account is suspended', async () => {
+    await adoptSession(signInResponse('user-a'));
+    await setProductAnalyticsConsent('granted');
+
+    useAuthStore.getState().markSuspended();
+
+    await waitFor(() => getProductAnalyticsConsent() === 'unset');
+  });
+
+  it("keeps the choice when the same person's session is restored", async () => {
     await claimPerUserState('user-a');
     await setProductAnalyticsConsent('denied');
 
@@ -140,3 +157,11 @@ describe('per-user privacy state on a shared phone', () => {
     expect(getProductAnalyticsConsent()).toBe('denied');
   });
 });
+
+/** Lets pending promise callbacks run until `condition` holds. */
+async function waitFor(condition: () => boolean) {
+  for (let turn = 0; turn < 50 && !condition(); turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  expect(condition()).toBe(true);
+}

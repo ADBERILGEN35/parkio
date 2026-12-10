@@ -131,20 +131,12 @@ export async function dismissDeliveredNotifications(): Promise<void> {
   }
 }
 
-let stopTrayWatch: (() => void) | null = null;
-
 /**
- * Show notifications while foregrounded (banner, no sound), and clear the tray whenever a
- * session ends: a sign-out, or a session the server ended (expired, revoked elsewhere).
+ * Show notifications while foregrounded (banner, no sound). The tray is cleared when a session
+ * ends by watchAccountLeaves() in features/auth/perUserState.
  */
 export function configureForegroundHandling(): void {
   if (!Notifications) return;
-  // Every session-clearing path goes through clearSession(), which bumps sessionEpoch.
-  stopTrayWatch ??= useAuthStore.subscribe((state, previous) => {
-    if (state.sessionEpoch !== previous.sessionEpoch && state.status === 'anonymous') {
-      void dismissDeliveredNotifications();
-    }
-  });
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
