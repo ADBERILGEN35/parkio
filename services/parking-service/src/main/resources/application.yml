@@ -156,8 +156,9 @@ parkio:
     enabled: ${PARKIO_MUNICIPAL_ENABLED:false}
     manual-sync-enabled: ${PARKIO_MUNICIPAL_MANUAL_SYNC_ENABLED:false}
     discovery:
-      # DATA-WP-12: nearby duplicate-presentation (canonical default on).
-      # Production profile pins false until a separate rollout approval.
+      # DATA-WP-12: nearby duplicate-presentation (canonical default on). On in the running
+      # production deployment since DATA-WP-12A. The `prod` profile pins false, but no
+      # deployment activates that profile today (see application-prod.yml).
       duplicate-presentation-enabled: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED:true}
       duplicate-radius-meters: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_RADIUS_METERS:100}
       overfetch-factor: ${PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_FACTOR:2}
@@ -170,8 +171,9 @@ parkio:
       reviewed-linking-enabled: ${PARKIO_MUNICIPAL_REGISTRY_REVIEWED_LINKING_ENABLED:false}
       # Intentionally hardcoded off. RegistryProperties rejects any attempt to bind true.
       automatic-linking-enabled: false
-      # DATA-WP-11: public nearby/detail provenance (canonical default on).
-      # Production profile pins false until a separate rollout approval.
+      # DATA-WP-11: public nearby/detail provenance (canonical default on). On in the running
+      # production deployment; the DATA-WP-11A observation step is still open (owner). The
+      # `prod` profile pins false, but no deployment activates that profile today.
       provenance-publication-enabled: ${PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED:true}
       # DATA-WP-10: ingest provenance writes (default on). Independent of publication.
       provenance-ingest-write-enabled: ${PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED:true}

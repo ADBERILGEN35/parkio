@@ -46,6 +46,14 @@ class DuplicatePresentationDefaultConfigTest {
     }
 
     @Test
+    void canonicalCommentStatesTheRunningStateNotAProductionPin() throws Exception {
+        String yaml = Files.readString(MAIN_YML);
+        assertThat(yaml).contains("On in the running");
+        assertThat(yaml).doesNotContain("Production profile pins false until a separate rollout approval.");
+        assertThat(Files.readString(PROD_YML)).contains("NOT ACTIVE IN ANY DEPLOYMENT TODAY");
+    }
+
+    @Test
     void azureHostedBetaComposeDefaultsDuplicatePresentationTrue() throws Exception {
         String compose = Files.readString(AZURE_COMPOSE);
         assertThat(compose).contains(

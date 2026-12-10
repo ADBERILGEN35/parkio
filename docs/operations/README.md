@@ -59,7 +59,7 @@ action, diagnostics, recovery, and escalation.
 | [Municipal open-data egress](municipal-open-data-egress.md) | Hosted-beta reachability policy; Kayseri/Konya blockers |
 | [DATA-WP-06 source health / SLA / recovery (spec)](../architecture/wp-data-06-engineering-specification.md) | Municipal DATA package; not ops WP-06 |
 | [DATA-WP-07 discovery duplicate-presentation](../architecture/wp-data-07-engineering-specification.md) | Policy closed (07/07A); defaults enabled by DATA-WP-12; not mobile WP-07 |
-| [DATA-WP-12 enable duplicate-presentation default](../architecture/wp-data-12-engineering-specification.md) | Canonical/hosted-beta default true; prod pins false; 12A leave-on not started |
+| [DATA-WP-12 enable duplicate-presentation default](../architecture/wp-data-12-engineering-specification.md) | Default true and on in the running deployment since 12A; the inactive `prod` profile pins false |
 
 ## Related Architecture
 

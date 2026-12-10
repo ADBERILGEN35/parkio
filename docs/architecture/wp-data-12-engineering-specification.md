@@ -6,8 +6,9 @@
 ## 1. Status
 
 **Implementation complete.** DATA-WP-12A (hosted-beta leave-on gate) is **complete**
-(ACCEPT WITH NON-BLOCKING NOTES): hosted-beta runtime left with
-`duplicate-presentation=true`; production profile remains pinned `false`.
+(ACCEPT WITH NON-BLOCKING NOTES): the running production deployment has
+`duplicate-presentation=true` since then. The `prod` Spring profile pins `false` but is not
+active in any deployment (owner decision D-F1, 2026-12-10).
 
 DATA-WP-07 / DATA-WP-07A remain closed (policy implemented and live-tested). This package
 only flips the existing master switch defaults.

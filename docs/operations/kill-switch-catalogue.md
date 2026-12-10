@@ -122,14 +122,14 @@ Hosted-beta Compose maps PARKIO_MUNICIPAL_IZELMAN_* with defaults false.
 | `parkio.municipal.registry.review-api-enabled` | `false` | Register admin review endpoints; disabled is HTTP 404 |
 | `parkio.municipal.registry.reviewed-linking-enabled` | `false` | Permit explicit ADMIN/SUPER_ADMIN decisions |
 | `parkio.municipal.registry.automatic-linking-enabled` | `false` | Prohibited; binding `true` fails startup |
-| `parkio.municipal.registry.provenance-publication-enabled` | `true` | Add bounded provenance to public facility responses (DATA-WP-11; kill-switch to `false` restores null fields; production profile pins false) |
+| `parkio.municipal.registry.provenance-publication-enabled` | `true` | Add bounded provenance to public facility responses (DATA-WP-11; kill-switch to `false` restores null fields; on in the running deployment, DATA-WP-11A observation open; the inactive `prod` profile pins false) |
 | `parkio.municipal.registry.provenance-ingest-write-enabled` | `true` | Kill-switch for DATA-WP-10/14 ingest provenance selection **and** same-source stale withdrawal (does not control publication) |
 
 ## DATA-WP-07 / DATA-WP-12 nearby duplicate-presentation
 
 | Flag | Default | Effect |
 |------|---------|--------|
-| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | Nearby-only presentation suppression (DATA-WP-12; kill-switch to `false` restores legacy nearby result set/order; production profile pins false) |
+| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | Nearby-only presentation suppression (DATA-WP-12; kill-switch to `false` restores legacy nearby result set/order; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
 
 Independent of provenance publication, candidate generation, review API, linking, and
 İZELMAN publication. Detail lookup is never suppressed. Zero suppressions is valid;
