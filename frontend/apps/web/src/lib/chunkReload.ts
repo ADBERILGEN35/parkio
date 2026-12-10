@@ -73,7 +73,8 @@ export async function failedFileState(error: unknown): Promise<'gone' | 'failed'
   const url = failedFileUrl(error);
   if (!url) return 'unknown';
   try {
-    const signal = AbortSignal.timeout(FILE_CHECK_TIMEOUT_MS);
+    // Older browsers (before Safari 16) lack it: they keep the check, without its time limit.
+    const signal = AbortSignal.timeout?.(FILE_CHECK_TIMEOUT_MS);
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
     return response.status === 404 || response.status === 410 ? 'gone' : 'failed';
   } catch {
