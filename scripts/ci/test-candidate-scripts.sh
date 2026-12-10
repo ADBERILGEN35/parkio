@@ -21,6 +21,32 @@ grep -q '^VITE_APP_ENV=hosted-beta$' <<<"$args" && grep -q '^VERIFY_REQUIRE_PUBL
   && [ "$(wc -l <<<"$args")" -eq 11 ] && ok "web build args from the bake" || ko "web build args from the bake"
 printf 'VITE_APP_ENV=hosted-beta\nVITE_API_BASE_URL=https://api.parkio.dev/api/v1\nVITE_PUBLIC_EXPLORE_ENABLED=true\nVITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=maybe\n' > "$TMP/bad.env"
 if PARKIO_WEB_BAKE="$TMP/bad.env" bash "$ROOT/scripts/ci/candidate-web-build-args.sh" >/dev/null 2>&1; then ko "bad bake refused"; else ok "bad bake refused"; fi
+# Verified app links (D-G2): both arguments only when set (fake low-entropy values), neither when unset,
+# and release.yml, the candidate workflows and both candidate builders name the same two values.
+fake_fp="$(printf 'AA:%.0s' $(seq 31))AA"
+unset_args="$(env -u PARKIO_ANDROID_CERT_SHA256 -u PARKIO_APPLE_TEAM_ID bash "$ROOT/scripts/ci/candidate-web-build-args.sh")"
+! grep -q '^PARKIO_' <<<"$unset_args" && [ "$(wc -l <<<"$unset_args")" -eq 11 ] \
+  && ok "app link args absent when unset" || ko "app link args absent when unset"
+set_args="$(PARKIO_ANDROID_CERT_SHA256="$fake_fp" PARKIO_APPLE_TEAM_ID=AAAAAAAAAA bash "$ROOT/scripts/ci/candidate-web-build-args.sh")"
+grep -qx "PARKIO_ANDROID_CERT_SHA256=$fake_fp" <<<"$set_args" && grep -qx 'PARKIO_APPLE_TEAM_ID=AAAAAAAAAA' <<<"$set_args" \
+  && [ "$(wc -l <<<"$set_args")" -eq 13 ] && ok "app link args present when set" || ko "app link args present when set"
+release_names="$(tr -d '\r' < "$ROOT/.github/workflows/release.yml" | grep -o "format('PARKIO_[A-Z0-9_]*={0}', vars\.WEB_[A-Z0-9_]*)" | sort)"
+candidate_names="$(grep '^PARKIO_' <<<"$set_args" | cut -d= -f1 | sort)"
+expected_release="$(printf '%s\n' "format('PARKIO_ANDROID_CERT_SHA256={0}', vars.WEB_ANDROID_CERT_SHA256)" \
+  "format('PARKIO_APPLE_TEAM_ID={0}', vars.WEB_APPLE_TEAM_ID)" | sort)"
+app_link_drift=""
+[ "$release_names" = "$expected_release" ] || app_link_drift="release.yml"
+[ "$(sed "s/format('\([A-Z0-9_]*\)=.*/\1/" <<<"$release_names")" = "$candidate_names" ] || app_link_drift="$app_link_drift candidate-web-build-args.sh"
+for wf in candidate-images.yml web-candidate-evidence.yml; do
+  for pair in 'PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}' 'PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}'; do
+    tr -d '\r' < "$ROOT/.github/workflows/$wf" | grep -qF -- "$pair" || app_link_drift="$app_link_drift $wf"
+  done
+done
+for name in PARKIO_ANDROID_CERT_SHA256 PARKIO_APPLE_TEAM_ID; do
+  grep -qF "args+=(\"$name=\$$name\")" "$ROOT/scripts/web-candidate-evidence.sh" || app_link_drift="$app_link_drift web-candidate-evidence.sh"
+done
+[ -z "$app_link_drift" ] && ok "release and candidate builds name the same app link values" \
+  || ko "release and candidate builds name the same app link values (drift:$app_link_drift)"
 
 # 3. stack env: overrides applied, candidate tag in place, no example secret kept for the keys we override
 printf -- '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' > "$TMP/jwt.pem"
