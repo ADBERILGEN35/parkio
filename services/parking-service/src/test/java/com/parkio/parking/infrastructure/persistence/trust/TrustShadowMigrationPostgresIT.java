@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -36,7 +37,7 @@ class TrustShadowMigrationPostgresIT {
         flyway.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "trust_ledger")).isTrue();
             assertThat(tableExists(connection, "trust_snapshot")).isTrue();
             assertThat(columnExists(connection, "trust_snapshot", "version")).isTrue();
@@ -65,7 +66,7 @@ class TrustShadowMigrationPostgresIT {
         full.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "trust_ledger")).isTrue();
             assertThat(tableExists(connection, "trust_snapshot")).isTrue();
             assertThat(foreignKeyExists(connection, "trust_ledger", "fk_trust_ledger_outcome")).isTrue();
