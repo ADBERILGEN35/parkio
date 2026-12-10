@@ -136,6 +136,16 @@ export interface ModerationReport {
   description: string | null;
   caseId: string | null;
   createdAt: string;
+  /**
+   * State of the linked case: `"OPEN"` or `"CLOSED"`, null without a case, absent from an older
+   * server. Nothing about the outcome. An open string: read it with {@link isReportCaseClosed}.
+   */
+  caseState?: string | null;
+}
+
+/** Whether the case a report opened is closed; false for an open case, no case or an unknown state. */
+export function isReportCaseClosed(report: Pick<ModerationReport, 'caseState'>): boolean {
+  return report.caseState === 'CLOSED';
 }
 
 /** Backend DTO name alias. */

@@ -118,6 +118,22 @@ export interface PublicSpot {
    * no warning.
    */
   communityWarning?: string | null;
+  /**
+   * The claimer's parking record (claim undo): set only in an answer to the driver whose record claimed
+   * the spot (the claim answer and that driver's spot detail); null or absent otherwise and from an
+   * older server.
+   */
+  parkingSessionId?: string | null;
+  /**
+   * Until when (an ISO-8601 instant, exclusive) cancelling that record takes the claim back and reopens
+   * the spot; only for the claimer, like `parkingSessionId`. Null when an undo can no longer reopen it.
+   */
+  claimUndoableUntil?: string | null;
+  /**
+   * Whether the signed-in viewer owns this spot: `true` or `false` for a signed-in request, `null`
+   * without a user, absent from an older server (then find out as before). Never says who the owner is.
+   */
+  viewerOwnsSpot?: boolean | null;
 }
 
 /** Mirrors parking-service's community warning on a public spot answer. */
@@ -215,6 +231,8 @@ export interface SpotMediaAccessUrl {
  * time, so the spot's real age; from `publishableUntil` on, an approval no longer publishes
  * it. Like {@link PublicSpot}, it carries no owner id and no trust signals. `submittedByYou` is
  * true for a spot the moderator reading the queue shared: they may not decide on it.
+ * `approvalTooLate` and `reviewSecondsLeft` are decided with the server clock when the answer is
+ * built; both are absent from an older server.
  */
 export interface SpotReviewQueueItem {
   id: string;
@@ -232,6 +250,10 @@ export interface SpotReviewQueueItem {
   createdAt: string;
   publishableUntil: string;
   submittedByYou: boolean;
+  /** True when an approval would no longer publish the spot (the same rule the approval applies). */
+  approvalTooLate?: boolean;
+  /** Whole seconds left for a publishing approval when the answer was built; 0 when too late. */
+  reviewSecondsLeft?: number;
 }
 
 /** Backend DTO name alias. */
@@ -265,6 +287,11 @@ export interface StartParkingSessionRequest {
   estimatedFee?: ParkingMoney | null;
 }
 
+/** What cancelling a parking record that claimed a spot did to that spot. */
+export const CLAIM_UNDO_RESULTS = ['SPOT_REOPENED', 'SPOT_STAYS_TAKEN'] as const;
+
+export type ClaimUndoResult = (typeof CLAIM_UNDO_RESULTS)[number];
+
 /** Public parking-session representation returned by parking-service. */
 export interface ParkingSessionResponse {
   id: string;
@@ -279,6 +306,18 @@ export interface ParkingSessionResponse {
   lastConfirmedAt: string | null;
   /** Null while ACTIVE; MANUAL or AUTO once COMPLETED; MANUAL when CANCELLED. */
   completionType: ParkingSessionCompletionType | null;
+  /** The community spot this record was started by claiming; null or absent otherwise. */
+  spotId?: string | null;
+  /**
+   * While ACTIVE: until when (an ISO-8601 instant, exclusive) cancelling this record takes the claim
+   * back and reopens the spot; a past instant means the window has closed; null when it cannot.
+   */
+  claimUndoableUntil?: string | null;
+  /**
+   * For a cancelled record of a claim: whether cancelling reopened the spot; null for any other
+   * record. A value this build does not know is read as null.
+   */
+  claimUndoResult?: ClaimUndoResult | null;
 }
 
 /** Opaque-cursor history query. */
