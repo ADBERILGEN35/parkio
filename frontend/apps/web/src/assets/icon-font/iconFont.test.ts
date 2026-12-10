@@ -116,6 +116,24 @@ describe('icon font subset', () => {
     }
   });
 
+  it('keeps the literals after a // in a regular expression literal or in JSX text', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
+    try {
+      writeFileSync(
+        path.join(directory, 'Literals.tsx'),
+        [
+          "export const slashes = /\\/\\//g; export const a = 'garage';",
+          "export const quote = /['\"]/; export const b = 'local_parking'; // 'delete'",
+          "export const p = <p>Read https://example.test // or call</p>; export const c = 'map';",
+          "export const q = <p>// not a comment {'home'}</p>;",
+        ].join('\n'),
+      );
+      expect(iconNamesInSource([directory], fullFontNames)).toEqual(['garage', 'home', 'local_parking', 'map']);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the source layout when it blanks comments', () => {
     const source = "a // x\r\nb /* y\nz */ c '//' `/*`";
     const cleaned = withoutComments(source);
