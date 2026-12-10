@@ -179,6 +179,30 @@ test.describe('floating parts at 360x740', () => {
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
   });
 
+  test('on /map a selected spot keeps its details link in view when the cards outgrow their room', async ({ page }) => {
+    // WMAP-27: a shorter screen, where "I parked" and the selected spot's card are taller than the
+    // room between the top controls and the sheet, so the cards scroll. The spot's card comes last.
+    await page.setViewportSize({ width: PHONE.width, height: 520 });
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
+
+    const showLast = page.getByRole('button', { name: 'Show 6 Harbour Road on map', exact: true });
+    await showLast.focus();
+    await showLast.press('Enter');
+    const details = page.getByRole('link', { name: 'View spot details' });
+    await expect(details).toBeVisible();
+    // The pill shows once the map has moved to the spot, after the card: it takes room from the cards.
+    await expect(page.getByTestId('map-search-this-area')).toBeVisible();
+
+    const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
+    expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight), 'the cards scroll').toBe(true);
+    const view = await scroller.boundingBox();
+    const link = await details.boundingBox();
+    expect(view && link, 'boxes').toBeTruthy();
+    expect(link!.y, 'the link below the top of the scrolled cards').toBeGreaterThanOrEqual(view!.y - 0.5);
+    expect(link!.y + link!.height, 'the link above the bottom of the scrolled cards').toBeLessThanOrEqual(view!.y + view!.height + 0.5);
+  });
+
   for (const path of ['/profile', '/upload']) {
     test(`the offline banner leaves the controls of ${path} uncovered`, async ({ page }) => {
       await page.goto(path);

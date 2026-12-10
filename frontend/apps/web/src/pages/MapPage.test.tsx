@@ -2726,6 +2726,33 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
   });
 
+  it('opens a phone card stack that is taller than its room at the selected place, with its actions', async () => {
+    // WMAP-27: the selected place's card is the last of the stack. The stack scrolls when it is
+    // taller than the room above the sheet; opened at its top, the card's last button lay out of view.
+    const scrollHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    try {
+      const facility = makeMunicipalFacility({
+        id: 'fac-url',
+        displayName: 'Linked Lot',
+        latitude: 38.42,
+        longitude: 27.14,
+      });
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([facility])),
+      );
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: ['/map?lat=38.42&lng=27.14&facility=fac-url'],
+      });
+
+      expect(await screen.findByTestId('municipal-facility-view-details')).toBeInTheDocument();
+      const scroller = screen.getByTestId('map-phone-card-stack').firstElementChild as HTMLElement;
+      expect(scroller.scrollTop).toBe(900);
+    } finally {
+      scrollHeight.mockRestore();
+    }
+  });
+
   it('adds no history entry when the same layers stand in another order in the URL', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
