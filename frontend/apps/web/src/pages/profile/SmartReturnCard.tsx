@@ -23,6 +23,7 @@ import {
   useSmartReturnNotByCarMutation,
   useUpdateSmartReturnSettingsMutation,
 } from '@/data/hooks/useSmartReturnMutations';
+import { formatClockTime } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
 import { type GeocodeResult } from '@/lib/geocoding';
 import {
@@ -811,14 +812,18 @@ function returnTimeValue(settings: SmartReturnSettings): string {
   return toSmartReturnTimeInput(settings.defaultReturnTime) ?? '18:30';
 }
 
+// Every clock text on the card goes through one helper, so two times beside each other match.
 function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(new Date(iso));
+}
+
+/** When the server checks today's plan: the return time minus the reminder lead. */
+function checkTimeOf(expectedReturnAt: string, leadMinutes: number): Date {
+  return new Date(Date.parse(expectedReturnAt) - leadMinutes * 60_000);
 }
 
 function formatCheckTime(expectedReturnAt: string, leadMinutes: number): string {
-  const checkAt = new Date(expectedReturnAt);
-  checkAt.setMinutes(checkAt.getMinutes() - leadMinutes);
-  return checkAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(checkTimeOf(expectedReturnAt, leadMinutes));
 }
 
 /** Live preview of the check time from an HH:mm picker value (today, local). */
@@ -826,7 +831,7 @@ function formatCheckFromTime(time: string | undefined, leadMinutes: number): str
   const at = time ? todayAt(time) : null;
   if (!at) return null;
   at.setMinutes(at.getMinutes() - leadMinutes);
-  return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(at);
 }
 
 function toTimeInputValue(date: Date): string {

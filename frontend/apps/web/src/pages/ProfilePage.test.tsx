@@ -1127,6 +1127,8 @@ describe('ProfilePage', () => {
       expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
       expect(screen.getByText('Checked')).toBeInTheDocument();
       expect(screen.getByText('Checked at')).toBeInTheDocument();
+      // Both clock texts use the app language (English here), whatever the browser's language is.
+      expect(screen.getByText('06:15 PM')).toBeInTheDocument();
       expect(screen.getByText(/We sent you a notification at/)).toBeInTheDocument();
       expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
       expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
