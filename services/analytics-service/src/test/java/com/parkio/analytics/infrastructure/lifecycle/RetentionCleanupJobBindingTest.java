@@ -122,9 +122,66 @@ class RetentionCleanupJobBindingTest {
 
     private RetentionCleanupJob analyticsEventsJob(JdbcTemplate jdbc, boolean enabled, boolean dryRun,
                                                    io.micrometer.core.instrument.MeterRegistry registry) {
+        return analyticsEventsJob(jdbc, enabled, dryRun, Duration.ofDays(45), 1000, registry);
+    }
+
+    private RetentionCleanupJob analyticsEventsJob(JdbcTemplate jdbc, boolean enabled, boolean dryRun,
+                                                   Duration retention, int batchSize,
+                                                   io.micrometer.core.instrument.MeterRegistry registry) {
+        // The shared outbox/inbox batch size (77) must not be the one the purge uses.
         return new RetentionCleanupJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), false, false,
-                Duration.ofDays(7), Duration.ofDays(30), 1000, Duration.ofMinutes(2),
-                enabled, dryRun, Duration.ofDays(45), registry);
+                Duration.ofDays(7), Duration.ofDays(30), 77, Duration.ofMinutes(2),
+                enabled, dryRun, retention, batchSize, registry);
+    }
+
+    @Test
+    void thePurgeUsesItsOwnConfiguredBatchSize() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(250, 3);
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, true, false, Duration.ofDays(45), 250,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+
+        assertThat(job.cleanupAnalyticsEvents()).isEqualTo(253);
+        assertThat(jdbc.invocations).hasSize(2)
+                .allSatisfy(call -> assertThat(call.arguments()[1]).isEqualTo(250));
+    }
+
+    @Test
+    void aRetentionBelowTheFloorDeletesNothingLogsAnErrorAndReportsLikeADryRun() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(1000);
+        jdbc.countAnswer = 12L;
+        var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, true, false,
+                Duration.ofDays(38).minusSeconds(1), 1000, registry);
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(RetentionCleanupJob.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThat(job.cleanupAnalyticsEvents()).isZero();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(jdbc.invocations).isEmpty();
+        assertThat(jdbc.queries).hasSize(1);
+        assertThat(registry.get(RetentionCleanupJob.DRY_RUN_CANDIDATES_GAUGE).gauge().value()).isEqualTo(12.0);
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR)
+                .singleElement()
+                .satisfies(event -> assertThat(event.getFormattedMessage())
+                        .contains("PT911H59M59S", "PT912H", "below the floor"));
+    }
+
+    @Test
+    void aRetentionOfExactlyTheFloorDeletes() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(5);
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, true, false, Duration.ofDays(38), 1000,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+
+        assertThat(job.cleanupAnalyticsEvents()).isEqualTo(5);
+        assertThat(jdbc.invocations).singleElement().satisfies(call ->
+                assertThat(call.arguments()[0]).isEqualTo(Timestamp.from(NOW.minus(Duration.ofDays(38)))));
     }
 
     @Test

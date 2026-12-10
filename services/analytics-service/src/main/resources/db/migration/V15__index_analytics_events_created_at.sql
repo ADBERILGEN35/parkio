@@ -5,11 +5,12 @@
 -- is unaffected.
 --
 -- Not CONCURRENTLY, as in notification-service V17/V19 and auth-service V30: CREATE INDEX CONCURRENTLY
--- cannot run in Flyway's migration transaction. The build holds a SHARE lock on analytics_events, which
--- holds back the consumers' inserts (every ingested event waits, Kafka keeps the backlog) but not reads,
--- for as long as the build takes. The table has one row per user event since launch: check its row count
--- before the release, and where it is large create the same index CONCURRENTLY beforehand;
--- IF NOT EXISTS keeps it.
+-- cannot run in Flyway's migration transaction. The build holds a SHARE lock on analytics_events (writes
+-- wait, reads do not); during a deploy nothing else writes the table, because Flyway runs before the new
+-- container's Kafka listeners start and the old container is already stopped. The cost is start-up time:
+-- the build runs inside the service's health-check start period. The table has one row per user event
+-- since launch: check its row count before the release, and where it is large create the same index
+-- CONCURRENTLY beforehand; IF NOT EXISTS keeps it.
 --
 -- lock_timeout bounds the wait for the SHARE lock behind a long writer: the migration fails and the
 -- service does not start, instead of piling up behind it. set_config(..., true) is SET LOCAL as a

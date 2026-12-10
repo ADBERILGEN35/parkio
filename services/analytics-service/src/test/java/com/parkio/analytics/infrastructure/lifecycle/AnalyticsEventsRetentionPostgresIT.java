@@ -91,7 +91,7 @@ class AnalyticsEventsRetentionPostgresIT {
     private RetentionCleanupJob job(boolean dryRun, SimpleMeterRegistry registry) {
         return new RetentionCleanupJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), false, false,
                 Duration.ofDays(7), Duration.ofDays(30), 1_000, Duration.ofMinutes(2),
-                true, dryRun, Duration.ofDays(45), registry);
+                true, dryRun, Duration.ofDays(45), 1_000, registry);
     }
 
     private void insert(int rows, Instant storedAt) {

@@ -72,7 +72,16 @@ covers every redelivery after the 30-day inbox row is gone), then deleted in bat
 `RetentionCleanupJob`. The purge ships in dry run (`PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN`, default
 `true`): each run logs the number of rows it would delete and sets the gauge
 `parkio_analytics_events_retention_dry_run_candidates`, and deletes nothing. Switch it off with
-`PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED=false`. Snapshots are not affected.
+`PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED=false`. Batches have their own size
+(`PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE`, default 1000). A retention below `P38D` (30 days of inbox
+rows plus the redelivery window) would let a replayed event count twice: with such a value a run deletes
+nothing, logs an error naming the value and the floor, and reports the candidates as a dry run does; the
+service still starts. Snapshots are not affected.
+
+The daily claim count can be off by one only when a claim or its undo went through the dead-letter
+topic: an undo processed before its claim finds nothing to take (the claim then counts), and an undo
+whose claim was never counted takes out another claim of that day. Normal delivery is ordered: both
+events are on `parkio.parking.spot` with the spot id as key.
 
 Counts accumulate as `event_count`; `POINTS_EARNED` and terminal session metrics also accumulate
 into `sum_value` (points / duration seconds).

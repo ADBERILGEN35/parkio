@@ -1071,7 +1071,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   gamification-service starts sending the field, or the first refunds count as earned points.
 - **`ParkingSpotClaimUndone`** (`parkio.parking.spot`): takes one claim out of `PARKING_CLAIMED` of the
   UTC day of `claimedAt` (daily row, the parking funnel and the claimer's own count), never below zero
-  and never creating a row.
+  and never creating a row. The count can be off by one only when the claim or its undo went through the
+  dead-letter topic (an undo before its claim takes nothing; an undo of a claim never counted takes
+  another claim of that day); normal delivery is ordered, both events sharing the topic and the spot key.
 - **Once per event id**: the inbox, then the unique `source_event_id` of the raw `analytics_events` row
   (kinds `POINTS_PENALTY_REFUNDED`, `POINTS_REWARD_REVERSED`, `PARKING_CLAIM_UNDONE`, never reported as
   metrics), which outlives the 30-day inbox: raw rows are kept 45 days after they were stored, longer

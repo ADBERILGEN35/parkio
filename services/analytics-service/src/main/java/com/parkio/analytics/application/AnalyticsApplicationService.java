@@ -53,8 +53,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Depends only on domain types and ports (ai-context/01).
  *
  * <p>Analytics is <strong>projection-only</strong> (ai-context/03): it never modifies
- * source business data and owns no business decisions. Raw events are retained so
- * snapshots can be recomputed.
+ * source business data and owns no business decisions. Raw events are kept 45 days after they were
+ * stored: their unique source event id refuses a replay once the inbox row is gone.
  */
 @Service
 @Transactional
