@@ -286,7 +286,6 @@ export const tr = {
   'auth.suspended.appeal.prompt': 'Hakkınızdaki kararı görmek ve ona itiraz etmek için şifrenizi girin.',
   'auth.suspended.appeal.open': 'Kararı göster',
   'auth.suspended.appeal.unavailable': 'İtiraz şu anda açılamıyor. Lütfen daha sonra yeniden deneyin.',
-  'auth.suspended.appeal.notSuspended': 'Hesabınız yeniden aktif. Devam etmek için giriş yapın.',
   'auth.suspended.appeal.statusChanged': 'Hesabınızın durumu değişti. Devam etmek için yeniden giriş yapın.',
   'auth.suspended.appeal.notAppealable':
     'Bu hesap için uygulama içinden itiraz edilemiyor. Lütfen aşağıdaki adrese yazın.',
@@ -1557,7 +1556,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.suspended.appeal.prompt': 'Enter your password to see the decision about your account and appeal it.',
   'auth.suspended.appeal.open': 'Show the decision',
   'auth.suspended.appeal.unavailable': 'The appeal cannot be opened right now. Please try again later.',
-  'auth.suspended.appeal.notSuspended': 'Your account is active again. Sign in to continue.',
   'auth.suspended.appeal.statusChanged': 'Your account status has changed. Sign in again to continue.',
   'auth.suspended.appeal.notAppealable': 'This account cannot appeal in the app. Please write to the address below.',
   'auth.suspended.appeal.ended': 'Your appeal session has ended. Enter your password again to continue.',

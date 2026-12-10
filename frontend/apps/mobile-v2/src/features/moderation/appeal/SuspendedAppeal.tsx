@@ -47,7 +47,8 @@ export function SuspendedAppeal({ onSignIn }: SuspendedAppealProps) {
       <View style={styles.section}>
         <AppText variant="bodyMd" accessibilityRole="alert" accessibilityLiveRegion="polite">
           {controls.end === 'notSuspended'
-            ? t('auth.suspended.appeal.notSuspended')
+            ? // The shared catalogue's text for 409 ACCOUNT_NOT_SUSPENDED (#988).
+              t('apiError.ACCOUNT_NOT_SUSPENDED')
             : t('auth.suspended.appeal.statusChanged')}
         </AppText>
         <Button label={t('auth.login.cta')} onPress={onSignIn} />

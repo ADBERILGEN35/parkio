@@ -1,6 +1,6 @@
 import { Linking } from 'react-native';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import type { CaseAboutMe } from '@parkio/types';
+import { apiErrorMessages, type CaseAboutMe } from '@parkio/types';
 import { forgetAuthEmail, rememberAuthEmail } from '@/features/auth/knownEmail';
 import { en, tr } from '@/i18n/translations';
 import { formatDateTime } from '@/lib/time';
@@ -246,7 +246,8 @@ describe('suspended screen: decision and appeal', () => {
 
     openSession();
 
-    expect(await screen.findByText(tr['auth.suspended.appeal.notSuspended'])).toBeTruthy();
+    // The shared catalogue's text for the code (AUTH-B1, #988), not a text of the appeal flow's own.
+    expect(await screen.findByText(apiErrorMessages('tr').ACCOUNT_NOT_SUSPENDED)).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: tr['auth.login.cta'] }));
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(auth)/login'));
