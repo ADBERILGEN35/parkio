@@ -10,7 +10,7 @@ import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
 import { FloatingOfflinePill } from '@/components/feedback/FloatingOfflinePill';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
@@ -20,6 +20,7 @@ import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import {
   initProductAnalytics,
+  noteAnalyticsInteraction,
   setAnalyticsFocused,
   setAnalyticsForeground,
   trackScreenViewed,
@@ -171,8 +172,10 @@ function RootNavigator() {
     return null;
   }
 
+  // Every touch keeps the current screen's active time running (it stops a minute after the last
+  // interaction). The touch bubbles here from any screen, map included; nothing is captured.
   return (
-    <>
+    <View style={styles.root} onTouchStart={noteAnalyticsInteraction}>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
@@ -189,6 +192,10 @@ function RootNavigator() {
       </Stack>
       {/* Floating overlay pill — rendered after the Stack so it paints on top. */}
       <FloatingOfflinePill />
-    </>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+});
