@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,10 +28,12 @@ public class UserStatusCache {
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
     private final Clock clock;
     private final Duration ttl;
+    private final AtomicReference<Instant> nextSweep;
 
     public UserStatusCache(Clock clock, UserStatusProperties properties) {
         this.clock = clock;
         this.ttl = properties.getCacheTtl();
+        this.nextSweep = new AtomicReference<>(clock.instant().plus(ttl));
     }
 
     /** Returns the cached status if present and unexpired; prunes it on expiry. */
@@ -47,6 +50,26 @@ public class UserStatusCache {
     }
 
     public void put(String authUserId, String status) {
-        entries.put(authUserId, new Entry(status, clock.instant().plus(ttl)));
+        Instant now = clock.instant();
+        entries.put(authUserId, new Entry(status, now.plus(ttl)));
+        sweepIfDue(now);
+    }
+
+    /** Entries held now, expired ones included until the next sweep. */
+    int size() {
+        return entries.size();
+    }
+
+    /**
+     * At most once per TTL, drops every expired entry, so the map holds the users seen within
+     * about two TTLs instead of every user since the start. Removal is by value: an entry
+     * refreshed meanwhile stays.
+     */
+    private void sweepIfDue(Instant now) {
+        Instant due = nextSweep.get();
+        if (now.isBefore(due) || !nextSweep.compareAndSet(due, now.plus(ttl))) {
+            return;
+        }
+        entries.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
     }
 }

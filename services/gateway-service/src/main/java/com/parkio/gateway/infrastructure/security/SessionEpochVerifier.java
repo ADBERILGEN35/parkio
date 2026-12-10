@@ -5,6 +5,8 @@ import com.parkio.gateway.infrastructure.client.SessionEpochClient;
 import com.parkio.gateway.infrastructure.client.SessionEpochUnavailableException;
 import com.parkio.gateway.infrastructure.web.GatewayErrorResponseWriter;
 import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -19,6 +21,11 @@ import reactor.core.publisher.Mono;
  * briefly cached ({@link SessionEpochCache}). A token newer than the cached epoch is decided
  * by a fresh lookup, so a session started right after an epoch bump works at once.
  * {@code onValid} is only subscribed when the token's epoch is current.
+ *
+ * <p>Parallel requests of one session that miss the cache share one lookup (an app start sends
+ * several calls at once). A lookup is shared only by tokens of the same epoch and within one
+ * cache generation of that user: a request that starts after an eviction, or a session that
+ * began after an epoch bump, never joins a lookup that may have read the epoch from before it.
  */
 @Component
 public class SessionEpochVerifier {
@@ -26,6 +33,7 @@ public class SessionEpochVerifier {
     private final SessionEpochClient epochClient;
     private final SessionEpochCache epochCache;
     private final GatewayErrorResponseWriter errorWriter;
+    private final ConcurrentHashMap<String, Mono<Long>> inFlight = new ConcurrentHashMap<>();
 
     public SessionEpochVerifier(SessionEpochClient epochClient,
                                 SessionEpochCache epochCache,
@@ -51,8 +59,7 @@ public class SessionEpochVerifier {
         }
 
         long generation = epochCache.generation(userId);
-        return epochClient.fetchCurrentEpoch(userId)
-                .switchIfEmpty(Mono.error(new SessionEpochUnavailableException("session epoch lookup was empty")))
+        return sharedLookup(userId, generation, tokenEpoch)
                 .flatMap(fetchedEpoch -> {
                     // Not the fetched value itself: a lookup that started later may have stored
                     // a newer epoch already, and then this answer is out of date.
@@ -62,6 +69,20 @@ public class SessionEpochVerifier {
                 .onErrorResume(SessionEpochUnavailableException.class, ex ->
                         errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "SESSION_EPOCH_UNAVAILABLE",
                                 "Session validity could not be verified. Please try again."));
+    }
+
+    private Mono<Long> sharedLookup(String userId, long generation, long tokenEpoch) {
+        String key = userId + '#' + generation + '#' + tokenEpoch;
+        return inFlight.computeIfAbsent(key, k -> {
+            AtomicReference<Mono<Long>> self = new AtomicReference<>();
+            Mono<Long> lookup = epochClient.fetchCurrentEpoch(userId)
+                    .switchIfEmpty(Mono.error(new SessionEpochUnavailableException("session epoch lookup was empty")))
+                    // Ended (answer, failure or cancel): the next miss asks again.
+                    .doFinally(signal -> inFlight.remove(k, self.get()))
+                    .cache();
+            self.set(lookup);
+            return lookup;
+        });
     }
 
     private Mono<Void> decide(ServerWebExchange exchange, long tokenEpoch, long currentEpoch,
