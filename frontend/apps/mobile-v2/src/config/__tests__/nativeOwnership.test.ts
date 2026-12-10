@@ -123,6 +123,35 @@ describe('mobile-v2 native ownership', () => {
     expect(result.stderr).toContain('release build type uses the debug signing config');
   });
 
+  it('fails when defaultConfig names a signing config', () => {
+    const tmp = copyTree('android/app/build.gradle', (text) =>
+      text.replace('defaultConfig {', 'defaultConfig {
+        signingConfig signingConfigs.debug'),
+    );
+    const result = runOwnership({ PARKIO_NATIVE_APP_ROOT: tmp });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('defaultConfig must not name a signing config');
+  });
+
+  it('fails when a product flavor names a signing config', () => {
+    const tmp = copyTree('android/app/build.gradle', (text) =>
+      text.replace(
+        'buildTypes {',
+        'flavorDimensions "tier"
+    productFlavors {
+        store {
+            dimension "tier"
+            signingConfig signingConfigs.debug
+        }
+    }
+    buildTypes {',
+      ),
+    );
+    const result = runOwnership({ PARKIO_NATIVE_APP_ROOT: tmp });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('productFlavors must not name a signing config');
+  });
+
   it('fails when the debug-signed local verification build keeps the store application id', () => {
     const tmp = copyTree('android/app/build.gradle', (text) =>
       text.replace("applicationIdSuffix '.localverify'", ''),

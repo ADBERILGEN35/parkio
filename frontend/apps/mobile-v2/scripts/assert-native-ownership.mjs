@@ -132,6 +132,13 @@ if (!releaseType) {
     fail('release build type uses the debug signing config outside -Pparkio.allowDebugSignedRelease');
   }
 }
+// A signing config in defaultConfig or a product flavor would reach the release variant too.
+for (const [label, header] of [['defaultConfig', /defaultConfig\s*\{/], ['productFlavors', /productFlavors\s*\{/]]) {
+  const block = blockAfter(gradle, header);
+  if (block && /signingConfig/.test(block)) {
+    fail(`${label} must not name a signing config; release signing belongs to buildTypes.release`);
+  }
+}
 for (const name of [
   'PARKIO_RELEASE_STORE_FILE',
   'PARKIO_RELEASE_STORE_PASSWORD',
