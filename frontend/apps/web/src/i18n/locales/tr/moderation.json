@@ -80,6 +80,24 @@
     "resolveSuccess": "Vaka çözüldü.",
     "resolveError": "Vaka çözülemedi.",
     "penaltyAmountHint": "Miktar sunucudaki ceza kurallarından gelir. Bu sayfa miktarı ve kullanıcının mevcut bakiyesini gösteremez; bakiye sıfırın altına inmez.",
+    "confirmAction": {
+      "SUSPEND_USER": {
+        "title": "Kullanıcı askıya alınsın mı?",
+        "description": "Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz, yalnızca bu kararı okuyup itiraz edebilir."
+      },
+      "RESTORE_USER": {
+        "title": "Kullanıcının askısı kaldırılsın mı?",
+        "description": "Askı kaldırılır ve kullanıcı hesabını yeniden kullanabilir."
+      },
+      "DEDUCT_POINTS": {
+        "title": "Kullanıcıdan puan düşülsün mü?",
+        "description": "Kullanıcı, ceza kurallarındaki miktar kadar puan kaybeder; bakiye sıfırın altına inmez. Kullanıcı bu karara itiraz edebilir."
+      },
+      "REDUCE_TRUST": {
+        "title": "Kullanıcının güven puanı düşürülsün mü?",
+        "description": "Kullanıcının güven puanı, ceza kurallarındaki miktar kadar düşer. Kullanıcı bu karara itiraz edebilir."
+      }
+    },
     "ownAccount": "Bu vaka sizin hesabınızla ilgili; çözemezsiniz. Kararı başka bir yetkili verir."
   },
   "appeals": {

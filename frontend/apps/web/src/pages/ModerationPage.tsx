@@ -884,6 +884,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     defaultValues: { note: '' },
   });
 
+  // An account decision acts on a person at once: it is sent only once the admin confirms it.
+  const [confirming, setConfirming] = useState<ResolveCaseFormValues | null>(null);
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveCaseFormValues) =>
       moderationApi.resolveModerationCase(caseId, {
@@ -899,6 +901,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       showError(t('detail.resolveError'));
       refreshAfterRefusal(error);
     },
+    onSettled: () => setConfirming(null),
   });
 
   if (query.isPending) {
@@ -928,7 +931,9 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
   const onResolve = handleSubmit((values) => {
-    if (!ownSpot) resolveMutation.mutate(values);
+    if (ownSpot) return;
+    if (ADMIN_MODERATION_ACTIONS.includes(values.action)) setConfirming(values);
+    else resolveMutation.mutate(values);
   });
   const resolveDescribedBy = ownSpot ? ownSpotReasonId : undefined;
   const assignedToMe =
@@ -1155,6 +1160,18 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 </Button>
               </fieldset>
             </form>
+            {confirming ? (
+              <AdminConfirmDialog
+                open
+                title={t(`detail.confirmAction.${confirming.action}.title`)}
+                description={t(`detail.confirmAction.${confirming.action}.description`)}
+                confirmLabel={moderationLabel(t, 'action', confirming.action)}
+                reasonRequired={false}
+                busy={resolveMutation.isPending}
+                onCancel={() => setConfirming(null)}
+                onConfirm={() => resolveMutation.mutate(confirming)}
+              />
+            ) : null}
             {resolveMutation.isError ? (
               <FriendlyApiErrorMessage
                 error={resolveMutation.error}

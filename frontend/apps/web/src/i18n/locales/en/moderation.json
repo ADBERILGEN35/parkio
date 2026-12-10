@@ -80,6 +80,24 @@
     "resolveSuccess": "Case resolved.",
     "resolveError": "Could not resolve case.",
     "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero.",
+    "confirmAction": {
+      "SUSPEND_USER": {
+        "title": "Suspend this user?",
+        "description": "The account is suspended: the user can no longer use the app, only read this decision and appeal it."
+      },
+      "RESTORE_USER": {
+        "title": "Lift this user’s suspension?",
+        "description": "The suspension is lifted and the user can use their account again."
+      },
+      "DEDUCT_POINTS": {
+        "title": "Deduct points from this user?",
+        "description": "The user loses the amount of points the penalty rules set; a balance never goes below zero. The user can appeal this decision."
+      },
+      "REDUCE_TRUST": {
+        "title": "Reduce this user’s trust score?",
+        "description": "The user’s trust score drops by the amount the penalty rules set. The user can appeal this decision."
+      }
+    },
     "ownAccount": "This case is about your own account, so you cannot resolve it. Another staff member decides."
   },
   "appeals": {

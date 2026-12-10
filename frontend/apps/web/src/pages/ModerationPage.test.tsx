@@ -312,6 +312,9 @@ describe('ModerationPage resolve actions', () => {
     await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
     await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kullanıcıyı askıya al' }),
+    );
 
     // The shared catalogue's text for the code, not the page's role copy.
     expect(await screen.findByText(/OWN_CASE_DECISION/)).toBeInTheDocument();
@@ -557,6 +560,9 @@ describe('ModerationPage resolve actions', () => {
     await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
     await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kullanıcıyı askıya al' }),
+    );
 
     expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
     expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
@@ -1469,6 +1475,100 @@ describe('ModerationPage taking over a case', () => {
       ),
     ).toBeInTheDocument();
     expect(await within(detail).findByRole('link', { name: 'Open account 0b8f6c3a…' })).toBeInTheDocument();
+  });
+});
+
+// An account decision acts on a person at once, so the admin confirms it before it is sent.
+describe('ModerationPage confirming account decisions', () => {
+  /** The body of every resolution request, in order. */
+  function useResolveHandler() {
+    const resolutions: unknown[] = [];
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, async ({ request }) => {
+        const body = (await request.json()) as { action: string };
+        resolutions.push(body);
+        return HttpResponse.json({ ...openCase, status: 'RESOLVED', resolutionAction: body.action });
+      }),
+    );
+    return resolutions;
+  }
+
+  it('asks before suspending a user, and sends nothing when cancelled', async () => {
+    useUserCaseHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Suspend this user?' });
+    expect(dialog).toHaveTextContent(
+      'The account is suspended: the user can no longer use the app, only read this decision and appeal it.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(resolutions).toEqual([]);
+    expect(screen.getByLabelText(/Resolve with action/)).toHaveValue('SUSPEND_USER');
+  });
+
+  it.each([
+    ['SUSPEND_USER', 'Suspend this user?', 'Suspend user'],
+    ['RESTORE_USER', 'Lift this user’s suspension?', 'Restore user'],
+    ['DEDUCT_POINTS', 'Deduct points from this user?', 'Deduct points'],
+    ['REDUCE_TRUST', 'Reduce this user’s trust score?', 'Reduce trust'],
+  ])('sends %s once the admin confirms it', async (action, title, confirmLabel) => {
+    useUserCaseHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), action);
+    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Seen in three reports');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    expect(resolutions).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: confirmLabel }));
+
+    await waitFor(() => expect(resolutions).toEqual([{ action, note: 'Seen in three reports' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('sends a decision about a spot at once', async () => {
+    useModerationHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'REJECT');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+
+    await waitFor(() => expect(resolutions).toEqual([{ action: 'REJECT', note: null }]));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks in Turkish before suspending a user', async () => {
+    await withLocale('tr');
+    useUserCaseHandlers();
+    useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Kullanıcı askıya alınsın mı?' });
+    expect(dialog).toHaveTextContent(
+      'Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz, yalnızca bu kararı okuyup itiraz edebilir.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Kullanıcıyı askıya al' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'İptal' })).toBeInTheDocument();
   });
 });
 
