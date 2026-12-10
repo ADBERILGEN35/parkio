@@ -120,6 +120,48 @@ class AppealSessionEdgeTest {
         verify(statusClient, never()).fetchStatus(anyString());
     }
 
+    /**
+     * Spellings of the two appeal routes that are not the routes themselves never reach a
+     * service with an appeal token: path canonicalization refuses some first, the appeal route
+     * check refuses the rest.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "GET /api/v1/moderation/cases/me/",
+            "POST /api/v1/moderation/appeals/",
+            "GET /api/v1/moderation/cases;v=1/me",
+            "GET /api/v1/moderation/cases/me;v=1",
+            "GET /api/v1/moderation/cases%2Fme",
+            "GET /api/v1/moderation%2Fcases/me",
+            "GET /API/V1/MODERATION/CASES/ME",
+            "GET /api/v1/moderation/Cases/Me",
+            "HEAD /api/v1/moderation/cases/me",
+            "OPTIONS /api/v1/moderation/cases/me",
+            "OPTIONS /api/v1/moderation/appeals",
+            "HEAD /api/v1/moderation/appeals"})
+    void otherSpellingsOfTheAppealRoutesAreRefused(String route) {
+        account("SUSPENDED", EPOCH);
+        Capture capture = new Capture();
+        String[] parts = route.split(" ", 2);
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .method(HttpMethod.valueOf(parts[0]), java.net.URI.create("http://gateway.test" + parts[1]))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + appealToken(EPOCH, List.of("ADMIN")))
+                .build());
+
+        PublicEndpoints publicEndpoints = new PublicEndpoints(new GatewayPublicSurfaceProperties());
+        List<GlobalFilter> filters = List.of(
+                new com.parkio.gateway.infrastructure.web.PathCanonicalizationGlobalFilter(errorWriter()),
+                new AuthenticationGlobalFilter(publicEndpoints, validator(APPEAL_AUDIENCE), errorWriter()),
+                new AuthorizationGlobalFilter(new RouteAuthorizationRules(), errorWriter()),
+                new SessionEpochGlobalFilter(publicEndpoints, epochVerifier()),
+                new AccountStatusGlobalFilter(publicEndpoints, statusVerifier()));
+        chain(filters, 0, capture).filter(exchange).block();
+
+        assertThat(capture.forwarded()).as(route).isFalse();
+        assertThat(exchange.getResponse().getStatusCode().is4xxClientError()).as(route).isTrue();
+        verify(statusClient, never()).fetchStatus(anyString());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"ACTIVE", "BANNED", "PENDING_DELETION"})
     void appealSessionOfAnAccountThatIsNoLongerSuspendedIsRevoked(String status) {
