@@ -181,6 +181,25 @@ async function checkPublicStaticSurface() {
     failures.push(`/manifest.webmanifest must be application/manifest+json, got ${manifestType}`);
   }
 
+  // Verified app links exist only when the image was built with the identity values: then 200 JSON,
+  // otherwise 404. Never the SPA shell, which a verifier would read as a broken claim.
+  for (const path of ['/.well-known/assetlinks.json', '/.well-known/apple-app-site-association']) {
+    const response = await fetch(`${baseUrl}${path}`);
+    const type = response.headers.get('content-type') ?? '(none)';
+    const body = await response.text();
+    console.log(`smoke-image: app link ${path} = HTTP ${response.status} ${type}`);
+    if (response.status === 404) continue;
+    if (response.status !== 200 || !type.startsWith('application/json')) {
+      failures.push(`${path} must be 404 (no identity values) or 200 application/json, got HTTP ${response.status} ${type}`);
+      continue;
+    }
+    try {
+      JSON.parse(body);
+    } catch {
+      failures.push(`${path} is not valid JSON`);
+    }
+  }
+
   for (const [path, location] of [
     ['/privacy', 'https://parkio.dev/privacy/'],
     ['/terms', 'https://parkio.dev/terms/'],
