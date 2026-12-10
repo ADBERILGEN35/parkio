@@ -47,7 +47,9 @@ export function MetricCard({ label, value, icon, trend, dense, className }: Metr
         <p
           className={cn(
             'm-0 mb-xs uppercase tracking-wider text-on-surface-variant',
-            dense ? 'truncate text-label-sm' : 'text-label-md',
+            // A wide card wraps a long label between words; a narrow one, as two to a row on a
+            // phone, also within one, so a long Turkish word is never cut at the card's edge.
+            dense ? 'truncate text-label-sm' : 'break-words text-label-md',
           )}
         >
           {label}
