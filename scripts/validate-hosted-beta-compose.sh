@@ -84,14 +84,22 @@ caddy_errors=0
 snippet="$(caddy_block '(parkio_gateway_api) {')"
 for required in 'max_size {$PARKIO_MAX_UPLOAD_SIZE:25MB}' 'max_size {$PARKIO_MAX_JSON_BODY_SIZE:1MB}' \
   '@blocked_actuator path /actuator/info' 'reverse_proxy gateway-service:8080 {' 'header_up X-Parkio-Edge-Relay 1' \
-  'header_up -Forwarded' 'header_up -X-Forwarded-Prefix' 'encode zstd gzip'; do
+  'header_up -Forwarded' 'header_up -X-Forwarded-Prefix' 'header_up -X-Forwarded-Port' 'header_up -X-Forwarded-Ssl' \
+  'encode zstd gzip'; do
   if ! grep -qF -- "$required" <<<"$snippet"; then
     echo "ERROR: docker/caddy/Caddyfile: the parkio_gateway_api snippet lacks '$required'" >&2
     caddy_errors=$((caddy_errors + 1))
   fi
 done
-if ! caddy_block '{$PARKIO_DOMAIN} {' | grep -qxF $'\timport parkio_gateway_api'; then
-  echo "ERROR: docker/caddy/Caddyfile: the API host does not import parkio_gateway_api" >&2
+# The API host is exactly the import, so nothing host-specific can be added to one of the two routes.
+if [ "$(caddy_block '{$PARKIO_DOMAIN} {')" != $'{$PARKIO_DOMAIN} {\n\timport parkio_gateway_api\n}' ]; then
+  echo "ERROR: docker/caddy/Caddyfile: the API host must be exactly 'import parkio_gateway_api'" >&2
+  caddy_errors=$((caddy_errors + 1))
+fi
+# Forwarded-header and edge-marker rules, and the proxy to the gateway, live in the snippet only.
+outside="$(tr -d '\r' < docker/caddy/Caddyfile | awk '/^\(parkio_gateway_api\) \{$/ { skip = 1 } !skip { print } skip && /^}$/ { skip = 0 }')"
+if grep -vE '^[[:space:]]*#' <<<"$outside" | grep -qE 'header_up|gateway-service'; then
+  echo "ERROR: docker/caddy/Caddyfile: header_up or gateway-service outside the parkio_gateway_api snippet" >&2
   caddy_errors=$((caddy_errors + 1))
 fi
 if ! caddy_block '{$PARKIO_WEB_DOMAIN} {' | grep -A1 -xF $'\thandle /api/* {' | grep -qxF $'\t\timport parkio_gateway_api'; then
