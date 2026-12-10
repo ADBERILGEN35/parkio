@@ -19,15 +19,17 @@ function profileWith(displayName: string, city: string | null = null) {
   };
 }
 
-/** Serves a profile that stores `displayName` and records every PATCH body. */
+/** Serves a profile that stores `displayName`, saves every PATCH into it and records the PATCH bodies. */
 function serveProfile(displayName: string) {
   const patches: Record<string, unknown>[] = [];
+  let stored = profileWith(displayName);
   server.use(
-    http.get(`${API_BASE}/users/me`, () => HttpResponse.json(profileWith(displayName))),
+    http.get(`${API_BASE}/users/me`, () => HttpResponse.json(stored)),
     http.patch(`${API_BASE}/users/me`, async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       patches.push(body);
-      return HttpResponse.json(profileWith(displayName, (body.city as string | undefined) ?? null));
+      stored = { ...stored, ...body };
+      return HttpResponse.json(stored);
     }),
   );
   return patches;
@@ -66,5 +68,41 @@ describe('ProfileDetailsCard display name rule', () => {
 
     await waitFor(() => expect(patches).toEqual([{ city: 'Izmir' }]));
     expect(screen.queryByText('Enter your name (at least 2 characters)')).not.toBeInTheDocument();
+  });
+
+  // Review of #996: JavaScript trim() removes these spaces, Java strip() keeps them, so the name is stored as it is.
+  it.each([
+    ['no-break spaces', '\u00A0\u00A0'],
+    ['ideographic spaces (old rule)', '\u3000\u3000'],
+  ])('sends a city change while a stored name of %s stays as it is', async (_kind, storedName) => {
+    const patches = serveProfile(storedName);
+    renderWithProviders(<ProfileDetailsCard />);
+
+    const name = await screen.findByLabelText('Display name');
+    await waitFor(() => expect(name).toHaveValue(storedName));
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Izmir' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    await waitFor(() => expect(patches).toEqual([{ city: 'Izmir' }]));
+    expect(screen.queryByText('Your display name can be changed but not removed.')).not.toBeInTheDocument();
+  });
+
+  it('checks the next edit against the name it saved', async () => {
+    const patches = serveProfile('\u3000A');
+    renderWithProviders(<ProfileDetailsCard />);
+
+    const name = await screen.findByLabelText('Display name');
+    await waitFor(() => expect(name).toHaveValue('\u3000A'));
+    fireEvent.change(name, { target: { value: 'Ada Lovelace' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(patches).toEqual([{ displayName: 'Ada Lovelace' }]));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+
+    // The old stored name is now a new one, and one character once stripped.
+    fireEvent.change(name, { target: { value: '\u3000A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    expect(await screen.findByText('Enter your name (at least 2 characters)')).toBeInTheDocument();
+    expect(patches).toHaveLength(1);
   });
 });
