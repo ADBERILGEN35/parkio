@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
 import {
   createTestAppRuntime,
@@ -1046,6 +1046,7 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(called).toBe(true);
+    expect(showSuccess).toHaveBeenCalledWith('Signed out of all devices.');
     confirm.mockRestore();
   });
 
@@ -1090,6 +1091,62 @@ describe('ProfilePage', () => {
     expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
+  describe('Smart Return check on an open page (E2E-WC-28)', () => {
+    // Return 18:30 with a 15-minute lead: the server checks at 18:15.
+    const plan: SmartReturnSettings = {
+      ...enabledSmartReturn,
+      lastPromptDate: '2026-11-29',
+      todayStatus: 'LEFT_BY_CAR',
+      todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+      todayDate: '2026-11-29',
+    };
+    const completed = { ...plan, todayReturnCheckCompletedAt: new Date(2026, 10, 29, 18, 15, 40).toISOString() };
+
+    beforeEach(() => {
+      // Timers advance with real time too, so MSW, user-event and findBy keep working.
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date(2026, 10, 29, 18, 10, 0));
+    });
+
+    function useServedSettings(initial: SmartReturnSettings) {
+      const state = { answer: initial, reads: 0 };
+      useProfileHandlers(emptyVehicle, initial);
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => {
+          state.reads += 1;
+          return HttpResponse.json(state.answer);
+        }),
+      );
+      return state;
+    }
+
+    it('asks again shortly after the check time and then says the check ran', async () => {
+      const api = useServedSettings(plan);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+      const readsAtLoad = api.reads;
+
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(api.reads).toBe(readsAtLoad);
+
+      api.answer = completed;
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(api.reads).toBe(readsAtLoad + 1);
+    });
+
+    it('stops after a bounded number of asks when the check has not completed', async () => {
+      const api = useServedSettings(plan);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+      const readsAtLoad = api.reads;
+
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(api.reads).toBe(readsAtLoad + 3);
+      expect(screen.getByText("Today's Smart Return is active")).toBeInTheDocument();
+    });
+  });
+
   describe('Smart Return across the local day boundary (#717)', () => {
     // The plan of the 29th, as fetched that evening. Device-local times throughout.
     const plan29th: SmartReturnSettings = {
@@ -1127,6 +1184,8 @@ describe('ProfilePage', () => {
       expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
       expect(screen.getByText('Checked')).toBeInTheDocument();
       expect(screen.getByText('Checked at')).toBeInTheDocument();
+      // Both clock texts use the app language (English here), whatever the browser's language is.
+      expect(screen.getByText('06:15 PM')).toBeInTheDocument();
       expect(screen.getByText(/We sent you a notification at/)).toBeInTheDocument();
       expect(screen.queryByText("Today's Smart Return is active")).not.toBeInTheDocument();
       expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
@@ -1268,6 +1327,25 @@ describe('ProfilePage', () => {
     it('gives focus back to the delete button when the home was not deleted', async () => {
       useProfileHandlers(emptyVehicle, serverSettings);
       captureClearableSaves({ honoursClear: false });
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(showError).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Delete saved home area' })).toHaveFocus(),
+      );
+    });
+
+    it('gives focus back to the delete button when the delete request fails', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves();
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, () =>
+          HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 }),
+        ),
+      );
       const user = await openSettings();
 
       await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));

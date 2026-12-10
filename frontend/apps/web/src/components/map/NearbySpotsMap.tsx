@@ -3,6 +3,7 @@ import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import Map, { Marker, useMap } from 'react-map-gl/maplibre';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
@@ -85,6 +86,11 @@ export interface NearbySpotsMapProps {
    * the canvas has no attribution of its own; `null` until the element mounts.
    */
   attributionTarget?: HTMLElement | null;
+  /**
+   * Show the notice about tiles that fail to load in this element instead of over the top of the
+   * map, where the page's own top controls would cover it; `null` until the element mounts.
+   */
+  tileNoticeTarget?: HTMLElement | null;
   /**
    * Called once when the map style never becomes usable (CL-F20 / N-11). Tile/source errors after the
    * style has loaded stay on the map as a recoverable notice and do not fire this callback.
@@ -281,6 +287,7 @@ export function NearbySpotsMap({
   recommendedRefIds,
   discoveryFrame,
   attributionTarget,
+  tileNoticeTarget,
   onStyleUnavailable,
   fanOutMunicipalMarkers = false,
   topOverlayRef,
@@ -397,6 +404,31 @@ export function NearbySpotsMap({
   const showParkedCar =
     parkedCar !== null && isUsableParkedCoordinate(parkedCar.latitude, parkedCar.longitude);
 
+  const tileNotice = (
+    <div
+      id={tileNoticeId}
+      role="status"
+      aria-live="polite"
+      data-testid="map-tile-degraded-notice"
+      className={cn(
+        'pointer-events-auto flex flex-wrap items-center gap-sm rounded-2xl bg-surface-container px-md py-sm shadow-md',
+        tileNoticeTarget === undefined && 'absolute inset-x-0 top-0 z-30 m-sm',
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-label-md font-semibold text-on-surface">{t('mapTileDegradedTitle')}</p>
+        <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">{t('mapTileDegradedBody')}</p>
+      </div>
+      <button
+        type="button"
+        className="shrink-0 rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        onClick={handleRetryTiles}
+      >
+        {t('mapTileDegradedRetry')}
+      </button>
+    </div>
+  );
+
   return (
     <div
       role="region"
@@ -425,27 +457,11 @@ export function NearbySpotsMap({
           {selectionSummary}
         </p>
       ) : null}
-      {tileDegraded ? (
-        <div
-          id={tileNoticeId}
-          role="status"
-          aria-live="polite"
-          data-testid="map-tile-degraded-notice"
-          className="pointer-events-auto absolute inset-x-0 top-0 z-30 m-sm flex flex-wrap items-center gap-sm rounded-2xl bg-surface-container px-md py-sm shadow-md"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-label-md font-semibold text-on-surface">{t('mapTileDegradedTitle')}</p>
-            <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">{t('mapTileDegradedBody')}</p>
-          </div>
-          <button
-            type="button"
-            className="shrink-0 rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            onClick={handleRetryTiles}
-          >
-            {t('mapTileDegradedRetry')}
-          </button>
-        </div>
-      ) : null}
+      {tileDegraded && tileNoticeTarget !== undefined
+        ? tileNoticeTarget && createPortal(tileNotice, tileNoticeTarget)
+        : tileDegraded
+          ? tileNotice
+          : null}
       <Map
         key={mapReloadKey}
         initialViewState={{ longitude: center.lng, latitude: center.lat, zoom }}

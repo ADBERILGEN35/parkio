@@ -183,3 +183,20 @@ function localizeSpotRejected(
       : `${lead} ${t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) })}`;
   return { title: t('parking:notifications.content.system.spotRejected.title'), body };
 }
+
+/** System rows about a decision on the user's own share or account (their type stays SYSTEM). */
+const MODERATION_SYSTEM_KEYS = new Set([
+  'spotRejected',
+  'spotReviewFailed',
+  'moderationCaseResolved',
+  'appealResolved',
+  'accountRestored',
+]);
+
+/** Rows the "Moderation" filter finds; each of them is labelled "Moderation" too. */
+export function isModerationNotification(notification: AppNotification): boolean {
+  return (
+    notification.type === 'WARNING' ||
+    (notification.type === 'SYSTEM' && MODERATION_SYSTEM_KEYS.has(notification.metadata?.messageKey ?? ''))
+  );
+}

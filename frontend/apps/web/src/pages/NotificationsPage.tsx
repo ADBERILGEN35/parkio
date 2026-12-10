@@ -20,6 +20,7 @@ import {
   unreadNotificationCountQueryOptions,
 } from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
+import { isModerationNotification } from '@/lib/localizeNotification';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
 import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
 import { useAuthStore } from '@/auth/store';
@@ -27,7 +28,8 @@ import { useAuthStore } from '@/auth/store';
 /**
  * Filter chips are a frontend-only view over the already-fetched list — they
  * group the real backend `NotificationType`s, they do not introduce new
- * categories or call new endpoints. "Moderation" = WARNING; "Gamification" =
+ * categories or call new endpoints. "Moderation" = WARNING and the SYSTEM rows about a decision on
+ * the user's own share or account; "Gamification" =
  * LEVEL_UP/POINT_EARNED.
  */
 type NotificationFilter = 'all' | 'unread' | 'moderation' | 'gamification';
@@ -41,7 +43,7 @@ function matchesFilter(notification: AppNotification, filter: NotificationFilter
     case 'unread':
       return isUnreadNotification(notification);
     case 'moderation':
-      return notification.type === 'WARNING';
+      return isModerationNotification(notification);
     case 'gamification':
       return notification.type === 'LEVEL_UP' || notification.type === 'POINT_EARNED';
   }

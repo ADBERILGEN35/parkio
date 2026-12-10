@@ -185,7 +185,8 @@
     "openSpot": "Open spot",
     "createCta": "Share a spot",
     "cardTitle": "Spots I shared",
-    "shareFirst": "Share your first spot"
+    "shareFirst": "Share your first spot",
+    "seeReason": "See the reason"
   },
   "reports": {
     "title": "My reports",

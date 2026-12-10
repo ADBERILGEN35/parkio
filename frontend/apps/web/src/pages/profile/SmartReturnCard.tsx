@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { SmartReturnSettings } from '@parkio/types';
+import type { ParkioLocale, SmartReturnSettings } from '@parkio/types';
 import { Button, Icon, Input, SkeletonBlock, cn } from '@parkio/ui';
 import {
   SMART_RETURN_LEAD_MINUTES_MAX,
@@ -11,11 +11,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import i18n from 'i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { focusTarget } from '@/components/routeFocus';
+import { INTL_LOCALE } from '@/i18n/config';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
@@ -42,12 +44,45 @@ export interface SmartReturnCardProps {
   autoFocusToday?: boolean;
 }
 
+/** After the check time, then pauses: the server job needs up to about a minute. Three asks at most. */
+const RECHECK_DELAYS_MS = [30_000, 30_000, 60_000];
+
+/**
+ * An open card learns that today's check ran: shortly after the check time it asks the server a
+ * bounded number of times, until the answer has the completed time (E2E-WC-28). A hidden tab does
+ * not ask; the query refetches when the tab is shown again.
+ */
+function useRecheckAfterCheckTime(settings: SmartReturnSettings | undefined, refetch: () => unknown) {
+  const refetchRef = useRef(refetch);
+  useEffect(() => {
+    refetchRef.current = refetch;
+  });
+  const expected = settings?.todayReturnCheckCompletedAt ? null : (settings?.todayExpectedReturnAt ?? null);
+  const lead = settings?.reminderLeadMinutes ?? 0;
+  useEffect(() => {
+    if (!expected) return;
+    const due = checkTimeOf(expected, lead).getTime() + RECHECK_DELAYS_MS[0]! - Date.now();
+    // Opened well after the check: the page's own load already asked.
+    if (due < -2 * 60_000) return;
+    let tries = 0;
+    const ask = () => {
+      if (document.hidden) return;
+      void refetchRef.current();
+      tries += 1;
+      if (tries < RECHECK_DELAYS_MS.length) timer = setTimeout(ask, RECHECK_DELAYS_MS[tries]);
+    };
+    let timer = setTimeout(ask, due > 0 ? due : RECHECK_DELAYS_MS[1]);
+    return () => clearTimeout(timer);
+  }, [expected, lead]);
+}
+
 const SMART_RETURN_HEADING_ID = 'smart-return-heading';
 const DELETE_HOME_BUTTON_ID = 'smart-return-delete-home';
 
 export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps) {
   const { t } = useTranslation('settings');
   const query = useMySmartReturnTodayQuery();
+  useRecheckAfterCheckTime(query.data, query.refetch);
 
   return (
     <SettingsSectionCard
@@ -644,6 +679,9 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
 
   const deleteHome = () => {
     setConfirming(false);
+    // The button is disabled while the request runs, so the dialog's focus return missed it.
+    const refocus = () =>
+      requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
     // mutateAsync settles even when this control has unmounted (the settings view closes on success).
     mutation.mutateAsync({ enabled: false, clearHome: true }).then(
       (next) => {
@@ -651,7 +689,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         // The card may re-render in another view, so focus is placed by id, not by element.
         if (next.homeLatitude !== null || next.homeLongitude !== null) {
           showError(t('smartReturn.deleteHomeFailed'));
-          requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
+          refocus();
           return;
         }
         showSuccess(t('smartReturn.homeDeleted'));
@@ -659,7 +697,10 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         const heading = document.getElementById(SMART_RETURN_HEADING_ID);
         if (heading) focusTarget(heading);
       },
-      () => showError(t('smartReturn.saveError')),
+      () => {
+        showError(t('smartReturn.saveError'));
+        refocus();
+      },
     );
   };
 
@@ -805,14 +846,25 @@ function returnTimeValue(settings: SmartReturnSettings): string {
   return toSmartReturnTimeInput(settings.defaultReturnTime) ?? '18:30';
 }
 
+/** A clock time in the app language, not the browser's: every clock text on the card uses it. */
+function formatClockTime(date: Date): string {
+  return date.toLocaleTimeString(INTL_LOCALE[i18n.language as ParkioLocale] ?? INTL_LOCALE.tr, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(new Date(iso));
+}
+
+/** When the server checks today's plan: the return time minus the reminder lead. */
+function checkTimeOf(expectedReturnAt: string, leadMinutes: number): Date {
+  return new Date(Date.parse(expectedReturnAt) - leadMinutes * 60_000);
 }
 
 function formatCheckTime(expectedReturnAt: string, leadMinutes: number): string {
-  const checkAt = new Date(expectedReturnAt);
-  checkAt.setMinutes(checkAt.getMinutes() - leadMinutes);
-  return checkAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(checkTimeOf(expectedReturnAt, leadMinutes));
 }
 
 /** Live preview of the check time from an HH:mm picker value (today, local). */
@@ -820,7 +872,7 @@ function formatCheckFromTime(time: string | undefined, leadMinutes: number): str
   const at = time ? todayAt(time) : null;
   if (!at) return null;
   at.setMinutes(at.getMinutes() - leadMinutes);
-  return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatClockTime(at);
 }
 
 function toTimeInputValue(date: Date): string {

@@ -1,6 +1,6 @@
 import { NetworkError, ParkioApiError } from '@parkio/api-client';
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiErrorBody } from '@/test/server';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys } from '../keys';
@@ -165,5 +165,95 @@ describe('me and parking query options', () => {
     const signal = new AbortController().signal;
     await detail.queryFn!({ signal } as never);
     expect(sdk.parkingApi.getSpot).toHaveBeenCalledWith('spot-1', { signal });
+  });
+});
+
+describe('roadside "not published" in the session', () => {
+  const viewport = { lat: 38.6, lng: 27.3, radiusMeters: 1000 } as never;
+  /**
+   * The query options as a fresh page load sees them: module memory empty, storage kept. The error
+   * class comes from the same fresh modules, as the page's own client would throw it.
+   */
+  async function freshPage() {
+    vi.resetModules();
+    const { nearbyRoadsideSegmentsQueryOptions: options } = await import('./parking');
+    const { ParkioApiError: PageApiError } = await import('@parkio/api-client');
+    const notPublished = () => new PageApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
+    const serverError = () => new PageApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Down'));
+    return { options, notPublished, serverError };
+  }
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => {
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('does not ask again after a full page load in the same ten minutes', async () => {
+    const firstPage = await freshPage();
+    const first = createSdkMock();
+    vi.mocked(first.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(firstPage.notPublished());
+    await expect(client().fetchQuery(firstPage.options(first, viewport))).rejects.toMatchObject({
+      status: 404,
+    });
+
+    const reloadedPage = await freshPage();
+    const reloaded = createSdkMock();
+    const answer = client().fetchQuery(reloadedPage.options(reloaded, viewport));
+
+    await expect(answer).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(reloaded.parkingApi.getNearbyRoadsideSegments).not.toHaveBeenCalled();
+  });
+
+  it('asks again once the ten minutes are over, or when the stored time is not plausible', async () => {
+    for (const until of [Date.now() - 1, Date.now() + 24 * 60 * 60_000, Number.NaN]) {
+      sessionStorage.setItem('parkio.roadsideUnavailableUntil', String(until));
+      const sdk = createSdkMock();
+      const { options } = await freshPage();
+      await expect(client().fetchQuery(options(sdk, viewport))).resolves.toEqual([]);
+      expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  // A failing server says nothing about whether roadside parking is published.
+  it('does not remember a server error, on this page or after a reload', async () => {
+    const page = await freshPage();
+    const sdk = createSdkMock();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(page.serverError());
+    await expect(client().fetchQuery(page.options(sdk, viewport))).rejects.toMatchObject({ status: 503 });
+
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockResolvedValue([]);
+    await expect(
+      client().fetchQuery(page.options(sdk, { ...(viewport as object), lat: 38.61 } as never)),
+    ).resolves.toEqual([]);
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(2);
+
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(page.serverError());
+    await expect(client().fetchQuery(page.options(sdk, viewport))).rejects.toMatchObject({ status: 503 });
+    const reloaded = createSdkMock();
+    vi.mocked(reloaded.parkingApi.getNearbyRoadsideSegments).mockResolvedValue([]);
+    await expect(client().fetchQuery((await freshPage()).options(reloaded, viewport))).resolves.toEqual([]);
+    expect(reloaded.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('works as before when the storage is blocked', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    const page = await freshPage();
+    const { options } = page;
+    const sdk = createSdkMock();
+    const notPublished = page.notPublished();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(notPublished);
+
+    await expect(client().fetchQuery(options(sdk, viewport))).rejects.toBe(notPublished);
+    await expect(
+      client().fetchQuery(options(sdk, { ...(viewport as object), lat: 38.61 } as never)),
+    ).rejects.toBe(notPublished);
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
   });
 });

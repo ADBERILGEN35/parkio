@@ -1,0 +1,237 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockSignedInSession } from './fixtures/session';
+
+/**
+ * At 360x740 the map's floating parts share a small screen: the top control row with the search
+ * centre line and the "Search this area" pill, the cards above the collapsed sheet ("I parked",
+ * a selected spot), a toast, and the offline banner. None of them may cover another's text or
+ * controls, and the offline banner may not cover the controls of an ordinary page either.
+ *
+ * Toasts and cards take taps, so `elementFromPoint` finds whatever lies on top of a point. The
+ * offline banner takes none (it only informs), so it is checked by its box instead.
+ *
+ * The size is set here, so the desktop project runs the phone layout too.
+ */
+
+const PHONE = { width: 360, height: 740 };
+const CENTER = { lat: 41.01, lng: 28.97 };
+
+const spots = Array.from({ length: 6 }, (_, index) => {
+  const serial = String(index + 1).padStart(12, '0');
+  return {
+    id: `0b8f6c3a-0000-4000-8000-${serial}`,
+    mediaId: `0b8f6c3a-0000-4000-9000-${serial}`,
+    // Far enough apart that selecting the last one moves the map away from the search centre.
+    latitude: CENTER.lat + index * 0.004,
+    longitude: CENTER.lng,
+    addressText: `${index + 1} Harbour Road`,
+    description: null,
+    manualLocationEdited: false,
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'LEGAL',
+    violationReasons: [],
+    status: 'ACTIVE',
+    expiresAt: '2999-01-01T00:00:00Z',
+    createdAt: '2026-06-13T10:00:00Z',
+    updatedAt: '2026-06-13T10:00:00Z',
+  };
+});
+
+async function installMocks(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('parkio.locale', 'en');
+  });
+  await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
+    route.abort(),
+  );
+  const json = (data: unknown) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(data),
+  });
+  await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
+  await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/notifications/me', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/notifications/me/unread-count', (route) =>
+    route.fulfill(json({ count: 0 })),
+  );
+  await mockSignedInSession(page);
+}
+
+/** What the browser reports while the device has no network (the requests themselves are mocked). */
+async function goOffline(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    window.dispatchEvent(new Event('offline'));
+  });
+}
+
+/**
+ * The parts inside `scopes` that show text or take input and lie under another of the scopes at
+ * one of five points (the centre and four corners just inside), with what lies on top instead.
+ */
+async function coveredParts(page: Page, scopes: string[]) {
+  return page.evaluate((selectors) => {
+    const describe = (element: Element) =>
+      `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}"`;
+    const covered: string[] = [];
+    const scopes = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
+    for (const scope of scopes) {
+      const parts = [...scope.querySelectorAll('a, button, input, h2, h3, p')].filter((element) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 4 && box.height > 4 && getComputedStyle(element).visibility !== 'hidden';
+      });
+      for (const part of parts) {
+        const box = part.getBoundingClientRect();
+        const points = [
+          [box.left + box.width / 2, box.top + box.height / 2],
+          [box.left + 2, box.top + 2],
+          [box.right - 2, box.top + 2],
+          [box.left + 2, box.bottom - 2],
+          [box.right - 2, box.bottom - 2],
+        ];
+        for (const [x, y] of points) {
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+          const hit = document.elementFromPoint(x, y);
+          const other = scopes.find((element) => element !== scope && hit && element.contains(hit));
+          if (hit && other && !part.contains(hit)) {
+            covered.push(`${describe(part)} at ${Math.round(x)},${Math.round(y)} under ${hit ? describe(hit) : 'nothing'}`);
+            break;
+          }
+        }
+      }
+    }
+    return covered;
+  }, scopes);
+}
+
+/** Controls and text of the page whose box meets the offline banner's box. */
+async function controlsUnderBanner(page: Page) {
+  return page.evaluate(() => {
+    const banner = document.querySelector('[data-testid="offline-banner"]');
+    if (!banner) return ['no banner'];
+    const shown = banner.firstElementChild?.getBoundingClientRect() ?? banner.getBoundingClientRect();
+    return [...document.querySelectorAll('a, button, input, select, textarea, [role="combobox"], h1, h2, p')]
+      .filter((control) => !banner.contains(control))
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        const style = getComputedStyle(control);
+        if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || control.closest('.sr-only')) {
+          return false;
+        }
+        return box.left < shown.right && box.right > shown.left && box.top < shown.bottom && box.bottom > shown.top;
+      })
+      .map((control) => `${control.tagName.toLowerCase()} "${(control.getAttribute('aria-label') ?? control.textContent ?? '').trim().slice(0, 40)}"`);
+  });
+}
+
+/** A toast slides in from above: wait until it has stopped where it stays. */
+async function toastSettled(page: Page) {
+  let previous = Number.NaN;
+  await expect
+    .poll(
+      async () => {
+        const top = await page.locator('[data-sonner-toast]').first().evaluate((toast) => toast.getBoundingClientRect().top);
+        const still = top === previous;
+        previous = top;
+        return still;
+      },
+      { intervals: [200], timeout: 5_000 },
+    )
+    .toBe(true);
+}
+
+const MAP_PARTS = [
+  '[data-testid="map-phone-top-overlay"]',
+  '[data-testid="map-phone-card-stack"]',
+  '[data-sonner-toaster]',
+];
+
+test.describe('floating parts at 360x740', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await installMocks(page);
+  });
+
+  test('on /map the pill, the cards and a toast leave each other uncovered, offline too', async ({ page }) => {
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
+
+    // A result far from the centre: the sheet collapses, its card shows and the map moves to it.
+    const showLast = page.getByRole('button', { name: 'Show 6 Harbour Road on map', exact: true });
+    await showLast.focus();
+    await showLast.press('Enter');
+    await expect(page.getByRole('link', { name: 'View spot details' })).toBeVisible();
+    await expect(page.getByTestId('map-search-this-area')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Start a parking session/ })).toBeVisible();
+    expect(await coveredParts(page, MAP_PARTS), 'pill and cards').toEqual([]);
+
+    // Without a location permission "I parked" answers with a toast.
+    await page.getByRole('button', { name: /Start a parking session/ }).click();
+    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+    await toastSettled(page);
+    expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
+
+    await goOffline(page);
+    await expect(page.getByTestId('offline-banner')).toBeVisible();
+    expect(await controlsUnderBanner(page), 'offline').toEqual([]);
+    expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
+  });
+
+  for (const path of ['/profile', '/upload']) {
+    test(`the offline banner leaves the controls of ${path} uncovered`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.locator('main h1').first()).toBeVisible({ timeout: 15_000 });
+
+      await goOffline(page);
+      await expect(page.getByTestId('offline-banner')).toBeVisible();
+      expect(await controlsUnderBanner(page)).toEqual([]);
+    });
+  }
+});
+
+test.describe('the offline banner on signed-out pages at 360x740', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.addInitScript(() => {
+      localStorage.setItem('parkio.locale', 'en');
+    });
+    await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
+      route.abort(),
+    );
+    await page.route('**/api/v1/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/public/explore/facilities')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            facilities: [],
+            municipalTotalInScope: 0,
+            municipalHiddenCount: 0,
+            communitySpotCountInScope: null,
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'INVALID_TOKEN', message: 'No session' }),
+      });
+    });
+  });
+
+  for (const path of ['/explore', '/login', '/register', '/privacy', '/terms']) {
+    test(`leaves the controls of ${path} uncovered`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('h1').first()).toBeAttached({ timeout: 15_000 });
+      await page.waitForLoadState('networkidle');
+
+      await goOffline(page);
+      await expect(page.getByTestId('offline-banner')).toBeVisible();
+      expect(await controlsUnderBanner(page)).toEqual([]);
+    });
+  }
+});

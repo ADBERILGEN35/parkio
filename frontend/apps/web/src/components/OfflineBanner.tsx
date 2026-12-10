@@ -1,5 +1,5 @@
 import { Icon } from '@parkio/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 function getOnlineState() {
@@ -22,6 +22,24 @@ export function OfflineBanner() {
     };
   }, []);
 
+  // While it shows, the space it takes at the top is published as --parkio-offline-inset: on a
+  // phone the page content and the map's control row start below it, so it covers no control.
+  const bannerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const banner = bannerRef.current;
+    if (online || !banner) return;
+    const root = document.documentElement;
+    const publish = () =>
+      root.style.setProperty('--parkio-offline-inset', `${Math.ceil(banner.getBoundingClientRect().bottom)}px`);
+    publish();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+    observer?.observe(banner);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--parkio-offline-inset');
+    };
+  }, [online]);
+
   if (online) return null;
 
   return (
@@ -30,6 +48,8 @@ export function OfflineBanner() {
     <div
       role="status"
       aria-live="polite"
+      ref={bannerRef}
+      data-testid="offline-banner"
       className="pointer-events-none fixed inset-x-0 top-0 z-[2000] flex justify-center px-sm pt-sm md:top-[var(--parkio-desktop-nav-height)]"
     >
       <div className="glass-panel flex max-w-lg items-center gap-sm rounded-full px-md py-sm text-label-sm font-medium text-on-surface shadow-lg">

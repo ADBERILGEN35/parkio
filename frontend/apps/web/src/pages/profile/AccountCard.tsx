@@ -78,6 +78,8 @@ export function AccountCard() {
     try {
       await authApi.logoutAll();
       authSession.destroyLocalSession();
+      // Said once, like "Signed out.": a toast is not shown again on reload.
+      showSuccess(t('account.signedOutAll'));
     } catch {
       showWarning(t('account.logoutAllOffline'));
       // This browser's refresh cookie is still valid: sign it out the way "Sign out" does, so the
