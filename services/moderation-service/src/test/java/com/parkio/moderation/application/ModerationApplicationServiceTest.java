@@ -89,6 +89,8 @@ class ModerationApplicationServiceTest {
     private FakeSpotReviewFailures spotReviewFailures;
     private FakeSpotLocks spotLocks;
     private List<UUID> lockedTargets;
+    /** The owner fence's admissions ("fence id") and the target locks ("lock id"), in the order they were taken. */
+    private List<String> locksInOrder;
     private SpotOwners spotOwners;
     private FakeMediaSpotLinks mediaSpots;
     private FakeSpotEndings spotEndings;
@@ -113,6 +115,7 @@ class ModerationApplicationServiceTest {
         spotReviewFailures = new FakeSpotReviewFailures(cases);
         spotLocks = new FakeSpotLocks();
         lockedTargets = new ArrayList<>();
+        locksInOrder = new ArrayList<>();
         spotOwners = Mockito.mock(SpotOwners.class);
         mediaSpots = new FakeMediaSpotLinks();
         spotEndings = new FakeSpotEndings();
@@ -134,7 +137,10 @@ class ModerationApplicationServiceTest {
         };
         service = new ModerationApplicationService(cases, reports, appeals, violations, decisions,
                 outbox, inbox, new ModerationOwnerFence() {
-                    @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
+                    @Override public boolean admitWrite(java.util.UUID userId) {
+                        locksInOrder.add("fence " + userId);
+                        return !erasedUsers.contains(userId);
+                    }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                     @Override public Set<UUID> erasedAmong(java.util.Collection<UUID> userIds) {
                         Set<UUID> erased = new HashSet<>(userIds);
@@ -142,7 +148,10 @@ class ModerationApplicationServiceTest {
                         return erased;
                     }
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks,
-                (targetType, targetId) -> lockedTargets.add(targetId), spotOwners, spotEndings,
+                (targetType, targetId) -> {
+                    lockedTargets.add(targetId);
+                    locksInOrder.add("lock " + targetId);
+                }, spotOwners, spotEndings,
                 new AppealSettings(appealWindow, reversalEnabled), reportSettings, clock);
     }
 
@@ -2727,6 +2736,42 @@ class ModerationApplicationServiceTest {
         service.resolveCase(new ResolveCaseCommand(restore, UUID.randomUUID(), ModerationAction.RESTORE_USER,
                 "x", true));
         assertThat(lockedTargets).containsExactly(user);
+    }
+
+    /**
+     * Every use case that takes both the owner fence and an account's lock takes the fence first: a serious report
+     * about the account, suspending and restoring it through a case, and recording an admin-panel suspension. Account
+     * erasure waits for the fence alone, exclusively, so no two of them wait on each other in reverse order.
+     */
+    @Test
+    void theOwnerFenceIsTakenBeforeTheAccountsLock() {
+        UUID user = UUID.randomUUID();
+
+        locksInOrder.clear();
+        UUID suspension = openSeriousCase(ModerationTargetType.USER, user);
+        assertFenceBeforeLock(user);
+
+        locksInOrder.clear();
+        service.resolveCase(new ResolveCaseCommand(suspension, UUID.randomUUID(), ModerationAction.SUSPEND_USER,
+                "x", true));
+        assertFenceBeforeLock(user);
+
+        UUID restore = openSeriousCase(ModerationTargetType.USER, user);
+        locksInOrder.clear();
+        service.resolveCase(new ResolveCaseCommand(restore, UUID.randomUUID(), ModerationAction.RESTORE_USER,
+                "x", true));
+        assertFenceBeforeLock(user);
+
+        locksInOrder.clear();
+        service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                UUID.randomUUID(), NOW.minusSeconds(60), "ADMIN_PANEL"));
+        assertFenceBeforeLock(user);
+    }
+
+    private void assertFenceBeforeLock(UUID user) {
+        assertThat(locksInOrder).contains("lock " + user);
+        assertThat(locksInOrder.indexOf("fence " + user)).as("owner fence taken before the account's lock: %s",
+                locksInOrder).isNotNegative().isLessThan(locksInOrder.indexOf("lock " + user));
     }
 
     @Test

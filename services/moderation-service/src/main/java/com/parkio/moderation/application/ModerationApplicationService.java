@@ -466,6 +466,9 @@ public class ModerationApplicationService {
         }
         if (moderationCase.targetType() == ModerationTargetType.USER
                 && (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER)) {
+            // The owner fence before the account's lock, as every use case that takes both: an erasure waiting
+            // for the fence can then never sit between them. The penalty below reads the fence's answer again.
+            ownerFence.admitWrite(moderationCase.targetId());
             // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
             lockTarget(ModerationTargetType.USER, moderationCase.targetId());
         }
