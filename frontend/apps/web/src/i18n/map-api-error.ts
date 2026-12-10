@@ -31,10 +31,13 @@ export function describeRetryWait(
   return t('errors:common.retryInHours', { count: Math.ceil(seconds / 3600) });
 }
 
+/** A closing sentence that already tells the user to wait or try again, in either language. */
+const RETRY_SENTENCE = /\btry again\b|\bwait\b|deneyin|bekleyin|bekleyip/i;
+
 /**
  * The message with the wait the server asked for, if any. The wait replaces the message's own
- * vague closing sentence ("Please wait a moment and try again.") instead of following it, so the
- * user reads one instruction, not two.
+ * closing instruction ("Please try again in a few seconds.", "Lütfen biraz bekleyin.") instead of
+ * following it, so the user reads one instruction, not two, whatever the code.
  */
 export function withRetryWait(
   message: string,
@@ -43,10 +46,9 @@ export function withRetryWait(
 ): string {
   const wait = describeRetryWait(error, t);
   if (!wait) return message;
-  const vague = [t('errors:common.vagueWaitRetry'), t('errors:common.vagueRetry')].find((sentence) =>
-    message.endsWith(sentence),
-  );
-  const lead = vague ? message.slice(0, -vague.length).trimEnd() : message;
+  const sentences = message.match(/[^.!?]+[.!?]*/g) ?? [];
+  if (RETRY_SENTENCE.test(sentences.at(-1) ?? '')) sentences.pop();
+  const lead = sentences.join('').trim();
   return lead ? `${lead} ${wait}` : wait;
 }
 

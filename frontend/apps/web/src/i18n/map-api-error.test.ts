@@ -147,6 +147,26 @@ describe('describeLocalizedApiError with a wait', () => {
     );
   });
 
+  it('says the wait once for every catalogued code, in both languages', () => {
+    for (const [language, wait, instruction] of [
+      ['en', 'Wait 2 seconds before trying again.', /\btry again\b|\bwait\b/i],
+      ['tr', '2 saniye bekleyip yeniden deneyin.', /deneyin|bekleyin|bekleyip/i],
+    ] as const) {
+      const translate = i18n.getFixedT(language);
+      for (const code of CATALOGUED) {
+        const message = describeLocalizedApiError(limited(503, code, 2_000), translate).message;
+        expect(message.endsWith(wait), `${language} ${code}: ${message}`).toBe(true);
+        expect(message.slice(0, -wait.length), `${language} ${code}: ${message}`).not.toMatch(instruction);
+      }
+    }
+    expect(describeLocalizedApiError(limited(503, 'ACCOUNT_SETUP_PENDING', 2_000), t).message).toBe(
+      'Your account is being prepared. Wait 2 seconds before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(503, 'ACCOUNT_SETUP_PENDING', 2_000), i18n.getFixedT('tr')).message).toBe(
+      'Hesabınız hazırlanıyor. 2 saniye bekleyip yeniden deneyin.',
+    );
+  });
+
   it('adds nothing without a wait, or for other statuses', () => {
     expect(describeLocalizedApiError(limited(429, '', undefined), t).message).toBe(t('errors:common.rateLimited'));
     expect(describeLocalizedApiError(limited(404, '', 30_000), t).message).toBe(t('errors:common.notFound'));
