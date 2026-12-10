@@ -4,8 +4,9 @@ package com.parkio.analytics.domain.exception;
 public enum AnalyticsErrorCode {
     MISSING_USER_ID,
     FORBIDDEN,
-    /** A date range whose start is after its end. */
-    DATE_RANGE_INVERTED,
-    /** A date range longer than the endpoint allows. */
-    DATE_RANGE_TOO_LONG
+    /**
+     * A request value the endpoint does not accept, such as an inverted or too long date range; the
+     * exception names the parameter.
+     */
+    INVALID_REQUEST
 }

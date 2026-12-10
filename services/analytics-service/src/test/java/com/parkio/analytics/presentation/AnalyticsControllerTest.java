@@ -123,26 +123,28 @@ class AnalyticsControllerTest {
     void anInvertedDailyRangeIsABadRequestNamingTheParameter() throws Exception {
         when(service.getDailySnapshots(LocalDate.parse("2026-05-31"), LocalDate.parse("2026-05-01")))
                 .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
-                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED,
+                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
                         "from must not be after to", "from"));
 
         mockMvc.perform(get("/api/v1/analytics/daily?from=2026-05-31&to=2026-05-01").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("DATE_RANGE_INVERTED"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"));
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("from must not be after to"));
     }
 
     @Test
-    void aTooLongDailyRangeIsABadRequestWithItsOwnCode() throws Exception {
+    void aTooLongDailyRangeIsABadRequestNamingTheParameter() throws Exception {
         when(service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-05-01")))
                 .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
-                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_TOO_LONG,
+                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
                         "The range may cover at most 366 days", "from"));
 
         mockMvc.perform(get("/api/v1/analytics/daily?from=2025-01-01&to=2026-05-01").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("DATE_RANGE_TOO_LONG"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"));
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("The range may cover at most 366 days"));
     }
 
     @Test

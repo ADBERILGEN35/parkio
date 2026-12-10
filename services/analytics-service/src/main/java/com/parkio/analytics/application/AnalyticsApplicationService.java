@@ -339,11 +339,11 @@ public class AnalyticsApplicationService {
         LocalDate end = to != null ? to : LocalDate.now(clock.withZone(ZoneOffset.UTC));
         LocalDate start = from != null ? from : end.minusDays(DAILY_WINDOW_DAYS - 1L);
         if (start.isAfter(end)) {
-            throw new AnalyticsException(AnalyticsErrorCode.DATE_RANGE_INVERTED,
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST,
                     "from must not be after to", "from");
         }
         if (ChronoUnit.DAYS.between(start, end) >= DAILY_WINDOW_DAYS) {
-            throw new AnalyticsException(AnalyticsErrorCode.DATE_RANGE_TOO_LONG,
+            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST,
                     "The range may cover at most " + DAILY_WINDOW_DAYS + " days", "from");
         }
         return new DayRange(start, end);

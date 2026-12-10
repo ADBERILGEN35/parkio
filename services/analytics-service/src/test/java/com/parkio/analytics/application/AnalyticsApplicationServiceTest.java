@@ -142,16 +142,13 @@ class AnalyticsApplicationServiceTest {
     }
 
     @Test
-    void anInvertedOrTooLongDailyRangeIsRejectedWithItsOwnCodeAndParameter() {
-        assertRangeError(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01"),
-                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED);
+    void anInvertedOrTooLongDailyRangeIsRejectedNamingTheParameter() {
+        assertRangeError(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01"), "from must not be after to");
         assertRangeError(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02"),
-                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_TOO_LONG);
+                "The range may cover at most 366 days");
         // Only "from": the range ends today (2026-06-07, UTC).
-        assertRangeError(LocalDate.parse("2026-06-08"), null,
-                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED);
-        assertRangeError(LocalDate.parse("2025-06-06"), null,
-                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_TOO_LONG);
+        assertRangeError(LocalDate.parse("2026-06-08"), null, "from must not be after to");
+        assertRangeError(LocalDate.parse("2025-06-06"), null, "The range may cover at most 366 days");
     }
 
     @Test
@@ -168,11 +165,12 @@ class AnalyticsApplicationServiceTest {
                 .containsExactly(LocalDate.parse("2026-01-01"));
     }
 
-    private void assertRangeError(LocalDate from, LocalDate to,
-                                  com.parkio.analytics.domain.exception.AnalyticsErrorCode code) {
+    private void assertRangeError(LocalDate from, LocalDate to, String message) {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getDailySnapshots(from, to))
                 .isInstanceOfSatisfying(com.parkio.analytics.domain.exception.AnalyticsException.class, ex -> {
-                    assertThat(ex.errorCode()).isEqualTo(code);
+                    assertThat(ex.errorCode())
+                            .isEqualTo(com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST);
+                    assertThat(ex.getMessage()).isEqualTo(message);
                     assertThat(ex.field()).isEqualTo("from");
                 });
     }
@@ -529,7 +527,7 @@ class AnalyticsApplicationServiceTest {
                 service.getDailyPointsRefunds(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01")))
                 .isInstanceOfSatisfying(com.parkio.analytics.domain.exception.AnalyticsException.class, ex ->
                         assertThat(ex.errorCode())
-                                .isEqualTo(com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED));
+                                .isEqualTo(com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST));
     }
 
     private static String key(UUID userId, AnalyticsMetricType type) {

@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
-            case DATE_RANGE_INVERTED, DATE_RANGE_TOO_LONG -> HttpStatus.BAD_REQUEST;
+            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
         };
     }
 }

@@ -69,9 +69,9 @@ public class AnalyticsController {
     @Operation(summary = "Get daily snapshots",
             description = "UTC days from `from` to `to`, both inclusive (ISO dates yyyy-MM-dd, both optional). "
                     + "Without `to` the range ends today (UTC); without `from` it starts 365 days before `to`. "
-                    + "A range may cover at most 366 days. 400 DATE_RANGE_INVERTED when `from` is after `to`, "
-                    + "400 DATE_RANGE_TOO_LONG for a longer range, 400 MALFORMED_REQUEST for a value that is "
-                    + "not a date; each names the parameter in `fieldErrors`.")
+                    + "A range may cover at most 366 days. 400 INVALID_REQUEST when `from` is after `to` or the "
+                    + "range is longer, 400 MALFORMED_REQUEST for a value that is not a date; each names the "
+                    + "parameter in `fieldErrors`.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/daily")
     public List<DailySnapshotResponse> getDaily(

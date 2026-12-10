@@ -100,9 +100,10 @@ only lets a user view their own analytics.
 
 Range of `daily` and `points-refunds`: `from` and `to` are ISO dates (`yyyy-MM-dd`), UTC days, both
 inclusive and both optional. Without `to` the range ends today (UTC); without `from` it starts 365
-days before `to` (366 days in all). At most 366 days. Answers: `400 DATE_RANGE_INVERTED` (`from` after
-`to`), `400 DATE_RANGE_TOO_LONG`, `400 MALFORMED_REQUEST` (not a date); each names the parameter in
-`fieldErrors[0].field`.
+days before `to` (366 days in all). At most 366 days. Answers: `400 INVALID_REQUEST` (`from` after `to`:
+message `from must not be after to`; too long: `The range may cover at most 366 days`), `400
+MALFORMED_REQUEST` (not a date: `must be a date in the form yyyy-MM-dd`); each names the parameter in
+`fieldErrors[0].field` with that text in `fieldErrors[0].message`.
 
 ## Backlog (not yet implemented)
 
